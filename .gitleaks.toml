@@ -1,0 +1,86 @@
+# Secret-scanning config (gitleaks v8).
+#
+# Before adding an allowlist entry:
+#   Never allowlist a directory of prose (docs/**, *.md) to silence a hit. A doc
+#   that quotes a real key is still a leaked key.
+#   Allowlist by path only for files whose whole purpose is to hold fake
+#   credentials (redaction fixtures, the detector's own regexes). Allowlist by
+#   value for placeholders.
+
+title = "Harbor secret scanning"
+
+[extend]
+useDefault = true
+
+# Key shapes the default ruleset misses. Use non-capturing groups (?:...):
+# gitleaks reports the first capture group as the finding's secret.
+
+[[rules]]
+id = "context7-api-key"
+description = "Context7 API key"
+regex = '''\bctx7sk-[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b'''
+keywords = ["ctx7sk"]
+
+[[rules]]
+id = "pinecone-api-key"
+description = "Pinecone API key"
+regex = '''\bpcsk_[A-Za-z0-9_]{40,}\b'''
+keywords = ["pcsk_"]
+
+[[rules]]
+id = "bearer-token-in-config"
+description = "Hardcoded bearer token in a config or JSON file; use an env var"
+regex = '''(?i)"authorization"\s*:\s*"bearer\s+[A-Za-z0-9._~+/=-]{20,}"'''
+keywords = ["authorization"]
+
+[[allowlists]]
+description = "Redaction and detection test fixtures: they must hold realistic fake keys to test the redactors."
+paths = [
+  '''packages/backend/src/__tests__/secret-patterns\.test\.ts''',
+  '''packages/cli/src/__tests__/action-fit-text\.test\.ts''',
+]
+
+[[allowlists]]
+description = "secret-patterns.ts is the detector: its regexes look like secrets by construction."
+paths = ['''packages/backend/src/lib/utils/secret-patterns\.ts''']
+
+# By value, not by path: these suites are not only fixtures, so allowlisting the
+# path would hide a real key pasted into them. The value is a sequential-alphabet
+# placeholder and matches nothing real.
+[[allowlists]]
+description = "A sequential-placeholder fake GitHub token used in redaction tests."
+regexes = ['''ghp_A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8''']
+
+[[allowlists]]
+description = "Committed .env.example templates hold placeholder values by contract."
+paths = ['''(^|/)\.env\.example$''']
+
+[[allowlists]]
+description = """
+Placeholder values. Matched against the secret itself, not the file path, so a
+real key still fails in any file. Do not put \\b after a placeholder word: `_` is
+a word character, so `\\btoken\\b` never matches YOUR_TOKEN_HERE.
+"""
+regexes = [
+  '''(?i)\byour[_-]''',
+  '''(?i)(placeholder|redacted|change[_-]?me|dummy|xxx{2,}|_here\b)''',
+  '''(?i)\b(my|the)[_-](jwt|api|access|auth|secret|github|slack)[_-]?(token|key|secret|password)''',
+  '''^<[^>]+>$''',
+  '''(?i)^(?:sk|pk)-(?:test|abcdef|123456789)''',
+  '''^(?:abcdef|abcdefghijkl|123456789)''',
+]
+
+[[allowlists]]
+description = """
+Strings the default generic-api-key rule mistakes for secrets: i18n message keys
+and filenames. Matched by value: a credential does not end in .csv or start with
+an i18n namespace.
+"""
+regexes = [
+  '''^[a-zA-Z][a-zA-Z0-9]*\.[a-zA-Z][a-zA-Z0-9]*[0-9]?$''',
+  '''(?i)\.(csv|json|txt|md|png|jpg|svg|pdf|xlsx?|ya?ml)$''',
+]
+
+[[allowlists]]
+description = "Lockfile integrity hashes are not credentials."
+paths = ['''(^|/)package-lock\.json$''']

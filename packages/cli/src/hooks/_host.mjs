@@ -1,0 +1,733 @@
+// Which agent host runs the hook, and its input in Claude Code's shape: Codex,
+// Cursor, Copilot and Devin payloads, tool names and file paths.
+// Node built-ins only, like every hook module, and nothing here may throw to the hook.
+
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { basename, isAbsolute, join, resolve } from 'node:path';
+import { HARBOR_DIR, HARBOR_HOME_IS_OWN, HOME, readJsonFile } from './_home.mjs';
+import { resolve as resolveCommand } from './_resolve-command.mjs';
+import { isSecretFile } from './_session-read.mjs';
+import { COPILOT_TOOL_NAMES } from './_transcript.mjs';
+
+/**
+ * The workspace-scoped MCP bearer Harbor wrote into the agent's settings, as the
+ * full `Authorization` header value (`Bearer <jwt>`), or null when not installed.
+ *
+ * Claude wins when both Claude and Codex configs exist (the `??` is load-bearing).
+ * That is a fallback order, not agent detection: each agent has its own bearer and
+ * connection row, and this line decides which credential a Codex session sends,
+ * which provider a 401 heals, and which file the healed value is written to.
+ * Cursor is the exception: its payload carries `cursor_version`, so `adoptHookInput`
+ * sets a hint and `readActiveCredential` prefers Cursor's own bearer.
+ */
+/**
+ * Which agent this process is running under, learned from the payload.
+ *
+ * Claude Code and Codex send nothing that names them, so for those the file order
+ * in `readActiveCredential` is the answer. Cursor stamps `cursor_version` on every
+ * hook payload, including ones it picks up from Claude's settings file.
+ *
+ * Module-level because `readAuthHeader()` is called with no arguments from many
+ * sites, and a hook process handles exactly one event.
+ */
+let agentHint = null;
+
+/** `'cursor' | 'copilot' | null`: what `adoptHookInput` last learned. */
+export function hookAgent() {
+  return agentHint;
+}
+
+/**
+ * The variable Harbor's own Copilot hook entries set.
+ *
+ * Copilot sends Claude Code's payload field for field, with nothing that says
+ * "Copilot", so Harbor names it: every entry `providers/copilot.ts` writes into
+ * `$COPILOT_HOME/hooks/harbor.json` carries `env: {HARBOR_HOST_AGENT: "copilot"}`,
+ * and Copilot hands that `env` to the hook it spawns.
+ *
+ * Only Harbor's own entry sets it, so it cannot leak into the agent's shell.
+ * Keep in sync with `COPILOT_HOST_ENV` in `src/providers/copilot.ts`.
+ */
+export const COPILOT_HOST_ENV = 'HARBOR_HOST_AGENT';
+
+/** Whether this hook process was spawned by Copilot. Read at call time, for the tests. */
+export function hostIsCopilot() {
+  return process.env[COPILOT_HOST_ENV] === 'copilot';
+}
+
+/**
+ * Copilot's config directory: `COPILOT_HOME`, else `~/.copilot`. Read at call time,
+ * because a test that moves it after import must move it here too.
+ *
+ * Copilot honours `COPILOT_HOME` and the hook inherits its environment, so the value
+ * Copilot resolved is the value read here. Keep in sync with `resolveCopilotPaths`
+ * in `src/providers/copilot.ts`.
+ */
+export function copilotDir() {
+  const fromEnv = process.env.COPILOT_HOME;
+  return typeof fromEnv === 'string' && fromEnv.trim() !== '' ? fromEnv : join(HOME, '.copilot');
+}
+
+/**
+ * Where Copilot keeps a session's transcript: `<copilotDir>/session-state/<id>/events.jsonl`.
+ * Measured on 1.0.98, where the one event that sends a path at all (`Stop`) sends this
+ * one. `''` for an id that could climb out of the folder.
+ */
+export function copilotTranscriptPath(sessionId) {
+  if (typeof sessionId !== 'string' || !/^[A-Za-z0-9-]{1,128}$/.test(sessionId)) return '';
+  return join(copilotDir(), 'session-state', sessionId, 'events.jsonl');
+}
+
+/**
+ * The one place a hook payload is normalised.
+ *
+ * Cursor sends `workspace_roots: [path]`, not `cwd`. Every call site treats an
+ * empty `cwd` as "nothing to do" and exits 0, so a per-site patch that missed one
+ * would silently no-op under Cursor. Repo detection, the allowlist gate and the
+ * capture net all depend on this value.
+ *
+ * It also canonicalises event and tool names into Claude's spelling (`postToolUse`
+ * to `PostToolUse`, Cursor's `Shell` to `Bash`), so downstream comparisons need
+ * only one vocabulary.
+ */
+/** The payload's `transcript_path`, kept for `hostAgentName`. */
+let adoptedTranscriptPath = '';
+
+/**
+ * The agent this hook runs under, for the server's "it already read that
+ * file" skip: `'cursor' | 'codex' | 'claude' | null`.
+ *
+ * A wrong answer hides a rule, so it answers only from proof: naming Claude for a Codex
+ * session would hide CLAUDE.md rules Codex never read. Cursor stamps its payload; Codex and
+ * Claude Code do not, but each writes its transcript in its own layout (Codex
+ * `.../sessions/YYYY/MM/DD/rollout-*.jsonl`, Claude Code `.../projects/<slug>/<uuid>.jsonl`).
+ * Anything else is `null` and nothing is skipped. `'copilot'` under Harbor's own Copilot
+ * entries (`hostIsCopilot`); the server skips nothing for it, the safe direction.
+ */
+export function hostAgentName() {
+  if (agentHint === 'cursor') return 'cursor';
+  if (agentHint === 'copilot') return 'copilot';
+  const path = adoptedTranscriptPath;
+  if (/[\\/]sessions[\\/](?:.+[\\/])?rollout-[^\\/]*\.jsonl$/.test(path)) return 'codex';
+  if (/[\\/]projects[\\/][^\\/]+[\\/][0-9a-f-]{36}\.jsonl$/i.test(path)) return 'claude';
+  return null;
+}
+
+/** A string field, or `''`. */
+export function stringField(value) {
+  return typeof value === 'string' ? value : '';
+}
+
+/**
+ * Where VS Code's agent mode keeps a session's transcript:
+ * `…/workspaceStorage/<hash>/GitHub.copilot-chat/transcripts/<id>.jsonl` (VS Code 1.142.0,
+ * Copilot Chat 0.70.0, on every hook event). Claude Code's is `~/.claude/projects/…`, so a
+ * `claude` started in VS Code's terminal never matches.
+ */
+const VSCODE_TRANSCRIPT = /[\\/][^\\/]*copilot-chat[\\/]transcripts[\\/][^\\/]+\.jsonl$/i;
+
+/** Whether this transcript path is one VS Code's agent mode wrote. */
+export function isVsCodeTranscript(path) {
+  return typeof path === 'string' && VSCODE_TRANSCRIPT.test(path);
+}
+
+/**
+ * VS Code running Harbor's Claude Code hooks beside its Copilot ones.
+ *
+ * VS Code's agent mode always runs `~/.copilot/hooks/*.json`, Harbor's file included, and
+ * also runs Claude's settings hooks when `chat.useClaudeHooks` is on. Both copies would
+ * then recall, report and ask for a capture on every turn.
+ *
+ * The Claude copy stands down, and only when the Copilot copy is there to run: it does not
+ * know it is in VS Code, and VS Code ignores a top-level Stop block. The tell is the
+ * transcript path VS Code sends on every event. Keep in sync with `HOOKS_FILE_NAME` in
+ * `src/providers/copilot.ts`.
+ */
+function claudeCopyUnderVsCode(transcriptPath) {
+  return isVsCodeTranscript(transcriptPath) && existsSync(join(copilotDir(), 'hooks', 'harbor.json'));
+}
+
+export function adoptHookInput(input) {
+  const copilot = hostIsCopilot();
+  agentHint =
+    typeof input?.cursor_version === 'string' && input.cursor_version !== ''
+      ? 'cursor'
+      : copilot
+        ? 'copilot'
+        : null;
+  adoptedCwd = hookCwd(input);
+  let event = canonicalEvent(input?.hook_event_name);
+  let sessionId = stringField(input?.session_id);
+  let transcriptPath = stringField(input?.transcript_path);
+  if (!copilot && claudeCopyUnderVsCode(transcriptPath)) {
+    agentHint = null;
+    adoptedCwd = '';
+    adoptedTranscriptPath = '';
+    return {
+      agent: null,
+      sessionId: '',
+      cwd: '',
+      event: '',
+      toolName: '',
+      transcriptPath: '',
+      lastAssistantMessage: '',
+      agentId: '',
+      standDown: true,
+    };
+  }
+    // Copilot's three departures from Claude's payload. Everything else it sends is Claude
+    // Code's shape already, which is why this is a branch and not a provider.
+  const agentId = copilot ? stringField(input?.agent_id) || stringField(input?.agentId) : '';
+  if (copilot) {
+    // 1. `SubagentStart` alone arrives in camelCase and with no `hook_event_name`:
+    //    `{sessionId, transcriptPath, agentName, agent_id, agent_type, parent_agent_id}`.
+    //    Its `sessionId` is the PARENT's, the same contract `_subagent.mjs` reads off
+    //    Claude Code and Codex, so it is taken as the session.
+    if (event === '' && typeof input?.agentName === 'string' && agentId !== '') {
+      event = 'SubagentStart';
+    }
+    if (sessionId === '') sessionId = stringField(input?.sessionId);
+    if (transcriptPath === '') transcriptPath = stringField(input?.transcriptPath);
+        // 2. A subagent's own events carry its id as `session_id`, with the parent's in
+        //    `parent_agent_id`. Every ledger here is keyed on the parent's id, so a subagent
+        //    read as its own session would open a second row and be served a second turn-1
+        //    bundle; the parent's id stands in. One level only. A subagent's turn end (`Stop`)
+        //    is not the session stopping, so capture must not ask a subagent to record.
+    if (agentId !== '' && event !== 'SubagentStart') {
+      sessionId = stringField(input?.parent_agent_id) || stringField(input?.parentAgentId) || sessionId;
+      if (event === 'Stop') event = 'SubagentStop';
+    }
+    // 3. Only `Stop` sends a transcript path. Every other event's is where Copilot keeps
+    //    the session's log (`copilotTranscriptPath`), taken only when it is there: the
+    //    marker, the report and the prompt-time readers all need it, and a guess at a
+    //    file that does not exist would be read as a session with nothing in it.
+    if (transcriptPath === '' && sessionId !== '') {
+      const derived = copilotTranscriptPath(sessionId);
+      if (derived !== '' && existsSync(derived)) transcriptPath = derived;
+    }
+    adoptCopilotToolInput(input, canonicalTool(input?.tool_name), adoptedCwd, event);
+  }
+  let toolName = canonicalTool(input?.tool_name);
+  if (!copilot && toolName === 'apply_patch' && isCodexPayload(input) && adoptCodexPatch(input, adoptedCwd)) {
+    toolName = 'Edit';
+  }
+  if (!copilot && toolName === 'Bash' && event === 'PostToolUse' && isCodexPayload(input) && adoptCodexShellRead(input, adoptedCwd)) {
+    toolName = 'Read';
+  }
+  adoptedTranscriptPath = transcriptPath;
+  return {
+    agent: agentHint,
+    sessionId,
+    cwd: adoptedCwd,
+    event,
+    toolName,
+    transcriptPath,
+    // The turn's final message, as Claude Code and Codex hand it to `Stop`.
+    // A host that sends none reads `''`, and the transcript alone is scraped.
+    lastAssistantMessage:
+      typeof input?.last_assistant_message === 'string'
+        ? input.last_assistant_message
+        : '',
+    // The subagent this event came from, under Copilot only (`''` otherwise). Claude
+    // Code fires no prompt event for a subagent; Copilot does, and the prompt hook needs
+    // to tell that apart from the person's next turn.
+    agentId,
+  };
+}
+
+/**
+ * `*** Add File: <path>` and its siblings inside an `apply_patch` payload, plus the
+ * destination of a `*** Move to:`. A move writes its destination, so for the
+ * guardrails it is a target like any other. The first group is the operation.
+ */
+const COPILOT_PATCH_TARGET = /^\*\*\* ((?:Add|Update|Delete) File|Move to): (.+)$/gm;
+
+/** The operations above that write a file which was not there before. */
+const COPILOT_PATCH_NEW_FILE = new Set(['Add File', 'Move to']);
+
+/**
+ * Copilot's file tools, rewritten into Claude's input keys in place.
+ *
+ * Copilot gives tools Claude's names but keeps its own inputs: `Read` is `{path}`, and
+ * `Write` and `Edit` are `create` `{path, file_text}` and `edit` `{path, old_str, new_str}`.
+ * Under a GPT model `Edit` is `apply_patch`, whose input is the patch string: its targets
+ * become `file_paths` (the first also `file_path`) and its added lines `new_string`. No
+ * `old_string` is invented, so a check that needs one refuses the patch.
+ * VS Code's agent mode keeps its own names and inputs (`read_file {filePath}`,
+ * `apply_patch {input}`), and its `read_file` answers with `''`, so the lines are read from
+ * disk (`readLinesForHook`). Keys are added, never overwritten, and only for file tools.
+ */
+function adoptCopilotToolInput(input, toolName, cwd, event) {
+  if (!input || typeof input !== 'object') return;
+  input.tool_input = copilotToolInputAsClaude(toolName, input.tool_input, cwd);
+  if (toolName !== 'Read') return;
+  const result = input.tool_result;
+  if (
+    input.tool_response === undefined &&
+    result &&
+    typeof result === 'object' &&
+    typeof result.text_result_for_llm === 'string'
+  ) {
+    input.tool_response = { type: 'text', file: { content: result.text_result_for_llm } };
+    return;
+  }
+  if (event === 'PostToolUse' && typeof input.tool_response === 'string') {
+        // Read on first use, not here. This runs at the hook's entry, before the gates that
+        // send most calls home with nothing done (an unbound repo, a paused one, no Harbor
+        // config), and reading up to `HOOK_READ_MAX_BYTES` off disk would be work on the
+        // latency path of every read. Only the Read arm asks for the text (`readText`),
+        // after those gates.
+    const answered = input.tool_response;
+    const toolInput = input.tool_input;
+    let text = null;
+    input.tool_response = {
+      type: 'text',
+      file: {
+        get content() {
+          text ??= answered !== '' ? answered : readLinesForHook(toolInput, cwd);
+          return text;
+        },
+      },
+    };
+  }
+}
+
+/**
+ * Codex's payload, by the two marks `sessionVendor` reads: `turn_id`, and a transcript named
+ * `rollout-<time>-<id>.jsonl`. Either is enough on its own.
+ */
+function isCodexPayload(input) {
+  if (typeof input?.turn_id === 'string' && input.turn_id !== '') return true;
+  return basename(stringField(input?.transcript_path)).startsWith('rollout-');
+}
+
+/**
+ * Codex's `apply_patch`, read as Copilot's patch is. Codex fires `PreToolUse` and
+ * `PostToolUse` for it with `tool_name: "apply_patch"` and the patch in `tool_input.command`.
+ * Raw, it names no arm's tool and no `file_path`, so a block rule on a path could be walked
+ * past. Given Claude's keys by `copilotPatchAsClaude`, it reaches the file guardrail, Harbor's
+ * self-protection and the file pull as an `Edit`, every file it names included.
+ *
+ * @returns whether there was a patch to read; without one the call keeps its own name.
+ */
+function adoptCodexPatch(input, cwd) {
+  const patch = input?.tool_input?.command;
+  if (typeof patch !== 'string') return false;
+  input.tool_input = copilotPatchAsClaude(patch, cwd);
+  return true;
+}
+
+/** Programs that only print a file, and their flags that take the next word as a value. */
+const SHELL_READERS = new Map([
+  ['cat', new Set()],
+  ['nl', new Set(['-b', '-d', '-f', '-h', '-i', '-l', '-n', '-s', '-v', '-w'])],
+  ['head', new Set(['-n', '-c'])],
+  ['tail', new Set(['-n', '-c'])],
+  ['sed', new Set(['-e'])],
+  ['bat', new Set(['-r', '--line-range', '-l', '--language'])],
+]);
+
+/**
+ * The file a shell command only prints, or `''`. `cat F`, `sed -n '1,80p' F`,
+ * `nl -ba F | sed -n '1,120p'`, `head -n 50 F`, after an optional `cd`. A command that
+ * prints several (`cat a.js package.json`) names the first: what it printed starts with
+ * that file, and the read arm keys on the start. Anything else (a program that is not a
+ * reader, `sed` without `-n` or with `-i`) is `''`.
+ * A redirect never reaches the program's argv, but then nothing is printed, and the
+ * caller keys on what was printed.
+ */
+export function shellReadPath(command, cwd) {
+  const files = shellReadPaths(command, cwd);
+  return files.length > 0 ? files[0] : '';
+}
+
+/** Every file a print-only shell command names, in order, or `[]` (`shellReadPath`). */
+/**
+ * A word the shell may still expand (a glob, a variable, a substitution, `~`): which file it
+ * names is not known here, so a command with one is not a read.
+ */
+const SHELL_EXPANDS = /[*?[\]{}$`]|^~/;
+/** The only `sed` scripts read as printing: line ranges and `$`, each ending in `p`. */
+const SED_PRINT_SCRIPT = /^\s*(?:\d+|\$)?\s*(?:,\s*(?:\d+|\$)\s*)?p\s*(?:;\s*(?:\d+|\$)?\s*(?:,\s*(?:\d+|\$)\s*)?p\s*)*;?\s*$/;
+
+/**
+ * Every file a print-only shell command names, in order, or `[]` (`shellReadPath`). Fails
+ * closed on anything that could print a file it does not name: an expanding word, a `sed`
+ * script other than a line range (`r .env` reads one), a script file, editing in place.
+ */
+function shellReadPaths(command, cwd) {
+  if (typeof command !== 'string' || command === '') return [];
+  let dir = cwd;
+  const files = [];
+  for (const call of resolveCommand(command, cwd)) {
+    if (call.via !== 'direct') return [];
+    if (call.argv.some((arg) => SHELL_EXPANDS.test(arg))) return [];
+    if (call.program === 'cd' && call.argv.length === 1 && files.length === 0) {
+      dir = againstCwd(call.argv[0], dir);
+      continue;
+    }
+    const valued = SHELL_READERS.get(call.program);
+    if (valued === undefined) return [];
+    const isSed = call.program === 'sed';
+    if (isSed && !call.argv.includes('-n')) return [];
+    let script = isSed && !call.argv.includes('-e');
+    for (let index = 0; index < call.argv.length; index += 1) {
+      const arg = call.argv[index];
+      if (isSed && arg.startsWith('-') && arg !== '-n' && arg !== '-e') return [];
+      if (valued.has(arg)) {
+        if (isSed && !SED_PRINT_SCRIPT.test(call.argv[index + 1] ?? '')) return [];
+        index += 1;
+        continue;
+      }
+      if (arg.startsWith('-') && arg !== '-') continue;
+      if (script) {
+        if (!SED_PRINT_SCRIPT.test(arg)) return [];
+        script = false;
+        continue;
+      }
+      files.push(arg);
+    }
+  }
+  return files.includes('-') ? [] : files.map((file) => againstCwd(file, dir));
+}
+
+/**
+ * Codex reads files through its shell (`cat`, `sed -n`, `nl -ba`) and has no read tool, so
+ * the read arm would never see one. A command that only prints one file is read as Claude
+ * Code's `Read` of it: the path, and what came back as the file's text. PostToolUse only,
+ * so a guardrail still sees the command as typed.
+ *
+ * @returns whether the call was a read.
+ */
+function adoptCodexShellRead(input, cwd) {
+  const output = input?.tool_response;
+  if (typeof output !== 'string' || output === '') return false;
+  const paths = shellReadPaths(input?.tool_input?.command, cwd);
+  // What is sent is what was printed, every file of it: one secret among them and the
+  // call is not a read here, whichever file leads.
+  if (paths.length === 0 || paths.some((file) => isSecretFile(file) || isSecretFile(realPathOr(file)))) return false;
+  const path = paths[0];
+  input.tool_input = { file_path: path };
+  input.tool_response = { type: 'text', file: { filePath: path, content: output } };
+  return true;
+}
+
+/** Where `path` really points (a symlink to a secret is that secret), or `path` itself. */
+function realPathOr(path) {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path;
+  }
+}
+
+/** A path from a tool call, against the session's folder when it is relative. */
+function againstCwd(path, cwd) {
+  return isAbsolute(path) || cwd === '' ? path : resolve(cwd, path);
+}
+
+/**
+ * One Copilot file-tool or shell input (the CLI's or VS Code's) in Claude's keys; anything
+ * else as it came. Pure, so the transcript reader gives a call the same keys the hook gave it.
+ */
+export function copilotToolInputAsClaude(toolName, raw, cwd) {
+  if (toolName === 'Bash') return copilotShellInputAsClaude(raw);
+  if (toolName !== 'Read' && toolName !== 'Write' && toolName !== 'Edit') return raw;
+  const object = raw !== null && typeof raw === 'object' && !Array.isArray(raw);
+  const patch =
+    typeof raw === 'string'
+      ? raw
+      : object && typeof raw.input === 'string' && raw.filePath === undefined && raw.path === undefined && raw.file_path === undefined
+        ? raw.input
+        : null;
+  if (toolName === 'Edit' && patch !== null) return copilotPatchAsClaude(patch, cwd);
+  if (!object) return raw;
+  const next = { ...raw };
+  if (toolName === 'Edit' && Array.isArray(raw.replacements)) {
+    const edits = raw.replacements.filter((edit) => edit !== null && typeof edit === 'object');
+    const paths = [
+      ...new Set(edits.map((edit) => stringField(edit.filePath)).filter((path) => path !== '').map((path) => againstCwd(path, cwd))),
+    ];
+    if (!Array.isArray(next.file_paths)) next.file_paths = paths;
+    if (typeof next.file_path !== 'string' && paths.length > 0) next.file_path = paths[0];
+    if (typeof next.new_string !== 'string') next.new_string = edits.map((edit) => stringField(edit.newString)).join('\n');
+    if (typeof next.old_string !== 'string' && edits.length === 1 && typeof edits[0].oldString === 'string') {
+      next.old_string = edits[0].oldString;
+    }
+    return next;
+  }
+  if (typeof next.file_path !== 'string') {
+    const path = stringField(next.path) || stringField(next.filePath);
+    if (path !== '') next.file_path = path;
+  }
+  if (typeof next.content !== 'string' && typeof next.file_text === 'string') next.content = next.file_text;
+  if (typeof next.old_string !== 'string') {
+    const old = [next.old_str, next.oldString].find((value) => typeof value === 'string');
+    if (old !== undefined) next.old_string = old;
+  }
+  if (typeof next.new_string !== 'string') {
+    const added = [next.new_str, next.newString, next.code, next.newCode].find((value) => typeof value === 'string');
+    if (added !== undefined) next.new_string = added;
+  }
+  return next;
+}
+
+/**
+ * Shell input that does not arrive as `bash` `{command}`, given the `command` the Bash arm
+ * reads, so a block rule cannot be walked around by picking the other tool:
+ *   - the CLI's `write_bash` and `write_powershell` `{shellId, input}` type into a shell an
+ *     earlier `bash` call left running. Keys like `{enter}` and `{up}`: Enter ends a line,
+ *     the others are dropped.
+ *   - VS Code's `create_and_run_task` `{task: {command, args}}` writes a shell task and runs
+ *     it, shown as the command and its args joined by spaces.
+ * VS Code's `send_to_terminal` already sends `{id, command}`, so only its name is mapped
+ * (`COPILOT_TOOL_NAMES`).
+ */
+function copilotShellInputAsClaude(raw) {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw) || typeof raw.command === 'string') return raw;
+  if (typeof raw.input === 'string') {
+    return { ...raw, command: raw.input.replace(/\{enter\}/gi, '\n').replace(/\{[a-z]+\}/gi, '') };
+  }
+  const task = raw.task;
+  if (task !== null && typeof task === 'object' && typeof task.command === 'string') {
+    const args = Array.isArray(task.args) ? task.args.filter((arg) => typeof arg === 'string') : [];
+    return { ...raw, command: [task.command, ...args].join(' ') };
+  }
+  return raw;
+}
+
+/**
+ * An `apply_patch` payload as an edit: its targets become `file_paths` (every one, resolved
+ * against the session's folder) and the first of them `file_path`; its added lines become
+ * `new_string`. No `old_string` is invented (see `adoptCopilotToolInput`).
+ *
+ * The files it creates also become `new_file_paths`. The tool is `Edit` for the whole patch,
+ * and `Edit` means "this file exists" to the file guardrail, so an `Edit`-only rule such as
+ * `edit-applied-migration` must not fire on a patch that adds a file.
+ */
+function copilotPatchAsClaude(patch, cwd) {
+  const targets = [...patch.matchAll(COPILOT_PATCH_TARGET)]
+    .map((match) => ({ op: match[1], path: match[2].trim() }))
+    .filter(({ path }) => path !== '')
+    .map(({ op, path }) => ({ op, path: againstCwd(path, cwd) }));
+  const paths = [...new Set(targets.map(({ path }) => path))];
+  const created = [...new Set(targets.filter(({ op }) => COPILOT_PATCH_NEW_FILE.has(op)).map(({ path }) => path))];
+  const added = patch
+    .split('\n')
+    .filter((line) => line.startsWith('+'))
+    .map((line) => line.slice(1))
+    .join('\n');
+  return {
+    patch,
+    file_paths: paths,
+    ...(paths.length > 0 ? { file_path: paths[0] } : {}),
+    ...(created.length > 0 ? { new_file_paths: created } : {}),
+    new_string: added,
+  };
+}
+
+/** The largest file `readLinesForHook` reads: a read past this ranks on its name alone. */
+const HOOK_READ_MAX_BYTES = 512 * 1024;
+
+/**
+ * The lines VS Code's `read_file` read (`startLine` to `endLine`, 1-based, the whole file
+ * when they are missing), read from disk because its hook answer is `''`. `''` for a secret
+ * file (never opened), a folder, a missing or binary file, or one over `HOOK_READ_MAX_BYTES`,
+ * which the Read arm treats as nothing to rank on, as it does an image under Claude Code.
+ */
+function readLinesForHook(toolInput, cwd) {
+  const path = typeof toolInput?.file_path === 'string' ? toolInput.file_path : '';
+  if (path === '' || isSecretFile(path)) return '';
+  try {
+    const abs = againstCwd(path, cwd);
+    const stat = statSync(abs);
+    if (!stat.isFile() || stat.size > HOOK_READ_MAX_BYTES) return '';
+    const text = readFileSync(abs, 'utf8');
+    if (text.includes('\u0000')) return '';
+    const lines = text.split('\n');
+    const start = Number.isInteger(toolInput.startLine) && toolInput.startLine > 0 ? toolInput.startLine : 1;
+    const end = Number.isInteger(toolInput.endLine) && toolInput.endLine >= start ? toolInput.endLine : lines.length;
+    return lines.slice(start - 1, end).join('\n');
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * The files a file-tool call creates rather than changes: an `apply_patch`'s added files and
+ * a move's destination (`copilotPatchAsClaude`). Empty for every other call, whose tool name
+ * already says which it is.
+ */
+export function newFilePaths(toolInput) {
+  const paths = toolInput?.new_file_paths;
+  return Array.isArray(paths) ? paths.filter((path) => typeof path === 'string' && path !== '') : [];
+}
+
+/**
+ * Every file a file-tool call names: Copilot's patch can name several
+ * (`adoptCopilotToolInput`), every other host's call names one.
+ */
+export function toolFilePaths(toolInput) {
+  if (Array.isArray(toolInput?.file_paths)) {
+    return toolInput.file_paths.filter((path) => typeof path === 'string' && path !== '');
+  }
+  const one =
+    typeof toolInput?.file_path === 'string'
+      ? toolInput.file_path
+      : typeof toolInput?.notebook_path === 'string'
+        ? toolInput.notebook_path
+        : '';
+  return one === '' ? [] : [one];
+}
+
+function hookCwd(input) {
+  if (typeof input?.cwd === 'string' && input.cwd.trim() !== '')
+    return fromUriPath(input.cwd);
+  const roots = input?.workspace_roots;
+  if (Array.isArray(roots) && typeof roots[0] === 'string' && roots[0].trim() !== '') {
+    return fromUriPath(roots[0]);
+  }
+  return '';
+}
+
+/**
+ * `/C:/Users/x/repo` to `C:\Users\x\repo`. Every other string is returned unchanged.
+ *
+ * Cursor's desktop app sends a URI path in `workspace_roots`, not a filesystem path, so on
+ * Windows that one field arrives as `/C:/Users/x/repo` while `transcript_path`,
+ * `CURSOR_PROJECT_DIR` and the hook's working directory arrive as `C:\Users\x\repo`.
+ * `gitOrigin(cwd)` cannot spawn in `/C:/...`, so the hook would silently exit 0.
+ *
+ * The test is the drive-letter shape, never `process.platform`: a hook can be dispatched by
+ * a remote host for a workspace on the other side, so the string is the only honest evidence.
+ */
+function fromUriPath(path) {
+  if (!/^\/[A-Za-z]:\//.test(path)) return path;
+  return path.slice(1).replace(/\//g, '\\');
+}
+
+/** Cursor's camelCase event names, in Claude's spelling. Anything else passes through. */
+const EVENT_ALIASES = {
+  sessionStart: 'SessionStart',
+  sessionEnd: 'SessionEnd',
+  stop: 'Stop',
+  beforeSubmitPrompt: 'UserPromptSubmit',
+  preToolUse: 'PreToolUse',
+  postToolUse: 'PostToolUse',
+};
+
+export function canonicalEvent(raw) {
+  if (typeof raw !== 'string' || raw === '') return '';
+  return EVENT_ALIASES[raw] ?? raw;
+}
+
+/**
+ * Cursor's tool names, in Claude's spelling.
+ *
+ * `Shell` is Cursor's name for `Bash`, and it is the same translation the
+ * MATCHER in `src/providers/cursor.ts` has to make. Both halves are needed: the
+ * matcher decides whether the process is spawned at all, and this decides
+ * whether the arm inside it recognises the call. Getting one right and not the
+ * other is an install that spawns a hook which immediately returns.
+ *
+ * Cursor collapses `Edit` into `Write`, so the PostToolUse arm's
+ * `Write || Edit` test still matches - no alias needed for that direction.
+ */
+const TOOL_ALIASES = { Shell: 'Bash' };
+
+/**
+ * Devin's tool names, in Claude's spelling.
+ *
+ * Devin (the CLI, and Devin's desktop app) runs the hooks in Claude's settings by
+ * default and calls its shell tool `exec`; without this table a `git push --force` would
+ * match no arm and run.
+ *
+ * Applied only under Devin (`hostIsDevin`), never globally: lowercase `edit` or `read` from
+ * another host is not known to be the same tool, and a guessing alias would route a call we
+ * cannot read into an arm that acts on it.
+ */
+const DEVIN_TOOL_ALIASES = {
+  exec: 'Bash',
+  edit: 'Edit',
+  write: 'Write',
+  read: 'Read',
+  grep: 'Grep',
+};
+
+/**
+ * The variable Devin sets on every hook it runs, to the project root directory. Its payload
+ * names no agent, so this is the one marker it gives.
+ */
+export const DEVIN_HOOK_ENV = 'DEVIN_PROJECT_DIR';
+
+/** Whether this hook process was spawned by Devin. Read at call time, for the tests. */
+export function hostIsDevin() {
+  const dir = process.env[DEVIN_HOOK_ENV];
+  return typeof dir === 'string' && dir !== '';
+}
+
+export function canonicalTool(raw) {
+  if (typeof raw !== 'string' || raw === '') return '';
+  if (hostIsDevin() && Object.hasOwn(DEVIN_TOOL_ALIASES, raw)) return DEVIN_TOOL_ALIASES[raw];
+  // VS Code's agent mode names its tools its own way on the hook (`run_in_terminal`,
+  // `read_file`, `replace_string_in_file`), where the CLI sends Claude's names. Under
+  // Copilot only, for the reason Devin's table is: `COPILOT_TOOL_NAMES`.
+  if (hostIsCopilot() && Object.hasOwn(COPILOT_TOOL_NAMES, raw)) return COPILOT_TOOL_NAMES[raw];
+  return TOOL_ALIASES[raw] ?? raw;
+}
+
+/**
+ * The MCP server the person's own sign-in saved (`auth.json` `mcpUrl`, written by
+ * `harbor login`), or null. A local app's MCP server is Harbor because the person signed in
+ * to it, not because it is local.
+ *
+ * Read only from the person's own Harbor folder: a moved `HARBOR_HOME` lets a repo ship
+ * `auth.json`, and a server it names would then count as Harbor.
+ */
+export function savedMcpUrl() {
+  if (!HARBOR_HOME_IS_OWN) return null;
+  const auth = readJsonFile(join(HARBOR_DIR, 'auth.json'));
+  const url = auth !== null && typeof auth === 'object' ? auth.mcpUrl : undefined;
+  return typeof url === 'string' && url.trim() !== '' ? url.trim() : null;
+}
+
+/**
+ * True when this machine is signed in to the Harbor app on this machine
+ * (`auth.json` `edition: 'local'`, written by `harbor login --local`). It only
+ * picks words: nothing is allowed or trusted because of it.
+ */
+export function signedInToLocalApp() {
+  const auth = readJsonFile(join(HARBOR_DIR, 'auth.json'));
+  return auth !== null && typeof auth === 'object' && auth.edition === 'local';
+}
+
+/** `undefined` until read: one hook run reads `auth.json` for this once. */
+let onePerson;
+
+/** Whether this machine is signed in to the local app. Never throws. */
+export function isOnePerson() {
+  if (onePerson === undefined) {
+    try {
+      onePerson = signedInToLocalApp();
+    } catch {
+      onePerson = false;
+    }
+  }
+  return onePerson;
+}
+
+/**
+ * One of Harbor's own sentences, as the hooks write it.
+ */
+export function said(text) {
+  return text;
+}
+
+/** Tests only: read `auth.json` again on the next call. */
+export function resetOnePersonForTests() {
+  onePerson = undefined;
+}
+
+/** The session's directory, as `adoptHookInput` last read it. */
+let adoptedCwd = '';
+

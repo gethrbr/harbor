@@ -1,0 +1,22 @@
+{
+  // Type-checks the test suite. The base config excludes `src/__tests__`, and
+  // ts-jest runs with `isolatedModules: true` (transpile only), so without this
+  // project nothing reports a type error in a test.
+  //
+  // The suite still has fixture-shape errors in tests that pass at run time.
+  //
+  // A separate project rather than a change to the base config's `exclude`,
+  // because the base config is also the build and tests must not reach `dist/`.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "noEmit": true,
+    // ts-jest injects the jest globals at runtime; a standalone `tsc` needs the
+    // ambient declarations named explicitly or every `describe`/`it`/`expect`
+    // in the suite is an undefined name.
+    "types": ["jest", "node"]
+  },
+  // Only the exclude is overridden: `src/**/*` still comes from the base config
+  // so a test's imports resolve against the same program the build uses.
+  "exclude": ["node_modules"]
+}

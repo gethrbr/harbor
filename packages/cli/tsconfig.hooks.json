@@ -1,0 +1,27 @@
+{
+  // The hook scripts are hand-written ESM. Sources live in `src/hooks/`; this
+  // emits them to `hooks/` (gitignored) with comments stripped, since `files`
+  // ships `hooks`. `allowJs` lets tsc read `.mjs` and emit `.mjs` back, so
+  // every consumer path stays the same.
+  //
+  // `checkJs` is off: the scripts are not typed, and this build only strips
+  // comments.
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": false,
+    "removeComments": true,
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "rootDir": "src/hooks",
+    "outDir": "hooks",
+    "skipLibCheck": true,
+    "types": []
+  },
+  "include": [
+    "src/hooks/**/*.mjs"
+  ],
+  "exclude": [
+    "src/hooks/*.local.mjs"
+  ]
+}

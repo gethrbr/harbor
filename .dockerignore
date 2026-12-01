@@ -1,0 +1,39 @@
+# Dependencies: installed in the container
+node_modules
+**/node_modules
+
+# Build outputs: built in the container
+**/dist
+**/.next
+**/build
+
+# Git
+.git
+.gitignore
+
+# IDE
+.idea
+.vscode
+**/.DS_Store
+
+# Logs
+*.log
+npm-debug.log*
+
+# Test files
+**/*.test.ts
+**/*.spec.ts
+**/coverage
+
+# Secrets: every dotenv file is excluded, then one is allowed back. Naming
+# files one by one misses the next new one, so it is deny-all-then-allow.
+#
+# .env.production is the exception: the frontend build reads its VITE_* values
+# at build time. It must hold build-time VITE_* values only, never a server
+# secret.
+**/.env*
+!**/.env.production
+
+# Documentation
+*.md
+!packages/backend/prisma/*.md

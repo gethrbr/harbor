@@ -1,0 +1,14 @@
+{
+  "errorBoundary": {
+    "somethingWentWrong": "Something went wrong",
+    "unexpectedError": "We encountered an unexpected error. Please try refreshing the page or contact support if the problem persists.",
+    "tryAgain": "Try again",
+    "goHome": "Go home",
+    "showTechnicalDetails": "Show technical details"
+  },
+  "userSettings": {
+    "account": {
+      "failedToUpdateName": "Failed to update name"
+    }
+  }
+}

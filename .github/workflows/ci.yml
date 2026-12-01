@@ -1,0 +1,103 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: harbor
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/harbor
+      HARBOR_EDITION: local
+      HUSKY: "0"
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.12"
+          cache: npm
+
+      - name: Install
+        run: npm ci --no-audit --no-fund
+
+      - name: Generate and build what the tests import
+        run: |
+          npm run prisma:generate -w packages/backend
+          npm run build -w packages/ai
+          npm run build -w packages/cli
+
+      - name: Migrate the database
+        run: |
+          for sql in packages/backend/prisma-local/migrations/*/migration.sql; do
+            (cd packages/backend && npx prisma db execute --url "$DATABASE_URL" --file "../../$sql")
+          done
+
+      - name: Type-check
+        run: |
+          for pkg in ai backend mcp-server cli frontend; do
+            npm run typecheck -w "packages/$pkg"
+          done
+
+      - name: Lint
+        run: |
+          for pkg in ai backend frontend; do
+            npm run lint --if-present -w "packages/$pkg"
+          done
+
+      - name: Test
+        run: |
+          for pkg in ai backend mcp-server cli frontend; do
+            npm test -w "packages/$pkg"
+          done
+
+  # A new user's first run, end to end: harbor local installs the app packed from this commit,
+  # signs one person in, wires Claude Code, and a saved rule comes back after a restart.
+  first-run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      HUSKY: "0"
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.12"
+          cache: npm
+
+      - name: Install
+        run: npm ci --no-audit --no-fund
+
+      - name: Build the CLI
+        run: |
+          npm run build -w packages/ai
+          npm run build -w packages/cli
+
+      - name: First run, as a new user would
+        run: scripts/oss/proof/run-native-proof.sh

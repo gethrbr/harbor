@@ -1,0 +1,344 @@
+[
+ {
+  "event": "preToolUse",
+  "payload": {
+   "conversation_id": "827664bf-6a8c-4147-96d4-892a2de1a6d6",
+   "generation_id": "827664bf-6a8c-4147-96d4-892a2de1a6d6",
+   "model": "default",
+   "tool_name": "MCP:echo",
+   "tool_input": {
+    "text": "parent-call"
+   },
+   "tool_use_id": "26a45146-f6dd-4552-b53c-3c5daf84d2e6",
+   "session_id": "827664bf-6a8c-4147-96d4-892a2de1a6d6",
+   "hook_event_name": "preToolUse",
+   "cursor_version": "2026.04.16-2d20146",
+   "workspace_roots": [
+    "/tmp/probe/cursor"
+   ],
+   "user_email": "dev@example.com",
+   "transcript_path": "/Users/dev/.cursor/projects/tmp-probe-cursor/agent-transcripts/827664bf-6a8c-4147-96d4-892a2de1a6d6/827664bf-6a8c-4147-96d4-892a2de1a6d6.jsonl"
+  }
+ },
+ {
+  "event": "beforeMCPExecution",
+  "payload": {
+   "conversation_id": "827664bf-6a8c-4147-96d4-892a2de1a6d6",
+   "generation_id": "827664bf-6a8c-4147-96d4-892a2de1a6d6",
+   "model": "default",
+   "tool_name": "echo",
+   "tool_input": "{\"text\":\"parent-call\"}",
+   "command": "probe",
+   "session_id": "827664bf-6a8c-4147-96d4-892a2de1a6d6",
+   "hook_event_name": "beforeMCPExecution",
+   "cursor_version": "2026.04.16-2d20146",
+   "workspace_roots": [
+    "/tmp/probe/cursor"
+   ],
+   "user_email": "dev@example.com",
+   "transcript_path": "/Users/dev/.cursor/projects/tmp-probe-cursor/agent-transcripts/827664bf-6a8c-4147-96d4-892a2de1a6d6/827664bf-6a8c-4147-96d4-892a2de1a6d6.jsonl"
+  }
+ },
+ {
+  "event": "afterMCPExecution",
+  "payload": {
+   "conversation_id": "827664bf-6a8c-4147-96d4-892a2de1a6d6",
+   "generation_id": "827664bf-6a8c-4147-96d4-892a2de1a6d6",
+   "model": "default",
+   "tool_name": "echo",
+   "tool_input": "{\"text\":\"parent-call\"}",
+   "result_json": "{\"rejected\":true,\"reason\":\"User rejected MCP: probe-echo\"}",
+   "duration": 1.372,
+   "session_id": "827664bf-6a8c-4147-96d4-892a2de1a6d6",
+   "hook_event_name": "afterMCPExecution",
+   "cursor_version": "2026.04.16-2d20146",
+   "workspace_roots": [
+    "/tmp/probe/cursor"
+   ],
+   "user_email": "dev@example.com",
+   "transcript_path": "/Users/dev/.cursor/projects/tmp-probe-cursor/agent-transcripts/827664bf-6a8c-4147-96d4-892a2de1a6d6/827664bf-6a8c-4147-96d4-892a2de1a6d6.jsonl"
+  }
+ },
+ {
+  "event": "postToolUse",
+  "payload": {
+   "conversation_id": "827664bf-6a8c-4147-96d4-892a2de1a6d6",
+   "generation_id": "827664bf-6a8c-4147-96d4-892a2de1a6d6",
+   "model": "default",
+   "tool_name": "MCP:echo",
+   "tool_input": {
+    "text": "parent-call"
+   },
+   "tool_output": "{\"rejected\":true,\"reason\":\"User rejected MCP: probe-echo\"}",
+   "duration": 1.372,
+   "tool_use_id": "26a45146-f6dd-4552-b53c-3c5daf84d2e6",
+   "session_id": "827664bf-6a8c-4147-96d4-892a2de1a6d6",
+   "hook_event_name": "postToolUse",
+   "cursor_version": "2026.04.16-2d20146",
+   "workspace_roots": [
+    "/tmp/probe/cursor"
+   ],
+   "user_email": "dev@example.com",
+   "transcript_path": "/Users/dev/.cursor/projects/tmp-probe-cursor/agent-transcripts/827664bf-6a8c-4147-96d4-892a2de1a6d6/827664bf-6a8c-4147-96d4-892a2de1a6d6.jsonl"
+  }
+ },
+ {
+  "event": "preToolUse",
+  "payload": {
+   "conversation_id": "827664bf-6a8c-4147-96d4-892a2de1a6d6",
+   "generation_id": "827664bf-6a8c-4147-96d4-892a2de1a6d6",
+   "model": "default",
+   "tool_name": "MCP:echo",
+   "tool_input": {
+    "text": "parent-call"
+   },
+   "tool_use_id": "183da0f2-d696-4d74-8395-4b760a30b0f4",
+   "session_id": "827664bf-6a8c-4147-96d4-892a2de1a6d6",
+   "hook_event_name": "preToolUse",
+   "cursor_version": "2026.04.16-2d20146",
+   "workspace_roots": [
+    "/tmp/probe/cursor"
+   ],
+   "user_email": "dev@example.com",
+   "transcript_path": "/Users/dev/.cursor/projects/tmp-probe-cursor/agent-transcripts/827664bf-6a8c-4147-96d4-892a2de1a6d6/827664bf-6a8c-4147-96d4-892a2de1a6d6.jsonl"
+  }
+ },
+ {
+  "event": "preToolUse",
+  "payload": {
+   "conversation_id": "827664bf-6a8c-4147-96d4-892a2de1a6d6",
+   "generation_id": "e91b36e4-8567-4ea7-8da5-95e7375a023e",
+   "model": "",
+   "tool_name": "Task",
+   "tool_input": {
+    "description": "Probe canary subagent",
+    "prompt": "First, copy verbatim any line in your context containing the string PROBE_CANARY, or say NO CANARY. Then run the shell command: echo inside-subagent. Then call the MCP tool echo from the probe server with text subagent-call. Report what each returned.",
+    "model": "inherit",
+    "subagent_type": "generalPurpose"
+   },
+   "tool_use_id": "call-25fa2f8d-6698-4622-a6ca-384cc6d8d4e6-4\nfc_b923239a-522b-9d60-b0df-482ba88891dd_1",
+   "session_id": "827664bf-6a8c-4147-96d4-892a2de1a6d6",
+   "hook_event_name": "preToolUse",
+   "cursor_version": "2026.04.16-2d20146",
+   "workspace_roots": [
+    "/tmp/probe/cursor"
+   ],
+   "user_email": "dev@example.com",
+   "transcript_path": "/Users/dev/.cursor/projects/tmp-probe-cursor/agent-transcripts/827664bf-6a8c-4147-96d4-892a2de1a6d6/827664bf-6a8c-4147-96d4-892a2de1a6d6.jsonl"
+  }
+ },
+ {
+  "event": "beforeMCPExecution",
+  "payload": {
+   "conversation_id": "827664bf-6a8c-4147-96d4-892a2de1a6d6",
+   "generation_id": "827664bf-6a8c-4147-96d4-892a2de1a6d6",
+   "model": "default",
+   "tool_name": "echo",
+   "tool_input": "{\"text\":\"parent-call\"}",
+   "command": "probe",
+   "session_id": "827664bf-6a8c-4147-96d4-892a2de1a6d6",
+   "hook_event_name": "beforeMCPExecution",
+   "cursor_version": "2026.04.16-2d20146",
+   "workspace_roots": [
+    "/tmp/probe/cursor"
+   ],
+   "user_email": "dev@example.com",
+   "transcript_path": "/Users/dev/.cursor/projects/tmp-probe-cursor/agent-transcripts/827664bf-6a8c-4147-96d4-892a2de1a6d6/827664bf-6a8c-4147-96d4-892a2de1a6d6.jsonl"
+  }
+ },
+ {
+  "event": "afterMCPExecution",
+  "payload": {
+   "conversation_id": "827664bf-6a8c-4147-96d4-892a2de1a6d6",
+   "generation_id": "827664bf-6a8c-4147-96d4-892a2de1a6d6",
+   "model": "default",
+   "tool_name": "echo",
+   "tool_input": "{\"text\":\"parent-call\"}",
+   "result_json": "{\"rejected\":true,\"reason\":\"User rejected MCP: probe-echo\"}",
+   "duration": 0.535,
+   "session_id": "827664bf-6a8c-4147-96d4-892a2de1a6d6",
+   "hook_event_name": "afterMCPExecution",
+   "cursor_version": "2026.04.16-2d20146",
+   "workspace_roots": [
+    "/tmp/probe/cursor"
+   ],
+   "user_email": "dev@example.com",
+   "transcript_path": "/Users/dev/.cursor/projects/tmp-probe-cursor/agent-transcripts/827664bf-6a8c-4147-96d4-892a2de1a6d6/827664bf-6a8c-4147-96d4-892a2de1a6d6.jsonl"
+  }
+ },
+ {
+  "event": "postToolUse",
+  "payload": {
+   "conversation_id": "827664bf-6a8c-4147-96d4-892a2de1a6d6",
+   "generation_id": "827664bf-6a8c-4147-96d4-892a2de1a6d6",
+   "model": "default",
+   "tool_name": "MCP:echo",
+   "tool_input": {
+    "text": "parent-call"
+   },
+   "tool_output": "{\"rejected\":true,\"reason\":\"User rejected MCP: probe-echo\"}",
+   "duration": 0.535,
+   "tool_use_id": "183da0f2-d696-4d74-8395-4b760a30b0f4",
+   "session_id": "827664bf-6a8c-4147-96d4-892a2de1a6d6",
+   "hook_event_name": "postToolUse",
+   "cursor_version": "2026.04.16-2d20146",
+   "workspace_roots": [
+    "/tmp/probe/cursor"
+   ],
+   "user_email": "dev@example.com",
+   "transcript_path": "/Users/dev/.cursor/projects/tmp-probe-cursor/agent-transcripts/827664bf-6a8c-4147-96d4-892a2de1a6d6/827664bf-6a8c-4147-96d4-892a2de1a6d6.jsonl"
+  }
+ },
+ {
+  "event": "preToolUse",
+  "payload": {
+   "conversation_id": "8db4ea63-a526-4594-96c8-55816df14292",
+   "generation_id": "8db4ea63-a526-4594-96c8-55816df14292",
+   "model": "default",
+   "tool_name": "Shell",
+   "tool_input": {
+    "command": "echo inside-subagent",
+    "cwd": "",
+    "timeout": 30000
+   },
+   "tool_use_id": "ffc9d145-6da9-4715-857f-961e8958126d",
+   "cwd": "",
+   "session_id": "8db4ea63-a526-4594-96c8-55816df14292",
+   "hook_event_name": "preToolUse",
+   "cursor_version": "2026.04.16-2d20146",
+   "workspace_roots": [
+    "/tmp/probe/cursor"
+   ],
+   "user_email": "dev@example.com",
+   "transcript_path": null
+  }
+ },
+ {
+  "event": "beforeShellExecution",
+  "payload": {
+   "conversation_id": "8db4ea63-a526-4594-96c8-55816df14292",
+   "generation_id": "8db4ea63-a526-4594-96c8-55816df14292",
+   "model": "default",
+   "command": "echo inside-subagent",
+   "cwd": "",
+   "sandbox": false,
+   "session_id": "8db4ea63-a526-4594-96c8-55816df14292",
+   "hook_event_name": "beforeShellExecution",
+   "cursor_version": "2026.04.16-2d20146",
+   "workspace_roots": [
+    "/tmp/probe/cursor"
+   ],
+   "user_email": "dev@example.com",
+   "transcript_path": null
+  }
+ },
+ {
+  "event": "postToolUse",
+  "payload": {
+   "conversation_id": "8db4ea63-a526-4594-96c8-55816df14292",
+   "generation_id": "8db4ea63-a526-4594-96c8-55816df14292",
+   "model": "default",
+   "tool_name": "Shell",
+   "tool_input": {
+    "command": "echo inside-subagent",
+    "cwd": "",
+    "timeout": 30000
+   },
+   "tool_output": "{\"output\":\"inside-subagent\\n\",\"exitCode\":0}",
+   "duration": 360.728,
+   "tool_use_id": "ffc9d145-6da9-4715-857f-961e8958126d",
+   "cwd": "",
+   "session_id": "8db4ea63-a526-4594-96c8-55816df14292",
+   "hook_event_name": "postToolUse",
+   "cursor_version": "2026.04.16-2d20146",
+   "workspace_roots": [
+    "/tmp/probe/cursor"
+   ],
+   "user_email": "dev@example.com",
+   "transcript_path": null
+  }
+ },
+ {
+  "event": "preToolUse",
+  "payload": {
+   "conversation_id": "8db4ea63-a526-4594-96c8-55816df14292",
+   "generation_id": "8db4ea63-a526-4594-96c8-55816df14292",
+   "model": "default",
+   "tool_name": "MCP:echo",
+   "tool_input": {
+    "text": "subagent-call"
+   },
+   "tool_use_id": "34900605-c229-4168-81bd-6527eb4a4de9",
+   "session_id": "8db4ea63-a526-4594-96c8-55816df14292",
+   "hook_event_name": "preToolUse",
+   "cursor_version": "2026.04.16-2d20146",
+   "workspace_roots": [
+    "/tmp/probe/cursor"
+   ],
+   "user_email": "dev@example.com",
+   "transcript_path": "/Users/dev/.cursor/projects/tmp-probe-cursor/agent-transcripts/8db4ea63-a526-4594-96c8-55816df14292/8db4ea63-a526-4594-96c8-55816df14292.jsonl"
+  }
+ },
+ {
+  "event": "beforeMCPExecution",
+  "payload": {
+   "conversation_id": "8db4ea63-a526-4594-96c8-55816df14292",
+   "generation_id": "8db4ea63-a526-4594-96c8-55816df14292",
+   "model": "default",
+   "tool_name": "echo",
+   "tool_input": "{\"text\":\"subagent-call\"}",
+   "command": "probe",
+   "session_id": "8db4ea63-a526-4594-96c8-55816df14292",
+   "hook_event_name": "beforeMCPExecution",
+   "cursor_version": "2026.04.16-2d20146",
+   "workspace_roots": [
+    "/tmp/probe/cursor"
+   ],
+   "user_email": "dev@example.com",
+   "transcript_path": "/Users/dev/.cursor/projects/tmp-probe-cursor/agent-transcripts/8db4ea63-a526-4594-96c8-55816df14292/8db4ea63-a526-4594-96c8-55816df14292.jsonl"
+  }
+ },
+ {
+  "event": "afterMCPExecution",
+  "payload": {
+   "conversation_id": "8db4ea63-a526-4594-96c8-55816df14292",
+   "generation_id": "8db4ea63-a526-4594-96c8-55816df14292",
+   "model": "default",
+   "tool_name": "echo",
+   "tool_input": "{\"text\":\"subagent-call\"}",
+   "result_json": "{\"rejected\":true,\"reason\":\"User rejected MCP: probe-echo\"}",
+   "duration": 0.608,
+   "session_id": "8db4ea63-a526-4594-96c8-55816df14292",
+   "hook_event_name": "afterMCPExecution",
+   "cursor_version": "2026.04.16-2d20146",
+   "workspace_roots": [
+    "/tmp/probe/cursor"
+   ],
+   "user_email": "dev@example.com",
+   "transcript_path": "/Users/dev/.cursor/projects/tmp-probe-cursor/agent-transcripts/8db4ea63-a526-4594-96c8-55816df14292/8db4ea63-a526-4594-96c8-55816df14292.jsonl"
+  }
+ },
+ {
+  "event": "postToolUse",
+  "payload": {
+   "conversation_id": "8db4ea63-a526-4594-96c8-55816df14292",
+   "generation_id": "8db4ea63-a526-4594-96c8-55816df14292",
+   "model": "default",
+   "tool_name": "MCP:echo",
+   "tool_input": {
+    "text": "subagent-call"
+   },
+   "tool_output": "{\"rejected\":true,\"reason\":\"User rejected MCP: probe-echo\"}",
+   "duration": 0.608,
+   "tool_use_id": "34900605-c229-4168-81bd-6527eb4a4de9",
+   "session_id": "8db4ea63-a526-4594-96c8-55816df14292",
+   "hook_event_name": "postToolUse",
+   "cursor_version": "2026.04.16-2d20146",
+   "workspace_roots": [
+    "/tmp/probe/cursor"
+   ],
+   "user_email": "dev@example.com",
+   "transcript_path": "/Users/dev/.cursor/projects/tmp-probe-cursor/agent-transcripts/8db4ea63-a526-4594-96c8-55816df14292/8db4ea63-a526-4594-96c8-55816df14292.jsonl"
+  }
+ }
+]

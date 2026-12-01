@@ -1,0 +1,7 @@
+<svg width="690" height="690" viewBox="0 0 690 690" fill="none" xmlns="http://www.w3.org/2000/svg">
+<!-- The Harbor mark: the layered house emblem (2026-10-10). One colour, and the
+     roof chevron and the house are holes cut by the evenodd rule, so the
+     surface shows through them. The same path as app/assets/logo.tsx and the
+     marketing site's src/lib/mark.ts. Fill: Ink, the site's ink token. -->
+<path fill="#0E1A1C" fill-rule="evenodd" d="M589.50 588.40L589.50 392.49A10 10 0 0 0 583.70 383.42L348.36 274.46A8 8 0 0 0 341.64 274.46L106.30 383.42A10 10 0 0 0 100.50 392.49L100.50 588.40A345 345 0 1 1 589.50 588.40ZM341.21 126.14A8 8 0 0 1 348.79 126.14L530.89 224.11A10 10 0 0 1 536.15 232.91L536.15 341.40L469.40 310.50L469.40 279.58A3 3 0 0 0 467.79 276.92L345.93 213.18A2 2 0 0 0 344.07 213.18L222.21 276.92A3 3 0 0 0 220.60 279.58L220.60 310.50L153.85 341.40L153.85 232.91A10 10 0 0 1 159.11 224.11ZM172.55 643.81L172.55 438.66A3 3 0 0 1 174.29 435.94L344.16 357.29A2 2 0 0 1 345.84 357.29L515.71 435.94A3 3 0 0 1 517.45 438.66L517.45 643.81A345 345 0 0 1 172.55 643.81Z"/>
+</svg>

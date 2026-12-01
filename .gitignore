@@ -1,0 +1,23 @@
+node_modules
+build
+dist
+coverage
+logs
+*.log
+*.tgz
+tsconfig.tsbuildinfo
+.DS_Store
+.idea
+.vscode
+.npmrc
+
+# Every .env variant stays out of git; only the committed templates ship.
+.env
+.env.*
+!.env.example
+
+# A worktree inside the repo must never be committed into its parent.
+.claude/worktrees/
+
+# Build output of the CLI: the hooks are emitted from packages/cli/src/hooks/.
+/packages/cli/hooks/

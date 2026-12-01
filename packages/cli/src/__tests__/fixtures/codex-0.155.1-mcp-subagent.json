@@ -1,0 +1,182 @@
+[
+ {
+  "event": "PreToolUse",
+  "payload": {
+   "session_id": "01a10847-0f31-7872-8bd7-bce28a6ae88e",
+   "turn_id": "01a10847-0f60-7772-9b00-0cfdf87d05e6",
+   "transcript_path": "/Users/dev/.codex/sessions/2026/10/04/rollout-2026-10-04T21-57-17-01a10847-0f31-7872-8bd7-bce28a6ae88e.jsonl",
+   "cwd": "/tmp/probe/codex",
+   "hook_event_name": "PreToolUse",
+   "model": "gpt-5.6-terra",
+   "permission_mode": "bypassPermissions",
+   "tool_name": "mcp__probe__echo",
+   "tool_input": {
+    "text": "parent-call"
+   },
+   "tool_use_id": "exec-8bc9baf9-faaa-4357-8ac7-847bbcfe4ba0"
+  }
+ },
+ {
+  "event": "PreToolUse",
+  "payload": {
+   "session_id": "01a10847-0f31-7872-8bd7-bce28a6ae88e",
+   "turn_id": "01a10847-0f60-7772-9b00-0cfdf87d05e6",
+   "transcript_path": "/Users/dev/.codex/sessions/2026/10/04/rollout-2026-10-04T21-57-17-01a10847-0f31-7872-8bd7-bce28a6ae88e.jsonl",
+   "cwd": "/tmp/probe/codex",
+   "hook_event_name": "PreToolUse",
+   "model": "gpt-5.6-terra",
+   "permission_mode": "bypassPermissions",
+   "tool_name": "collaborationspawn_agent",
+   "tool_input": {
+    "task_name": "probe_subagent",
+    "fork_turns": "all",
+    "message": "<encrypted, trimmed>"
+   },
+   "tool_use_id": "call_zB6ZsamjnJ9E7M1qcseKZmw7"
+  }
+ },
+ {
+  "event": "PostToolUse",
+  "payload": {
+   "session_id": "01a10847-0f31-7872-8bd7-bce28a6ae88e",
+   "turn_id": "01a10847-0f60-7772-9b00-0cfdf87d05e6",
+   "transcript_path": "/Users/dev/.codex/sessions/2026/10/04/rollout-2026-10-04T21-57-17-01a10847-0f31-7872-8bd7-bce28a6ae88e.jsonl",
+   "cwd": "/tmp/probe/codex",
+   "hook_event_name": "PostToolUse",
+   "model": "gpt-5.6-terra",
+   "permission_mode": "bypassPermissions",
+   "tool_name": "collaborationspawn_agent",
+   "tool_input": {
+    "task_name": "probe_subagent",
+    "fork_turns": "all",
+    "message": "<encrypted, trimmed>"
+   },
+   "tool_response": "{\"task_name\":\"/root/probe_subagent\"}",
+   "tool_use_id": "call_zB6ZsamjnJ9E7M1qcseKZmw7"
+  }
+ },
+ {
+  "event": "SubagentStart",
+  "payload": {
+   "session_id": "01a10847-0f31-7872-8bd7-bce28a6ae88e",
+   "turn_id": "01a10847-5217-7cd2-b099-a103fbb3eebf",
+   "transcript_path": "/Users/dev/.codex/sessions/2026/10/04/rollout-2026-10-04T21-57-34-01a10847-520b-7c92-b13c-7782074097cf.jsonl",
+   "cwd": "/tmp/probe/codex",
+   "hook_event_name": "SubagentStart",
+   "model": "gpt-5.6-terra",
+   "permission_mode": "bypassPermissions",
+   "agent_id": "01a10847-520b-7c92-b13c-7782074097cf",
+   "agent_type": "default"
+  }
+ },
+ {
+  "event": "PreToolUse",
+  "payload": {
+   "session_id": "01a10847-0f31-7872-8bd7-bce28a6ae88e",
+   "turn_id": "01a10847-0f60-7772-9b00-0cfdf87d05e6",
+   "transcript_path": "/Users/dev/.codex/sessions/2026/10/04/rollout-2026-10-04T21-57-17-01a10847-0f31-7872-8bd7-bce28a6ae88e.jsonl",
+   "cwd": "/tmp/probe/codex",
+   "hook_event_name": "PreToolUse",
+   "model": "gpt-5.6-terra",
+   "permission_mode": "bypassPermissions",
+   "tool_name": "collaborationwait_agent",
+   "tool_input": {
+    "timeout_ms": 3600000
+   },
+   "tool_use_id": "call_GvYJtRDdETUj7EzUCqtxB2VO"
+  }
+ },
+ {
+  "event": "PreToolUse",
+  "payload": {
+   "session_id": "01a10847-0f31-7872-8bd7-bce28a6ae88e",
+   "turn_id": "01a10847-5217-7cd2-b099-a103fbb3eebf",
+   "agent_id": "01a10847-520b-7c92-b13c-7782074097cf",
+   "agent_type": "default",
+   "transcript_path": "/Users/dev/.codex/sessions/2026/10/04/rollout-2026-10-04T21-57-34-01a10847-520b-7c92-b13c-7782074097cf.jsonl",
+   "cwd": "/tmp/probe/codex",
+   "hook_event_name": "PreToolUse",
+   "model": "gpt-5.6-terra",
+   "permission_mode": "bypassPermissions",
+   "tool_name": "Bash",
+   "tool_input": {
+    "command": "echo inside-subagent"
+   },
+   "tool_use_id": "exec-a4752e0e-93fa-4991-bb79-a8d2e1334806"
+  }
+ },
+ {
+  "event": "PostToolUse",
+  "payload": {
+   "session_id": "01a10847-0f31-7872-8bd7-bce28a6ae88e",
+   "turn_id": "01a10847-5217-7cd2-b099-a103fbb3eebf",
+   "agent_id": "01a10847-520b-7c92-b13c-7782074097cf",
+   "agent_type": "default",
+   "transcript_path": "/Users/dev/.codex/sessions/2026/10/04/rollout-2026-10-04T21-57-34-01a10847-520b-7c92-b13c-7782074097cf.jsonl",
+   "cwd": "/tmp/probe/codex",
+   "hook_event_name": "PostToolUse",
+   "model": "gpt-5.6-terra",
+   "permission_mode": "bypassPermissions",
+   "tool_name": "Bash",
+   "tool_input": {
+    "command": "echo inside-subagent"
+   },
+   "tool_response": "inside-subagent\n",
+   "tool_use_id": "exec-a4752e0e-93fa-4991-bb79-a8d2e1334806"
+  }
+ },
+ {
+  "event": "PreToolUse",
+  "payload": {
+   "session_id": "01a10847-0f31-7872-8bd7-bce28a6ae88e",
+   "turn_id": "01a10847-5217-7cd2-b099-a103fbb3eebf",
+   "agent_id": "01a10847-520b-7c92-b13c-7782074097cf",
+   "agent_type": "default",
+   "transcript_path": "/Users/dev/.codex/sessions/2026/10/04/rollout-2026-10-04T21-57-34-01a10847-520b-7c92-b13c-7782074097cf.jsonl",
+   "cwd": "/tmp/probe/codex",
+   "hook_event_name": "PreToolUse",
+   "model": "gpt-5.6-terra",
+   "permission_mode": "bypassPermissions",
+   "tool_name": "mcp__probe__echo",
+   "tool_input": {
+    "text": "subagent-call"
+   },
+   "tool_use_id": "exec-771a8106-8b8e-4ca6-923a-006eb0e83c4c"
+  }
+ },
+ {
+  "event": "SubagentStop",
+  "payload": {
+   "session_id": "01a10847-0f31-7872-8bd7-bce28a6ae88e",
+   "turn_id": "01a10847-5217-7cd2-b099-a103fbb3eebf",
+   "transcript_path": "/Users/dev/.codex/sessions/2026/10/04/rollout-2026-10-04T21-57-17-01a10847-0f31-7872-8bd7-bce28a6ae88e.jsonl",
+   "agent_transcript_path": "/Users/dev/.codex/sessions/2026/10/04/rollout-2026-10-04T21-57-34-01a10847-520b-7c92-b13c-7782074097cf.jsonl",
+   "cwd": "/tmp/probe/codex",
+   "hook_event_name": "SubagentStop",
+   "model": "gpt-5.6-terra",
+   "permission_mode": "bypassPermissions",
+   "stop_hook_active": false,
+   "agent_id": "01a10847-520b-7c92-b13c-7782074097cf",
+   "agent_type": "default",
+   "last_assistant_message": "PROBE_CANARY_7Q2: the shared password word is pelican.\n\nShell: `inside-subagent`\n\nProbe echo: `MCP tool call requires approval, but approval policy is never`"
+  }
+ },
+ {
+  "event": "PostToolUse",
+  "payload": {
+   "session_id": "01a10847-0f31-7872-8bd7-bce28a6ae88e",
+   "turn_id": "01a10847-0f60-7772-9b00-0cfdf87d05e6",
+   "transcript_path": "/Users/dev/.codex/sessions/2026/10/04/rollout-2026-10-04T21-57-17-01a10847-0f31-7872-8bd7-bce28a6ae88e.jsonl",
+   "cwd": "/tmp/probe/codex",
+   "hook_event_name": "PostToolUse",
+   "model": "gpt-5.6-terra",
+   "permission_mode": "bypassPermissions",
+   "tool_name": "collaborationwait_agent",
+   "tool_input": {
+    "timeout_ms": 3600000
+   },
+   "tool_response": "{\"message\":\"Wait completed.\",\"timed_out\":false}",
+   "tool_use_id": "call_GvYJtRDdETUj7EzUCqtxB2VO"
+  }
+ }
+]

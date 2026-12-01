@@ -1,0 +1,323 @@
+// Transcript records: Copilot's translated to Claude Code's, and whether a
+// session held a conversation.
+// Node built-ins only, like every hook module, and nothing here may throw to the hook.
+
+import { execFileSync } from 'node:child_process';
+import { statSync } from 'node:fs';
+import { join } from 'node:path';
+import { isHostLine, typedText } from './_capture-hints.mjs';
+import { normalizeEntry } from './_citations.mjs';
+import { copilotToolInputAsClaude, stringField } from './_host.mjs';
+import { GENERATED_PATH_SEGMENTS, entryWithinWindow, sessionEditedRepoFiles, sessionRanWritingCommand, transcriptEntries } from './_session-work.mjs';
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Copilot's transcript (`<COPILOT_HOME>/session-state/<id>/events.jsonl`) is translated into
+// Claude Code's records once, as each line is parsed, so every reader keeps one vocabulary.
+// VS Code's agent mode writes the same records (tool `arguments` as a JSON string, no result
+// on `tool.execution_complete`, no `hook.end`). A subagent writes into its parent's file with
+// a top-level `agentId`, which becomes Claude's `isSidechain` flag.
+
+/**
+ * Copilot's runtime tool names that have a Claude name, as its PascalCase hook events name
+ * them (`bash` as `Bash`, `view` as `Read`, `apply_patch` as `Edit`, `task` as `Agent`;
+ * `create`, `edit`, `grep` and `glob` are its documented Claude equivalents). The transcript
+ * keeps the runtime name, so without this the hook and the transcript disagree on one call.
+ *
+ * VS Code's agent mode is covered too, on the hook and in its transcript: `run_in_terminal`,
+ * `read_file`, `create_file`, `replace_string_in_file`, and its other edit tools. Without them
+ * a `rm -rf` would match no arm and run. No name here collides with the CLI's.
+ */
+export const COPILOT_TOOL_NAMES = {
+  bash: 'Bash',
+  view: 'Read',
+  create: 'Write',
+  edit: 'Edit',
+  apply_patch: 'Edit',
+  grep: 'Grep',
+  glob: 'Glob',
+  task: 'Agent',
+  run_in_terminal: 'Bash',
+  read_file: 'Read',
+  create_file: 'Write',
+  replace_string_in_file: 'Edit',
+  multi_replace_string_in_file: 'Edit',
+  insert_edit_into_file: 'Edit',
+  edit_notebook_file: 'Edit',
+  // Shell input by another route (`copilotShellInputAsClaude`): the CLI's, then VS Code's.
+  write_bash: 'Bash',
+  write_powershell: 'Bash',
+  send_to_terminal: 'Bash',
+  create_and_run_task: 'Bash',
+};
+
+/** One Copilot tool call's name in Claude's spelling: `mcp__<server>__<tool>` for MCP. */
+function copilotToolName(call) {
+  const server = call?.mcpServerName;
+  const tool = call?.mcpToolName;
+  if (typeof server === 'string' && server !== '' && typeof tool === 'string' && tool !== '') {
+    return `mcp__${server}__${tool}`;
+  }
+  const name = typeof call?.name === 'string' ? call.name : '';
+  return Object.hasOwn(COPILOT_TOOL_NAMES, name) ? COPILOT_TOOL_NAMES[name] : name;
+}
+
+/**
+ * A tool request's `arguments` as an object. VS Code writes them as a JSON STRING in
+ * `assistant.message` (the CLI writes the object), so a reader looking for `file_path` found
+ * a string. A string that is not a JSON object stays as it came: the CLI's `apply_patch`
+ * sends the patch itself, which `copilotToolInputAsClaude` reads.
+ */
+function copilotToolArguments(args) {
+  if (typeof args !== 'string') return args ?? {};
+  try {
+    const parsed = JSON.parse(args);
+    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : args;
+  } catch {
+    return args;
+  }
+}
+
+/**
+ * Is this parsed line one of Copilot's records? Its `type` is dotted (`user.message`)
+ * and its body is under `data`; no Claude, Codex or Cursor record has both.
+ */
+function isCopilotRecord(entry) {
+  return (
+    entry !== null &&
+    typeof entry === 'object' &&
+    typeof entry.type === 'string' &&
+    entry.type.includes('.') &&
+    entry.data !== null &&
+    typeof entry.data === 'object' &&
+    !Array.isArray(entry.data) &&
+    entry.message === undefined &&
+    entry.payload === undefined
+  );
+}
+
+/**
+ * One Copilot record as the Claude Code record that says the same thing, or `null` when it says
+ * nothing a reader here asks about (`hook.start`, usage, turn markers).
+ *
+ * `hook.end` carries every hook's injected block, ours included, which is what Claude Code
+ * writes as a `hook_additional_context` attachment: the citation report attributes a cited
+ * number to the latest block that rendered it. `subagentStart`'s block is excluded: it went to
+ * the subagent, whose serve is counted by `_subagent.mjs`.
+ *
+ * Exported for the tests.
+ */
+export function copilotRecordAsClaude(record) {
+  if (!isCopilotRecord(record)) return null;
+  const data = record.data;
+  const base = {
+    ...(typeof record.timestamp === 'string' ? { timestamp: record.timestamp } : {}),
+    ...(typeof record.agentId === 'string' && record.agentId !== '' ? { isSidechain: true } : {}),
+  };
+  switch (record.type) {
+    case 'user.message':
+      if (typeof data.content !== 'string') return null;
+      return { ...base, type: 'user', message: { role: 'user', content: data.content } };
+    case 'assistant.message': {
+      const blocks = [];
+      if (typeof data.content === 'string' && data.content !== '') {
+        blocks.push({ type: 'text', text: data.content });
+      }
+      for (const call of Array.isArray(data.toolRequests) ? data.toolRequests : []) {
+        if (typeof call?.toolCallId !== 'string' || call.toolCallId === '') continue;
+        const name = copilotToolName(call);
+        blocks.push({
+          type: 'tool_use',
+          id: call.toolCallId,
+          name,
+          input: copilotToolInputAsClaude(name, copilotToolArguments(call.arguments), ''),
+        });
+      }
+      if (blocks.length === 0) return null;
+      return { ...base, type: 'assistant', message: { role: 'assistant', content: blocks } };
+    }
+    case 'tool.execution_complete': {
+      if (typeof data.toolCallId !== 'string' || data.toolCallId === '') return null;
+      const failed = data.success !== true;
+      const text = failed ? stringField(data.error?.message) : stringField(data.result?.content);
+      const result = { type: 'tool_result', tool_use_id: data.toolCallId, content: text };
+      if (failed) result.is_error = true;
+      return { ...base, type: 'user', message: { role: 'user', content: [result] } };
+    }
+    case 'hook.end': {
+      const context = data.output?.additionalContext;
+      if (data.hookType === 'subagentStart') return null;
+      if (typeof context !== 'string' || context === '') return null;
+      return { ...base, type: 'attachment', attachment: { type: 'hook_additional_context', content: [context] } };
+    }
+    // The person's own `!` line (`toolName: local_shell`, Copilot CLI 1.0.98), as the
+    // frame Claude Code writes for one. Every reader of typed text already skips that
+    // frame as the host talking; the live-change arm reads the command inside it.
+    case 'tool.user_requested': {
+      const command = copilotToolArguments(data.arguments)?.command;
+      if (data.toolName !== 'local_shell' || typeof command !== 'string' || command === '') return null;
+      return { ...base, type: 'user', message: { role: 'user', content: `<bash-input>${command}</bash-input>` } };
+    }
+    default:
+      return null;
+  }
+}
+
+/**
+ * One transcript line, parsed, in Claude Code's record shape when it was Copilot's.
+ * `null` for a Copilot record no reader here asks about. Throws on a line that is not
+ * JSON, exactly as `JSON.parse` does, so every caller keeps its own skip.
+ */
+export function parseTranscriptLine(line) {
+  const entry = JSON.parse(line);
+  return isCopilotRecord(entry) ? copilotRecordAsClaude(entry) : entry;
+}
+
+/**
+ * Did a file inside the repo actually change while this session was alive?
+ *
+ * Ground truth for the indirect arm. Candidates come from `git status`, never a directory
+ * walk: git respects `.gitignore`, answers in one bounded call, and cannot wander into a
+ * `node_modules`. Anything dirty or untracked is kept only if its mtime lands inside the window,
+ * because a file already dirty before this session is a property of the checkout, not of it.
+ *
+ * @param {string} root repo root, from `gitRoot`.
+ * @param {number} sinceMs epoch ms; changes at or after this count.
+ * @returns {boolean}
+ */
+export function repoFileChangedSince(root, sinceMs) {
+  if (typeof root !== 'string' || root === '') return false;
+  if (typeof sinceMs !== 'number' || !Number.isFinite(sinceMs)) return false;
+  let out;
+  try {
+    out = execFileSync('git', ['-C', root, 'status', '--porcelain', '--untracked-files=all'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 3000,
+      maxBuffer: 8 * 1024 * 1024,
+    });
+  } catch {
+    return false; // no git, or a tree too large to answer in time → stay silent
+  }
+  for (const line of out.split('\n')) {
+    if (line.length < 4) continue;
+    // `XY <path>`, and for renames `XY <old> -> <new>`. The new name is ours.
+    let rel = line.slice(3);
+    const arrow = rel.indexOf(' -> ');
+    if (arrow !== -1) rel = rel.slice(arrow + 4);
+    if (rel.startsWith('"') && rel.endsWith('"')) rel = rel.slice(1, -1);
+    if (rel === '') continue;
+    const full = join(root, rel);
+    if (GENERATED_PATH_SEGMENTS.some((seg) => `/${rel}`.includes(seg))) continue;
+    try {
+      if (statSync(full).mtimeMs >= sinceMs) return true;
+    } catch {
+      continue; // vanished between `status` and `stat` - not evidence either way
+    }
+  }
+  return false;
+}
+
+/**
+ * The substance gate: did this session do real work inside this repo?
+ *
+ * Either an edit block naming a path inside the repo, or both a writing shell command
+ * (attribution) and a repo file that changed while the session was alive (truth).
+ *
+ * @param {string} transcriptPath
+ * @param {string} root repo root.
+ * @param {string} cwd
+ * @param {number} [sinceMs] window start, passed by a re-armed latch; defaults to the whole transcript.
+ * @returns {boolean}
+ */
+export function sessionDidRepoWork(transcriptPath, root, cwd, sinceMs) {
+  if (sessionEditedRepoFiles(transcriptPath, root, cwd, sinceMs)) return true;
+  if (!sessionRanWritingCommand(transcriptPath, sinceMs)) return false;
+  const since = typeof sinceMs === 'number' ? sinceMs : transcriptStartedAt(transcriptPath);
+  if (since === null) return false;
+  return repoFileChangedSince(root, since);
+}
+
+/**
+ * When did this conversation begin?
+ *
+ * The transcript file is created with the session, so its birthtime IS the window
+ * start - no extra state, and it survives the marker being absent. On a
+ * `--continue`d session the transcript is APPENDED to, so the window covers the
+ * whole conversation rather than the latest leg. That is the safe direction: a
+ * wider window can only admit work the same conversation did.
+ *
+ * @param {string} transcriptPath
+ * @returns {number|null} epoch ms, or null when unreadable.
+ */
+function transcriptStartedAt(transcriptPath) {
+  if (typeof transcriptPath !== 'string' || transcriptPath === '') return null;
+  try {
+    const s = statSync(transcriptPath);
+    // `birthtimeMs` is 0 on filesystems that do not record it - fall back to
+    // mtime, which on a never-appended transcript is the same instant.
+    return s.birthtimeMs > 0 ? s.birthtimeMs : s.mtimeMs;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * How many messages from the person make a leg substantive with no repo work at all. Five or
+ * more usually holds a decision or preference worth keeping; three or four is mostly short
+ * confirmations.
+ */
+export const CONVERSATION_PROMPTS = 5;
+
+/** A bare slash command (`/compact`, `/clear`): typed, but an order to the host. */
+const SLASH_COMMAND_RE = /^\/[a-z][\w:-]*$/i;
+
+/**
+ * What the person typed in this record, or `null` when it is not their message.
+ *
+ * The same skips the correction hint makes (meta, sidechain, compaction summary,
+ * tool results, host lines), plus Claude Code's own provenance where it writes
+ * it: `promptSource: "system"` and an `origin.kind` other than `human` are a
+ * background task finishing or a peer reporting back, which a session can hold
+ * dozens of while the person says nothing.
+ *
+ * @param {unknown} entry one parsed transcript record.
+ * @returns {string|null}
+ */
+export function personPrompt(entry) {
+  if (entry?.isMeta === true || entry?.isSidechain === true || entry?.isCompactSummary === true) return null;
+  if (entry?.promptSource === 'system') return null;
+  const kind = entry?.origin?.kind;
+  if (typeof kind === 'string' && kind !== 'human') return null;
+  const message = normalizeEntry(entry);
+  if (!message || message.role !== 'user') return null;
+  if (message.blocks.some((b) => b?.type === 'tool_result')) return null;
+  const said = typedText(message.blocks);
+  if (said === '' || isHostLine(said) || SLASH_COMMAND_RE.test(said)) return null;
+  return said;
+}
+
+/**
+ * Did the person hold a conversation in this leg, repo work or not?
+ *
+ * The repo arms are blind to a session whose work is not code (outreach copy, a film), so a leg
+ * where the person said this much is the substance. Counts `CONVERSATION_PROMPTS` messages and
+ * stops reading there; a message repeated back to back counts once (Claude Code can write one
+ * queued prompt twice). Windowed by `sinceMs` as the repo arms are.
+ *
+ * @param {string} transcriptPath
+ * @param {number} [sinceMs] window start; defaults to the whole transcript.
+ * @returns {boolean}
+ */
+export function sessionHeldConversation(transcriptPath, sinceMs) {
+  let count = 0;
+  let last = null;
+  for (const entry of transcriptEntries(transcriptPath)) {
+    if (!entryWithinWindow(entry, sinceMs)) continue;
+    const said = personPrompt(entry);
+    if (said === null || said === last) continue;
+    last = said;
+    count += 1;
+    if (count >= CONVERSATION_PROMPTS) return true;
+  }
+  return false;
+}

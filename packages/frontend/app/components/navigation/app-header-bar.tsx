@@ -1,0 +1,153 @@
+import { Fragment, useState } from "react";
+
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { Link, useLocation } from "react-router";
+
+import { useScrollEdge } from "@/hooks/use-scroll-edge";
+import { SPRING_FAST, springOrFade } from "@/lib/motion";
+import { resolveTrail, type Crumb } from "@/lib/navigation/breadcrumb-trail";
+import { cn } from "@/lib/utils";
+import { useBreadcrumbStore } from "@/stores/breadcrumb";
+
+import { useHeaderSlotRefs } from "./header-slots";
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from "../ui/breadcrumb";
+import { SidebarTrigger, useSidebarOptional } from "../ui/sidebar";
+
+/**
+ * The shell's toolbar: where you are, and the two doors that are always open.
+ * Large-title collapse: while the page's big `<h1>` is on screen this bar
+ * shows only the ancestors; once the title scrolls away, the bar shows it too,
+ * so the page name is never doubled. See `stores/breadcrumb.ts`.
+ * The bar is `sticky`; its hairline appears only once something is scrolled
+ * under it (`.material-bar[data-scrolled]`). The left gutter matches the page's; the trigger hangs into it on a negative
+ * margin so the glyph aligns with the edge. On a phone the toggle is needed
+ * because `SidebarRail` is `hidden md:flex`.
+ */
+export function AppHeaderBar(): React.ReactElement {
+  const { pathname } = useLocation();
+  const trail = resolveTrail(pathname);
+  // Only read by crumbs the trail marked `dynamic` (a connector, a repo) -
+  // everything else is named by the table, so this can never rename a page.
+  const pageLabel = useBreadcrumbStore((state) => state.pageLabel);
+  const hasLargeTitle = useBreadcrumbStore((state) => state.hasLargeTitle);
+  const largeTitleVisible = useBreadcrumbStore(
+    (state) => state.largeTitleVisible,
+  );
+
+  // Null-safe, so the bar renders without a SidebarProvider.
+  const sidebar = useSidebarOptional();
+  // The rail's own header holds the toggle. This copy shows only while the
+  // rail is out of view (collapsed offcanvas, or a closed sheet on a phone).
+  const railOutOfView =
+    !sidebar || sidebar.isMobile || sidebar.state === "collapsed";
+
+  const reduced = useReducedMotion();
+  // The two portal targets a page can render into, so its controls join this
+  // row. See `header-slots.tsx` for why they are per-bar.
+  const { crumbRef, actionsRef } = useHeaderSlotRefs();
+
+  const [scrolled, setScrolled] = useState(false);
+  const sentinelRef = useScrollEdge(setScrolled);
+
+  const labelFor = (crumb: Crumb): string =>
+    crumb.dynamic && pageLabel ? pageLabel : crumb.label;
+
+  // The page's own `<h1>` is on screen, so this bar shows only how you got
+  // here. A page with no large title at all (`/ask`, a canvas) keeps the full
+  // trail - there is nothing to hand off to.
+  const suppressTail = hasLargeTitle && largeTitleVisible;
+  const ancestors = trail.slice(0, -1);
+  const tail = suppressTail ? null : trail[trail.length - 1];
+
+  return (
+    <>
+      {/* 1px of nothing, above the sticky bar and inside the same scroll box.
+          When it leaves the viewport we are scrolled - which is a fact about
+          the container, observed without a scroll listener firing per frame. */}
+      <div ref={sentinelRef} aria-hidden className="h-px shrink-0" />
+      <Breadcrumb
+        data-scrolled={scrolled}
+        className={cn(
+          "material-bar sticky top-0 z-40 shrink-0",
+          // Cancels the sentinel above, so the bar still starts at the very top
+          // of the content and nothing shifts by a pixel.
+          "-mt-px",
+        )}
+      >
+        <BreadcrumbList className="h-[--app-header-h] w-full flex-nowrap items-center justify-between gap-2 px-4 lg:px-8">
+          <div className="flex min-w-0 flex-1 items-center overflow-hidden">
+            {railOutOfView && <SidebarTrigger className="-ml-1.5 shrink-0" />}
+            {ancestors.map((crumb, index) => (
+              <Fragment key={`${crumb.label}-${index}`}>
+                {index > 0 && (
+                  <BreadcrumbSeparator className="mx-1 shrink-0 text-muted-foreground/60" />
+                )}
+                <BreadcrumbItem className="min-w-0 overflow-hidden">
+                  {crumb.to ? (
+                    <BreadcrumbLink asChild>
+                      <Link
+                        to={crumb.to}
+                        className="truncate text-sm text-muted-foreground transition-colors hover:text-foreground"
+                      >
+                        {labelFor(crumb)}
+                      </Link>
+                    </BreadcrumbLink>
+                  ) : (
+                    // A sidebar heading - "Connections", "Workspace". No page
+                    // sits behind it, so it is text, not a dead link.
+                    <span className="truncate text-sm text-muted-foreground">
+                      {labelFor(crumb)}
+                    </span>
+                  )}
+                </BreadcrumbItem>
+              </Fragment>
+            ))}
+            {/* The handoff: the compact title rises into place on the same
+                axis the large heading leaves on, so the two read as one object
+                changing size rather than two labels swapping. */}
+            <AnimatePresence initial={false}>
+              {tail && (
+                <motion.span
+                  key="page-title"
+                  className="flex min-w-0 items-center overflow-hidden"
+                  initial={reduced ? { opacity: 0 } : { opacity: 0, y: 7 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={reduced ? { opacity: 0 } : { opacity: 0, y: 7 }}
+                  transition={springOrFade(SPRING_FAST, reduced)}
+                >
+                  {ancestors.length > 0 && (
+                    <BreadcrumbSeparator className="mx-1 shrink-0 text-muted-foreground/60" />
+                  )}
+                  <BreadcrumbItem className="min-w-0 overflow-hidden">
+                    <BreadcrumbPage className="truncate text-sm text-foreground">
+                      {labelFor(tail)}
+                    </BreadcrumbPage>
+                  </BreadcrumbItem>
+                </motion.span>
+              )}
+            </AnimatePresence>
+            {/* Page-supplied content that continues the trail - `/ask`'s
+                conversation switcher. `min-w-0` so a long conversation title
+                truncates instead of shoving the actions off the row. */}
+            <div ref={crumbRef} className="flex min-w-0 items-center" />
+          </div>
+          {/* Right side actions */}
+          <div className="flex shrink-0 items-center gap-0.5">
+            {/* Page-supplied actions. */}
+            <div
+              ref={actionsRef}
+              className="flex shrink-0 items-center gap-0.5"
+            />
+          </div>
+        </BreadcrumbList>
+      </Breadcrumb>
+    </>
+  );
+}

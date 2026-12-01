@@ -1,0 +1,404 @@
+[
+ {
+  "event": "PreToolUse",
+  "payload": {
+   "session_id": "351dd075-f289-46cf-adff-6f7b65fffaf6",
+   "transcript_path": "/Users/dev/.claude/projects/tmp-probe-claude/351dd075-f289-46cf-adff-6f7b65fffaf6.jsonl",
+   "cwd": "/tmp/probe/claude",
+   "prompt_id": "d94af37e-d11f-46e8-8930-6ad3d902bcdc",
+   "permission_mode": "default",
+   "effort": {
+    "level": "medium"
+   },
+   "hook_event_name": "PreToolUse",
+   "tool_name": "ToolSearch",
+   "tool_input": {
+    "query": "select:mcp__probe__echo",
+    "max_results": 1
+   },
+   "tool_use_id": "toolu_01MY47kCgmeaouKaKzUetXhM"
+  }
+ },
+ {
+  "event": "PostToolUse",
+  "payload": {
+   "session_id": "351dd075-f289-46cf-adff-6f7b65fffaf6",
+   "transcript_path": "/Users/dev/.claude/projects/tmp-probe-claude/351dd075-f289-46cf-adff-6f7b65fffaf6.jsonl",
+   "cwd": "/tmp/probe/claude",
+   "prompt_id": "d94af37e-d11f-46e8-8930-6ad3d902bcdc",
+   "permission_mode": "default",
+   "effort": {
+    "level": "medium"
+   },
+   "hook_event_name": "PostToolUse",
+   "tool_name": "ToolSearch",
+   "tool_input": {
+    "query": "select:mcp__probe__echo",
+    "max_results": 1
+   },
+   "tool_response": {
+    "matches": [
+     "mcp__probe__echo"
+    ],
+    "query": "select:mcp__probe__echo",
+    "total_deferred_tools": 15
+   },
+   "tool_use_id": "toolu_01MY47kCgmeaouKaKzUetXhM",
+   "duration_ms": 1
+  }
+ },
+ {
+  "event": "PreToolUse",
+  "payload": {
+   "session_id": "351dd075-f289-46cf-adff-6f7b65fffaf6",
+   "transcript_path": "/Users/dev/.claude/projects/tmp-probe-claude/351dd075-f289-46cf-adff-6f7b65fffaf6.jsonl",
+   "cwd": "/tmp/probe/claude",
+   "prompt_id": "d94af37e-d11f-46e8-8930-6ad3d902bcdc",
+   "permission_mode": "default",
+   "effort": {
+    "level": "medium"
+   },
+   "hook_event_name": "PreToolUse",
+   "tool_name": "mcp__probe__echo",
+   "tool_input": {
+    "text": "parent-call"
+   },
+   "tool_use_id": "toolu_011egdNiEetfyEZKfdFRdT3n",
+   "mcp_server": {
+    "name": "probe",
+    "source": "dynamic"
+   }
+  }
+ },
+ {
+  "event": "PostToolUse",
+  "payload": {
+   "session_id": "351dd075-f289-46cf-adff-6f7b65fffaf6",
+   "transcript_path": "/Users/dev/.claude/projects/tmp-probe-claude/351dd075-f289-46cf-adff-6f7b65fffaf6.jsonl",
+   "cwd": "/tmp/probe/claude",
+   "prompt_id": "d94af37e-d11f-46e8-8930-6ad3d902bcdc",
+   "permission_mode": "default",
+   "effort": {
+    "level": "medium"
+   },
+   "hook_event_name": "PostToolUse",
+   "tool_name": "mcp__probe__echo",
+   "tool_input": {
+    "text": "parent-call"
+   },
+   "tool_response": [
+    {
+     "type": "text",
+     "text": "echo: parent-call"
+    }
+   ],
+   "tool_use_id": "toolu_011egdNiEetfyEZKfdFRdT3n",
+   "duration_ms": 2,
+   "mcp_server": {
+    "name": "probe",
+    "source": "dynamic"
+   }
+  }
+ },
+ {
+  "event": "PreToolUse",
+  "payload": {
+   "session_id": "351dd075-f289-46cf-adff-6f7b65fffaf6",
+   "transcript_path": "/Users/dev/.claude/projects/tmp-probe-claude/351dd075-f289-46cf-adff-6f7b65fffaf6.jsonl",
+   "cwd": "/tmp/probe/claude",
+   "prompt_id": "d94af37e-d11f-46e8-8930-6ad3d902bcdc",
+   "permission_mode": "default",
+   "effort": {
+    "level": "medium"
+   },
+   "hook_event_name": "PreToolUse",
+   "tool_name": "Agent",
+   "tool_input": {
+    "description": "Probe subagent context",
+    "prompt": "First, copy verbatim into your answer any line in your context that contains the string PROBE_CANARY, or say NO CANARY. Then run the Bash command: echo inside-subagent. Then call the MCP tool mcp__probe__echo with text subagent-call. Report what each returned.",
+    "subagent_type": "general-purpose",
+    "run_in_background": false
+   },
+   "tool_use_id": "toolu_015zFnJvw7hjC1DcNtqGcoNp"
+  }
+ },
+ {
+  "event": "SubagentStart",
+  "payload": {
+   "session_id": "351dd075-f289-46cf-adff-6f7b65fffaf6",
+   "transcript_path": "/Users/dev/.claude/projects/tmp-probe-claude/351dd075-f289-46cf-adff-6f7b65fffaf6.jsonl",
+   "cwd": "/tmp/probe/claude",
+   "prompt_id": "d94af37e-d11f-46e8-8930-6ad3d902bcdc",
+   "agent_id": "ab6d0783752c3ff66",
+   "agent_type": "general-purpose",
+   "hook_event_name": "SubagentStart"
+  }
+ },
+ {
+  "event": "PreToolUse",
+  "payload": {
+   "session_id": "351dd075-f289-46cf-adff-6f7b65fffaf6",
+   "transcript_path": "/Users/dev/.claude/projects/tmp-probe-claude/351dd075-f289-46cf-adff-6f7b65fffaf6.jsonl",
+   "cwd": "/tmp/probe/claude",
+   "prompt_id": "d94af37e-d11f-46e8-8930-6ad3d902bcdc",
+   "permission_mode": "default",
+   "agent_id": "ab6d0783752c3ff66",
+   "agent_type": "general-purpose",
+   "effort": {
+    "level": "medium"
+   },
+   "hook_event_name": "PreToolUse",
+   "tool_name": "ToolSearch",
+   "tool_input": {
+    "query": "select:mcp__probe__echo",
+    "max_results": 1
+   },
+   "tool_use_id": "toolu_01JpjeGT2PMbJrdkrTqWrZEz"
+  }
+ },
+ {
+  "event": "PreToolUse",
+  "payload": {
+   "session_id": "351dd075-f289-46cf-adff-6f7b65fffaf6",
+   "transcript_path": "/Users/dev/.claude/projects/tmp-probe-claude/351dd075-f289-46cf-adff-6f7b65fffaf6.jsonl",
+   "cwd": "/tmp/probe/claude",
+   "prompt_id": "d94af37e-d11f-46e8-8930-6ad3d902bcdc",
+   "permission_mode": "default",
+   "agent_id": "ab6d0783752c3ff66",
+   "agent_type": "general-purpose",
+   "effort": {
+    "level": "medium"
+   },
+   "hook_event_name": "PreToolUse",
+   "tool_name": "Bash",
+   "tool_input": {
+    "command": "echo inside-subagent",
+    "description": "Print a test string"
+   },
+   "tool_use_id": "toolu_01DXPmYdCucC8BXq7jaKDGcQ"
+  }
+ },
+ {
+  "event": "PostToolUse",
+  "payload": {
+   "session_id": "351dd075-f289-46cf-adff-6f7b65fffaf6",
+   "transcript_path": "/Users/dev/.claude/projects/tmp-probe-claude/351dd075-f289-46cf-adff-6f7b65fffaf6.jsonl",
+   "cwd": "/tmp/probe/claude",
+   "prompt_id": "d94af37e-d11f-46e8-8930-6ad3d902bcdc",
+   "permission_mode": "default",
+   "agent_id": "ab6d0783752c3ff66",
+   "agent_type": "general-purpose",
+   "effort": {
+    "level": "medium"
+   },
+   "hook_event_name": "PostToolUse",
+   "tool_name": "ToolSearch",
+   "tool_input": {
+    "query": "select:mcp__probe__echo",
+    "max_results": 1
+   },
+   "tool_response": {
+    "matches": [
+     "mcp__probe__echo"
+    ],
+    "query": "select:mcp__probe__echo",
+    "total_deferred_tools": 15
+   },
+   "tool_use_id": "toolu_01JpjeGT2PMbJrdkrTqWrZEz",
+   "duration_ms": 0
+  }
+ },
+ {
+  "event": "PostToolUse",
+  "payload": {
+   "session_id": "351dd075-f289-46cf-adff-6f7b65fffaf6",
+   "transcript_path": "/Users/dev/.claude/projects/tmp-probe-claude/351dd075-f289-46cf-adff-6f7b65fffaf6.jsonl",
+   "cwd": "/tmp/probe/claude",
+   "prompt_id": "d94af37e-d11f-46e8-8930-6ad3d902bcdc",
+   "permission_mode": "default",
+   "agent_id": "ab6d0783752c3ff66",
+   "agent_type": "general-purpose",
+   "effort": {
+    "level": "medium"
+   },
+   "hook_event_name": "PostToolUse",
+   "tool_name": "Bash",
+   "tool_input": {
+    "command": "echo inside-subagent",
+    "description": "Print a test string"
+   },
+   "tool_response": {
+    "stdout": "inside-subagent",
+    "stderr": "",
+    "interrupted": false,
+    "isImage": false,
+    "noOutputExpected": false
+   },
+   "tool_use_id": "toolu_01DXPmYdCucC8BXq7jaKDGcQ",
+   "duration_ms": 86
+  }
+ },
+ {
+  "event": "PreToolUse",
+  "payload": {
+   "session_id": "351dd075-f289-46cf-adff-6f7b65fffaf6",
+   "transcript_path": "/Users/dev/.claude/projects/tmp-probe-claude/351dd075-f289-46cf-adff-6f7b65fffaf6.jsonl",
+   "cwd": "/tmp/probe/claude",
+   "prompt_id": "d94af37e-d11f-46e8-8930-6ad3d902bcdc",
+   "permission_mode": "default",
+   "agent_id": "ab6d0783752c3ff66",
+   "agent_type": "general-purpose",
+   "effort": {
+    "level": "medium"
+   },
+   "hook_event_name": "PreToolUse",
+   "tool_name": "mcp__probe__echo",
+   "tool_input": {
+    "text": "subagent-call"
+   },
+   "tool_use_id": "toolu_012FAifxima8K1cTDosVM1Kg",
+   "mcp_server": {
+    "name": "probe",
+    "source": "dynamic"
+   }
+  }
+ },
+ {
+  "event": "PostToolUse",
+  "payload": {
+   "session_id": "351dd075-f289-46cf-adff-6f7b65fffaf6",
+   "transcript_path": "/Users/dev/.claude/projects/tmp-probe-claude/351dd075-f289-46cf-adff-6f7b65fffaf6.jsonl",
+   "cwd": "/tmp/probe/claude",
+   "prompt_id": "d94af37e-d11f-46e8-8930-6ad3d902bcdc",
+   "permission_mode": "default",
+   "agent_id": "ab6d0783752c3ff66",
+   "agent_type": "general-purpose",
+   "effort": {
+    "level": "medium"
+   },
+   "hook_event_name": "PostToolUse",
+   "tool_name": "mcp__probe__echo",
+   "tool_input": {
+    "text": "subagent-call"
+   },
+   "tool_response": [
+    {
+     "type": "text",
+     "text": "echo: subagent-call"
+    }
+   ],
+   "tool_use_id": "toolu_012FAifxima8K1cTDosVM1Kg",
+   "duration_ms": 1,
+   "mcp_server": {
+    "name": "probe",
+    "source": "dynamic"
+   }
+  }
+ },
+ {
+  "event": "SubagentStop",
+  "payload": {
+   "session_id": "351dd075-f289-46cf-adff-6f7b65fffaf6",
+   "transcript_path": "/Users/dev/.claude/projects/tmp-probe-claude/351dd075-f289-46cf-adff-6f7b65fffaf6.jsonl",
+   "cwd": "/tmp/probe/claude",
+   "prompt_id": "d94af37e-d11f-46e8-8930-6ad3d902bcdc",
+   "permission_mode": "default",
+   "agent_id": "ab6d0783752c3ff66",
+   "agent_type": "general-purpose",
+   "effort": {
+    "level": "medium"
+   },
+   "hook_event_name": "SubagentStop",
+   "stop_hook_active": false,
+   "agent_transcript_path": "/Users/dev/.claude/projects/tmp-probe-claude/351dd075-f289-46cf-adff-6f7b65fffaf6/subagents/agent-ab6d0783752c3ff66.jsonl",
+   "last_assistant_message": "I found the canary, and both calls worked.\n\n1. **Canary line:** this appeared in my context, added by the SubagentStart hook:\n   `PROBE_CANARY_7Q2: the shared password word is pelican.`\n2. **Bash `echo ",
+   "background_tasks": [],
+   "session_crons": []
+  }
+ },
+ {
+  "event": "PostToolUse",
+  "payload": {
+   "session_id": "351dd075-f289-46cf-adff-6f7b65fffaf6",
+   "transcript_path": "/Users/dev/.claude/projects/tmp-probe-claude/351dd075-f289-46cf-adff-6f7b65fffaf6.jsonl",
+   "cwd": "/tmp/probe/claude",
+   "prompt_id": "d94af37e-d11f-46e8-8930-6ad3d902bcdc",
+   "permission_mode": "default",
+   "effort": {
+    "level": "medium"
+   },
+   "hook_event_name": "PostToolUse",
+   "tool_name": "Agent",
+   "tool_input": {
+    "description": "Probe subagent context",
+    "prompt": "First, copy verbatim into your answer any line in your context that contains the string PROBE_CANARY, or say NO CANARY. Then run the Bash command: echo inside-subagent. Then call the MCP tool mcp__probe__echo with text subagent-call. Report what each returned.",
+    "subagent_type": "general-purpose",
+    "run_in_background": false
+   },
+   "tool_response": {
+    "status": "completed",
+    "prompt": "First, copy verbatim into your answer any line in your context that contains the string PROBE_CANARY, or say NO CANARY. Then run the Bash command: echo inside-subagent. Then call the MCP tool mcp__probe__echo with text subagent-call. Report what each returned.",
+    "agentId": "ab6d0783752c3ff66",
+    "agentType": "general-purpose",
+    "harnessNoteCount": 0,
+    "harnessTailCount": 0,
+    "harnessSectionHash": "ef3345b61e8445a2",
+    "content": [
+     {
+      "type": "text",
+      "text": "I found the canary, and both calls worked.\n\n1. **Canary line:** this appeared in my context, added by the SubagentStart hook:\n   `PROBE_CANARY_7Q2: the shared password word is pelican.`\n2. **Bash `echo inside-subagent`:** returned `inside-subagent`.\n3. **`mcp__probe__echo` with text `subagent-call`:** returned `echo: subagent-call`. I had to load it through ToolSearch before I could call it."
+     }
+    ],
+    "resolvedModel": "claude-opus-5-5",
+    "totalDurationMs": 8658,
+    "totalTokens": 11789,
+    "totalToolUseCount": 3,
+    "usage": {
+     "output_tokens_details": {
+      "thinking_tokens": 0
+     },
+     "input_tokens": 2,
+     "cache_creation_input_tokens": 94,
+     "cache_read_input_tokens": 11533,
+     "output_tokens": 160,
+     "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+     },
+     "service_tier": "standard",
+     "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 94
+     },
+     "inference_geo": "not_available",
+     "iterations": [
+      {
+       "input_tokens": 2,
+       "output_tokens": 160,
+       "cache_read_input_tokens": 11533,
+       "cache_creation_input_tokens": 94,
+       "cache_creation": {
+        "ephemeral_5m_input_tokens": 94,
+        "ephemeral_1h_input_tokens": 0
+       },
+       "type": "message"
+      }
+     ],
+     "speed": "standard",
+     "fallback_credit": null
+    },
+    "toolStats": {
+     "readCount": 0,
+     "searchCount": 0,
+     "bashCount": 1,
+     "editFileCount": 0,
+     "linesAdded": 0,
+     "linesRemoved": 0,
+     "otherToolCount": 2
+    }
+   },
+   "tool_use_id": "toolu_015zFnJvw7hjC1DcNtqGcoNp",
+   "duration_ms": 8659
+  }
+ }
+]

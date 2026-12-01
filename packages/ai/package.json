@@ -1,0 +1,72 @@
+{
+  "name": "@harbor/ai",
+  "version": "1.0.0",
+  "description": "Model providers, completions, embeddings and masking for Harbor",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./secret-patterns": {
+      "types": "./dist/lib/secret-patterns.d.ts",
+      "import": "./dist/lib/secret-patterns.js",
+      "require": "./dist/lib/secret-patterns.js",
+      "default": "./dist/lib/secret-patterns.js"
+    },
+    "./types": {
+      "types": "./dist/types/index.d.ts",
+      "import": "./dist/types/index.js",
+      "require": "./dist/types/index.js",
+      "default": "./dist/types/index.js"
+    },
+    "./pii-masking": {
+      "types": "./dist/lib/pii-masking.d.ts",
+      "import": "./dist/lib/pii-masking.js",
+      "require": "./dist/lib/pii-masking.js",
+      "default": "./dist/lib/pii-masking.js"
+    }
+  },
+  "typesVersions": {
+    "*": {
+      "secret-patterns": [
+        "dist/lib/secret-patterns.d.ts"
+      ],
+      "pii-masking": [
+        "dist/lib/pii-masking.d.ts"
+      ]
+    }
+  },
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "jest",
+    "lint": "eslint src",
+    "lint:fix": "eslint src --fix"
+  },
+  "keywords": [
+    "llm",
+    "embeddings"
+  ],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "@ai-sdk/anthropic": "^3.0.69",
+    "@ai-sdk/openai": "^3.0.52",
+    "@prisma/client": "^6.8.2",
+    "ai": "^6.0.158",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.1",
+    "@typescript-eslint/eslint-plugin": "^8.46.4",
+    "@typescript-eslint/parser": "^8.46.4",
+    "eslint": "^9.39.1",
+    "prisma": "^6.8.2",
+    "typescript": "^5.7.2"
+  }
+}

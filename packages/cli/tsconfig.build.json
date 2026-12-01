@@ -1,0 +1,15 @@
+{
+  // The config `npm run build` uses, so the one that decides what reaches the
+  // npm tarball. `tsconfig.json` stays the development config, so
+  // `typecheck` and the editor keep every comment and map.
+  //
+  // `removeComments` keeps the source's comments out of the tarball.
+  // `sourceMap` is off because the maps point at `src/*.ts`, which `files`
+  // does not ship. `declaration` stays: `main` and `types` are real entry
+  // points.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "removeComments": true,
+    "sourceMap": false
+  }
+}

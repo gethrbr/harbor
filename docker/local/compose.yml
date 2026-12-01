@@ -1,0 +1,48 @@
+# The local edition. Run it with
+# scripts/local/harbor-local.sh, which writes the env file this reads (0600, in
+# the install folder, `~/.harbor-local` by default) and passes it both as the
+# app's env_file and as compose's --env-file, so Postgres gets its password and
+# nothing else.
+#
+# Only this machine reaches it: the app is published on 127.0.0.1 alone,
+# and Postgres is published nowhere. The app itself refuses any Host but
+# localhost and 127.0.0.1 (DNS rebinding) and every caller without the install
+# secret's sign-in.
+name: harbor-local
+
+services:
+  harbor:
+    build:
+      context: ../..
+      dockerfile: docker/local/Dockerfile
+    image: harbor-local:latest
+    env_file: ${HARBOR_LOCAL_ENV_FILE:?run scripts/local/harbor-local.sh up}
+    ports:
+      # Fixed: the app's allowed origin (Dockerfile, HARBOR_WEB_ORIGIN) and the
+      # CLI's default (`localhost:4100`) both name this port.
+      - "127.0.0.1:4100:4100"
+    volumes:
+      - harbor-data:/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_PASSWORD: ${HARBOR_DB_PASSWORD:?run scripts/local/harbor-local.sh up}
+      POSTGRES_USER: harbor
+      POSTGRES_DB: harbor
+    volumes:
+      - harbor-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U harbor -d harbor"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+volumes:
+  harbor-data:
+  harbor-db:

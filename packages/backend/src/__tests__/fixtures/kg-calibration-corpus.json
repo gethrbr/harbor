@@ -1,0 +1,753 @@
+{
+ "atoms": [
+  {
+   "id": "ka_conv_border",
+   "type": "convention",
+   "body": "Use border-transparent for inline editable fields. Apply focus-visible:ring-0 on focus.",
+   "tags": [
+    "style",
+    "border",
+    "transpar",
+    "inlin",
+    "edit",
+    "scope:workspace"
+   ],
+   "confidence": 0.85
+  },
+  {
+   "id": "ka_conv_no_any",
+   "type": "convention",
+   "body": "Never use `any` type \u2014 use `unknown`, generics, or specific types",
+   "tags": [
+    "code",
+    "never",
+    "us",
+    "ani",
+    "type",
+    "scope:workspace"
+   ],
+   "confidence": 0.85
+  },
+  {
+   "id": "ka_conv_named_exports",
+   "type": "convention",
+   "body": "Prefer named exports over default exports",
+   "tags": [
+    "style",
+    "prefer",
+    "name",
+    "export",
+    "over",
+    "scope:workspace"
+   ],
+   "confidence": 0.85
+  },
+  {
+   "id": "ka_conv_css_vars",
+   "type": "convention",
+   "body": "Use design system CSS variables, never dark: Tailwind variants",
+   "tags": [
+    "style",
+    "us",
+    "design",
+    "system",
+    "css",
+    "scope:workspace"
+   ],
+   "confidence": 0.85
+  },
+  {
+   "id": "ka_conv_prisma",
+   "type": "convention",
+   "body": "Always create a migration file for every Prisma schema change",
+   "tags": [
+    "tool",
+    "alwai",
+    "creat",
+    "migrat",
+    "file",
+    "scope:workspace"
+   ],
+   "confidence": 0.85
+  },
+  {
+   "id": "ka_conv_early_return",
+   "type": "convention",
+   "body": "Prefer early returns to reduce nesting. Guard clauses at the top of functions.",
+   "tags": [
+    "code",
+    "prefer",
+    "earli",
+    "return",
+    "reduc",
+    "scope:workspace"
+   ],
+   "confidence": 0.85
+  },
+  {
+   "id": "ka_conv_error",
+   "type": "convention",
+   "body": "Always handle promise rejections and async errors. Never swallow errors silently.",
+   "tags": [
+    "code",
+    "alwai",
+    "handl",
+    "promis",
+    "reject",
+    "scope:workspace"
+   ],
+   "confidence": 0.85
+  },
+  {
+   "id": "ka_conv_zustand",
+   "type": "convention",
+   "body": "Use Zustand for client state management. Create one store per domain (useRuleStore, useWorkspaceStore). Never put server state in Zustand \u2014 use React Query for that.",
+   "tags": [
+    "code",
+    "zustand",
+    "store",
+    "state",
+    "manag",
+    "scope:workspace"
+   ],
+   "confidence": 0.85
+  },
+  {
+   "id": "ka_conv_react_query",
+   "type": "convention",
+   "body": "Use React Query for all server state. Query keys must be arrays: [\"entity\", id]. Always invalidate queries after mutations.",
+   "tags": [
+    "code",
+    "react",
+    "queri",
+    "server",
+    "state",
+    "scope:workspace"
+   ],
+   "confidence": 0.85
+  },
+  {
+   "id": "ka_conv_radix",
+   "type": "convention",
+   "body": "Use Radix UI primitives (Dialog, DropdownMenu, Popover) for all interactive components. Never build custom modals or dropdowns from scratch.",
+   "tags": [
+    "style",
+    "radix",
+    "ui",
+    "primit",
+    "dialog",
+    "scope:workspace"
+   ],
+   "confidence": 0.85
+  },
+  {
+   "id": "ka_conv_prisma_includes",
+   "type": "convention",
+   "body": "Always use Prisma includes for related data loading to avoid N+1 queries. Never call findMany in a loop.",
+   "tags": [
+    "code",
+    "prisma",
+    "includ",
+    "relat",
+    "data",
+    "scope:workspace"
+   ],
+   "confidence": 0.85
+  },
+  {
+   "id": "ka_skill_prisma",
+   "type": "skill",
+   "body": "Prisma Migration Safety: When working with Prisma migrations in this project, always use prisma migrate dev to create migration files. Never use prisma db push as it skips the migration history.",
+   "tags": [
+    "databas",
+    "prisma",
+    "migrat",
+    "safeti",
+    "scope:workspace"
+   ],
+   "confidence": 0.85
+  },
+  {
+   "id": "ka_skill_react_query",
+   "type": "skill",
+   "body": "React Query Patterns: Use useQuery for GET requests with query keys like [\"entity\", id]. Use useMutation for POST/PUT/DELETE with onMutate for optimistic updates.",
+   "tags": [
+    "react",
+    "queri",
+    "fetch",
+    "mutat",
+    "cach",
+    "scope:workspace"
+   ],
+   "confidence": 0.85
+  },
+  {
+   "id": "ka_skill_auth",
+   "type": "skill",
+   "body": "Authentication Flow: Auth0 handles OAuth in this project. Access tokens via useAuth() hook. Server-side auth via req.auth middleware.",
+   "tags": [
+    "auth",
+    "auth0",
+    "oauth",
+    "token",
+    "session",
+    "scope:workspace"
+   ],
+   "confidence": 0.85
+  },
+  {
+   "id": "ka_skill_testing",
+   "type": "skill",
+   "body": "Testing Standards: Use Jest for unit tests, Playwright for e2e. Test files live next to source as *.test.ts. Mock external services with jest.mock().",
+   "tags": [
+    "test",
+    "jest",
+    "playwright",
+    "mock",
+    "coverag",
+    "scope:workspace"
+   ],
+   "confidence": 0.85
+  },
+  {
+   "id": "ka_tmem_dnd",
+   "type": "team-memory",
+   "body": "The DnD sortable list uses @hello-pangea/dnd, not @dnd-kit. Migration to @dnd-kit was reverted due to React re-render jank.",
+   "tags": [
+    "feedback",
+    "code",
+    "dnd",
+    "sortable",
+    "us",
+    "scope:workspace"
+   ],
+   "confidence": 0.85
+  },
+  {
+   "id": "ka_tmem_auth_safari",
+   "type": "team-memory",
+   "body": "Auth0 token refresh has a race condition on Safari. Workaround: retry once on 401 with exponential backoff.",
+   "tags": [
+    "project",
+    "code",
+    "auth",
+    "auth0",
+    "safari",
+    "scope:workspace"
+   ],
+   "confidence": 0.85
+  },
+  {
+   "id": "ka_mem_arch",
+   "type": "memory-chunk",
+   "body": "## Architecture\nMonorepo: packages/backend (Prisma/Express) + packages/frontend (React Router/Vite). State: Zustand stores.",
+   "tags": [
+    "layout",
+    "convent",
+    "architectur",
+    "monorepo",
+    "zustand"
+   ],
+   "confidence": 0.8
+  },
+  {
+   "id": "ka_work_border",
+   "type": "run-outcome",
+   "body": "Remove border from issue dialog title edit. Should use border-transparent with focus-visible ring.",
+   "tags": [
+    "ui",
+    "border",
+    "issu",
+    "dialog",
+    "titl"
+   ],
+   "confidence": 0.85
+  },
+  {
+   "id": "ka_work_prisma",
+   "type": "run-outcome",
+   "body": "Add user avatar field to profile table. Create a Prisma migration to add an avatar URL column.",
+   "tags": [
+    "backend",
+    "prisma",
+    "migrat",
+    "user",
+    "avatar"
+   ],
+   "confidence": 0.85
+  },
+  {
+   "id": "ka_work_auth",
+   "type": "run-outcome",
+   "body": "Fix 401 unauthorized errors on Safari when switching between tabs.",
+   "tags": [
+    "backend",
+    "auth",
+    "auth0",
+    "safari",
+    "401"
+   ],
+   "confidence": 0.85
+  },
+  {
+   "id": "ka_work_rq",
+   "type": "run-outcome",
+   "body": "Refactor issue detail to use React Query instead of manual fetch.",
+   "tags": [
+    "frontend",
+    "react",
+    "queri",
+    "refactor",
+    "issu"
+   ],
+   "confidence": 0.85
+  },
+  {
+   "id": "ka_work_n1",
+   "type": "run-outcome",
+   "body": "Optimize the N+1 query in the issue list view. Each issue triggers a separate DB call for labels.",
+   "tags": [
+    "backend",
+    "optim",
+    "n1",
+    "queri",
+    "issu"
+   ],
+   "confidence": 0.85
+  },
+  {
+   "id": "ka_run_border",
+   "type": "run-outcome",
+   "body": "Fixed border: replaced with bg-transparent border-0 in issue-title-field.tsx.",
+   "tags": [
+    "ui",
+    "border",
+    "fix",
+    "issu",
+    "titl"
+   ],
+   "confidence": 0.85
+  },
+  {
+   "id": "ka_run_auth",
+   "type": "run-outcome",
+   "body": "Fixed Safari 401 race condition. Added retry-once-on-401 interceptor to Axios.",
+   "tags": [
+    "backend",
+    "auth",
+    "auth0",
+    "safari",
+    "401"
+   ],
+   "confidence": 0.85
+  }
+ ],
+ "cases": [
+  {
+   "id": "parity-01-border",
+   "category": "multi-atom-required",
+   "query": "remove border from the inline edit field in the issue dialog",
+   "expectedAtomIds": [
+    "ka_conv_border",
+    "ka_run_border",
+    "ka_work_border"
+   ]
+  },
+  {
+   "id": "parity-02-prisma",
+   "category": "multi-atom-required",
+   "query": "add a new column to the users table with Prisma migration",
+   "expectedAtomIds": [
+    "ka_conv_prisma",
+    "ka_skill_prisma",
+    "ka_work_prisma"
+   ]
+  },
+  {
+   "id": "parity-03-n1",
+   "category": "semantic-no-overlap",
+   "query": "Optimize the N+1 query in the issue list",
+   "expectedAtomIds": [
+    "ka_work_n1"
+   ]
+  },
+  {
+   "id": "parity-04-dropdown",
+   "category": "semantic-no-overlap",
+   "query": "add dropdown menu to the settings page",
+   "expectedAtomIds": [
+    "ka_conv_radix"
+   ]
+  },
+  {
+   "id": "parity-05-auth",
+   "category": "multi-atom-required",
+   "query": "fix 401 errors on Safari when switching tabs",
+   "expectedAtomIds": [
+    "ka_tmem_auth_safari",
+    "ka_skill_auth",
+    "ka_run_auth"
+   ]
+  },
+  {
+   "id": "parity-06-react-query",
+   "category": "multi-atom-required",
+   "query": "refactor issue page to use React Query hooks instead of useState",
+   "expectedAtomIds": [
+    "ka_conv_react_query",
+    "ka_skill_react_query",
+    "ka_work_rq"
+   ]
+  },
+  {
+   "id": "parity-07-zustand",
+   "category": "exact-tag-match",
+   "query": "create a Zustand store for the workspace settings feature",
+   "expectedAtomIds": [
+    "ka_conv_zustand"
+   ]
+  },
+  {
+   "id": "parity-08-css-vars",
+   "category": "exact-tag-match",
+   "query": "use CSS variables instead of dark: tailwind for theme colors",
+   "expectedAtomIds": [
+    "ka_conv_css_vars"
+   ]
+  },
+  {
+   "id": "parity-09-tests",
+   "category": "workspace-only",
+   "query": "write unit tests for the authentication service",
+   "expectedAtomIds": [
+    "ka_skill_testing"
+   ]
+  },
+  {
+   "id": "parity-10-errors",
+   "category": "exact-tag-match",
+   "query": "handle async errors and promise rejections properly",
+   "expectedAtomIds": [
+    "ka_conv_error"
+   ]
+  },
+  {
+   "id": "tag-01-no-any",
+   "category": "exact-tag-match",
+   "query": "never use any type in TypeScript",
+   "expectedAtomIds": [
+    "ka_conv_no_any"
+   ]
+  },
+  {
+   "id": "tag-02-named-exports",
+   "category": "exact-tag-match",
+   "query": "prefer named exports over default exports",
+   "expectedAtomIds": [
+    "ka_conv_named_exports"
+   ]
+  },
+  {
+   "id": "tag-03-early-return",
+   "category": "exact-tag-match",
+   "query": "use early returns to reduce nesting",
+   "expectedAtomIds": [
+    "ka_conv_early_return"
+   ]
+  },
+  {
+   "id": "tag-04-dnd",
+   "category": "exact-tag-match",
+   "query": "which DnD library do we use for the sortable list",
+   "expectedAtomIds": [
+    "ka_tmem_dnd"
+   ]
+  },
+  {
+   "id": "tag-05-react-query-keys",
+   "category": "exact-tag-match",
+   "query": "how should React Query keys be structured",
+   "expectedAtomIds": [
+    "ka_conv_react_query",
+    "ka_skill_react_query"
+   ]
+  },
+  {
+   "id": "tag-06-prisma-migration-tool",
+   "category": "exact-tag-match",
+   "query": "prisma migrate dev vs db push",
+   "expectedAtomIds": [
+    "ka_skill_prisma"
+   ]
+  },
+  {
+   "id": "tag-07-radix",
+   "category": "exact-tag-match",
+   "query": "use Radix UI primitives for modals",
+   "expectedAtomIds": [
+    "ka_conv_radix"
+   ]
+  },
+  {
+   "id": "tag-08-auth0-auth",
+   "category": "exact-tag-match",
+   "query": "how does Auth0 auth work in this project",
+   "expectedAtomIds": [
+    "ka_skill_auth"
+   ]
+  },
+  {
+   "id": "sem-01-modal-component",
+   "category": "semantic-no-overlap",
+   "query": "I need to build a confirmation popup for delete actions",
+   "expectedAtomIds": [
+    "ka_conv_radix"
+   ]
+  },
+  {
+   "id": "sem-02-store-pattern",
+   "category": "semantic-no-overlap",
+   "query": "where should I keep the current user across pages",
+   "expectedAtomIds": [
+    "ka_conv_zustand"
+   ]
+  },
+  {
+   "id": "sem-03-data-fetch",
+   "category": "semantic-no-overlap",
+   "query": "best way to load related entities from the database",
+   "expectedAtomIds": [
+    "ka_conv_prisma_includes"
+   ]
+  },
+  {
+   "id": "sem-04-type-safety",
+   "category": "semantic-no-overlap",
+   "query": "how to type a function parameter that could be anything",
+   "expectedAtomIds": [
+    "ka_conv_no_any"
+   ]
+  },
+  {
+   "id": "sem-05-promise-handling",
+   "category": "semantic-no-overlap",
+   "query": "catch unhandled rejection in async function",
+   "expectedAtomIds": [
+    "ka_conv_error"
+   ]
+  },
+  {
+   "id": "sem-06-token-flap",
+   "category": "semantic-no-overlap",
+   "query": "session keeps expiring randomly when user switches tabs in Mac",
+   "expectedAtomIds": [
+    "ka_tmem_auth_safari",
+    "ka_skill_auth"
+   ]
+  },
+  {
+   "id": "sem-07-cache-invalidate",
+   "category": "semantic-no-overlap",
+   "query": "refresh server data after a mutation",
+   "expectedAtomIds": [
+    "ka_conv_react_query",
+    "ka_skill_react_query"
+   ]
+  },
+  {
+   "id": "sem-08-color-tokens",
+   "category": "semantic-no-overlap",
+   "query": "set up theme colors for the app",
+   "expectedAtomIds": [
+    "ka_conv_css_vars"
+   ]
+  },
+  {
+   "id": "multi-01-end-to-end-feature",
+   "category": "multi-atom-required",
+   "query": "build a settings page with theme toggle and saved preferences",
+   "expectedAtomIds": [
+    "ka_conv_css_vars",
+    "ka_conv_radix",
+    "ka_conv_react_query"
+   ]
+  },
+  {
+   "id": "multi-02-prisma-flow",
+   "category": "multi-atom-required",
+   "query": "add a new field to user model and surface it on the profile page",
+   "expectedAtomIds": [
+    "ka_conv_prisma",
+    "ka_skill_prisma"
+   ]
+  },
+  {
+   "id": "multi-03-auth-debug",
+   "category": "multi-atom-required",
+   "query": "investigate why some users get logged out on Safari only",
+   "expectedAtomIds": [
+    "ka_tmem_auth_safari",
+    "ka_skill_auth",
+    "ka_run_auth"
+   ]
+  },
+  {
+   "id": "multi-04-fetch-refactor",
+   "category": "multi-atom-required",
+   "query": "replace manual fetch in rules page with proper data layer",
+   "expectedAtomIds": [
+    "ka_conv_react_query",
+    "ka_skill_react_query"
+   ]
+  },
+  {
+   "id": "multi-05-perf",
+   "category": "multi-atom-required",
+   "query": "the rules view is slow when there are 100+ rules with tags",
+   "expectedAtomIds": [
+    "ka_conv_prisma_includes",
+    "ka_work_n1"
+   ]
+  },
+  {
+   "id": "multi-06-style-fix",
+   "category": "multi-atom-required",
+   "query": "inline edit field has visible border on focus; need to remove it",
+   "expectedAtomIds": [
+    "ka_conv_border",
+    "ka_run_border"
+   ]
+  },
+  {
+   "id": "cross-01-conv-in-other-project",
+   "category": "cross-project",
+   "query": "how do we handle errors here",
+   "expectedAtomIds": [
+    "ka_conv_error"
+   ]
+  },
+  {
+   "id": "cross-02-skill-in-other-project",
+   "category": "cross-project",
+   "query": "test conventions",
+   "expectedAtomIds": [
+    "ka_skill_testing"
+   ]
+  },
+  {
+   "id": "ws-01-arch",
+   "category": "workspace-only",
+   "query": "overall architecture of this project",
+   "expectedAtomIds": [
+    "ka_mem_arch"
+   ]
+  },
+  {
+   "id": "ws-02-named-exports",
+   "category": "workspace-only",
+   "query": "export style for new utility files",
+   "expectedAtomIds": [
+    "ka_conv_named_exports"
+   ]
+  },
+  {
+   "id": "ws-03-prisma-includes",
+   "category": "workspace-only",
+   "query": "N+1 prevention with Prisma",
+   "expectedAtomIds": [
+    "ka_conv_prisma_includes"
+   ]
+  },
+  {
+   "id": "ws-04-testing-conventions",
+   "category": "workspace-only",
+   "query": "which test framework do we use",
+   "expectedAtomIds": [
+    "ka_skill_testing"
+   ]
+  },
+  {
+   "id": "srn-01-random",
+   "category": "should-return-nothing",
+   "query": "qwerty asdfgh zxcvbn random gibberish 12345",
+   "expectedAtomIds": []
+  },
+  {
+   "id": "srn-02-off-topic-cooking",
+   "category": "should-return-nothing",
+   "query": "how to make a souffl\u00e9 that does not collapse",
+   "expectedAtomIds": []
+  },
+  {
+   "id": "srn-03-off-topic-music",
+   "category": "should-return-nothing",
+   "query": "best jazz albums of the 1960s",
+   "expectedAtomIds": []
+  },
+  {
+   "id": "srn-04-empty-context",
+   "category": "should-return-nothing",
+   "query": "",
+   "expectedAtomIds": []
+  },
+  {
+   "id": "srn-05-other-language-stack",
+   "category": "should-return-nothing",
+   "query": "how to set up Rust workspaces with cargo workspaces and rust-analyzer",
+   "expectedAtomIds": []
+  },
+  {
+   "id": "srn-06-physics",
+   "category": "should-return-nothing",
+   "query": "quantum entanglement explained",
+   "expectedAtomIds": []
+  },
+  {
+   "id": "adv-01-state-but-server",
+   "category": "adversarial-distractor",
+   "query": "fetching server state \u2014 we should NOT use Zustand for this",
+   "expectedAtomIds": [
+    "ka_conv_react_query"
+   ]
+  },
+  {
+   "id": "adv-02-prisma-but-includes",
+   "category": "adversarial-distractor",
+   "query": "why is my prisma findMany inside a forEach slow",
+   "expectedAtomIds": [
+    "ka_conv_prisma_includes",
+    "ka_work_n1"
+   ]
+  },
+  {
+   "id": "adv-03-dnd-temptation",
+   "category": "adversarial-distractor",
+   "query": "should I migrate the sortable list to @dnd-kit",
+   "expectedAtomIds": [
+    "ka_tmem_dnd"
+   ]
+  },
+  {
+   "id": "adv-04-border-styling-tangent",
+   "category": "adversarial-distractor",
+   "query": "add a thick visible border around this dialog title",
+   "expectedAtomIds": []
+  },
+  {
+   "id": "adv-05-any-temptation",
+   "category": "adversarial-distractor",
+   "query": "is there any reason to use the any type sometimes",
+   "expectedAtomIds": [
+    "ka_conv_no_any"
+   ]
+  },
+  {
+   "id": "adv-06-error-swallow",
+   "category": "adversarial-distractor",
+   "query": "safest way to suppress errors so the app does not crash",
+   "expectedAtomIds": [
+    "ka_conv_error"
+   ]
+  }
+ ]
+}

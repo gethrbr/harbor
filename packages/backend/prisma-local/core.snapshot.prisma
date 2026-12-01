@@ -1,0 +1,3237 @@
+generator client {
+  provider      = "prisma-client-js"
+  // Explicit engine targets instead of runtime detection. The backend and
+  // mcp-server images run node:22-bookworm-slim with openssl 3 installed, so the
+  // engine must be the 3.0.x build. "native" covers local development.
+  binaryTargets = ["native", "debian-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                          String                      @id @default(cuid())
+  email                       String                      @unique
+  name                        String?
+  avatar                      String?
+  createdAt                   DateTime                    @default(now())
+  updatedAt                   DateTime                    @updatedAt
+  isBlocked                   Boolean                     @default(false)
+  // CLI runner and MCP tokens issued before this moment are refused. Set by
+  // "Revoke all sessions", "Sign out CLI" and a password change.
+  // Null: none refused.
+  agentTokensValidAfter       DateTime?
+  provider                    AuthProvider?
+  preferences                 Json?                       @default("{}")
+  identityId                  String?                     @unique
+  tokenUsage                  TokenUsage[]
+  ownedWorkspaces             Workspace[]                 @relation("WorkspaceOwner")
+  securityAuditLogs           SecurityAuditLog[]          @relation("UserSecurityAuditLogs")
+  isAIEmployee                Boolean                     @default(false)
+  externalAgentsCreated       ExternalAgent[]             @relation("ExternalAgentCreatedBy")
+  personalAgents              ExternalAgent[]             @relation("ExternalAgentOwner")
+  conventionsCreated          Convention[]                @relation("ConventionCreatedBy")
+  // Owner is a soft stewardship field separate from createdBy;
+  // ownership may be reassigned without rewriting authorship. ON DELETE
+  // SET NULL on the FK side so a departing user leaves the atom unowned
+  // (surfaces in the Refine verb as a stewardship gap) rather than
+  // cascading the atom into oblivion.
+  conventionsOwned            Convention[]                @relation("ConventionOwner")
+  factsOwned                  Fact[]                      @relation("FactOwner")
+  mcpConnections              McpConnection[]
+  recommendationsResolved     Recommendation[]            @relation("RecommendationResolvedBy")
+  recommendationsOriginated   Recommendation[]            @relation("RecommendationOriginator")
+  knowledgeSourcesCreated     KnowledgeSource[]
+  factsCreated                Fact[]                      @relation("FactCreatedBy")
+  howToRevisionsAuthored      HowToRevision[]             @relation("HowToRevisionAuthor")
+  howToRevisionsDecided       HowToRevision[]             @relation("HowToRevisionDecider")
+  /// External identities somebody has linked to this account.
+  ///  Deleting the account unlinks them and leaves the people intact.
+  linkedIdentities            IntegrationUserMapping[]    @relation("IdentityLinkedUser")
+  repoBindingsCreated         RepoBinding[]
+  documentDestinationsCreated DocumentDestination[]
+  contextEventsActed          ContextEvent[]
+  personalPreferences         PersonalPreference[]
+
+  /// The laptops this person receives on. Named because `Machine.user`
+  /// is one of several relations to `User` and Prisma will not infer it.
+  machines                  Machine[]               @relation("UserMachines")
+  guardrailsCreated         Guardrail[]             @relation("GuardrailCreatedBy")
+  guardrailsPromoted        Guardrail[]             @relation("GuardrailPromotedBy")
+  guardrailFires            GuardrailFire[]         @relation("GuardrailFireUser")
+  guardrailDisputes         GuardrailDispute[]      @relation("GuardrailDisputeUser")
+  guardrailDryRuns          GuardrailDryRun[]       @relation("GuardrailDryRunUser")
+  handoffs                  Handoff[]               @relation("HandoffAuthor")
+  handoffsReceived          Handoff[]               @relation("HandoffRecipient")
+
+  @@map("users")
+}
+
+model WorkspaceAgentSettings {
+  id          String    @id @default(cuid())
+  workspaceId String    @unique
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  // Governance
+
+  // Limits
+
+  // Review policy for knowledge-graph auto-insert (lib/kg/qualify-learning.ts,
+  // decideAutoInsert). Chat writes use chatWritePolicy below.
+  reviewPolicy String @default("none") // "all" | "high_risk" | "none"
+
+  // Chat write policy: whether the chat agent may run a low-risk write inline
+  // (so it can read the result and chain the next call) or must send every write
+  // through an approval card. Inline execution is opt-in. The auto tier is
+  // defined in packages/ai/src/lib/write-policy.ts.
+
+  // KG auto-capture: how captures enter the shared brain. One workspace-wide mode,
+  // for everyone; nothing is exempt. `reviewPolicy` above composes on top and the
+  // stricter wins (see `qualify-learning.decideAutoInsert`).
+  //
+  // `hybrid` (the default) auto-adds routine captures and holds the two risky
+  // shapes (FACT, contradictions) for review. Corroboration by several
+  // authors is a bonus signal, not a requirement.
+  kgAutoMode String @default("hybrid") // "manual" | "hybrid" | "auto"
+
+  // When a person corrects their agent, the prompt hook sends the correction with
+  // the agent's last answer and the server reads it for a standing rule, proposed
+  // in Review in the person's own words. Off: the server answers 204 and reads nothing.
+  learnFromCorrections Boolean @default(true)
+
+  // Retire rules agents don't use.
+  //
+  // Retirement is automatic only when evidence outside the corpus decides it;
+  // statistics about the corpus only propose one, because a ranking bug can make
+  // a good rule look dead. This setting approves the policy once,
+  // with their name on it, instead of deciding each rule.
+  //
+  // Null means Never and is the default. Only 60, 90 and 180 are accepted. The
+  // window is the regression guard: a rule becomes eligible only after the chosen
+  // window has passed and `serve_tracking` covers that whole window
+  // (`lib/kg/unused-rule-policy.ts`). Turning this on early retires nothing and says so.
+  unusedRuleRetireDays Int? // null = Never; else 60 | 90 | 180
+
+  // Who turned it on, and when. Settings writes leave no audit row, and a rule
+  // archived with no human involved must name the policy and its author in its receipt.
+  unusedRuleRetireSetById String?
+  unusedRuleRetireSetAt   DateTime?
+
+  // Kinds the sweep never touches, whatever the window says. GOTCHA is the main
+  // case: a gotcha's value is being there the one time someone walks into the
+  // trap, so long silence is what success looks like.
+  //
+  // `kind` is a column on Convention only, so a Fact (FACT) can be
+  // exempted only as a whole class. Empty by default.
+  unusedRuleRetireExemptKinds LearningKind[] @default([])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("workspace_agent_settings")
+}
+
+model Workspace {
+  id                        String                         @id @default(cuid())
+  name                      String
+  icon                      String?
+  description               String?
+  createdAt                 DateTime                       @default(now())
+  updatedAt                 DateTime                       @updatedAt
+  image                     String?
+  ownerId                   String
+  logo                      String?
+  // Monotonic counter bumped on every context mutation (Convention, Fact,
+  // Recommendation changes). Clients poll GET /workspaces/:id/context/version and
+  // skip the bundle fetch when it matches their cached value.
+  contextVersion            Int                            @default(0)
+  // Admin-set character budget for the per-session `<prior_knowledge>` bundle.
+  // Null uses the server default (CONTEXT_DEFAULT_CHAR_BUDGET). When set, the
+  // build-context endpoint trims ranked atoms to fit and reports how many it dropped.
+  contextCharBudget         Int?
+  spaces                    Space[]
+  tokenUsage                TokenUsage[]
+  owner                     User                           @relation("WorkspaceOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  integrationUserMappings   IntegrationUserMapping[]
+  externalAgents            ExternalAgent[]
+  agentRuns                 AgentRun[]
+  conventions               Convention[]
+  mcpConnections            McpConnection[]
+  recommendations           Recommendation[]
+  knowledgeSources          KnowledgeSource[]
+  facts                     Fact[]
+  howTos                    HowTo[]
+  kgAtoms                   KgAtom[] // the back half of KgAtom's FK
+  atomRealityFlips          AtomRealityFlip[] // the verdict series
+  atomRetirementEvents      AtomRetirementEvent[] // the retirement series
+  repoBindings              RepoBinding[]
+  documentDestinations      DocumentDestination[] // the file plane
+  stagedMemoryChunks        StagedMemoryChunk[]
+  kgEvents                  KGEvent[]
+  atomRealityChecks         AtomRealityCheck[]
+  atomRetirements           AtomRetirement[]
+  spawnInjectionLogs        SpawnInjectionLog[]
+  sessionRetrievalLogs      SessionRetrievalLog[]
+  retrievalQuerySamples     RetrievalQuerySample[]
+  sessionCitations          SessionCitation[]
+  citationObservations      CitationObservation[]
+  contextOutboxEvents       ContextOutboxEvent[]
+  contextEvents             ContextEvent[]
+  atomConflicts             AtomConflict[]
+  sessionContextCorrections SessionContextCorrection[]
+  personalPreferences       PersonalPreference[]
+  agentSettings             WorkspaceAgentSettings?
+  machines                  Machine[]
+  guardrails                Guardrail[]
+  guardrailFires            GuardrailFire[]
+  guardrailDisputes         GuardrailDispute[]
+  guardrailDryRuns          GuardrailDryRun[]
+  guardrailDrafts           GuardrailDraft[]
+  guardrailDismissals       GuardrailSuggestionDismissal[]
+  unansweredDismissals      UnansweredQuestionDismissal[]
+  agentSessions             AgentSession[]
+  handoffs                  Handoff[]
+
+  @@map("workspaces")
+}
+
+model Space {
+  id          String   @id @default(cuid())
+  name        String
+  icon        String?
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // The last time a recall resolved to this Space, whether or not it served an
+  // atom. Written by the nightly `serve-ledger-rollup` job from every
+  // `session_retrieval_logs` row with this `spaceId`, including ones with empty
+  // `atomIds`. Retirement uses it to tell an unused rule from an idle Space (the
+  // `scope-idle` exemption). Null means no recall recorded since tracking began;
+  // read it against `ServeTracking`.
+  lastRecallAt DateTime?
+
+  workspaceId            String
+  workspace              Workspace               @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  tokenUsage             TokenUsage[]
+  conventions            Convention[]
+  stagedMemoryChunks     StagedMemoryChunk[]
+  knowledgeSources       KnowledgeSource[]
+  facts                  Fact[]
+  howTos                 HowTo[]
+  kgEvents               KGEvent[]
+  spawnInjectionLogs     SpawnInjectionLog[]
+  recommendations        Recommendation[]        @relation("RecommendationSpace")
+  repoBindingManagedHere RepoBinding[]           @relation("RepoBindingManageSpace")
+  repoBindings           RepoBinding[]           @relation("RepoBindingSpace")
+  /// Documents written to the home env of everyone in this Space.
+  documentDestinations   DocumentDestination[]
+  guardrails             Guardrail[]
+  guardrailFires         GuardrailFire[]
+}
+
+// One row per LLM or embedding call: tokens, cost, latency and outcome.
+model TokenUsage {
+  id             String      @id @default(cuid())
+  userId         String
+  workspaceId    String?
+  spaceId        String?
+  conversationId String?
+  provider       LLMProvider
+  model          String
+  operation      String
+  inputTokens    Int
+  outputTokens   Int
+  totalTokens    Int
+  cost           Float?
+  requestId      String?
+  createdAt      DateTime    @default(now())
+  metadata       Json?       @default("{}")
+
+  // Prompt-cache effectiveness, on the row that carries the spend. Null, never 0,
+  // when the provider reported no cache detail: a request that never asked about
+  // the cache and one that missed it entirely are different facts.
+  cacheReadTokens  Int?
+  cacheWriteTokens Int?
+
+  // The turn index within a conversation, stored as a column so the cache hit
+  // rate can be split by turn (one-turn conversations have no prefix to hit).
+  // Counting rows per `conversationId` would count requests, which differs once a
+  // request retries or falls back. 1-based: turn 1 can never hit.
+  conversationTurn Int?
+
+  // Coverage columns, kept as columns rather than `metadata` keys so they can be
+  // grouped by. `kind` tells an embedding row (which has `outputTokens: 0`) from a
+  // completion cut off before emitting anything.
+  // `completion` | `object` | `vision` | `embedding`.
+  kind      String @default("completion")
+  // Wall-clock provider latency in ms.
+  latencyMs Int?
+  // `ok` | `error`. A failed call still consumed input, so error rows are real spend.
+  status    String @default("ok")
+
+  // A deleted workspace or Space leaves its spend rows behind with the id set to
+  // null: they hold no content, and spend limits still count them. Deleting the
+  // person erases them.
+  space     Space?     @relation(fields: [spaceId], references: [id], onDelete: SetNull)
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace Workspace? @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([workspaceId])
+  @@index([spaceId])
+  @@index([createdAt])
+  @@index([provider])
+  @@map("token_usage")
+}
+
+/// Single-leader lease for scheduled jobs. An instance claims a named job by
+/// stamping `lockedAt`/`expiresAt`/`lockedBy` in one guarded UPDATE
+/// (`lockedAt IS NULL OR expiresAt < now`); other instances find no claimable
+/// row and skip. An expired lease is re-claimable, so a crashed leader never
+/// blocks the schedule; the lease is released in a finally.
+model CronLock {
+  jobName   String    @id @map("job_name")
+  lockedAt  DateTime? @map("locked_at")
+  lockedBy  String?   @map("locked_by")
+  expiresAt DateTime? @map("expires_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  @@map("cron_locks")
+}
+
+enum LLMProvider {
+  OPENAI
+  ANTHROPIC
+  GEMINI
+}
+
+enum NotificationType {
+  INTEGRATION_EXPIRED
+  /// A `ROUTED` AtomConflict has waited for a decision past the staleness
+  /// threshold. Sent to the incumbent's owner and whoever manages the conflict's scope.
+  CONFLICT_NEEDS_DECISION
+  /// The proposal queue (PENDING Recommendation and DRAFT atoms) has items older
+  /// than the waiting threshold. Always one roll-up, never one row per proposal.
+  PROPOSALS_AWAITING_REVIEW
+  /// The weekly stale-context digest, as an in-app row. Its email half stays
+  /// dark behind `KNOWLEDGE_EMAIL_ENABLED`.
+  WEEKLY_BRAIN_DIGEST
+  /// A push deleted files that active rules name, and the rules reach more than
+  /// one repo, so they were proposed for retirement rather than retired
+  /// (`atom_retirements.outcome = 'proposed'`). Sent to each rule's owner and the
+  /// managers of its scope. Always one roll-up, never one row per rule.
+  KNOWLEDGE_MAY_BE_STALE
+  /// The weekly unused-rule sweep archived rules no agent had received inside the
+  /// workspace's window. Sent to each rule's owner and the managers of its scope, so
+  /// an unowned rule's retirement still reaches someone. Always one roll-up; one
+  /// run archives up to `max(50, 10%)` of the corpus.
+  KNOWLEDGE_RETIRED_UNUSED
+  /// Somebody ran `harbor dispute` on a guardrail this person can change: its
+  /// author and the scope's managers (`createRecipientResolver`). `data` carries the
+  /// rule's id and title and the typed reason, never the command.
+  GUARDRAIL_DISPUTED
+  /// A newer rule replaced one this person wrote (newest wins) without review.
+  /// Sent to the replaced rule's author only, never to whoever replaced it, and
+  /// never for a rule no person saved. `data` carries both rules' ids, so the
+  /// row opens the old one, where its receipt has the Restore button.
+  RULE_REPLACED
+  /// Somebody handed this person a piece of work ("handoff @dana"). To the
+  /// addressee alone. `data` carries the handoff's id, goal, repo and branch; never the note.
+  HANDOFF_RECEIVED
+}
+
+enum AuthProvider {
+  LOCAL
+  GOOGLE
+  GITHUB
+  MICROSOFT
+  AI_EMPLOYEE
+}
+
+enum IntegrationProvider {
+  GOOGLE_DRIVE
+  DROPBOX
+  ONEDRIVE
+  SLACK
+  GITHUB
+  NOTION
+  GMAIL
+  GOOGLE_CALENDAR
+  OUTLOOK_MAIL
+  OUTLOOK_CALENDAR
+  FIGMA
+  GITLAB
+  // Linear as an OAuth provider. The knowledge connector needs a workspace-scoped
+  // integration, because `connector-dispatch` drops personal-scope integrations
+  // and a personal API key cannot express workspace consent.
+  LINEAR
+  // Jira and Confluence are two providers, not one, because the product is the
+  // unit of consent: each grant asks only its own product's scopes, each can be
+  // disconnected alone, and each `Integration` row carries its own status, error
+  // and expiry. One OAuth app (one `client_id`) issues both grants, and the code
+  // (config, API client, service) is shared and parameterised by product.
+  JIRA
+  CONFLUENCE
+  // Meeting-notetaker transcripts. The credential is a pasted key, not an OAuth
+  // grant: a person creates a workspace-owned, non-expiring `grn_…` key in
+  // Granola. So there is no `granola.config.ts` (no client id, secret or
+  // redirect to validate) and no arm in `integration-token-refresh.job.ts`.
+  GRANOLA
+  // Resolved production errors. A pasted credential: an internal integration in
+  // the user's own Sentry org supplies a token (which never expires) and a client
+  // secret (which signs the webhooks).
+  SENTRY
+}
+
+enum SyncStatus {
+  PENDING
+  RUNNING
+  SUCCESS
+  FAILED
+  CANCELLED
+}
+
+// Security Audit Log - tracks security events like jailbreak attempts, access denials, etc.
+enum SecurityEventType {
+  PROMPT_INJECTION
+  JAILBREAK_ATTEMPT
+  ACCESS_DENIED
+  RATE_LIMIT_EXCEEDED
+  TOOL_BLOCKED
+  INVALID_INPUT
+  PII_DETECTED
+  SUSPICIOUS_PATTERN
+  // One row per workspace a person creates. It outlives the workspace, so a
+  // creation limit counts deleted ones too.
+  WORKSPACE_CREATED
+}
+
+enum SecuritySeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+model SecurityAuditLog {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+
+  // Event classification
+  eventType SecurityEventType
+  severity  SecuritySeverity
+
+  // Who triggered the event
+  userId String
+  user   User   @relation("UserSecurityAuditLogs", fields: [userId], references: [id], onDelete: Cascade)
+
+  // Context
+  conversationId String?
+  workspaceId    String?
+  toolName       String? // For tool-related events
+  ipAddress      String? // For tracking repeat offenders
+
+  // Event details
+  inputPreview String? // First 200 chars of the suspicious input
+  violations   String[] // List of detected violations
+  details      Json? // Additional structured data
+
+  // For aggregation queries
+  @@index([userId])
+  @@index([eventType])
+  @@index([severity])
+  @@index([createdAt])
+  @@index([userId, eventType])
+  @@index([userId, createdAt])
+  @@map("security_audit_logs")
+}
+
+// ============================================================================
+// Brain layer 1: signal intelligence
+// ============================================================================
+
+/// Cross-system identity resolution cache.
+/// Maps GitHub usernames, Slack user IDs, Figma emails to the workspace's people.
+model IntegrationUserMapping {
+  id                String      @id @default(cuid())
+  workspaceId       String
+  workspace         Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  integrationId     String
+  source            String // "github" | "slack" | "figma" | "calendar" | etc.
+  externalId        String // GitHub username, Slack user ID, etc.
+  externalEmail     String?
+  externalName      String?
+  /// How this person is addressed where they wrote, when that is not `externalId`.
+  /// Slack and Jira key on opaque ids (`U04H2...`, `557058:9f1c...`). Null when
+  /// `externalId` is already the handle, as on GitHub.
+  externalHandle    String?
+  /// The provider's avatar for this identity, so an unlinked person still reads
+  /// as a person in Review and on /knowledge. Cosmetic by design: nothing gates
+  /// on it, and a dead URL costs a broken image, never an attribution.
+  externalAvatarUrl String?
+  /// Nullable by design: a row means "this external person has been seen", and
+  /// the link to an account is a separate fact that may never arrive.
+  ///
+  /// Null means unlinked, never "no author": the row is still the identity
+  /// authorship points to, so readers must not filter nulls away. Readers that
+  /// need a Harbor account (masking by name, Slack Ask principals) skip null rows
+  /// explicitly.
+  userId            String?
+  /// The account `userId` names, as a relation. Once someone links an identity to
+  /// an account, every atom that identity authored reads as that person's,
+  /// including atoms captured earlier (those carry the integration owner in
+  /// `createdById`). `AUTHOR_IDENTITY_SELECT` is the one reader.
+  ///
+  /// `SetNull`, never `Cascade`: deleting a Harbor account unlinks the external
+  /// person and leaves the knowledge they contributed.
+  user              User?       @relation("IdentityLinkedUser", fields: [userId], references: [id], onDelete: SetNull)
+  /// Confidence in the link, not in the identity. An unlinked row has no link, so
+  /// its writer passes 0; the default is for writers that resolved a user.
+  confidence        Float       @default(1.0) // 1.0 = manual/exact, 0.8 = email match, 0.6 = name match
+  /// When a person last decided this link, so the picker's answer sticks. It pins
+  /// the decision, not the link, so an unlink sets it too: the resolver's name arm
+  /// matches display names at 0.6 confidence and would otherwise remake a corrected
+  /// guess on the next event. `writeIdentity` skips the link write while this is
+  /// set; it still records what it saw.
+  ///
+  /// Null means nobody has ruled on this row.
+  linkDecidedAt     DateTime?
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+
+  /// The knowledge this person authored. Prisma requires the back-relation to
+  /// name the pair; deleting an identity nulls these rows, never removes them.
+  conventions Convention[] @relation("ConventionAuthorIdentity")
+  facts       Fact[]       @relation("FactAuthorIdentity")
+
+  @@unique([workspaceId, source, externalId])
+  @@index([workspaceId, externalEmail])
+  /// Deleting a user nulls every link it holds; without this that is a
+  /// sequential scan of the whole table. Also the read behind "everything this
+  /// person contributed through a connector".
+  @@index([userId])
+  @@map("integration_user_mappings")
+}
+
+// ============================================================================
+// External Agents (MCP)
+// ============================================================================
+
+enum ExternalAgentStatus {
+  ACTIVE
+  REVOKED
+}
+
+enum AgentConnectionType {
+  MCP_POLL
+  WEBSOCKET
+  WEBHOOK
+}
+
+model ExternalAgent {
+  id                String              @id @default(cuid())
+  name              String
+  description       String?
+  apiKeyHash        String?             @unique
+  apiKeyPrefix      String?
+  status            ExternalAgentStatus @default(ACTIVE)
+  connectionType    AgentConnectionType @default(MCP_POLL)
+  webhookUrl        String?
+  webhookSecret     String?
+  preferredRuntime  String?             @default("claude_local")
+  routingPreference String?             @default("auto") // "auto" | "quality" | "balanced" | "budget" | "local"
+  allowedProviders  String[]            @default([]) // empty = allow all; non-empty = only these runtimes
+  maxParallelTasks  Int                 @default(5) // Max concurrent tasks this agent can run
+
+  // Personal ownership
+  userId String?
+  user   User?   @relation("ExternalAgentOwner", fields: [userId], references: [id])
+
+  // Multi-repo service configuration
+  // Stores: mode (single-repo | multi-repo | monorepo), serviceGroup, monorepoConfig
+  serviceConfig Json?
+
+  workspaceId  String
+  workspace    Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdById  String
+  createdBy    User      @relation("ExternalAgentCreatedBy", fields: [createdById], references: [id])
+  lastActiveAt DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  runs       AgentRun[]
+
+  @@unique([userId, workspaceId, name])
+  @@index([workspaceId])
+  @@index([userId, workspaceId])
+  @@map("external_agents")
+}
+
+model AgentRun {
+  id          String        @id @default(cuid())
+  agentId     String
+  agent       ExternalAgent @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  // Workspace this run belongs to, set from the task in `markCompleted`.
+  workspaceId String?
+  workspace   Workspace?    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  title       String?
+  priority    String?
+
+  startedAt   DateTime
+  completedAt DateTime
+  durationMs  Int
+  exitCode    Int?
+  success     Boolean
+  model       String?
+
+  inputTokens         Int?
+  outputTokens        Int?
+  cacheReadTokens     Int?
+  cacheCreationTokens Int?
+  costUsd             Float?
+
+  // Intelligent routing metadata
+  routedTier      String? // "trivial" | "simple" | "standard" | "complex"
+  routedModel     String? // Model selected by routing engine
+  routedReason    String? // Why this model was selected
+  baselineCostUsd Float? // What Opus would have cost (for savings calc)
+
+  runnerUserId     String?
+  runnerDeviceName String?
+
+  // Run kind for attribution: "run" (autonomous spawn) or "discussion"
+  // (interactive chat on a task). Null reads as "run". Set in markCompleted from
+  // payload.kind.
+  kind String?
+
+  // Session steering
+  userInstructions String? @db.Text
+  previousRunId    String?
+
+  createdAt DateTime @default(now())
+
+  @@index([agentId, createdAt])
+  // Counts a workspace's runs in a period, filtered by kind to exclude discussions.
+  @@index([workspaceId, kind, createdAt])
+  @@map("agent_runs")
+}
+
+// ─── Task Queue & Streaming Messages ──────────────────────────────────────
+
+enum ConventionCategory {
+  CODING
+  TESTING
+  ARCHITECTURE
+  TOOLING
+  STYLE
+  WORKFLOW
+  OTHER
+}
+
+enum ConventionSource {
+  MANUAL
+  CORRECTION
+  IMPORTED
+  EXTRACTED
+}
+
+/// Which function a rule serves, recorded at capture instead of inferred.
+///
+/// Separate from `ConventionCategory`, an engineering taxonomy (what kind of
+/// engineering); this answers whether it is engineering at all, and
+/// `ConventionCategory.OTHER` is often just an unset value.
+///
+/// Null means nobody classified the rule, never "not engineering". It renders
+/// as `unknown`.
+enum AtomDomainClass {
+  ENGINEERING
+  NON_ENGINEERING
+}
+
+enum ConventionStatus {
+  ACTIVE
+  DRAFT
+  ARCHIVED
+}
+
+enum ContextScopeLevel {
+  WORKSPACE
+  PROJECT
+}
+
+model Convention {
+  id               String             @id @default(cuid())
+  // Full learning text (up to MAX_CONTENT_CHARS), stored intact; recall still
+  // favors short atoms.
+  body             String             @db.Text
+  category         ConventionCategory
+  source           ConventionSource   @default(MANUAL)
+  status           ConventionStatus   @default(ACTIVE)
+  // Originating capture kind (PATTERN/GOTCHA/CONVENTION). All kinds share this
+  // table so one injection pipeline serves them; the kind drives /context display
+  // and KG tag fan-out. Writers always pass a kind (the service layer defaults to
+  // CONVENTION).
+  kind             LearningKind       @default(CONVENTION)
+  // Which function this rule serves. NULL = unclassified, never
+  // "non-engineering". Set at capture by whoever recorded the rule; see
+  // `AtomDomainClass`.
+  domain           AtomDomainClass?
+  /// The repository this rule's file references are relative to, as a normalized
+  /// origin URL (`https://github.com/owner/name`, no `.git`, no trailing slash;
+  /// see `normalizeOriginUrl`).
+  ///
+  /// Separate from scope: `scopeLevel`/`spaceIds` say who is served the rule;
+  /// this says what its paths mean. A Space can bind many repos, so without it a
+  /// deleted file and a file in a sibling repo look the same.
+  ///
+  /// Null means nobody established the origin and must never be read as "not
+  /// this repo"; an unattributed rule stays undecidable and subject-death keeps
+  /// proposing it. Set at capture from the origin the client sends
+  /// (`captureLearning`), or by containment: the path exists at HEAD in exactly
+  /// one bound repo (`repo-provenance.service.ts`).
+  originRepoUrl    String?
+  context          String?            @db.Text
+  injectionCount   Int                @default(0)
+  scopeLevel       ContextScopeLevel  @default(WORKSPACE)
+  workspaceId      String
+  // Reach is a set. A convention applies to Space P if scopeLevel=WORKSPACE or P
+  // is in spaceIds; the manifest carries one `scope:project:` tag per entry and
+  // `filterWorkspaceAtomsByScope` reads all of them. `spaceId` mirrors
+  // spaceIds[0] and is the only target on some rows, so both are read:
+  // `scope-tags.ts` unions them on the manifest side and
+  // `buildMultiTargetScopeFilter` ORs them on the DB side.
+  //
+  // Fact and KnowledgeSource keep one target. No GIN index: the `has` arm
+  // is always OR'd with the indexed (workspaceId, scopeLevel, status) conditions
+  // and these tables are small.
+  spaceId          String?
+  spaceIds         String[]           @default([])
+  createdById      String
+  /// Who this knowledge came from, a different question from `createdById` (who
+  /// caused the row to exist: the approver, or the integration owner on an
+  /// unattended insert). A rule distilled from someone's pull request was not
+  /// authored by whoever clicked Approve.
+  ///
+  /// Null means nobody external authored it (a hand-written rule) or the identity
+  /// was deleted. A connector row that reaches the graph always carries one.
+  ///
+  /// `SetNull`, not `Cascade`: deleting an identity never deletes the knowledge
+  /// that person contributed.
+  authorIdentityId String?
+  recommendationId String?
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  sourceId  String?
+  agentRole String?
+
+  // Owner: soft stewardship field for the Refine verb (drawer, library column,
+  // "rules I own" filter). Nullable so reassignment and user deletion can
+  // leave a row unowned.
+  ownerId        String?
+  lastReviewedAt DateTime?
+
+  // The last time any surface served this rule to an agent. Written only by the
+  // nightly `serve-ledger-rollup` job from `session_retrieval_logs` and its
+  // 180-day archive. Null means no serve recorded since tracking began, which is
+  // not the same as unused: read it against the workspace's `ServeTracking` window.
+  //
+  // Not the manifest atom's `lastServedAt` (`lib/types/knowledge-graph.ts`), which
+  // `retrievalTouch` stamps inline for provisional decay. This one is nightly,
+  // covers every surface that writes a retrieval log, and is queryable.
+  //
+  // Unindexed: an index would make every nightly stamp a non-HOT update on the
+  // hottest rules.
+  lastServedAt DateTime?
+
+  // KG auto-mode: true when the qualification engine inserted this row without a
+  // per-item human approval. The capturing user is still createdById/ownerId; this
+  // flag tells an auto-insert from a human approval, and the revoke-rate metric
+  // segments on it.
+  autoApproved Boolean @default(false)
+
+  // KG auto-mode: true while this is an unproven auto-inserted shared convention
+  // awaiting graduation. It enters recall down-weighted; a genuine reinforcement
+  // graduates it (to false, full weight), and the weekly provisional-decay pass
+  // archives it if it stays unreinforced. Mirrored onto the manifest atom's
+  // `autoProvisional` field via the CONVENTION_UPSERT payload. Separate from
+  // `autoApproved` (the approval method): this is lifecycle state.
+  autoProvisional Boolean @default(false)
+
+  // Optional content-expiry horizon. A time-bound fact is dated at capture
+  // instead of dropped; the daily connector-atom-expiry sweep archives the row
+  // (ARCHIVED, then REVOKE and manifest drop) once `expiresAt < now`. Null means
+  // no horizon (the usual case).
+  expiresAt DateTime?
+
+  // Always-on directive: a standing rule written by a person ("run
+  // typecheck before ending any conversation") that injects on every in-scope
+  // session, bypassing the relevance floor. Policy, not learned knowledge: it
+  // never decays, reinforces or goes provisional, and is created ACTIVE directly.
+  // Mirrored onto the manifest atom so the recall path can force-include it.
+  alwaysInject Boolean @default(false)
+
+  workspace       Workspace               @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  space           Space?                  @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  createdBy       User                    @relation("ConventionCreatedBy", fields: [createdById], references: [id], onDelete: Cascade)
+  owner           User?                   @relation("ConventionOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  recommendation  Recommendation?         @relation("RecommendationCorrections", fields: [recommendationId], references: [id], onDelete: SetNull)
+  knowledgeSource KnowledgeSource?        @relation("SourceConventions", fields: [sourceId], references: [id], onDelete: SetNull)
+  authorIdentity  IntegrationUserMapping? @relation("ConventionAuthorIdentity", fields: [authorIdentityId], references: [id], onDelete: SetNull)
+  /// The guardrails that cite this decision. A citation, not ownership: a
+  /// guardrail may exist with no convention at all.
+  guardrails      Guardrail[]
+  /// What the guardrail drafter answered about this rule's text, cached so a rule is asked once.
+  guardrailDrafts GuardrailDraft[]
+
+  @@index([workspaceId, status])
+  @@index([workspaceId, spaceId, status])
+  @@index([workspaceId, scopeLevel, status])
+  @@index([workspaceId, ownerId])
+  // Drives "everything this person contributed": the added-by filter and the
+  // per-identity counts the linking surface shows before somebody links them.
+  @@index([workspaceId, authorIdentityId])
+  // Drives the daily expiry sweep: ACTIVE rows past expiresAt.
+  @@index([workspaceId, status, expiresAt])
+  // The ACTIVE alwaysInject rows that recall and the /context/always-on page read.
+  @@index([workspaceId, status, alwaysInject])
+  @@map("conventions")
+}
+
+model McpConnection {
+  id             String    @id @default(cuid())
+  userId         String
+  workspaceId    String
+  tokenJti       String    @unique
+  provider       String    @default("unknown")
+  /// The OAuth client this token was minted for. Null for the CLI, which mints
+  /// directly and registers no client.
+  ///
+  /// Native apps all arrive through the same OAuth path, so the vendor is
+  /// visible only in the registered client.
+  ///
+  /// A label, never an authorisation: dynamic client registration is open, so the
+  /// client name is whatever the registrant typed. Nothing may branch on it beyond
+  /// display (the surfaces service identifies an app by its registered
+  /// redirect host).
+  clientId       String?
+  lastActiveAt   DateTime?
+  createdAt      DateTime  @default(now())
+  revokedAt      DateTime?
+  /// When the token stops working, as signed. Null on rows whose tokens were
+  /// signed for 365 days from `createdAt`.
+  expiresAt      DateTime?
+  injectionCount Int       @default(0)
+
+  user          User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace     Workspace             @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, revokedAt])
+  @@index([userId, workspaceId])
+  @@map("mcp_connections")
+}
+
+enum RecommendationStatus {
+  PENDING
+  APPROVED
+  DISMISSED
+}
+
+enum RecommendationType {
+  CONVENTION
+  FACT       @map("TEAM_MEMORY")
+  SKILL
+  PATTERN
+  GOTCHA
+}
+
+enum RecommendationSourceType {
+  CHAT
+  PR_REVIEW
+  TASK
+  MANUAL
+  // Knowledge connectors: external streams distilled into the human-gated
+  // Recommendation queue.
+  SLACK
+  EMAIL
+  CALENDAR
+  TRANSCRIPT
+  // A docs source. Without its own value a Notion proposal falls through
+  // `sourceTypeFor`'s default and shows in /context as MANUAL, as if a human
+  // typed it.
+  NOTION
+  // Drive has its own value, separate from NOTION's, so each connector's atoms
+  // can be measured on their own.
+  GOOGLE_DRIVE
+  // Linear's own value, so `sourceTypeFor` does not fall through to MANUAL. Not
+  // folded into TASK: the connector refuses issue rows, so its atoms are not
+  // task-derived.
+  LINEAR
+  // A learning captured by the in-app Ask agent, from a conversation. A
+  // provenance class: other sources trace back to something outside the product
+  // (a repo, a commit, a connector document, a form), while an Ask capture is a
+  // claim made in a chat and staged by a model, so per-repo and per-connector
+  // measures must be able to include or exclude it.
+  //
+  // Set in one place, `capture-origin.ts#sourceTypeForSession`, from the session
+  // id the capture was staged under. Do not derive it anywhere else.
+  ASK
+  // Two values, neither folded into another: not MANUAL (an unmapped source falls
+  // through to MANUAL in `source-type.ts`, which reads as human-typed), and not
+  // one shared Atlassian value, because Confluence is a doc store and Jira is a
+  // tracker and each connector is measured on its own.
+  CONFLUENCE
+  JIRA
+  // Sentry's own value, so a resolved production error does not render in
+  // /context as MANUAL, and so its atoms are measured apart from JIRA and LINEAR.
+  SENTRY
+}
+
+enum RecommendationConfidence {
+  HIGH
+  MEDIUM
+  LOW
+}
+
+model Recommendation {
+  id              String               @id @default(cuid())
+  type            RecommendationType   @default(CONVENTION)
+  // Full learning text (up to MAX_CONTENT_CHARS), so the review inbox shows the
+  // whole convention or memory.
+  body            String               @db.Text
+  category        ConventionCategory?
+  // Domain: carried from capture through review to the landed Convention /
+  // Fact, so a human's classification is not lost at the approve
+  // boundary. See `AtomDomainClass`.
+  domain          AtomDomainClass?
+  /// The origin repo, carried across the review boundary for exactly the
+  /// reason `domain` is. See `Convention.originRepoUrl` for the full contract.
+  originRepoUrl   String?
+  status          RecommendationStatus @default(PENDING)
+  uniqueUserCount Int                  @default(1)
+  storeKey        String?
+  workspaceId     String
+  resolvedById    String?
+  resolvedAt      DateTime?
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+
+  sourceType     RecommendationSourceType?
+  sourceId       String?
+  sourceUrl      String?
+  confidence     RecommendationConfidence?
+  relatedAtomIds String[]                  @default([])
+  bodyHash       String?                   @db.VarChar(64)
+  suppressedAt   DateTime?
+  capturedBy     String?                   @db.VarChar(80)
+  // AtomProvenance (origin, connectorId,
+  // sourceUrl, sourceQuote, capturedAt, resolvedUserId) for connector-sourced
+  // rows; copied onto the KG atom at approve-time so recall can render a citation.
+  provenance     Json?
+
+  // Optional content-expiry horizon distilled from the source; copied onto the
+  // Convention/Fact row and KG atom at approve time so the expiry sweep can
+  // retire it. Null means no horizon.
+  expiresAt DateTime?
+
+  // Who recorded the underlying capture. Attribution only: every recommendation
+  // is workspace-visible, and this column narrows nothing.
+  // onDelete: SetNull keeps the row if the recorder is removed.
+  originatorId String?
+  /// Why a PENDING proposal waits for a person: one id from
+  /// `lib/kg/capture-policy.ts` (`HoldReason`), whose sentence /review, the
+  /// agent's reply and the settings page print. Null when nothing decided to hold
+  /// the proposal (a person posted it).
+  holdReason   String? @db.VarChar(40)
+
+  // Suggested scope from the chunk's pendingScope, carried through fan-out so
+  // /context Approve can honor the user's pick instead of defaulting to WORKSPACE.
+  scopeLevel ContextScopeLevel?
+  spaceId    String?
+
+  workspace   Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  resolvedBy  User?        @relation("RecommendationResolvedBy", fields: [resolvedById], references: [id], onDelete: SetNull)
+  originator  User?        @relation("RecommendationOriginator", fields: [originatorId], references: [id], onDelete: SetNull)
+  space       Space?       @relation("RecommendationSpace", fields: [spaceId], references: [id], onDelete: SetNull)
+  corrections Convention[] @relation("RecommendationCorrections")
+  fact        Fact?        @relation("RecommendationFact")
+
+  @@index([workspaceId, status])
+  @@index([workspaceId, type, status])
+  @@index([workspaceId, bodyHash])
+  @@index([workspaceId, status, suppressedAt])
+  // Serves "captured by" lookups.
+  @@index([workspaceId, status, originatorId])
+  @@map("recommendations")
+}
+
+enum KGEventType {
+  INJECTION
+  RETRIEVAL
+  REVIEW_CATCH
+  REINFORCEMENT
+  // The corpus ledger: an atom entering or leaving recall. Written at the one
+  // chokepoint (`persistAtomsToDb`) in the authoritative transaction, so a row
+  // exists only if the atom actually moved.
+  //
+  // The unit is live to not live, not present to absent: retention, the atom cap
+  // and the decay prune flip `reverted` in place and keep the atom in the manifest.
+  ADMITTED
+  RETIRED
+}
+
+model KGEvent {
+  id          String      @id @default(cuid())
+  workspaceId String
+  spaceId     String?
+  type        KGEventType
+  atomId      String
+  taskAtomId  String?
+  runId       String?
+  sessionId   String?
+  prNumber    Int?
+  weight      Float?
+  metadata    Json?
+  occurredAt  DateTime    @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  space     Space?    @relation(fields: [spaceId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, type, occurredAt])
+  @@index([workspaceId, atomId, occurredAt])
+  @@map("kg_events")
+}
+
+// What reality last said about one atom: the input to
+//
+//   mirrorCoverage = atomsCorroboratedWithin(N days) / liveAtoms
+//
+// Separate from `KGEvent`, which records the corpus changing; a reality check
+// changes nothing, it records what the world said when compared against a rule.
+//
+// A projection, not an event log: one row per (workspace, atom, signal kind),
+// upserted, so only the latest verdict per signal kind survives
+// (`AtomRealityFlip` keeps the series). An unchecked atom has no row: coverage
+// must fall when signals go quiet, so silence is never stored as a value.
+model AtomRealityCheck {
+  id          String @id @default(cuid())
+  workspaceId String
+  // The manifest atom id (`ka_conv_…`), matching `kg_atoms.id`. No FK, for the
+  // same reason `KgAtom`'s own back-refs carry none: atom ids are composite with
+  // the workspace and the manifest is the source of record.
+  atomId      String
+
+  // 'repo_push' | 'capture_examination'. A plain String rather than an enum, so a
+  // new signal class needs no migration. Connector items never produce a check:
+  // a connector-distilled candidate meets the corpus only when a person approves it.
+  signalKind String
+  // 'corroborated' | 'contradicted' | 'ambiguous'. Never a retirement: this
+  // reports what reality said, subject-death is the only detector that acts on it.
+  verdict    String
+  // The sentence the retirement receipt quotes: a fact ("`x/y.ts` was deleted
+  // from the repository, and this rule names `y.ts`"), never a summary.
+  evidence   String
+  // What fired it: a commit sha, a connector item id. Lets a reader walk back to
+  // the signal itself rather than trusting the sentence.
+  signalRef  String?
+  // The atom's own reference that decided the verdict, kept so the claim can be
+  // re-derived when the matcher changes.
+  reference  String?
+
+  /// Who wrote this row. Null means the product; a string names a process that
+  /// declared itself (a `gate:` prefix plus the gate name). See
+  /// `AtomRealityFlip.authoredBy`.
+  authoredBy String?
+
+  checkedAt DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  // The upsert key. One verdict per atom per signal class: a later push replaces
+  // an earlier push's word about the same atom, and a connector item cannot
+  // overwrite what the repo said.
+  @@unique([workspaceId, atomId, signalKind])
+  // Coverage reads this: the corroborated share within a window, per workspace.
+  @@index([workspaceId, verdict, checkedAt])
+  @@map("atom_reality_checks")
+}
+
+/// The verdict series that `AtomRealityCheck` does not keep. The projection
+/// holds only the latest verdict per (workspace, atom, signalKind); this log
+/// records each change.
+///
+/// Flip-only, which keeps it bounded: a row is appended when a verdict changes,
+/// never on every push. The first observation is recorded with
+/// `fromVerdict = null`, so the series has an origin.
+model AtomRealityFlip {
+  id          String @id @default(cuid())
+  workspaceId String
+  atomId      String
+
+  signalKind  String
+  /// NULL = the first verdict ever recorded for this (atom, signalKind).
+  fromVerdict String?
+  toVerdict   String
+
+  evidence  String
+  signalRef String?
+  reference String?
+
+  /// Who wrote this row. Null means the product; a string names a process that
+  /// declared itself (a `gate:` prefix plus the gate name). It is written at the
+  /// write because a generated ref (`` `domain-gate-${Date.now()}` ``) cannot be
+  /// recognised at the read.
+  ///
+  /// `persistChecks` falls back to this log for the previous verdict when the
+  /// projection has no row, so a gate row read as real could fabricate a
+  /// transition or suppress the next real one.
+  authoredBy String?
+
+  flippedAt DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  /// The read this exists for: one atom's story, newest first.
+  @@index([workspaceId, atomId, flippedAt])
+  /// The workspace-wide timeline.
+  @@index([workspaceId, flippedAt])
+  /// The timeline's real window: product rows only, newest first.
+  @@index([workspaceId, authoredBy, flippedAt])
+  @@map("atom_reality_flips")
+}
+
+// The retirement history, append-only. `AtomRetirement` below is the
+// projection: one receipt per (workspace, atom, signal kind) saying what
+// subject-death decided and the evidence it decided on. That answers why a rule
+// is gone now; this table answers whether it was evicted before and came back.
+//
+// No unique constraint: two retirements of the same atom under the same signal
+// kind are two facts.
+model AtomRetirementEvent {
+  id          String @id @default(cuid())
+  workspaceId String
+  atomId      String
+
+  /// Denormalised the same way `AtomRetirement` denormalises them, so a reader
+  /// joins to the rule without parsing an atom key. Exactly one is set.
+  conventionId String?
+  factId       String? @map("teamMemoryId")
+
+  /// 'retired' | 'proposed', the same vocabulary as `AtomRetirement`.
+  outcome    String
+  cause      String
+  evidence   String
+  signalKind String
+  signalRef  String?
+
+  decidedAt DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  /// The read this exists for: one atom's retirement story, newest first.
+  @@index([workspaceId, atomId, decidedAt])
+  /// …and the workspace-wide one, beside the reality timeline.
+  @@index([workspaceId, decidedAt])
+  @@map("atom_retirement_events")
+}
+
+model AtomRetirement {
+  id          String @id @default(cuid())
+  workspaceId String
+  // The manifest atom id (`ka_conv_…`). No FK, for the same reason
+  // `AtomRealityCheck` carries none: atom ids are composite with the workspace.
+  atomId      String
+
+  // The row a surface joins on, so rendering a receipt never parses an id.
+  // Exactly one is set; a type with no editable row is not retirable here.
+  conventionId String?
+  factId       String? @map("teamMemoryId")
+
+  // 'retired' | 'proposed': automatic when evidence outside the corpus decides
+  // it, proposed when it rests on statistics about the corpus.
+  outcome           String
+  // 'subject-death'. Matches `KG_LEDGER_CAUSES` so the receipt and the ledger
+  // cannot disagree about why.
+  cause             String
+  // Why it was only proposed: 'multi-repo-scope' | 'origin-not-bound' |
+  // 'unrecognized-scope' | 'personal-scope'. Null when it was retired. Each value
+  // is a different sentence for a person and names what would make it decidable.
+  undecidableReason String?
+
+  // Copied from the check at decision time, never referenced: a later push
+  // overwrites the check's sentence.
+  evidence     String
+  signalKind   String
+  // The commit sha, so a reader walks back to the push rather than trusting the
+  // sentence.
+  signalRef    String?
+  // How many repos the atom is served to, the number that decided the outcome.
+  reposInScope Int     @default(0)
+
+  // Null means not measured and must never be written as 0: most workspaces have
+  // no citation data, and a receipt states the citation count or "not measured".
+  citationCount Int?
+
+  decidedAt DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, atomId, signalKind])
+  // The surface's read: every receipt for the rows on this page.
+  @@index([workspaceId, outcome, decidedAt])
+  @@index([conventionId])
+  @@map("atom_retirements")
+}
+
+enum InjectionSurface {
+  CHAT
+  TASK
+  PR_REVIEW
+}
+
+enum InjectionOutcome {
+  OK
+  EMPTY
+  DEGRADED_NO_BINDING
+  DEGRADED_KG_FAIL
+  OFFLINE
+}
+
+// One row per first-message context prepend, including the four non-OK
+// outcomes. Feeds the receipt, the recent sessions view and the per-atom "where
+// injected" view. Never stores prompt or context body, only ids, counts, hash
+// and scope.
+model SpawnInjectionLog {
+  id          String           @id @default(cuid())
+  workspaceId String
+  spaceId     String?
+  sessionId   String
+  surface     InjectionSurface
+  bundleHash  String
+  // Client-reported, not server-authoritative: written from the spawn payload a
+  // client posts (`mcp-proxy.controller` to `spawn-injection-log.service`), so
+  // `atomIds` is what the client says it injected. Fine for observability, never
+  // evidence: do not reinforce from it, intersect citations against it, or source
+  // an adherence ledger's `injected[]` from it. The server-written served set is
+  // `SessionRetrievalLog` (`appendSessionRetrieval`).
+  atomIds     String[]
+  atomCount   Int
+  charBudget  Int              @default(0)
+  charsUsed   Int              @default(0)
+  latencyMs   Int              @default(0)
+  scopeChain  Json
+  mcpClaims   Json
+  outcome     InjectionOutcome
+  failureNote String?
+  occurredAt  DateTime         @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  space     Space?    @relation(fields: [spaceId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, occurredAt])
+  @@index([workspaceId, outcome, occurredAt])
+  @@index([workspaceId, sessionId, occurredAt])
+  // GIN array index serving the per-atom "where injected" tab
+  // (`atomIds @> ARRAY[...]`).
+  @@index([atomIds], type: Gin)
+  @@map("spawn_injection_logs")
+}
+
+// Mid-session retrieval capture. `get_knowledge` / `search_knowledge` calls
+// append the atom ids they returned, keyed by the session. At session close
+// `drainSessionRetrievals` unions these with the first-message atoms before
+// reinforcement, so a long session that pulls context many times strengthens
+// every retrieved atom. `pruneStaleSessionRetrievals` deletes rows after 7 days.
+model SessionRetrievalLog {
+  id               String    @id @default(cuid())
+  workspaceId      String
+  // The person the session belongs to. The userId-scoped drain
+  // (`/context/session-report`) uses it so one person cannot drain and reinforce
+  // a different person's served set.
+  userId           String?
+  // The Space the served atoms were ranked in, so /context/session-report can
+  // reinforce space-scoped atoms too (applyPositiveReinforce bumps the space
+  // manifest only when the spaceId is known). Null for workspace-only sessions.
+  spaceId          String?
+  // The repo binding the caller's origin matched in this workspace, whatever
+  // scope the resolver went on to pick. A request fact, not a scope rung: an
+  // unbound repo (a binding with no Space) is still recorded.
+  //
+  // Measurement only. Unlike `spaceId`, which `resolveSessionCaptureScope`
+  // reads, nothing resolves scope from this column, so it is written on every
+  // row, including empty, unkeyed and suppressed ones, as the per-repo coverage
+  // denominator. Anything that starts resolving scope from it must first revisit
+  // the two call sites that withhold `spaceId` (`get_knowledge`'s empty serves
+  // and the first-message prepend).
+  //
+  // No foreign key: null means the repo was never known, and a dangling id means
+  // the repo was unbound since. A relation would merge those two facts.
+  repoBindingId    String?
+  // The session this serve belongs to: the token's session id claim, the
+  // `Mcp-Session-Id` transport session (Claude Code, Codex, Cursor), or the
+  // Claude Code `session_id` (CLI hook).
+  //
+  // Nullable on purpose: a recall with no resolvable key still writes a row, so
+  // attribution coverage (count(sessionId IS NOT NULL) / count(*), per `surface`)
+  // has a real denominator. A null row has no ordinals and nothing resolves
+  // against it: every read filters on equality with a concrete sessionId.
+  sessionId        String?
+  source           String // 'GET_KNOWLEDGE' | 'SEARCH_KNOWLEDGE' | 'SESSION_BUNDLE' | 'ASK'
+  // Which client asked, for attribution coverage by surface: the MCP client's
+  // self-reported `clientInfo.name` ("claude-code", "cursor"), or a first-party
+  // label. Null when the caller forwards no client label. Self-reported, so a
+  // measurement label and never an authorization input.
+  surface          String?
+  atomIds          String[]
+  // The citation handle, parallel to `atomIds`: the number the agent saw as
+  // `[#n]` before that atom's line. Per session and monotonic from 1, so an atom
+  // re-served later keeps its number. An ordinal resolves only against the
+  // server's own served-set row for that session, so there is nothing to forge.
+  // Empty for surfaces that render no ordinals; a row whose `ordinals` length
+  // differs from `atomIds` is treated as un-citable.
+  ordinals         Int[]
+  // The rank each atom won its slot at, parallel to `atomIds`. 0-based among the
+  // atoms that were ranked; -1 marks a force-included always-on atom (the same
+  // sentinel `selectionScores` uses). The bundle index is not a rank, because
+  // always-on directives sit first.
+  //
+  // Empty when the serving path computed no ranking (`SEARCH_KNOWLEDGE`, the
+  // contextless branch) or when the score array disagreed with `atomIds`, the
+  // same "no usable pairing" contract `ordinals` carries.
+  ranks            Int[]
+  // The tokens retrieval ranked this bundle on:
+  // `defaultTokenize(sanitizeQueryHint(queryHint))`, captured inside
+  // `buildContextForRun` where the query is final, so the query can be joined to
+  // the served set. The server's tokens, not a client's: these are the exact
+  // terms BM25 scored on every surface.
+  //
+  // Not the raw prompt: stopwords and punctuation are stripped. Distinctive nouns
+  // survive, so treat this as de-identified, not anonymous. Retention is the
+  // row's own (the 7-day `pruneStaleSessionRetrievals`).
+  queryTokens      String[]
+  // The size in characters of the block this serve put in the caller's context:
+  // `KnowledgeContextResult.chars`, the length of the rendered
+  // `<knowledge_graph>…</knowledge_graph>`. Captured at serve time because it
+  // cannot be derived later: summing `kg_atoms.body` ignores trimming, the
+  // wrapper and later edits.
+  //
+  // Null is not zero. Null: this serve rendered no measurable block
+  // (`SEARCH_KNOWLEDGE` and `ASK` return a result list). 0: a bundle was computed
+  // and came back empty. Do not coalesce null to 0.
+  //
+  // Copied to `RetrievalQuerySample`: this table prunes at 7 days and
+  // `readServedWindow` unions it with the 180-day archive, so a column missing
+  // from one side would read as unmeasured outside the last week.
+  blockChars       Int?
+  // When this row's atoms were consumed for reinforcement. Rows are not deleted
+  // on drain, because they also hold the session's numbering and citation index:
+  //   • reinforcement queue: consumed once, filters `drainedAt IS NULL`
+  //   • numbering ledger: lives as long as the session, reads all rows
+  //   • citation index: lives as long as the session, reads all rows
+  // A replayed report finds no undrained rows and reinforces nothing.
+  // `pruneStaleSessionRetrievals` is the only thing that deletes.
+  drainedAt        DateTime?
+  // Why this bundle came back empty, when it was empty on purpose, so a
+  // deliberate decline is not counted as a miss in "sessions that got context".
+  // `queryTokens` cannot stand in for it: a gated turn still has terms.
+  //
+  // Values: `TurnGateReason` (`machine-turn`, `self-echo`, `few-terms`,
+  // `no-semantic-signal`) plus `low-signal` for a caller-declared
+  // `relevanceSuppressed` turn. `self-echo` is Harbor's own capture Stop-hook
+  // trigger arriving back as a prompt, kept apart from `machine-turn` because it
+  // has a fix at the source. A free String rather than an enum, so a new reason
+  // needs no migration.
+  //
+  // Null means unknown (including every non-empty serve), never "tried and
+  // failed"; a metric must report three states. Copied to `RetrievalQuerySample`
+  // for the reason `blockChars` states.
+  suppressedReason String?
+  // What the cross-encoder would have done to this bundle's order
+  // (`KG_RERANK_MODE=shadow`), recorded so reranker impact can be measured on
+  // real traffic. With both top picks on the row, comparing against
+  // `SessionCitation` is a join: was the incumbent's pick cited, was the
+  // reranker's.
+  //
+  // Check both ids against `atomIds` before either counts: an atom the reranker
+  // promoted but the bundle never seated could not be cited.
+  //
+  // `rerankMode` is `shadow` | `live` | `miss` (`miss`: the call was made and
+  // came back unusable). Null means the stage did not run (mode `off`, an empty
+  // query, or fewer than two candidates); null is not zero.
+  rerankMode       String?
+  rerankTopBefore  String?
+  rerankTopAfter   String?
+  // How many of the reranked head changed position. Movement volume, where
+  // `rerankTopBefore != rerankTopAfter` is movement that reached the reader.
+  rerankDisplaced  Int?
+  // In `shadow` with a bar, the served atoms the reader scored under it, which
+  // `live` would have kept out. Joined with the session's citations, it says
+  // whether the reader would have dropped junk or useful facts. Empty when the
+  // stage did not run.
+  rerankDropped    String[]  @default([])
+  occurredAt       DateTime  @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, sessionId])
+  @@index([workspaceId, userId, sessionId])
+  @@index([occurredAt])
+  // Attribution coverage counts keyed vs total rows per surface over a window.
+  @@index([workspaceId, surface, occurredAt])
+  // Per-repo fleet reads group a window's rows by repo.
+  @@index([workspaceId, repoBindingId, occurredAt])
+  @@map("session_retrieval_logs")
+}
+
+// The retained query sample: `session_retrieval_logs` prunes at 7 days, so
+// this table keeps query history beyond that window.
+//
+// It has its own retention policy: `queryTokens` is stopworded and lowercased
+// but distinctive nouns survive (de-identified, not anonymous), so it states
+// `RETRIEVAL_QUERY_SAMPLE_RETENTION_DAYS` and has its own prune.
+model RetrievalQuerySample {
+  // The source row's id, verbatim, not a fresh cuid, so the archive is
+  // idempotent: a repeated run writes the same key and skips. `workspaceId` is
+  // carried and indexed because every read is workspace-scoped.
+  id          String  @id
+  workspaceId String
+  spaceId     String?
+  userId      String?
+  sessionId   String?
+  source      String?
+  surface     String?
+
+  // The four parallel arrays, copied verbatim. `ranks` is the only place a
+  // bundle's ranking survives once the source row is pruned.
+  queryTokens String[]
+  atomIds     String[]
+  ordinals    Int[]
+  ranks       Int[]
+
+  // The source row's rendered block size, copied verbatim and nullable for the
+  // same reasons. `readServedWindow` reads both tables as one window, so without
+  // it the context-cost stat would cover only the last 7 days.
+  blockChars Int?
+
+  // The source row's decline reason, copied verbatim for the same reason (see
+  // `SessionRetrievalLog.suppressedReason`).
+  suppressedReason String?
+  // The reorder verdict, copied verbatim from the source row for the same reason
+  // (see `SessionRetrievalLog.rerankMode`).
+  rerankMode       String?
+  rerankTopBefore  String?
+  rerankTopAfter   String?
+  rerankDisplaced  Int?
+  // See `SessionRetrievalLog.rerankDropped`; copied for the same reason.
+  rerankDropped    String[] @default([])
+
+  // The source row's timestamp, when recall happened. Every measurement window
+  // is computed on this, never on `archivedAt`.
+  occurredAt DateTime
+  // When the copy was taken. Kept so a stale archive is visible as staleness
+  // rather than as a quiet gap in the data.
+  archivedAt DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, occurredAt])
+  @@index([occurredAt])
+  @@map("retrieval_query_samples")
+}
+
+// The return leg of citations. One row per report that carried citations:
+// `served` is the server's own record of what it injected, `cited` is the
+// subset the agent named back by ordinal, already resolved and intersected.
+//
+// Durable, unlike `SessionRetrievalLog` (drained on close, pruned at 7 days).
+// This table changes no behavior.
+//
+// `cited` is an attention signal, not an adherence one: a cited rule is one the
+// agent saw and says it used, never proof it was followed.
+model SessionCitation {
+  id          String  @id @default(cuid())
+  workspaceId String
+  // The person whose session this was, resolved from the token claim, never
+  // from the request body.
+  userId      String?
+  // Space scope the atoms were served in, when the session resolved one.
+  spaceId     String?
+  // The token's session id claim (MCP) or Claude Code session_id (CLI), the same key
+  // `SessionRetrievalLog.sessionId` uses, so an ordinal can resolve.
+  sessionId   String
+
+  // The server's own served-set for this session at the moment of the report.
+  servedAtomIds String[]
+  // Always a subset of servedAtomIds: an ordinal resolves only against rows the
+  // server wrote, so a client cannot forge one.
+  citedAtomIds  String[]
+  // How many ordinals the client sent, before resolution. The gap to
+  // `citedAtomIds.length` is a health signal: near zero normally, a spike means a
+  // client bug or someone probing the endpoint.
+  citedRawCount Int
+  // citedRawCount − citedAtomIds.length. Stored rather than derived so the
+  // "is the drop rate spiking?" query is a plain aggregate.
+  droppedCount  Int
+  // What the agent said did not apply or it already
+  // had (`noise: #1 #2` on its `harbor-applied:` line). A subset of
+  // servedAtomIds, resolved like a citation.
+  noiseAtomIds  String[] @default([])
+  // What the agent said is out of date (`wrong: #5 why`),
+  // as `[{ atomId, reason }]`. The reason is the agent's one line, secrets
+  // redacted and capped; never the transcript.
+  wrongFlags    Json?
+
+  // 'MCP_TOOL': an `applied:[3,7]` arg on a harbor_* tool call.
+  // 'HOOK_SCRAPE': the CLI SessionEnd hook scraped `harbor-applied: #3 #7`.
+  surface     String
+  // Whether the "name what you applied" instruction line was in this session's
+  // bundle. Deterministic per session (see `citationPromptShown`), so it can be
+  // recomputed at report time; both arms run side by side to measure whether the
+  // line earns its share of the char budget.
+  promptShown Boolean
+  occurredAt  DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, occurredAt])
+  @@index([workspaceId, sessionId])
+  @@map("session_citations")
+}
+
+// Training data for the pooled, query-conditional citation prior: prompts of
+// this shape get atoms of this kind cited. One row per (session, atom).
+//
+// `SessionCitation` is kept forever but `queryTokens` lives only on
+// `SessionRetrievalLog`, which prunes at 7 days, so this table keeps the join.
+// Written by the nightly `citation-observation.job.ts`, 20 minutes before the
+// 04:55 prune, off the request path.
+model CitationObservation {
+  id          String @id @default(cuid())
+  workspaceId String
+  sessionId   String
+  atomId      String
+
+  // ── Features: the query that selected this atom's bundle ──
+  // Verbatim from the serving `SessionRetrievalLog` row, so it outlives the prune.
+  queryTokens  String[] @default([])
+  // `classifyQuery` output (style|code|test|tool|workflow), denormalized at join
+  // time so a fit never has to re-run the classifier over expired tokens.
+  queryClasses String[] @default([])
+
+  // ── Features: the atom, and where it sat in the bundle ──
+  atomType      String
+  atomTags      String[] @default([])
+  // Recorded, then excluded from the fit, never filtered at write time. An
+  // always-on directive is served on every bundle, so its rate measures service,
+  // not usefulness. Excluding at fit time keeps the exclusion auditable.
+  alwaysOn      Boolean  @default(false)
+  // The `[#n]` the agent saw. Null when the bundle rendered unnumbered.
+  //
+  // Not a rank: ordinals are per session and monotonic, so they measure when an
+  // atom first appeared in the session, not how well it scored. Kept because it
+  // is the handle the agent cited, which traces a row back to `session_citations`.
+  ordinal       Int?
+  // 0-based position in the bundle that served it. `atomIds` is
+  // `[...alwaysOnAtoms, ...selected]`, so always-on atoms shift every ranked
+  // atom's index, and the bundle renders grouped by type, so this is not
+  // necessarily the on-screen order. The rank feature is `retrievalRank`.
+  rankInBundle  Int
+  // The rank feature: 0-based among the atoms that were ranked, copied from the
+  // serving row's `ranks` array.
+  //
+  // Null when the atom was always-on (never ranked) or the serving row has no
+  // `ranks`. `fitCitationPrior` skips nulls; reading one as rank 0 would
+  // reintroduce the always-on confound.
+  retrievalRank Int?
+  // Atoms in the serving bundle, the bundle-size axis.
+  bundleSize    Int
+  // How many bundles in this session served this atom. See the first-serve rule
+  // below; this keeps the collapse visible.
+  serveCount    Int      @default(1)
+
+  // ── Label ──
+  cited           Boolean
+  // Whether this session cited anything. A citing session is its own control:
+  // attention is proven, so the atoms it did not cite are evidence about
+  // relevance. Fitting over non-citing sessions would mix agent attention back in.
+  sessionCitedAny Boolean
+  promptShown     Boolean
+  surface         String
+  // The serving row's timestamp, not the citation's: when the atom was put in
+  // front of the agent.
+  occurredAt      DateTime
+  observedAt      DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  // An atom re-served in one session is one observation, attributed to the first
+  // bundle that served it: a re-served atom keeps its ordinal, so a citation
+  // cannot be tied to a particular re-serve. This key also makes the join job
+  // idempotent.
+  @@unique([workspaceId, sessionId, atomId])
+  @@index([workspaceId, occurredAt])
+  @@map("citation_observations")
+}
+
+// KG atoms in Postgres, kept alongside the object-store manifest and used as the indexed
+// read path for `/context`. One row per atom; `body` keeps the full
+// ManifestEntry verbatim. Scope columns are plain indexed strings (no FK),
+// mirroring the manifest's loose coupling. Edges are computed at read time.
+model KgAtom {
+  // Not globally unique on its own: memory-chunk ids are
+  // `ka_mem_<sha256(filePath)>_<i>` (no workspace salt), so two workspaces with a
+  // same-named file derive the same id. Identity is composite
+  // (`@@id([workspaceId, id])` below) so a write in one workspace can never
+  // overwrite another's row.
+  id          String
+  workspaceId String
+  spaceId     String? // null for workspace-scoped atoms (convention, skill, fact, memory chunk)
+  type        String // an atom type; a fact's is STORED_FACT_ATOM_TYPE (`lib/kg/stored-values.ts`)
+  body        Json // full ManifestEntry verbatim, with type-specific fields and stored edges
+  tags        String[] @default([])
+  confidence  Float    @default(1.0)
+  reverted    Boolean  @default(false) // mirrors atom.reverted (no separate status enum)
+  isSeed      Boolean  @default(false)
+
+  // Typed back-refs extracted from body for indexed lookup and reconcile joins.
+  conventionId String?
+  factId       String? @map("teamMemoryId")
+  agentRunId   String?
+  filePath     String?
+  userId       String?
+
+  storeKey         String? // backing atom file, for traceability
+  atomCreatedAt    DateTime? // the atom's own `created` (distinct from row createdAt)
+  lastAccessedAt   DateTime? // write-time mirror, never bumped on read ("reads never write")
+  lastReinforcedAt DateTime?
+  // Top-level mirror of the body `capArchivedAt` marker: set when the atom-cap
+  // fence archived this atom out of recall (`reverted = true` and this stamp),
+  // cleared on restore. Queryable so the daily cap sweep can find cap-archived
+  // atoms to restore when a workspace drops back under the cap. Separate from
+  // the body-only retention marker (`planArchivedAt`).
+  capArchivedAt    DateTime?
+
+  // ── Source authorization ──────────────────────────────────────────────────
+  //
+  // The ceiling an atom inherits from the connector source it was distilled
+  // from. The principal primitives (`RecallPrincipal`, `systemPrincipal`) live in
+  // `lib/kg/atom-acl.ts`.
+  //
+  // A null `sourceVisibility` is treated as workspace-visible by
+  // `ATOM_ACL_GRANDFATHER` (`lib/kg/atom-acl.ts`), so atoms without visibility
+  // metadata stay readable.
+  //
+  // All three mirror same-named fields on the `ManifestEntry` body; these are
+  // the indexed projection, like `capArchivedAt`.
+
+  // 'PUBLIC' | 'WORKSPACE' | 'PROJECT' | 'RESTRICTED': the ceiling the source can
+  // prove, not a preference anyone set. Null means not stamped; those rows are
+  // counted by `atom-acl-coverage.service.ts`. A plain String like the other
+  // scope columns.
+  sourceVisibility String?
+  // User or workspace ids that may reach this atom when `sourceVisibility` is
+  // RESTRICTED. Empty for every other visibility.
+  //
+  // Not tags: `MAX_TAGS_PER_ATOM` is 5 and a source ACL is unbounded, so an ACL
+  // in tags would truncate, and a truncated ACL is a wider grant.
+  aclPrincipals    String[] @default([])
+  // The version of the source's ACL the stamp was taken from, so a backfill can
+  // find stale stamps without re-reading every source. Nothing bumps it yet; the
+  // coverage job counts unset rows separately so that stays visible.
+  aclVersion       Int?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Cascade, like the other corpus tables, so deleting a workspace removes its
+  // atoms whichever delete path ran. "Nothing is ever deleted" applies to a live
+  // workspace's corpus (retention, cap and decay flip `reverted`), not to a
+  // deleted workspace.
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  // Composite identity = (workspaceId, id), mirroring the object store's workspace-prefixed keys.
+  // Two tenants can hold the same derived atom id as distinct rows; every write/revoke
+  // is workspace-scoped, so cross-tenant overwrite is structurally impossible.
+  @@id([workspaceId, id])
+  @@index([workspaceId, type, reverted])
+  @@index([workspaceId, spaceId, reverted])
+  // The ACL backfill sweep's access path: "atoms in this workspace whose
+  // stamp is missing or older than the source's current ACL version". No
+  // companion index on `sourceVisibility`: the coverage gauge is a fleet-wide
+  // aggregate (no index helps a full GROUP BY) and the recall predicate filters
+  // an already-loaded manifest in memory, so neither reader would use one.
+  @@index([workspaceId, aclVersion])
+  @@index([tags], type: Gin)
+  @@index([conventionId])
+  @@index([factId])
+  @@map("kg_atoms")
+}
+
+// Per-workspace watermark for the object store to `kg_atoms` reconcile backstop.
+// `lastEtag` is the object store's workspace-manifest ETag seen at the last successful
+// reconcile; the hourly pass HEADs the manifest and skips workspaces whose ETag
+// is unchanged. The nightly full pass reconciles every workspace. Operational
+// bookkeeping, no FK, so a workspace delete cannot block a reconcile.
+model KgReconcileState {
+  workspaceId      String    @id
+  lastEtag         String?
+  lastReconciledAt DateTime?
+  updatedAt        DateTime  @updatedAt
+
+  @@map("kg_reconcile_state")
+}
+
+// What the serve ledger can claim to know about one workspace.
+// `Convention.lastServedAt` alone cannot tell "no agent asked for this rule"
+// from "nothing was recording", and a retirement policy that confuses the two
+// retires rules because of downtime.
+//
+// The window is `[trackingSince, coveredThrough]`. A reader may call a rule
+// unused for N days only when `coveredThrough - trackingSince >= N` and
+// `coveredThrough >= now - 2d`; the freshness half makes a stalled roll-up
+// stop the policy instead of feeding it silence.
+//
+// `trackingSince` is the earliest instant the record is complete from. It only
+// moves forward, when a run finds a gap the 180-day archive cannot fill or
+// capture disabled. A quiet workspace is coverage, never a reason to reset.
+//
+// `coveredThrough` is the latest instant every serve has been rolled up
+// through, held a day behind the window read: `occurredAt` defaults to
+// Postgres `now()` (transaction start), so commit order differs from
+// `occurredAt` order.
+//
+// `lastCaptureOffAt` is stamped by any run that saw
+// `KG_SESSION_CAPTURE_ENABLED=false`, so a period with capture off and the job
+// down is never claimed as covered when the job resumes.
+//
+// Operational bookkeeping, no FK (like `KgReconcileState`): a workspace delete
+// must not block a roll-up.
+model ServeTracking {
+  workspaceId      String    @id
+  trackingSince    DateTime
+  coveredThrough   DateTime
+  lastCaptureOffAt DateTime?
+  updatedAt        DateTime  @updatedAt
+
+  /// The previous sweep's own measurements, the baseline for the week-over-week
+  /// spike hold. `lastSweepEligible` is what the predicate found, not what was
+  /// retired (the per-run cap makes those differ).
+  ///
+  /// Both are written on every completed sweep, including a held one, so a hold
+  /// lasts one week and does not re-arm itself off a stale baseline.
+  lastSweepAt       DateTime?
+  lastSweepEligible Int?
+
+  @@map("serve_tracking")
+}
+
+enum ContextOutboxKind {
+  CONVENTION_UPSERT
+  CONVENTION_REVOKE
+  FACT_UPSERT              @map("TEAM_MEMORY_UPSERT")
+  FACT_REVOKE              @map("TEAM_MEMORY_REVOKE")
+  FACT_CHUNK_UPSERT        @map("TEAM_MEMORY_CHUNK_UPSERT")
+  SKILL_UPSERT
+  SKILL_REVOKE
+  // Async object-store manifest projection. Enqueued inside the authoritative Postgres
+  // transaction; drained by ContextOutboxWorker, which rebuilds the scope's
+  // manifest and atom .md from kg_atoms (last writer wins, no etag CAS).
+  STORE_MANIFEST_SPACE
+  // A provisional convention graduated (earned a genuine reinforcement). Flips
+  // `Convention.autoProvisional` to false through the retrying outbox, so the
+  // column (read by decay's drift guard and the /context badge) is never left
+  // stale. Payload: { conventionId, workspaceId }.
+  CONVENTION_GRADUATE
+  // Propagation: a human approval superseded (archived) a live convention.
+  // Drained by ContextOutboxWorker into SupersedePropagatorService, which finds
+  // the sessions that used the loser in SpawnInjectionLog (GIN,
+  // `atomIds @> ARRAY['ka_conv_<supersededAtomId>']`), stamps each with a
+  // SessionContextCorrection receipt, and records the count on
+  // AtomConflict.affectedSessionCount. Enqueued in the same transaction as the
+  // archive. Payload: { workspaceId, supersededAtomId, winnerAtomId, conflictId }.
+  ATOM_SUPERSEDE_PROPAGATE
+  // A prose atom committed without a vector because `embedAtomBody` came back
+  // empty (the provider threw or returned an empty vector). Enqueued best-effort
+  // after the manifest write commits; drained by ContextOutboxWorker into the
+  // scoped backfill, which re-checks `atomNeedsEmbedding` under the CAS load and
+  // is idempotent under retry. Payload: { atomId, spaceId } (`spaceId: null`
+  // means workspace scope, as in STORE_MANIFEST_SPACE).
+  //
+  // FAILED rows of this kind are the atoms invisible to the semantic arm, and
+  // `getStats` counts them per workspace.
+  ATOM_EMBED
+}
+
+enum ContextOutboxStatus {
+  PENDING
+  DONE
+  FAILED
+}
+
+// Durable queue for KG atom side effects, so an approved Recommendation is
+// guaranteed to reach the object store and the manifest. Rows are enqueued atomically with
+// the approval write and drained by ContextOutboxWorker with exponential
+// backoff and a 10-attempt cap.
+model ContextOutboxEvent {
+  id            String              @id @default(cuid())
+  workspaceId   String
+  kind          ContextOutboxKind
+  payload       Json
+  status        ContextOutboxStatus @default(PENDING)
+  attempts      Int                 @default(0)
+  lastError     String?
+  nextAttemptAt DateTime            @default(now())
+  /// A worker's claim on a PENDING row while it dispatches it. `claimBatch`
+  /// skips rows whose claim has not run out, so a second process cannot pick
+  /// the same row up mid-dispatch. Kept apart from `nextAttemptAt`, which
+  /// `hasDeferredProjection` reads as "queued for later on purpose".
+  claimedUntil  DateTime?
+  createdAt     DateTime            @default(now())
+  completedAt   DateTime?
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([status, nextAttemptAt])
+  @@index([workspaceId, createdAt])
+  @@map("context_outbox_events")
+}
+
+// Append-only audit log of every lifecycle action on a context atom
+// (Convention, Fact), its proposal (Recommendation) or its source
+// (KnowledgeSource). Powers the History tab in the library drawer (filter by
+// entityType and entityId) and the Activity feed on /context/overview.
+// `actorId` is the User who acted; appends from entity-service hooks default
+// to the row's `createdById` when no actor is in scope. `before` / `after` are
+// small JSON snapshots of the diffed columns (status, scopeLevel, body
+// summary), never the full row. Rows are never deleted; the Workspace cascade
+// removes them with the workspace.
+enum ContextEntityType {
+  CONVENTION
+  SKILL
+  FACT             @map("TEAM_MEMORY")
+  RECOMMENDATION
+  KNOWLEDGE_SOURCE
+}
+
+enum ContextAction {
+  CREATE
+  APPROVE
+  DISMISS
+  EDIT
+  ARCHIVE
+  RESCOPE
+  OWNER_CHANGE
+}
+
+model ContextEvent {
+  id          String            @id @default(cuid())
+  workspaceId String
+  actorId     String
+  entityType  ContextEntityType
+  entityId    String
+  action      ContextAction
+  before      Json?
+  after       Json?
+  /// The Spaces the entity was in when the event happened, so the feed can be
+  /// filtered by Space and people see only events for rules they can read.
+  ///
+  /// Derived at append from the audit snapshot, never passed by the caller:
+  /// `auditScopeTargets` uses the same `readScopeTargets` as the wire bodies. A
+  /// snapshot carrying a body must also carry its scope; ones with neither
+  /// (conflict-merge, dismiss) land empty.
+  ///
+  /// An empty array means workspace scope, readable by everyone in it, not
+  /// "unknown". An array because `Convention` is multi-target.
+  spaceIds    String[]          @default([])
+  occurredAt  DateTime          @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  actor     User      @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([workspaceId, entityType, entityId, occurredAt])
+  @@index([workspaceId, occurredAt])
+  @@map("context_events")
+}
+
+/// A durable, re-runnable record of a contradiction between two atoms and its
+/// adjudication. `basis` is the structured justification (which signals fired,
+/// on which ladder rung, who won), so the decision can be replayed if a
+/// source's authority changes.
+model AtomConflict {
+  id          String @id @default(cuid())
+  workspaceId String
+
+  entityType                 ConflictEntityType @default(CONVENTION) // the atom type both sides of the conflict belong to
+  incumbentId                String // the existing ACTIVE atom
+  // The new atom that contradicts the incumbent. Null on the auto path when the
+  // ladder routes or holds: the challenger is still a pending proposal (see
+  // challengerRecommendationId). Set to the created Convention id if the
+  // proposal is approved.
+  challengerId               String?
+  // The pending Recommendation the challenger came from, for auto ROUTED/HELD
+  // conflicts whose challenger has no Convention yet. The owner card resolves the
+  // challenger body from this rec; resolving "keep new" approves it (existing path).
+  challengerRecommendationId String?
+
+  scopeLevel ContextScopeLevel
+  spaceId    String?
+
+  // ── Detection (stage-2 output) ──
+  detector      ConflictDetector // which detector found the conflict
+  label         ConflictLabel    @default(CONTRADICTS)
+  score         Float? // detector confidence (lexical similarity for LEXICAL)
+  detectorModel String? // e.g. "haiku-4.5", for eval and audit
+
+  // ── Adjudication (deterministic ladder) ──
+  resolution       ConflictResolution @default(PENDING)
+  decidedBy        ConflictDecider? // which ladder rung fired
+  basis            Json? // re-runnable justification: { step, incumbent:{…}, challenger:{…}, verdict }
+  supersededAtomId String? // set when an atom was archived as the loser
+  resolvedById     String? // set only when a human resolves a ROUTED conflict
+  resolvedAt       DateTime?
+
+  // ── Propagation (blast radius) ──
+  affectedSessionCount Int     @default(0)
+  propagationOutboxId  String?
+
+  detectedAt DateTime @default(now())
+
+  workspace   Workspace                  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  corrections SessionContextCorrection[]
+
+  @@index([workspaceId, resolution])
+  /// The staleness sweep runs across all workspaces with no `workspaceId` to
+  /// lead with, so the index above cannot serve it.
+  @@index([resolution, detectedAt])
+  @@index([workspaceId, incumbentId])
+  @@index([workspaceId, challengerId])
+  // Idempotency: the auto seam checks for an existing open conflict for a rec before
+  // creating another (a re-fired emergence must not double-route the same proposal).
+  @@index([workspaceId, challengerRecommendationId])
+  @@map("atom_conflicts")
+}
+
+// Propagation receipt: "a fact you used was corrected", one row per (session,
+// superseded atom, conflict), written by SupersedePropagatorService after a
+// supersession. Read on the session's next context build; `seenAt` is stamped
+// when surfaced. Ids are raw Convention ids (matching AtomConflict), so the
+// reader resolves bodies via resolveAtoms. The unique constraint makes the
+// worker's stamping idempotent under outbox retries.
+model SessionContextCorrection {
+  id               String    @id @default(cuid())
+  workspaceId      String
+  sessionId        String // session id, matching SpawnInjectionLog.sessionId
+  supersededAtomId String // raw Convention id of the loser
+  winnerAtomId     String? // raw Convention id of the winner (the superseding rule)
+  conflictId       String
+  seenAt           DateTime? // set when surfaced to the session owner
+  createdAt        DateTime  @default(now())
+
+  workspace Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  conflict  AtomConflict @relation(fields: [conflictId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, supersededAtomId, conflictId])
+  @@index([workspaceId, sessionId, seenAt])
+  @@index([conflictId])
+  @@map("session_context_corrections")
+}
+
+enum ConflictEntityType {
+  CONVENTION
+  SKILL
+  FACT       @map("TEAM_MEMORY")
+}
+
+enum ConflictDetector {
+  LEXICAL
+  NLI
+  LLM
+  // A person named the pair from the Ask thread. No classifier or model, so
+  // `score` and `detectorModel` are null; kept apart from LLM so detector
+  // quality reads stay clean.
+  HUMAN
+  // An agent said at Stop that a fact it was served is out of date. Not a
+  // classifier and not a person.
+  AGENT
+}
+
+enum ConflictLabel {
+  CONTRADICTS
+  REFINES
+  DUPLICATE
+  UNRELATED
+}
+
+enum ConflictResolution {
+  PENDING
+  KEEP_INCUMBENT
+  KEEP_CHALLENGER
+  BOTH_KEPT
+  ROUTED
+  /// The owner wrote a third rule that replaces both sides (the card's merge
+  /// arm). Its own value so `idempotentOrConflict`, which compares the stored
+  /// resolution against `TARGET_RESOLUTION[action]`, never answers a later
+  /// `KEEP_CHALLENGER` with an idempotent 200 for an act that never happened.
+  MERGED
+}
+
+enum ConflictDecider {
+  LADDER_CERTIFIED
+  LADDER_AUTHORITY
+  LADDER_CONFIDENCE
+  LADDER_CORROBORATION
+  LADDER_RECENCY
+  OWNER
+}
+
+/// A person's own preferences ("I prefer pnpm"), private to them.
+///
+/// A separate table, never a `LearningKind`: nothing that reads the shared brain
+/// (atoms, conventions, the manifest, review, /insights) can see it, so a
+/// preference cannot leak by being forgotten. Written when a person's own
+/// token records kind PREFERENCE, never reviewed, and served only to that
+/// person: in their turn-1 bundle, the post-compaction restore and
+/// `harbor_get_knowledge`.
+model PersonalPreference {
+  id          String   @id @default(cuid())
+  workspaceId String
+  userId      String
+  content     String   @db.VarChar(500)
+  /// sha256 of the lowercased, whitespace-collapsed content: one row per
+  /// preference per person, however it is spelled on the second try.
+  contentHash String   @db.VarChar(64)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, userId, contentHash], map: "personal_preferences_owner_content_uq")
+  @@index([workspaceId, userId, updatedAt], map: "personal_preferences_owner_recent_idx")
+  @@map("personal_preferences")
+}
+
+enum KnowledgeSourceType {
+  FILE
+  URL
+}
+
+enum KnowledgeSourceStatus {
+  ACTIVE
+  PAUSED
+  ERROR
+}
+
+model KnowledgeSource {
+  id                 String                @id @default(cuid())
+  name               String                @db.VarChar(100)
+  sourceType         KnowledgeSourceType
+  content            String?               @db.Text
+  url                String?
+  // File-upload metadata (nullable): set when a FILE source is created by
+  // uploading a real file rather than pasting text. `content` still holds the
+  // parsed text extraction runs on; these just describe the original file.
+  fileName           String?
+  mimeType           String?
+  fileSizeBytes      Int?
+  tags               String[]              @default([])
+  status             KnowledgeSourceStatus @default(ACTIVE)
+  lastExtractedAt    DateTime?
+  extractionError    String?               @db.Text
+  // Retry policy: a failed extraction increments extractionAttempts and
+  // schedules nextRetryAt on an exponential backoff. The retry sweep
+  // (knowledge-source-retry.job) picks up ERROR rows whose nextRetryAt is due;
+  // once attempts hit the cap, nextRetryAt is cleared and the owner is notified
+  // once (retryNotifiedAt guards it).
+  extractionAttempts Int                   @default(0)
+  nextRetryAt        DateTime?
+  retryNotifiedAt    DateTime?
+  /// When the body was last edited, which is not `updatedAt` (renaming or
+  /// retagging bumps that). Compared against `lastExtractedAt` to tell whether
+  /// these rules were distilled from text that still exists. Null means the body
+  /// has not been edited since ingest.
+  contentUpdatedAt   DateTime?
+  /// The address a site import
+  /// started from ("Every page under this address"), on every page it added.
+  /// The daily re-check reads these pages again and adds new ones under it.
+  /// NULL for a file, a paste, and a link added on its own.
+  siteUrl            String?
+  /// When Harbor last fetched this link. A re-read that found no change moves
+  /// this and nothing else, so it is not `lastExtractedAt`. NULL for a file.
+  lastReadAt         DateTime?
+  scopeLevel         ContextScopeLevel     @default(WORKSPACE)
+  workspaceId        String
+  spaceId            String?
+  /// The folder this document is filed in. Folders organize; they do not scope:
+  /// `ContextScopeLevel` is WORKSPACE or PROJECT with no folder level, so filing
+  /// a document changes where its bytes land (`.claude/docs/<folder-slug>/`),
+  /// never who reads its rules. Do not derive scope from this column.
+  folderId           String?
+  createdById        String
+  createdAt          DateTime              @default(now())
+  updatedAt          DateTime              @updatedAt
+
+  workspace    Workspace             @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  space        Space?                @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  createdBy    User                  @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  conventions  Convention[]          @relation("SourceConventions")
+  /// Where this document is shipped as a file. A source with destinations is on
+  /// both planes at once, and the surfaces say so.
+  destinations DocumentDestination[]
+
+  @@index([workspaceId, status])
+  @@index([workspaceId, scopeLevel, status])
+  // Retry sweep claim path: due ERROR rows ordered by nextRetryAt.
+  @@index([status, nextRetryAt])
+  // "What is in this folder", the folder fan-out's hot read.
+  @@index([folderId])
+  // The daily re-check reads a site's pages by its address.
+  @@index([workspaceId, siteUrl])
+  @@map("knowledge_sources")
+}
+
+enum FactType {
+  FEEDBACK
+  PROJECT
+  REFERENCE
+
+  @@map("TeamMemoryType")
+}
+
+model Fact {
+  id               String             @id @default(cuid())
+  name             String             @db.VarChar(100)
+  description      String             @db.VarChar(300)
+  content          String             @db.Text
+  type             FactType
+  category         ConventionCategory
+  // Domain: see `AtomDomainClass`. Most non-engineering knowledge lands in
+  // memories, so this is where `non-engineering` is asserted rather than
+  // inferred.
+  domain           AtomDomainClass?
+  /// The origin repo. Connectors produce this row type (`draftTeamMemoryFor`),
+  /// and a GitHub connector item knows its repo exactly. See
+  /// `Convention.originRepoUrl`.
+  originRepoUrl    String?
+  source           ConventionSource   @default(MANUAL)
+  status           ConventionStatus   @default(DRAFT)
+  injectionCount   Int                @default(0)
+  scopeLevel       ContextScopeLevel  @default(WORKSPACE)
+  workspaceId      String
+  spaceId          String?
+  createdById      String
+  /// Who this knowledge came from, a different question from `createdById` (who
+  /// caused the row to exist: the approver, or the integration owner on an
+  /// unattended insert). A memory distilled from someone's pull request was not
+  /// authored by whoever clicked Approve.
+  ///
+  /// Null means nobody external authored it (a hand-written memory) or the
+  /// identity was deleted. A connector row that reaches the graph always carries
+  /// one.
+  ///
+  /// `SetNull`, not `Cascade`: deleting an identity never deletes the knowledge
+  /// that person contributed.
+  authorIdentityId String?
+  recommendationId String?            @unique
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  // See Convention.ownerId for the contract.
+  ownerId        String?
+  lastReviewedAt DateTime?
+
+  // See Convention.lastServedAt for the
+  // contract, including why it is not the manifest field of the same name.
+  lastServedAt DateTime?
+
+  // See Convention.expiresAt for the contract.
+  expiresAt DateTime?
+
+  // See Convention.autoProvisional. True while a memory that went live with
+  // nobody reviewing it is on trial: it recalls down-weighted, its line says it
+  // is unreviewed, and the provisional-decay pass archives it after 14 days
+  // nobody was sent it. A person's approval or Still true clears it. Memories do
+  // not graduate on reinforcement, so a served one stays on trial until a
+  // person vouches.
+  autoProvisional Boolean @default(false)
+
+  workspace      Workspace               @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  space          Space?                  @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  createdBy      User                    @relation("FactCreatedBy", fields: [createdById], references: [id], onDelete: Cascade)
+  owner          User?                   @relation("FactOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  recommendation Recommendation?         @relation("RecommendationFact", fields: [recommendationId], references: [id], onDelete: SetNull)
+  authorIdentity IntegrationUserMapping? @relation("FactAuthorIdentity", fields: [authorIdentityId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, status])
+  @@index([workspaceId, scopeLevel, status])
+  @@index([workspaceId, spaceId, status])
+  @@index([workspaceId, ownerId])
+  // See `Convention`: everything this person contributed, in one seek.
+  @@index([workspaceId, authorIdentityId])
+  // Drives the daily expiry sweep: ACTIVE rows past expiresAt.
+  @@index([workspaceId, status, expiresAt])
+  @@map("team_memories")
+}
+
+/// One page per job that repeats (a deploy, a release, a report in an
+/// outside tool), written and kept by the agents that do the job. The row
+/// holds the live version agents are served; every save, including ones that
+/// wait for a person, is a `HowToRevision`.
+///
+/// Not a kg_atom and not a skill. Served on its own path: its title in a
+/// `<how_tos>` list on the first prompt, its page when an agent asks
+/// `harbor_get_knowledge` for it by title. Served rows and citations carry it
+/// as `ka_howto_<id>` (`howToAtomKey`), plain strings with no FK, so it is
+/// numbered and cited like an atom without being one.
+model HowTo {
+  id           String      @id @default(cuid())
+  workspaceId  String
+  /// The Space. Required: the list is "How-tos for this repo", and a page with
+  /// no Space would reach every repo's agents.
+  spaceId      String
+  title        String      @db.VarChar(120)
+  /// The title lower-cased with its whitespace collapsed: what "the same
+  /// title" means when an agent saves again (`howToTitleKey`).
+  titleKey     String      @db.VarChar(120)
+  whenToUse    String      @db.VarChar(300)
+  body         String      @db.Text
+  /// The live revision's number. 0 while the first version waits (PENDING).
+  version      Int         @default(0)
+  status       HowToStatus @default(PENDING)
+  openCount    Int         @default(0)
+  lastOpenedAt DateTime?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  workspace Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  space     Space           @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  revisions HowToRevision[]
+
+  @@unique([workspaceId, spaceId, titleKey])
+  @@index([workspaceId, spaceId, status])
+  @@map("how_tos")
+}
+
+/// PENDING: the first version waits for a person, nothing is served.
+/// ARCHIVED: a person removed it; an agent cannot save that title again.
+enum HowToStatus {
+  PENDING
+  ACTIVE
+  ARCHIVED
+}
+
+/// One save of a how-to, kept whole, so any version can be read or restored.
+/// `ContextEvent` keeps 140-character snapshots and could not rebuild a page.
+model HowToRevision {
+  id           String              @id @default(cuid())
+  howToId      String
+  workspaceId  String
+  /// 1, 2, 3 … per how-to, in save order, held and declined ones included.
+  version      Int
+  title        String              @db.VarChar(120)
+  whenToUse    String              @db.VarChar(300)
+  body         String              @db.Text
+  status       HowToRevisionStatus
+  /// Why it waits: 'url' | 'install' | 'shell' | 'secret' for what the edit
+  /// added, or who saved it.
+  heldReason   String?             @db.VarChar(32)
+  /// The live version when this was saved, 0 when nothing was live.
+  baseVersion  Int
+  /// Set when a person restored an earlier version: the version it copies.
+  revertOf     Int?
+  authorKind   HowToAuthorKind
+  /// The person, or the one whose agent saved it.
+  authorUserId String?
+  sessionId    String?             @db.VarChar(200)
+  decidedById  String?
+  decidedAt    DateTime?
+  createdAt    DateTime            @default(now())
+
+  howTo     HowTo @relation(fields: [howToId], references: [id], onDelete: Cascade)
+  author    User? @relation("HowToRevisionAuthor", fields: [authorUserId], references: [id], onDelete: SetNull)
+  decidedBy User? @relation("HowToRevisionDecider", fields: [decidedById], references: [id], onDelete: SetNull)
+
+  @@unique([howToId, version])
+  @@index([workspaceId, status])
+  @@map("how_to_revisions")
+}
+
+/// LIVE: is, or once was, the version agents got. HELD: waits for a person.
+/// REJECTED: a person declined it.
+enum HowToRevisionStatus {
+  LIVE
+  HELD
+  REJECTED
+}
+
+enum HowToAuthorKind {
+  AGENT
+  PERSON
+}
+
+model RepoBinding {
+  id              String    @id @default(cuid())
+  workspaceId     String
+  workspace       Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  originUrl       String
+  displayName     String?
+  syncEnabled     Boolean   @default(true)
+  createdById     String
+  createdBy       User      @relation(fields: [createdById], references: [id])
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  /// The repo's home Space, and the binding's consumption scope: recall resolves
+  /// originUrl to a Space (`context-scope-resolver.ts` rung 3). Nullable: a
+  /// binding can have no home Space.
+  spaceId String?
+  space   Space?  @relation("RepoBindingSpace", fields: [spaceId], references: [id], onDelete: SetNull)
+
+  /// Manage scope: who may change this binding.
+  /// WORKSPACE: whoever manages the workspace (default)
+  /// PROJECT: whoever manages `manageSpaceId`
+  /// Consumption (which Space sees this binding) is `spaceId` above.
+  manageScopeLevel ContextScopeLevel @default(WORKSPACE)
+  manageSpaceId    String?
+  manageSpace      Space?            @relation("RepoBindingManageSpace", fields: [manageSpaceId], references: [id], onDelete: SetNull)
+
+  /// The agent-rules files `harbor init` has imported from this repo, by path.
+  /// Pushed when a file's import finishes, whatever its rules came to (proposed,
+  /// already live, dismissed before, or none), so the next `init` and every
+  /// `harbor update` skip it. A file whose every section failed at the model is
+  /// left off, to be tried again. See `services/repo-rules-import.service.ts`.
+  rulesImportedPaths String[] @default([])
+
+  /// What the CLI's repo scan found that a guardrail could stop, as
+  /// `{ tools, scripts, denies }`: the tools the committed files show (Prisma,
+  /// Terraform, a compose file), the package scripts that reach a ready-made
+  /// guardrail, and the agent deny-list entries the repo commits. Facts about the
+  /// repo, never about a person or what anybody ran. Feeds the suggestions on
+  /// /guardrails.
+  guardrailFacts   Json?
+  guardrailFactsAt DateTime?
+
+  /// The documents materialized into this repo.
+  documentDestinations DocumentDestination[]
+
+  @@unique([workspaceId, originUrl])
+  @@index([workspaceId])
+  @@index([originUrl])
+  @@index([spaceId])
+  @@index([manageSpaceId])
+  @@map("repo_bindings")
+}
+
+/// One row per (document, target): the promise that this document lands at
+/// this path, plus the receipt of the last time it did. A destination is
+/// `(repo, path)`; reach is `(repo)`.
+///
+/// This is the file plane: no server is in the loop when an agent reads a file
+/// on disk, so there is no `SessionRetrievalLog` row or citation. Measurement
+/// columns on a destination render a dash, never `0`.
+///
+/// The document is written whole to `path`, which Harbor owns. The user's root
+/// file receives at most one referencing line, recorded in `pointerPaths` so a
+/// later publish can tell "the line is already there" from "it was never
+/// added" without re-reading the file. Never write inside the old `START` /
+/// `END` marker region: the daemon strips that marker pair from bound repos.
+model DocumentDestination {
+  id          String @id @default(cuid())
+  workspaceId String
+
+  /// The document shipped whole: a `KnowledgeSource`.
+  sourceId String
+
+  /// What this document is addressed to: a repository, a Space's people, or the
+  /// whole workspace.
+  kind ContextTargetKind
+
+  /// The repository, through the binding that carries `originUrl`. Set only when
+  /// `kind = REPO`.
+  repoBindingId String?
+  /// Set iff `kind = SPACE_PEOPLE`.
+  spaceId       String?
+
+  /// `repo:<id>` · `space:<id>` · `workspace`, which makes "connected twice" a
+  /// no-op. A generated dedupe key rather than a unique on the FK pair, because
+  /// Postgres treats NULLs as distinct: a unique on `[sourceId, spaceId]` would
+  /// accept any number of `WORKSPACE_PEOPLE` rows for one document. The FKs carry
+  /// the integrity; this carries the identity.
+  targetKey String
+
+  /// Provenance: why this row exists. Null means somebody connected the document
+  /// itself; set means the folder's edge created it. One document has one row
+  /// per target, so direct beats folder: connecting a document its folder already
+  /// covers sets this to null, and disconnecting the folder later leaves that
+  /// file in place.
+  ///
+  /// Cascade, not SetNull: SetNull would promote every folder-reached file to
+  /// direct when the folder is deleted.
+  folderId String?
+
+  /// The path Harbor owns inside the repo, under `.claude/docs/` (in a subfolder
+  /// when the document is filed).
+  path         String
+  /// The user-authored files that got the one pointer line; empty when this
+  /// destination adds no line to any of their files. A list because a repo can
+  /// be read by more than one agent (Codex reads `AGENTS.md`, Claude Code reads
+  /// `CLAUDE.md`). Each file still gets at most one line.
+  pointerPaths String[] @default([])
+
+  status DocumentDestinationStatus @default(DRAFT)
+
+  /// The receipt. `publishedHash` makes a re-publish diff-only rather than a
+  /// second file.
+  lastPublishedAt DateTime?
+  publishedHash   String?
+  lastPrNumber    Int?
+  lastPrUrl       String?
+  lastPrState     String?
+  /// The failure, kept on the row rather than only in a log: a destination that
+  /// silently stopped publishing is the shape this column exists to prevent.
+  lastError       String?
+
+  /// The sync receipt, beside the publish one and never instead of it.
+  /// "Published" means a pull request (searchable, attributable, visible to
+  /// people who do not run Harbor); a file landing in `~/.claude/docs/` is a
+  /// different event with different evidence, so a row can carry both.
+  lastSyncedAt DateTime?
+  syncedHash   String?
+
+  createdById String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workspace   Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  source      KnowledgeSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  repoBinding RepoBinding?    @relation(fields: [repoBindingId], references: [id], onDelete: Cascade)
+  space       Space?          @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  createdBy   User            @relation(fields: [createdById], references: [id])
+
+  /// One destination per (document, target). A second path for the same
+  /// document at the same target is two files claiming to be the same document.
+  @@unique([sourceId, targetKey])
+  @@index([workspaceId, status])
+  @@index([repoBindingId])
+  @@index([spaceId])
+  /// The folder teardown's read: "everything this folder minted".
+  @@index([folderId])
+  @@map("document_destinations")
+}
+
+enum DocumentDestinationStatus {
+  /// Connected, never published: the arrow is drawn, no PR has been opened.
+  DRAFT
+  /// A pull request is open and carries this document.
+  PUBLISHING
+  /// The PR merged; the file is in the repo's default branch.
+  PUBLISHED
+  /// The last attempt failed; `lastError` says how.
+  FAILED
+}
+
+/// Where a file is written: one repository, or the machines of a Space's or
+/// the workspace's people. Two of the three are people, not repos, because a
+/// Space of designers has no repo and their agents still need the files.
+enum ContextTargetKind {
+  /// `<repo>/.<agent>/skills/<slug>/SKILL.md` in one bound repository, one copy
+  /// per agent root the syncing machine has (`.claude/`, `.codex/`, …), because
+  /// each agent discovers only its own.
+  REPO
+  /// `~/.<agent>/skills/<slug>/SKILL.md` on the machine of everyone in one
+  /// Space.
+  SPACE_PEOPLE
+  /// The same, for everyone in the workspace.
+  WORKSPACE_PEOPLE
+}
+
+/// A runner token jti that stops working at `createdAt`. A refresh writes the
+/// old jti's row with `createdAt` 30 s ahead (the grace) and `childJti` set to
+/// the token it minted, so the chain of one sign-in can be walked and ended
+/// when a consumed token is renewed again. `childJti` is null on a
+/// `harbor logout` row.
+model RevokedRunnerToken {
+  jti       String   @id
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  childJti  String?
+
+  @@index([expiresAt])
+  @@map("revoked_runner_tokens")
+}
+
+/// Chat-source memory chunks waiting for promotion or expiry. Learnings an
+/// agent records are suggested into the Recommendation queue (`suggestedAt`,
+/// `suggestMode`, `recommendationId`).
+model StagedMemoryChunk {
+  id                   String    @id @default(cuid())
+  workspaceId          String
+  workspace            Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  sourceSessionId      String
+  scope                String
+  fileName             String
+  content              String
+  createdAt            DateTime  @default(now())
+  /// The staging row's own TTL. Not the rule's end date: that is `validUntil`.
+  expiresAt            DateTime
+  /// When the captured fact stops being true: the `until` the agent passed, or a
+  /// date its sentence states ("read-only until Friday"). Copied onto the
+  /// Recommendation as `expiresAt` by the fan-out, and from there onto the
+  /// landed rule, where the daily expiry sweep archives it. Null means no end
+  /// date was named.
+  validUntil           DateTime?
+  /// When the row was suggested into the Recommendation queue (null = still staged).
+  suggestedAt          DateTime?
+  /// How the suggestion fired: "task_done" | "user_confirm" | "corroboration".
+  suggestMode          String?
+  /// FK pointer into `Recommendation` once the row has been suggested.
+  recommendationId     String?
+  /// Task-source atom that triggered corroboration-based promotion, if any.
+  corroboratedByAtomId String?
+  discardedAt          DateTime?
+  /// "user" | "expired" | "revoked" (the user said "no not that" mid-chat).
+  discardMode          String?
+
+  // Capture metadata ───────────────────────────────────────────────────────────
+  /// The learning kind `record_learning` passed.
+  kind          LearningKind?
+  /// The domain the recording agent stated, held here because a chunk
+  /// can sit staged for hours before a human suggests it and the classification
+  /// must not be lost at that boundary. Copied onto the Recommendation by
+  /// `suggestSelected` and onto the landed rule at approve. See
+  /// `AtomDomainClass`; NULL means unclassified, never "non-engineering".
+  domain        AtomDomainClass?
+  /// The repo the capturing session said it was in, normalized. Held here for
+  /// the same reason as `domain`: a capture can sit staged for hours, and the
+  /// origin cannot be recovered later (`SessionRetrievalLog` prunes at 7 days),
+  /// so it is written at capture or not at all.
+  originRepoUrl String?
+  /// Task-bound chats stamp the issue so DONE can fan out to Recommendations.
+  /// `{ files?: string[]; snippets?: string[]; atomIds?: string[] }`: the
+  /// citation payload the agent attaches at record time.
+  evidence      Json?
+  /// Who recorded the chunk, so the sidebar can filter by recording user. Plain
+  /// attribution; never narrows visibility.
+  userId        String?
+  /// "lrn_xxxx": short sticky id surfaced to the agent in tool responses.
+  shortId       String?
+  /// Free-chat chip-edit cache for CONVENTION scope (workspace/space).
+  pendingScope  Json?
+  /// The Space a capture is scoped to. It is
+  /// what `resolveSessionCaptureScope` reads and what the promoted atom
+  /// inherits. Null = workspace-scoped capture.
+  spaceId       String?
+  space         Space?           @relation(fields: [spaceId], references: [id], onDelete: SetNull)
+
+  /// The agent-side session key: Claude Code's own `session_id`, the id
+  /// `session_retrieval_logs` records a recall under. Stamped by the hook's
+  /// session report, which recovers the pair from the transcript.
+  ///
+  /// It does not replace `sourceSessionId`, which stays authoritative for
+  /// `list_learnings(session)`, the short-id constraint and
+  /// `resolveSessionCaptureScope`; this one joins captures to served sets.
+  ///
+  /// Per chunk, never per session: one capture key can map to several Claude
+  /// Code sessions, because `Mcp-Session-Id` is a connection key.
+  ///
+  /// Write-once: a replayed report never re-points a capture at a different
+  /// session; the stamp only fills a null. Null means never bridged, not
+  /// "belongs to no session".
+  agentSessionId String?
+
+  @@unique([workspaceId, sourceSessionId, shortId], map: "staged_memory_chunks_short_id_uq")
+  @@index([workspaceId, sourceSessionId])
+  @@index([workspaceId, suggestedAt, discardedAt, expiresAt], map: "staged_memory_chunks_active_idx")
+  @@index([expiresAt])
+  @@index([sourceSessionId, workspaceId], map: "staged_memory_chunks_session_workspace_idx")
+  @@index([workspaceId, agentSessionId], map: "staged_memory_chunks_agent_session_idx")
+  @@map("staged_memory_chunks")
+}
+
+/// The kind of learning an agent records via `harbor_record_learning`. Drives
+/// the kind-to-scope resolution (CONVENTION asks the user; PATTERN/GOTCHA go to
+/// the codebase; FACT to the workspace) and the Recommendation type at
+/// suggest time. FACT carries cross-functional facts, intel and Q&A
+/// that a convention, gotcha or pattern cannot express.
+///
+/// `PREFERENCE` is not one of them: personal preferences live in
+/// `PersonalPreference`.
+enum LearningKind {
+  CONVENTION
+  PATTERN
+  GOTCHA
+  FACT       @map("TEAM_MEMORY")
+}
+
+/// A machine: the thing a delivery receipt is attributed to. A `SPACE_PEOPLE`
+/// destination covering seven people carries one `lastSyncedAt`, so only a
+/// per-machine row can say which of them has the file.
+///
+/// `McpConnection` is not this: it keys on (userId, workspaceId, provider), so
+/// a person's two laptops share one row.
+///
+/// Keyed by (workspace, user, machineKey): the payload is addressed to a person
+/// (`/context/env-bundle` is keyed by who is signed in), so the receipt names
+/// the person. Two people on one OS account produce two rows with one
+/// `machineKey`.
+model Machine {
+  id          String @id @default(cuid())
+  workspaceId String
+  userId      String
+
+  /// The opaque id `harborloop` minted in `~/.harbor/machine.json`. Not a
+  /// credential: the bearer token says who is asking; this only says which of
+  /// that person's machines. Nothing may authorise on it.
+  machineKey String
+
+  hostname   String
+  /// `darwin` · `linux` · `win32`, `process.platform`'s vocabulary.
+  os         String
+  /// Kernel version. Support reads it; nothing branches on it.
+  osVersion  String?
+  cliVersion String?
+
+  /// The env bundle `contentHash` this machine last applied, when it reported
+  /// one. Tells whether the machine works from the current set at all: every
+  /// file can be present and the set still be old.
+  lastBundleHash String?
+
+  /// When a report last arrived. `stale` is derived from this and never stored,
+  /// so a status cannot outlive the reports that justified it.
+  lastSeenAt DateTime
+
+  /// The always-on budget this machine reported. These columns are nullable, and
+  /// null means no CLI here has measured it (an older client, or a meter that
+  /// threw), never zero.
+  ///
+  /// `budgetTokens` is a floor, never a total: MCP tool descriptions and Harbor's
+  /// own injected block cannot be priced from disk, so `budgetUnmeasured` counts
+  /// the lines missing from the sum. Print the two together.
+  ///
+  /// Home directory only: a budget priced from whichever checkout a terminal is
+  /// in would change with the cwd. See `cli/src/sync-report.ts:SyncReportBudget`.
+  budgetTokens     Int?
+  budgetUnmeasured Int?
+
+  /// The four tallies, over the discoverable skills (the ones an agent can
+  /// select). `skillsUndiscoverable` counts the rest: files in a skills root with
+  /// no `description`.
+  ///
+  /// Explicit columns rather than a blob, because the governance question is an
+  /// aggregate across machines and Postgres cannot sum inside JSON cheaply.
+  /// Stored even though `skills` could be counted, because that relation is
+  /// capped at the route boundary and these are not.
+  skillsIndexed        Int?
+  skillsManaged        Int?
+  skillsOtherTool      Int?
+  skillsUnowned        Int?
+  skillsUndiscoverable Int?
+
+  /// When the budget above was measured. Separate from `lastSeenAt`: a machine
+  /// can report files every hour while its meter keeps failing, and two
+  /// timestamps show that.
+  budgetReportedAt DateTime?
+
+  /// Harbor Guard's tamper alarm: when this machine last found its synced rules
+  /// file edited outside Harbor, and when a Slack message last said so. One
+  /// message per machine per 10 minutes; null means never.
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  workspace Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User           @relation("UserMachines", fields: [userId], references: [id], onDelete: Cascade)
+  files     MachineFile[]
+  skills    MachineSkill[]
+
+  @@unique([workspaceId, userId, machineKey])
+  @@index([workspaceId])
+  @@index([userId])
+  @@index([lastSeenAt])
+  @@map("machines")
+}
+
+/// One managed file, as a scan of this machine's disk found it. A scan, never
+/// a write log: the rows say what is on disk against the manifest, so a
+/// deleted directory shows as missing instead of delivered.
+///
+/// The whole set is replaced on every report, so a file that stops being
+/// reported stops existing here.
+model MachineFile {
+  id        String @id @default(cuid())
+  machineId String
+
+  kind ContextPayloadKind
+
+  /// Which agent root this copy is in: `claude`, `codex`, and so on. A String,
+  /// not an enum, so adding a surface in `providers/surfaces.ts` needs no
+  /// migration.
+  agent String
+
+  /// The absolute directory on that machine, for diagnostics. Nothing keys on
+  /// it: a path is not an identity.
+  dir String
+
+  /// Root-relative: `<slug>/SKILL.md` or `<slug>.md`. The root varies and the
+  /// file does not (`~/.claude/skills/design/SKILL.md` and
+  /// `~/.codex/skills/design/SKILL.md`), so a report line matches a destination
+  /// without the server knowing which agents a machine has.
+  file String
+
+  /// sha256 of the bytes on disk; null when the file is gone. The disk's digest,
+  /// not the manifest's: they differ only on a fork, where the manifest has what
+  /// Harbor wrote and this has what is there.
+  sha256 String?
+
+  state      MachineFileState
+  reportedAt DateTime
+
+  machine Machine @relation(fields: [machineId], references: [id], onDelete: Cascade)
+
+  @@unique([machineId, kind, agent, file])
+  @@index([machineId])
+  @@index([file])
+  @@map("machine_files")
+}
+
+/// The two payload kinds a home directory receives.
+enum ContextPayloadKind {
+  SKILL
+  DOCUMENT
+}
+
+/// Four states. `UNVERIFIABLE` is not a failure: the file was written by a
+/// build that recorded no digest, so whether someone edited it is unknown.
+enum MachineFileState {
+  /// Byte-identical to what Harbor last wrote.
+  OURS
+  /// On disk and changed by somebody. Their bytes; Harbor leaves them alone.
+  FORKED
+  /// The manifest claims it and it is gone.
+  MISSING
+  /// Written by a build that recorded no digest. Whether it was edited is unknown; never guess.
+  UNVERIFIABLE
+}
+
+/// One skill on one machine, whoever put it there: the inventory half of the
+/// machine report. Rows, not a count, so "`debate-council` is on 38 laptops and
+/// nobody owns it" is something a person can act on. A skill name can hint at
+/// what a person works on; that cost is accepted.
+///
+/// Never contents, and no column could hold them: name, owner, an estimate,
+/// and whether anything can select it.
+model MachineSkill {
+  id        String @id @default(cuid())
+  machineId String
+
+  /// The name an agent indexes it under (the directory, per the skills
+  /// standard). Not unique across owners: the same name can be Harbor's in one
+  /// root and nobody's in another.
+  name String
+
+  owner MachineSkillOwner
+
+  /// What the index row costs on every turn, by the meter's estimate. The max
+  /// across this machine's copies, never the sum: each agent reads only its own
+  /// root, so one session pays once. See `cli/src/context-budget.ts:collapseCopies`.
+  tokens Int
+
+  /// No `description` in its frontmatter: it costs a row and can never be
+  /// chosen. A flag rather than an omission, so it does not read as coverage.
+  undiscoverable Boolean
+
+  reportedAt DateTime
+
+  machine Machine @relation(fields: [machineId], references: [id], onDelete: Cascade)
+
+  @@unique([machineId, name, owner])
+  @@index([machineId])
+  /// The governance query runs the other way round (which laptops carry this?),
+  /// so the name leads.
+  @@index([name])
+  @@map("machine_skills")
+}
+
+/// Who put a skill on a machine (see `cli/src/context-budget.ts:Owner`).
+/// Evidence, never a guess: Harbor's manifest for `HARBOR`, another installer's
+/// directory for `OTHER_TOOL`, and `NOBODY` for the rest, so a skill named
+/// `posthog-*` is `NOBODY` until something on disk proves otherwise.
+enum MachineSkillOwner {
+  HARBOR
+  OTHER_TOOL
+  NOBODY
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// A rule bound to the action it governs.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// What a guardrail is allowed to do when it matches.
+///
+/// `OBSERVE` is the default: it counts and says nothing, so a guardrail can run
+/// on a real machine before anyone decides whether its matcher is right.
+/// `BLOCK` and `HOLD` enforce, gated by this enum, the CHECK constraint on
+/// `evidence` below, and the machine-local `toolGuard` switch a user arms by
+/// hand.
+///
+/// `HOLD` stops the call until a person says yes. Claude Code pauses on its own
+/// permission prompt (`ask`). Codex and Cursor cannot pause on this event, so
+/// there a HOLD refuses with a code a person lifts with `harbor allow-once`.
+///
+/// `WARN` cannot be reached: `PreToolUse` has no dependable non-blocking channel
+/// across Claude Code, Codex and Cursor. `promotableModeSchema` refuses it and
+/// `syncSet` never ships it; the value stays to avoid a destructive enum change.
+/// There is no `ASK` mode: Cursor has no channel for it on `preToolUse`.
+enum GuardrailMode {
+  OBSERVE
+  WARN
+  BLOCK
+  HOLD
+}
+
+/// Where the matcher came from. `GENERATED`: the workspace's own history was
+/// replayed and this shape was proposed with its fire count attached.
+/// `AUTHORED`: a person wrote it. A column rather than inferred from
+/// `evidence != null`, because a hand-authored rule can gain evidence later.
+enum GuardrailOrigin {
+  GENERATED
+  AUTHORED
+}
+
+/// A rule bound to the action it governs, rather than to the prose that
+/// describes it.
+///
+/// Its own row, not a column on `Convention`: most enforceable rules are about
+/// the product's own code, and a guardrail must not inherit a convention's
+/// identity or decay. A `Guardrail` does not decay; the convention it cites
+/// still does, and fires become fresh evidence for that convention.
+///
+/// Provenance: a guardrail should carry `evidence` (the generator saw it
+/// happen) or `conventionId` (a decision justifies it), ideally both. The route
+/// enforces that; a database CHECK on `conventionId` would block deleting a
+/// cited convention. The database enforces the narrower invariant on
+/// `evidence`.
+model Guardrail {
+  id          String            @id @default(cuid())
+  workspaceId String
+  spaceId     String?
+  scopeLevel  ContextScopeLevel @default(WORKSPACE)
+
+  /// What a developer is shown when this stops them, in the workspace's own words:
+  /// the rule's text, not a description of the matcher. "never bulk-revert a
+  /// shared worktree" helps at the moment of refusal; "git checkout with -- and
+  /// 2+ paths" only restates what they typed.
+  title String @db.VarChar(200)
+
+  /// The predicate, compared against the resolved `{program, argv}`.
+  ///
+  /// `{ program, argv?, flags?, anyFlags?, notFlags?, afterToken?, minPositional? }`
+  ///
+  /// Never matched against the typed string: a script can reach a destructive
+  /// command through package.json hops, and `_resolve-command.mjs` produces the
+  /// resolved shape. `packages/cli/src/hooks/_guardrail.mjs` holds the executable
+  /// copy of these semantics; the two must not drift.
+  matcher Json
+
+  mode   GuardrailMode   @default(OBSERVE)
+  origin GuardrailOrigin
+
+  /// What the replay saw, at proposal time: `{ fires, sessions, window, sampledAt }`.
+  ///
+  /// The promotion gate: the CHECK constraint in the migration refuses a row that
+  /// leaves `OBSERVE` unless this records at least one real fire. Absent,
+  /// malformed and zero `fires` all fail it. Nothing reaches `BLOCK` without
+  /// evidence.
+  ///
+  /// Every count here is a floor, never a census: it is what one replay over the
+  /// transcripts still on one machine saw, and transcripts rotate.
+  evidence Json?
+
+  /// What to run instead: `{ run, cwd?, does }`.
+  ///
+  /// The second promotion gate. A refusal does not remove the intent behind a
+  /// command, so without a remedy an agent tends to write its own workaround. A
+  /// remedy also lets an imprecise matcher enforce: a false positive costs a
+  /// substitution that produces the same result, not a dead end.
+  ///
+  /// The CHECK constraint refuses an enforcing row without this, as it refuses
+  /// one without `evidence`. A remedy must be real: whatever authors it owes a
+  /// check that `run` exists in the repo it names.
+  remedy Json?
+
+  /// The decision that justifies this rule, when there is one. A citation, not
+  /// ownership: nullable, because a workspace may want to stop something its graph
+  /// has never discussed. When set, it links back to the decision and feeds the
+  /// loop: fires become evidence about that convention.
+  ///
+  /// Silence is never read as obedience: "has not fired" is a prompt for a
+  /// person to look, not a reason to archive anything.
+  conventionId String?
+
+  /// Where a suggestion that became this guardrail came from, when one did:
+  /// `{ sources: [{ kind: 'rule' | 'deny' | 'script' | 'catalog', ... }] }`.
+  /// The provenance for a guardrail accepted from the workspace's deny list, a repo
+  /// script or the catalog, which has no `conventionId` and no replay `evidence`.
+  /// Null for a guardrail authored in the dialog.
+  suggestedFrom Json?
+
+  createdById  String
+  /// Who moved it off `OBSERVE`, and when. Separate from `createdBy` because
+  /// promotion is the act that can break someone's session, and "who decided
+  /// this may refuse commands" is a different question from who drafted it.
+  promotedById String?
+  promotedAt   DateTime?
+
+  /// When the matcher last changed: the watermark the observed-fire count starts
+  /// from. `promote()` can earn evidence from the fire ledger, which is keyed by
+  /// `matcher.id`, and that id survives an edit, so only fires after this instant
+  /// count toward the edited matcher.
+  ///
+  /// Null means never edited, and counts everything. Not `updatedAt`: renaming a
+  /// rule or fixing its remedy must not discard its evidence; only changing what
+  /// it catches does.
+  matcherChangedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  workspace  Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  space      Space?      @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  /// `SetNull`, not `Cascade`: deleting the convention must not delete the
+  /// guardrail. The rule outlives the citation.
+  convention Convention? @relation(fields: [conventionId], references: [id], onDelete: SetNull)
+  createdBy  User        @relation("GuardrailCreatedBy", fields: [createdById], references: [id], onDelete: Cascade)
+  promotedBy User?       @relation("GuardrailPromotedBy", fields: [promotedById], references: [id], onDelete: SetNull)
+
+  fires    GuardrailFire[]
+  disputes GuardrailDispute[]
+  dryRuns  GuardrailDryRun[]
+
+  /// The sync-down query: every enforcing rule this machine has to carry.
+  @@index([workspaceId, mode])
+  @@index([workspaceId, spaceId, mode])
+  /// The feedback loop, and the /guardrails page's "what does this rule catch" column.
+  @@index([workspaceId, conventionId])
+  @@map("guardrails")
+}
+
+/// One observation that a bound rule matched a real command on a real machine.
+/// `Guardrail.evidence` is a snapshot taken at proposal time by replaying
+/// transcripts on one laptop; this is the continuing stream, which shows
+/// whether the rule kept being true.
+///
+/// Every count drawn from this table is a floor, never a census: fires queue
+/// on disk and drain later, and a machine that never syncs is silent, not zero.
+model GuardrailFire {
+  id          String  @id @default(cuid())
+  workspaceId String
+  /// The Space, resolved from `RepoBinding.spaceId` at ingest rather than
+  /// trusted from the client, so a re-scoped repo files later fires in the new Space.
+  spaceId     String?
+
+  /// The rule as the machine named it, which is not always a row in
+  /// `guardrails`. The CLI ships a built-in candidate list with stable ids
+  /// (`rm-recursive`, `git-checkout-paths`) that fire on machines that never
+  /// synced a server rule; `guardrailId` is filled once a server rule matches.
+  candidateKey String @db.VarChar(120)
+
+  /// Set once a server-side rule is known to be the same rule. Nullable, and `SetNull` on
+  /// delete: deleting a guardrail must not erase the evidence that it was firing, because
+  /// "we turned it off because it was noisy" is a conclusion someone will want to re-check.
+  guardrailId String?
+
+  /// The mode at the moment it fired, not the rule's current mode, so promoting
+  /// a rule never rewrites what happened while it was watching.
+  mode GuardrailMode
+
+  /// Set only when the machine's own rule file put this rule on a weaker mode
+  /// than the workspace synced, and then it is that local mode. The override is
+  /// allowed; this column keeps it visible, so `/guardrails` can say a BLOCK rule
+  /// is switched off for N people. Null on every other fire.
+  localMode GuardrailMode?
+
+  /// Set only when a person let this call through with `harbor allow-once`, and
+  /// then it is the reason they typed. The call is still a fire of the rule's
+  /// mode; this makes it an exception rather than a refusal. Several on one rule
+  /// mean it is drawn too wide. Null on every other fire.
+  exceptionReason String? @db.VarChar(200)
+
+  /// The resolved program, after `_resolve-command.mjs` has followed npm scripts
+  /// and the like. Never the typed string.
+  program String @db.VarChar(80)
+
+  /// How the command was reached: `direct`, or through a script indirection
+  /// (`npm run dev:reset` reaching `docker compose down -v`).
+  via String @db.VarChar(40)
+
+  /// `targetClass` bucket: `source` | `home` | `unknown` | `other` | `build` |
+  /// `scratch`. Separates a fire that destroyed something that does not
+  /// regenerate from one that cleaned a build directory.
+  targetClass String? @db.VarChar(20)
+
+  /// How many operands the command named, without the operands themselves.
+  /// Paths never leave the machine: `argv` carries real source paths and, for the
+  /// `home` bucket, paths inside a developer's own agent directories. Bucket plus
+  /// arity answers every count the product shows.
+  operandCount Int @default(0)
+
+  /// The agent session, so a burst from one runaway loop is distinguishable from
+  /// the same rule catching thirty developers. Optional: a fire is evidence
+  /// whether or not the host named the session.
+  sessionId String? @db.VarChar(120)
+  userId    String?
+
+  /// Which agent and which machine. `agent` is the host the hook ran under
+  /// (`claude`, `codex`, `cursor`, `copilot`), and `machineKey` is the opaque id
+  /// in `~/.harbor/machine.json` (the same value as `Machine.machineKey`), so an
+  /// alert can name the machine by its hostname. Null when the CLI did not send
+  /// them. Neither is a credential: nothing authorises on them.
+  agent      String?   @db.VarChar(20)
+  machineKey String?   @db.VarChar(64)
+  /// Set on the fire a Slack block alert was sent for. The next alert for the same rule and
+  /// person waits 10 minutes from it, and the repeats in between fold into its count.
+
+  /// The identity of one observation, minted on the machine at fire time. Opaque
+  /// on purpose: it says two payloads describe the same event and nothing else.
+  fireId String @db.VarChar(64)
+
+  /// When it fired on the machine, not when it arrived. Fires drain on the next
+  /// prompt and a laptop can be offline for days; ordering by `createdAt` would
+  /// show a reconnect as a spike.
+  firedAt   DateTime
+  createdAt DateTime @default(now())
+
+  workspace Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  space     Space?     @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  guardrail Guardrail? @relation(fields: [guardrailId], references: [id], onDelete: SetNull)
+  user      User?      @relation("GuardrailFireUser", fields: [userId], references: [id], onDelete: SetNull)
+
+  /// Idempotency for an at-least-once upload: the drain is a queue on disk
+  /// flushed over a network that fails, so a retried batch collides instead of
+  /// double-counting the evidence a promotion is decided on.
+  ///
+  /// A row that arrives without a `fireId` gets
+  /// `md5(sessionId:candidateKey:firedAt)` as its key, so older CLIs keep
+  /// idempotency under the same constraint.
+  @@unique([workspaceId, fireId])
+  /// The page: this rule, most recent first.
+  @@index([workspaceId, candidateKey, firedAt])
+  /// The feedback loop, and the rule detail view.
+  @@index([workspaceId, guardrailId])
+  /// The ledger, and the "is anything firing at all" panel.
+  @@index([workspaceId, firedAt])
+  @@map("guardrail_fires")
+}
+
+/// One person saying a guardrail refused something it should not have.
+///
+/// The way to say a rule is wrong. `harbor dispute <code> "why"` lands here,
+/// the count sits beside the rule's fires on /guardrails, and the rule's author
+/// gets a notice.
+///
+/// No command, path or argument: the machine sends the rule, the target's
+/// bucket, the vendor, the mode and the reason the person typed. What was
+/// refused stays on the laptop, the same line `GuardrailFire` draws.
+model GuardrailDispute {
+  id          String         @id @default(cuid())
+  workspaceId String
+  guardrailId String
+  /// The person who disputed. `SetNull`: a dispute outlives its author's place in the workspace.
+  userId      String?
+  /// What the person typed. The only free text, and it is theirs.
+  reason      String         @db.VarChar(500)
+  /// The mode the rule refused with on that machine, when the dispute came from a refusal.
+  mode        GuardrailMode?
+  /// `GuardrailFire.targetClass`'s bucket for the refused call, when it had one.
+  targetClass String?        @db.VarChar(20)
+  /// `claude` | `codex` | `cursor`, when the dispute came from a refusal.
+  vendor      String?        @db.VarChar(20)
+  createdAt   DateTime       @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  guardrail Guardrail @relation(fields: [guardrailId], references: [id], onDelete: Cascade)
+  user      User?     @relation("GuardrailDisputeUser", fields: [userId], references: [id], onDelete: SetNull)
+
+  /// The rule row's count and its latest reason.
+  @@index([workspaceId, guardrailId, createdAt])
+  @@map("guardrail_disputes")
+}
+
+/// One dry run of a guardrail over a laptop's own agent history, shared by its owner.
+///
+/// Two integers and a window. `harbor guardrail test` reads the transcripts on
+/// the laptop and prints examples there; `--share` sends only how many calls
+/// the rule matched and how many it read, so a lead can see "would have
+/// refused 7 of 200 in 30 days" before arming it. No command, session or
+/// example travels.
+model GuardrailDryRun {
+  id          String   @id @default(cuid())
+  workspaceId String
+  guardrailId String
+  userId      String?
+  /// The window read, in days.
+  days        Int
+  /// Calls the rule matched, of `total` calls of its kind in the window.
+  matched     Int
+  total       Int
+  createdAt   DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  guardrail Guardrail @relation(fields: [guardrailId], references: [id], onDelete: Cascade)
+  user      User?     @relation("GuardrailDryRunUser", fields: [userId], references: [id], onDelete: SetNull)
+
+  /// The rule row's latest dry run.
+  @@index([workspaceId, guardrailId, createdAt])
+  @@map("guardrail_dry_runs")
+}
+
+/// One answer from the guardrail drafter about one rule's text.
+///
+/// Cached by the text, not the rule. The drafter is a model call, and the
+/// suggestions on /guardrails ask it about every live rule that names a
+/// program. A rule is asked once; rewording it changes `bodyHash` and asks
+/// again. Only real answers are kept (`matcher`, `unbindable`): caching a
+/// timeout would hide that rule for good.
+model GuardrailDraft {
+  id           String   @id @default(cuid())
+  workspaceId  String
+  conventionId String
+  /// sha256 of the rule body the drafter read.
+  bodyHash     String   @db.VarChar(64)
+  /// `matcher` or `unbindable`.
+  outcome      String   @db.VarChar(16)
+  /// The drafted command matcher, without an id. NULL when `unbindable`.
+  matcher      Json?
+  /// The model's short title, when the rule text is too long to be one.
+  title        String?  @db.VarChar(200)
+  /// Why it was drafted or refused, in the model's words.
+  reason       String?  @db.Text
+  createdAt    DateTime @default(now())
+
+  workspace  Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  convention Convention @relation(fields: [conventionId], references: [id], onDelete: Cascade)
+
+  @@unique([conventionId, bodyHash])
+  @@index([workspaceId])
+  @@map("guardrail_drafts")
+}
+
+/// A suggestion answered "Not for us", so it stops being offered.
+///
+/// `key` is the suggestion's identity: a catalog id (`git-push-force`),
+/// `rule:<conventionId>`, or `deny:<command>`. When the person gave a reason, it
+/// was filed into Review as a proposed rule, so agents learn it too, and
+/// `recommendationId` points at that proposal.
+model GuardrailSuggestionDismissal {
+  id               String   @id @default(cuid())
+  workspaceId      String
+  key              String   @db.VarChar(200)
+  recommendationId String?
+  createdAt        DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, key])
+  @@map("guardrail_suggestion_dismissals")
+}
+
+/// A gap in /knowledge's "Asked about, never answered" that was dismissed,
+/// so it stops being suggested.
+///
+/// The hash of the group's key, never its words. The key is `groupKey`'s
+/// folded search words, which are de-identified, not anonymous. The logs they
+/// come from expire at 7 and 180 days; a dismissal is kept for good, so it
+/// stores only a sha256.
+///
+/// Workspace-wide and permanent, like a guardrail "Not for us": what gets
+/// dismissed is noise the agents keep asking, so it must not come back when
+/// they ask it again.
+model UnansweredQuestionDismissal {
+  id          String   @id @default(cuid())
+  workspaceId String
+  keyHash     String   @db.VarChar(64)
+  createdAt   DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, keyHash])
+  @@map("unanswered_question_dismissals")
+}
+
+/// One agent session, as its hooks report it. Read through the list routes.
+///
+/// The vendor's own session id is the identity, per vendor: two vendors can
+/// mint the same id, and one token can run on several at once, so the key
+/// is (workspace, vendor, id).
+model AgentSession {
+  id          String    @id @default(cuid())
+  workspaceId String
+  /// The token that reported it, by jti: one token, many sessions.
+  keyJti      String    @db.VarChar(64)
+  /// Self-reported by the hook (`claude`, `cursor`, `codex`). A label, never an authorisation.
+  vendor      String    @db.VarChar(40)
+  sessionId   String    @db.VarChar(120)
+  /// The latest the hooks reported: a session can open a branch after it starts.
+  repo        String?   @db.VarChar(300)
+  branch      String?   @db.VarChar(200)
+  lastEvent   String    @db.VarChar(40)
+  prompts     Int       @default(0)
+  toolCalls   Int       @default(0)
+  blocked     Int       @default(0)
+  startedAt   DateTime  @default(now())
+  lastSeenAt  DateTime  @default(now())
+  /// The end of the latest turn. Cleared by the next event, so a session answering again is live.
+  stoppedAt   DateTime?
+  endedAt     DateTime?
+  endReason   String?   @db.VarChar(60)
+
+  workspace Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, vendor, sessionId])
+  @@index([workspaceId, lastSeenAt])
+  @@map("agent_sessions")
+}
+
+/// Harbor Handoffs: a note a person's own agent wrote so their
+/// next session, in any agent, picks up where this one stopped. Status, never knowledge: nothing
+/// here reaches recall, staging or Review. Only the author can read or pick it.
+model Handoff {
+  id             String    @id @default(cuid())
+  workspaceId    String
+  /// The author: the person whose agent wrote the note.
+  userId         String
+  /// The person it is handed to. NULL: a handoff to yourself.
+  toUserId       String?
+  /// Normalised git origin, the same string the hooks send as `originUrl`.
+  repo           String    @db.VarChar(300)
+  branch         String?   @db.VarChar(200)
+  headSha        String?   @db.VarChar(64)
+  /// Self-reported by the hook (`claude`, `codex`) or the MCP tool. A label, never an authorisation.
+  vendor         String?   @db.VarChar(40)
+  sessionId      String?   @db.VarChar(120)
+  goal           String    @db.VarChar(200)
+  /// The note as the agent wrote it (Goal, Done, Next, Open questions, Decisions), secrets stripped.
+  note           String    @db.Text
+  /// What git said when it was saved: uncommitted paths and commits not pushed yet.
+  gitState       Json?
+  createdAt      DateTime  @default(now())
+  /// When pickup stops offering it (72h yours, 7 days one handed to somebody). The row stays for the page.
+  offerUntil     DateTime
+  pickedAt       DateTime?
+  pickedByUserId String?
+  pickedVendor   String?   @db.VarChar(40)
+  /// The author withdrew it before anyone picked it up.
+  cancelledAt    DateTime?
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User      @relation("HandoffAuthor", fields: [userId], references: [id], onDelete: Cascade)
+  toUser    User?     @relation("HandoffRecipient", fields: [toUserId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, userId, repo, createdAt])
+  @@index([workspaceId, toUserId, createdAt])
+  @@index([createdAt])
+  @@map("handoffs")
+}

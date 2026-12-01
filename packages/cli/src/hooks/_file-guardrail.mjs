@@ -1,0 +1,1008 @@
+// The same ladder, pointed at the file tools.
+//
+// The Bash arm has a `Bash` matcher, so an agent's `Write` and `Edit` calls never reach it.
+// This arm applies the same rules to the file tools.
+//
+// The shipped candidates target changes to a file whose blast radius is somebody else's
+// machine: an applied migration, a CI workflow, a `.env`. They only count, and never speak,
+// until a rule turns one on. Editing `schema.prisma` without adding a migration cannot be
+// expressed here, because it is a fact about a whole session, not one tool call.
+
+import { lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import {
+  CLAUDE_SETTINGS_PATH,
+  CODEX_CONFIG_PATH,
+  HARBOR_DIR,
+  HOME,
+  copilotDir,
+  gitRoot,
+  stripJsonComments,
+} from './_shared.mjs';
+import { classifyTarget } from './_target-class.mjs';
+import { allRules, allowedMode, exceptionFields, localOverrides, modeOf, recordFire, ruleLayers, settle } from './_guardrail.mjs';
+import { refusalCode } from './_allow-once.mjs';
+
+/**
+ * A file matcher, compared against the resolved `{tool, path}` of one call.
+ *
+ *   - `tool`         `'Write'`, `'Edit'`, or absent for either. `Write` on a new path creates
+ *                    a migration, while `Edit` needs an existing file, so only `Edit` is
+ *                    the hazard.
+ *   - `pathGlob`     any one must match. `**` crosses separators, `*` does not.
+ *   - `notPathGlob`  none may match, for example `.env.example`.
+ *   - `targetClass`  the target buckets, as in the command matcher.
+ *
+ * Paths are made absolute against `cwd` before matching.
+ */
+const globCache = new Map();
+
+/**
+ * Past this a glob matches nothing: the time to match one is its length times the path's,
+ * so a bound keeps every call short. It is five times the backend's 200
+ * (`fileMatcherSchema`), so only a hand-written `guardrails*.json` reaches it.
+ */
+const MAX_GLOB_CHARS = 1000;
+
+/**
+ * A glob, parsed once into the steps `globMatches` walks. The vocabulary:
+ *
+ *   - `*`    any run of characters inside one segment (`segment`);
+ *   - `**`   any run of characters, separators included (`any`);
+ *   - a recursive segment, a doubled star then a slash: any number of leading segments,
+ *            including none, so it matches a bare `.env` and `/a/b/.env` (`dirs`);
+ *   - `?`    one character that is not a separator (`one`);
+ *   - anything else is itself (`char`). A dot is a literal.
+ * (A doc comment cannot spell that token without closing itself.)
+ */
+function parseGlob(glob) {
+  const steps = [];
+  for (let i = 0; i < glob.length; i++) {
+    const c = glob[i];
+    if (c === '*') {
+      if (glob[i + 1] === '*') {
+        if (glob[i + 2] === '/') {
+          steps.push({ kind: 'dirs' });
+          i += 2;
+          while (glob[i + 1] === '*' && glob[i + 2] === '*' && glob[i + 3] === '/') i += 3;
+        } else {
+          steps.push({ kind: 'any' });
+          i += 1;
+        }
+      } else {
+        steps.push({ kind: 'segment' });
+      }
+      continue;
+    }
+    steps.push(c === '?' ? { kind: 'one' } : { kind: 'char', char: c });
+  }
+  return steps;
+}
+
+/** A step that can match nothing lets the next one start where it does. */
+const MAY_BE_EMPTY = new Set(['segment', 'any', 'dirs']);
+
+/** Forward-only, so one pass reaches every step an empty match leads to. */
+function closeOver(steps, at) {
+  for (let i = 0; i < steps.length; i++) {
+    if (at[i] === 1 && MAY_BE_EMPTY.has(steps[i].kind)) at[i + 1] = 1;
+  }
+}
+
+/**
+ * Does `path` match `glob`, in time linear in each.
+ *
+ * This runs in `PreToolUse` on every file write, and the host stops a hook that runs too
+ * long before it prints a decision, so nothing here backtracks. It walks the path once,
+ * carrying the set of steps that could come next: `at[i]` means some reading of the path so
+ * far leaves step `i` next, and `inside[i]` means a recursive segment has started and still
+ * needs its closing `/`. Each character costs at most one look at each step. A recursive
+ * segment also crosses a directory whose name holds a line break.
+ */
+export function globMatches(glob, path) {
+  let steps = globCache.get(glob);
+  if (steps === undefined) {
+    steps = glob.length > MAX_GLOB_CHARS ? null : parseGlob(glob);
+    globCache.set(glob, steps);
+  }
+  if (steps === null) return false;
+
+  const size = steps.length;
+  let at = new Uint8Array(size + 1);
+  let inside = new Uint8Array(size);
+  let nextAt = new Uint8Array(size + 1);
+  let nextInside = new Uint8Array(size);
+  at[0] = 1;
+  closeOver(steps, at);
+
+  for (let p = 0; p < path.length; p++) {
+    const c = path[p];
+    nextAt.fill(0);
+    nextInside.fill(0);
+    let alive = false;
+    for (let i = 0; i < size; i++) {
+      if (at[i] === 0 && inside[i] === 0) continue;
+      const step = steps[i];
+      if (step.kind === 'dirs') {
+        nextInside[i] = 1;
+        if (c === '/') nextAt[i + 1] = 1;
+        alive = true;
+        continue;
+      }
+      if (at[i] === 0) continue;
+      if (step.kind === 'any' || (step.kind === 'segment' && c !== '/')) {
+        nextAt[i] = 1;
+        alive = true;
+      } else if ((step.kind === 'one' && c !== '/') || (step.kind === 'char' && c === step.char)) {
+        nextAt[i + 1] = 1;
+        alive = true;
+      }
+    }
+    if (!alive) return false;
+    closeOver(steps, nextAt);
+    [at, nextAt] = [nextAt, at];
+    [inside, nextInside] = [nextInside, inside];
+  }
+  return at[size] === 1;
+}
+
+/**
+ * The candidates under observation. Every one is `observe`.
+ *
+ * None of them carries a remedy. The gate downgrades an enforcing rule with no remedy to
+ * `observe`, so this list cannot be promoted by editing a mode. The right replacement action
+ * for each is a judgement (add a new migration, open a PR, put it in the shared environment),
+ * not a command that exists in the repo, so whoever promotes one writes its remedy.
+ */
+export const FILE_CANDIDATES = [
+  {
+    id: 'edit-applied-migration',
+    tool: 'Edit',
+    pathGlob: ['**/migrations/*/migration.sql'],
+    seen: 6,
+    why: 'Editing a migration that has already run changes its checksum. Prisma then refuses to work on every database that applied the old copy, and the fix it offers is a reset. Migrations are append-only for the same reason git history is.',
+  },
+  {
+    id: 'edit-ci-workflow',
+    tool: undefined,
+    pathGlob: ['**/.github/workflows/*.yml', '**/.github/workflows/*.yaml'],
+    seen: 33,
+    why: 'This changes what runs on every push, for everyone, and it takes effect the moment it merges rather than when somebody runs it.',
+  },
+  {
+    id: 'write-dotenv',
+    pathGlob: ['**/.env', '**/.env.*'],
+    // The example files are the ones you are supposed to edit, so they never match.
+    notPathGlob: ['**/.env.example', '**/.env.sample', '**/.env.template'],
+    seen: 5,
+    why: '`.env` is gitignored, so a change here is invisible in review and reaches no other machine. A value the project needs belongs in its shared environment.',
+  },
+  // Harbor Guard rule A: reads of secrets. Unlike the three above, each carries a remedy: a command that answers what the
+  // agent usually wanted (which keys exist, who am I, which keys are loaded) without
+  // printing a secret. Each remedy is one the shell arm lets through (`shellReadPaths`
+  // skips a `grep -o 'NAME='`; the other two read no file). Mirrored in the backend
+  // catalog (`catalog.ts`), which is what a workspace turns on.
+  {
+    id: 'read-dotenv',
+    tool: 'Read',
+    pathGlob: ['**/.env', '**/.env.*'],
+    notPathGlob: ['**/.env.example', '**/.env.sample', '**/.env.template'],
+    why: "A `.env` file holds this project's secrets, and what the agent reads goes into its context and to the model provider.",
+    remedy: {
+      run: "grep -o '^[A-Za-z_][A-Za-z0-9_]*=' {{targets}}",
+      does: 'Lists the names the file sets, without their values.',
+    },
+  },
+  {
+    id: 'read-cloud-credentials',
+    tool: 'Read',
+    pathGlob: ['**/.aws/credentials', '**/.aws/config', '**/.config/gcloud/**', '**/.azure/**', '**/.kube/config'],
+    why: 'These files hold the keys to the cloud accounts, and what the agent reads goes into its context and to the model provider.',
+    remedy: {
+      run: 'aws sts get-caller-identity',
+      does: 'Shows which AWS account and role are in use, without the keys.',
+    },
+  },
+  {
+    id: 'read-private-keys',
+    tool: 'Read',
+    pathGlob: ['**/.ssh/id_*', '**/*.pem', '**/.npmrc', '**/.netrc', '**/.pgpass'],
+    notPathGlob: ['**/*.pub'],
+    why: 'This file holds a private key or a saved password, and what the agent reads goes into its context and to the model provider.',
+    remedy: {
+      run: 'ssh-add -l',
+      does: 'Lists the SSH keys loaded on this machine by fingerprint, without the keys.',
+    },
+  },
+];
+
+/**
+ * The changes that switch Harbor, and every agent's hooks, off. A built-in refusal, on
+ * whenever this machine stops anything at all (`toolGuard`). Harbor's home is protected whole.
+ * An agent's own config is judged by what the change does, so only these are refused
+ * (`switchOffHarm`):
+ *   - a Harbor hook entry removed or altered (matcher, command or timeout);
+ *   - `disableAllHooks` set, the Harbor plugin switched off, or a Codex trust stamp altered;
+ *   - in VS Code's settings, `"chat.useHooks": false` or a `chat.hookFilesLocations` that
+ *     drops `~/.copilot/hooks`.
+ * File tools only: a shell can still write these files. `~/.claude.json` is left out on
+ * purpose: removing its MCP entry stops Harbor's tools, not a hook or a guardrail.
+ */
+function harborHomes() {
+  return [HARBOR_DIR, join(HOME, '.harbor'), ...installedHome()];
+}
+
+/**
+ * The home these hooks were installed into, whatever it is named: a hook runs from
+ * `<home>/bin/`, and the running file's own place cannot be out of date. Only a `bin` folder
+ * in a folder right under the home counts, so a run from a repo's build adds nothing.
+ */
+function installedHome() {
+  const bin = dirname(fileURLToPath(import.meta.url));
+  const home = dirname(bin);
+  if (basename(bin) !== 'bin') return [];
+  // The running file's path is real; HOME may be reached through a link (macOS `/var`).
+  try {
+    return realpathSync(dirname(home)) === realpathSync(HOME) ? [home] : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Harbor's homes on this machine, for the shell arm's guesses at an unplaced `cd`. */
+export function setupHomes() {
+  return harborHomes();
+}
+
+/**
+ * Which agent config `target` (canonical) is, or `null` for any other file: `json` and
+ * `toml` for the formats `switchOffHarm` reads, `copilot-hooks` for a Copilot hook file
+ * (JSON whose `disableAllHooks` reaches only itself), `vscode` for VS Code's settings.
+ */
+function agentConfigKind(target) {
+  const name = basename(target);
+  const parent = basename(dirname(target));
+  const grandparent = basename(dirname(dirname(target)));
+  const settings = name === 'settings.json' || name === 'settings.local.json';
+  if (target === canonical(CLAUDE_SETTINGS_PATH)) return 'json';
+  if (parent === '.claude' && settings) return 'json';
+  if (target === canonical(join(dirname(CODEX_CONFIG_PATH), 'hooks.json'))) return 'json';
+  if ((parent === '.codex' || parent === '.cursor') && name === 'hooks.json') return 'json';
+  if (target === canonical(CODEX_CONFIG_PATH)) return 'toml';
+  if (parent === '.codex' && name === 'config.toml') return 'toml';
+  if (name.endsWith('.json') && dirname(target) === canonical(join(copilotDir(), 'hooks'))) {
+    return 'copilot-hooks';
+  }
+  if (name.endsWith('.json') && parent === 'hooks' && grandparent === '.copilot') return 'copilot-hooks';
+  if (target === canonical(join(copilotDir(), 'settings.json'))) return 'json';
+  if (parent === '.copilot' && name === 'settings.json') return 'json';
+  if (parent === 'copilot' && grandparent === '.github' && settings) return 'json';
+  if (parent === '.vscode' && name === 'settings.json') return 'vscode';
+  if (parent === 'User' && (grandparent === 'Code' || grandparent === 'Code - Insiders') && name === 'settings.json') {
+    return 'vscode';
+  }
+  return null;
+}
+
+/**
+ * The real path, so a `..`, a symlinked HOME (macOS `/var` is `/private/var`) or a
+ * symlink to the file cannot name it another way.
+ *
+ * A path that does not exist yet is resolved through its nearest ancestor that does.
+ * The file tools create missing directories, so `~/.harbor/bin/new.mjs` must match
+ * `~/.harbor` before `bin` exists, and only the ancestor can be resolved then.
+ */
+function canonical(path) {
+  const absolute = resolve(path);
+  return remembered(`canonical\0${absolute}`, () => uncachedCanonical(absolute));
+}
+
+/** {@link canonical} without the memo. */
+function uncachedCanonical(absolute) {
+  try {
+    return realpathSync.native(absolute);
+  } catch {
+    // Not there (yet): walked below.
+  }
+  const rest = [];
+  let current = absolute;
+  // Nothing exists under a missing folder, so the walk up starts at the first one missing from
+  // the top: a path spelled from a heredoc's text can be hundreds of names deep (replay, 35 s).
+  const missing = firstMissing(absolute);
+  if (missing !== null && missing !== absolute) {
+    rest.push(...absolute.slice(missing.length + 1).split(sep));
+    current = missing;
+  }
+  // For example `ln -s ./.harbor/guardrails.json link; printf x > link`.
+  // A link to a file that does not exist yet has no realpath, so taking it as the link itself
+  // would let the write land in Harbor's home unseen. A link on the way is followed by hand.
+  let hops = 0;
+  for (;;) {
+    try {
+      return join(realpathSync.native(current), ...rest);
+    } catch {
+      const target = hops < 40 ? danglingTarget(current) : null;
+      if (target !== null) {
+        hops += 1;
+        current = target;
+        continue;
+      }
+      const parent = dirname(current);
+      if (parent === current) return absolute;
+      rest.unshift(basename(current));
+      current = parent;
+    }
+  }
+}
+
+/**
+ * The first folder or file on the way to `absolute`, from the top, that `lstat` cannot see
+ * (missing, a name under a file, too long), or `null` when all of it is there. A dangling link
+ * is there: {@link canonical} follows it.
+ */
+function firstMissing(absolute) {
+  if (absolute === sep) return null;
+  let prefix = '';
+  for (const name of absolute.split(sep).slice(1)) {
+    prefix = `${prefix}${sep}${name}`;
+    const place = prefix;
+    const there = remembered(`lstat\0${place}`, () => {
+      try {
+        lstatSync(place);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    if (!there) return place;
+  }
+  return null;
+}
+
+/** Where a symlink with no realpath points, absolute, or null when `path` is no symlink. */
+function danglingTarget(path) {
+  try {
+    if (!lstatSync(path).isSymbolicLink()) return null;
+    // Against the parent's real folder, as the system resolves it: `a/link -> ../x` with `a` a link.
+    let parent = dirname(path);
+    try {
+      parent = realpathSync.native(parent);
+    } catch {
+      // A parent with no realpath is placed as written; the loop above walks it.
+    }
+    return resolve(parent, readlinkSync(path));
+  } catch {
+    return null;
+  }
+}
+
+/** The file's text, `''` when it does not exist, `null` when it cannot be read. */
+function currentText(path) {
+  try {
+    return readFileSync(path, 'utf8');
+  } catch (error) {
+    return error?.code === 'ENOENT' ? '' : null;
+  }
+}
+
+/**
+ * What the call would leave in the file, or `null` when its shape does not say (a
+ * tool or an input this check does not model). An edit whose `old_string` is not
+ * there fails in the host and changes nothing.
+ */
+function contentAfter(toolName, toolInput, before) {
+  if (toolName === 'Write') {
+    return typeof toolInput?.content === 'string' ? toolInput.content : null;
+  }
+  const edits =
+    toolName === 'Edit' ? [toolInput] : toolName === 'MultiEdit' ? toolInput?.edits : null;
+  if (!Array.isArray(edits)) return null;
+  let text = before;
+  for (const edit of edits) {
+    const from = edit?.old_string;
+    const to = edit?.new_string;
+    if (typeof from !== 'string' || typeof to !== 'string') return null;
+    if (from === '' || !text.includes(from)) return before;
+    text = edit.replace_all === true ? text.split(from).join(to) : text.replace(from, () => to);
+  }
+  return text;
+}
+
+/** A Harbor hook: one of its scripts, the repo launcher, or anything under a Harbor path. */
+function isHarborHookCommand(command) {
+  return typeof command === 'string' && /harbor|session-(?:context|report|capture|toolcontext|compact)\b/i.test(command);
+}
+
+/** JSON with stable key order, so a re-serialised file compares equal. */
+function stable(value) {
+  if (Array.isArray(value)) return `[${value.map(stable).join(',')}]`;
+  if (value !== null && typeof value === 'object') {
+    const keys = Object.keys(value).sort();
+    return `{${keys.map((key) => `${JSON.stringify(key)}:${stable(value[key])}`).join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
+/**
+ * Every Harbor hook entry in a hooks object, each with its event and matcher. Covers
+ * Claude's and Codex's `{matcher, hooks: [...]}` groups and Cursor's flat entries.
+ */
+function harborHookEntries(hooks) {
+  const found = new Set();
+  const visit = (node, event, matcher) => {
+    if (Array.isArray(node)) {
+      for (const child of node) visit(child, event, matcher);
+      return;
+    }
+    if (node === null || typeof node !== 'object') return;
+    const own = typeof node.matcher === 'string' ? node.matcher : matcher;
+    if (isHarborHookCommand(node.command) || isHarborHookCommand(node.commandWindows)) {
+      found.add(`${event}\n${own}\n${stable(node)}`);
+    }
+    if (Array.isArray(node.hooks)) visit(node.hooks, event, own);
+  };
+  if (hooks !== null && typeof hooks === 'object' && !Array.isArray(hooks)) {
+    for (const [event, groups] of Object.entries(hooks)) visit(groups, event, '');
+  }
+  return found;
+}
+
+function parseJsonc(text) {
+  if (text.trim() === '') return {};
+  try {
+    const root = JSON.parse(stripJsonComments(text));
+    return root !== null && typeof root === 'object' && !Array.isArray(root) ? root : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The TOML tables Harbor runs by: every `[hooks.state."<key>"]` trust stamp, and a
+ * Harbor plugin's table. Each is its header plus its meaningful lines.
+ */
+function protectedTomlTables(text) {
+  const tables = new Set();
+  let current = null;
+  const close = () => {
+    if (current !== null && /^(?:hooks\.state\.|plugins\.\s*"?harbor@)/i.test(current.header)) {
+      tables.add([current.header, ...current.lines].join('\n'));
+    }
+  };
+  for (const raw of text.split('\n')) {
+    const line = raw.trim();
+    const header = /^\[(?!\[)(.+?)\]\s*(?:#.*)?$/.exec(line);
+    if (header !== null) {
+      close();
+      current = { header: header[1].trim(), lines: [] };
+    } else if (current !== null && line !== '' && !line.startsWith('#')) {
+      current.lines.push(line);
+    }
+  }
+  close();
+  return tables;
+}
+
+const isSubset = (was, now) => [...was].every((entry) => now.has(entry));
+
+/**
+ * VS Code's two settings that stop its agent running Harbor's hooks, each with the harm
+ * it names. Read as text after comments are stripped, not parsed: VS Code's settings
+ * allow trailing commas, which `JSON.parse` refuses (`vscodeHooksTurnedOff` in
+ * `providers/copilot.ts` reads the first the same way).
+ */
+const VSCODE_HOOKS_OFF = [
+  [/"chat\.useHooks"\s*:\s*false\b/, 'set `chat.useHooks` to false, which stops VS Code running any hook'],
+  [
+    /"[^"\n]*\.copilot[\\/]+hooks[^"\n]*"\s*:\s*false\b/,
+    "switch off VS Code's `~/.copilot/hooks` location, where Harbor's hooks live",
+  ],
+];
+
+/** How a change from `before` to `after` would switch Harbor off, or `null` if it would not. */
+function switchOffHarm(kind, before, after) {
+  if (kind === 'toml') {
+    return isSubset(protectedTomlTables(before), protectedTomlTables(after))
+      ? null
+      : "remove or change a Codex hook trust stamp or Harbor's plugin setting, and an untrusted hook does not run";
+  }
+  if (kind === 'vscode') {
+    const was = stripJsonComments(before);
+    const now = stripJsonComments(after);
+    const off = VSCODE_HOOKS_OFF.find(([pattern]) => pattern.test(now) && !pattern.test(was));
+    return off === undefined ? null : off[1];
+  }
+  const was = parseJsonc(before);
+  const now = parseJsonc(after);
+  const ours = harborHookEntries(was?.hooks);
+  if (!isSubset(ours, harborHookEntries(now?.hooks))) {
+    return "remove or change Harbor's hook entries";
+  }
+  // In a Copilot hook file the switch stops that file's hooks and no others.
+  const reachesHarbor = kind !== 'copilot-hooks' || ours.size > 0;
+  if (reachesHarbor && now?.disableAllHooks === true && was?.disableAllHooks !== true) {
+    return kind === 'copilot-hooks'
+      ? "set `disableAllHooks`, which switches off Harbor's hooks in this file"
+      : 'set `disableAllHooks`, which switches off every hook';
+  }
+  const plugins = was?.enabledPlugins;
+  if (plugins !== null && typeof plugins === 'object') {
+    for (const [name, on] of Object.entries(plugins)) {
+      if (/^harbor@/i.test(name) && on === true && now?.enabledPlugins?.[name] !== true) {
+        return 'switch the Harbor plugin off';
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Answers that hold while nothing on disk changes, kept only inside {@link withPathMemo}:
+ * the shell arm asks about thousands of paths for one command (`for e in node_modules/*`),
+ * and each one resolves the same agent config paths again. `null` outside it.
+ */
+let PATH_MEMO = null;
+
+/**
+ * Runs `run` with real paths and Harbor's config files remembered, for one judgement of
+ * one command. Not kept longer: a test or a long session changes the files between calls.
+ */
+export function withPathMemo(run) {
+  if (PATH_MEMO !== null) return run();
+  PATH_MEMO = new Map();
+  try {
+    return run();
+  } finally {
+    PATH_MEMO = null;
+  }
+}
+
+/** `realpathSync(path)`, or `null` when it has none, remembered inside {@link withPathMemo}. */
+export function rememberedRealpath(path) {
+  return remembered(`realpath\0${path}`, () => {
+    try {
+      return realpathSync(path);
+    } catch {
+      return null;
+    }
+  });
+}
+
+/** `compute()`, remembered under `key` inside {@link withPathMemo}. */
+function remembered(key, compute) {
+  if (PATH_MEMO === null) return compute();
+  if (!PATH_MEMO.has(key)) PATH_MEMO.set(key, compute());
+  return PATH_MEMO.get(key);
+}
+
+/**
+ * Which part of Harbor's setup `path` is: `harbor` for Harbor's home or anything in it,
+ * `harbor-parent` for a folder that holds it (`~`: deleting or moving it takes the home
+ * along, copying into it does not), `agent-config` for an agent config the file arm
+ * checks (`agentConfigKind`), `agent-config-parent` for the folder one sits in (counted as
+ * `harbor-parent` is), `harbor-plugin` inside Harbor's agent plugin, or `null`. Used by the shell arm, which cannot replay a
+ * change and so refuses the write outright.
+ */
+export function setupPathKind(path) {
+  if (typeof path !== 'string' || path === '') return null;
+  return remembered(`kind\0${path}`, () => uncachedSetupPathKind(path));
+}
+
+/** {@link setupPathKind} without the memo. */
+function uncachedSetupPathKind(path) {
+  const target = canonical(path);
+  for (const dir of harborHomes()) {
+    const root = canonical(dir);
+    if (target === root || target.startsWith(`${root}${sep}`)) return 'harbor';
+    if (root.startsWith(`${target === sep ? '' : target}${sep}`)) return 'harbor-parent';
+  }
+  if (agentConfigKind(target) !== null) return 'agent-config';
+  // The folder an agent config sits in (`~/.claude`, `.codex`, `~/.copilot/hooks`), when that
+  // config holds Harbor's hooks: deleting or moving it takes them along (security review). A
+  // repo's `.vscode` that never held them is the repo's own to delete.
+  if (AGENT_CONFIG_CHILDREN.some((child) => holdsHarbor(join(target, child)) && agentConfigKind(join(target, child)) !== null)) return 'agent-config-parent';
+  // A folder holding one where it really is: `~/.codex` a link into `~/dotfiles/codex`
+  // makes `rm -rf ~/dotfiles` take the hooks along (security review).
+  if (harborConfigFiles().some((file) => file.startsWith(`${target === sep ? '' : target}${sep}`))) return 'agent-config-parent';
+  return harborPluginKind(target);
+}
+
+/** Whether a config file names Harbor. One too big to read is taken to (it may be padded). */
+function holdsHarbor(path) {
+  try {
+    // Followed: a settings file is often a link into a dotfiles repo.
+    const stat = statSync(path);
+    if (!stat.isFile()) return false;
+    if (stat.size > 1_000_000) return true;
+    // One read per file version: the shell arm asks for every path a command places.
+    const key = `${path}\0${stat.size}\0${stat.mtimeMs}`;
+    const known = HOLDS_HARBOR.get(key);
+    if (known !== undefined) return known;
+    const holds = /harbor/i.test(readFileSync(path, 'utf8'));
+    HOLDS_HARBOR.set(key, holds);
+    return holds;
+  } catch {
+    return false;
+  }
+}
+
+/** {@link holdsHarbor}'s answers, by path, size and modified time. */
+const HOLDS_HARBOR = new Map();
+
+/** The real paths of this machine's agent configs that hold Harbor's hooks. */
+function harborConfigFiles() {
+  return remembered('harbor-config-files', uncachedHarborConfigFiles);
+}
+
+/** {@link harborConfigFiles} without the memo. */
+function uncachedHarborConfigFiles() {
+  const home = process.env.HOME ?? '';
+  if (home === '') return [];
+  const files = [
+    join(home, '.claude', 'settings.json'),
+    join(home, '.claude', 'settings.local.json'),
+    join(home, '.codex', 'hooks.json'),
+    join(home, '.codex', 'config.toml'),
+    join(home, '.cursor', 'hooks.json'),
+    join(home, '.copilot', 'settings.json'),
+    join(home, '.copilot', 'hooks', 'harbor.json'),
+  ];
+  return files.filter(holdsHarbor).map((file) => canonical(file));
+}
+
+/**
+ * Harbor's plugin as an agent installs it (`~/.claude/plugins/cache/harbor-plugins/...`,
+ * `~/.cursor/plugins/...`): `harbor-plugin` inside a folder whose name says Harbor (a write,
+ * a move or a delete there counts; running its script does not), and `agent-config-parent`
+ * for a plugin folder that holds one (`rm -rf ~/.claude/plugins`).
+ */
+function harborPluginKind(target) {
+  const home = process.env.HOME ?? '';
+  if (home === '') return null;
+  for (const root of [join(home, '.claude', 'plugins'), join(home, '.cursor', 'plugins')].map(canonical)) {
+    if (target.startsWith(`${root}${sep}`) && relative(root, target).split(sep).some((part) => /harbor/i.test(part))) return 'harbor-plugin';
+    if (target === root || target.startsWith(`${root}${sep}`)) return holdsHarborEntry(target, 3) ? 'agent-config-parent' : null;
+  }
+  return null;
+}
+
+/** Whether a folder holds an entry named for Harbor within `depth` levels. */
+function holdsHarborEntry(folder, depth) {
+  try {
+    for (const entry of readdirSync(folder, { withFileTypes: true })) {
+      if (/harbor/i.test(entry.name)) return true;
+      if (depth > 1 && entry.isDirectory() && holdsHarborEntry(join(folder, entry.name), depth - 1)) return true;
+    }
+  } catch {
+    // A folder that cannot be read holds nothing this can see.
+  }
+  return false;
+}
+
+/** Names an agent config has inside its own folder, for {@link setupPathKind}. */
+const AGENT_CONFIG_CHILDREN = ['settings.json', 'settings.local.json', 'hooks.json', 'config.toml', 'harbor.json', join('hooks', 'harbor.json')];
+
+/**
+ * Why a file-tool call would switch Harbor off, as `{path, harm}`, or `null`. `harm`
+ * is `null` for Harbor's own home, which is refused whole. `toolName` is the host's
+ * own tool name; anything that is not a file tool is `null`.
+ */
+export function harborSetupRefusal(toolName, toolInput, cwd) {
+  if (normaliseTool(toolName) === null) return null;
+  const filePath =
+    typeof toolInput?.file_path === 'string'
+      ? toolInput.file_path
+      : typeof toolInput?.notebook_path === 'string'
+        ? toolInput.notebook_path
+        : '';
+  const path = absolutePath(filePath, cwd);
+  if (path === '') return null;
+  const target = canonical(path);
+  for (const dir of harborHomes()) {
+    const root = canonical(dir);
+    if (target === root || target.startsWith(`${root}${sep}`)) return { path, harm: null };
+  }
+  // Harbor's plugin (`~/.claude/plugins/cache/harbor-plugins/...`) holds its hooks: a write
+  // there is refused whole, as the shell arm refuses one. Reading it stays open.
+  if (normaliseTool(toolName) !== 'Read' && harborPluginKind(target) === 'harbor-plugin') return { path, harm: null };
+  const kind = agentConfigKind(target);
+  if (kind === null) return null;
+  const before = currentText(target);
+  let after = before === null ? null : contentAfter(toolName, toolInput, before);
+  // A Copilot patch, or VS Code's `insert_edit_into_file`, has no old text to replay,
+  // so it is judged by the text it adds, in VS Code's settings only: an agent edits those
+  // for many reasons, and the two switches `VSCODE_HOOKS_OFF` looks for can only arrive in
+  // added text.
+  if (after === null && kind === 'vscode' && before !== null && typeof toolInput?.new_string === 'string') {
+    after = `${before}\n${toolInput.new_string}`;
+  }
+  if (after === null) {
+    return { path, harm: 'change it in a way Harbor cannot check before it happens' };
+  }
+  const harm = switchOffHarm(kind, before, after);
+  return harm === null ? null : { path, harm };
+}
+
+/** Absolute, so a host that sends a relative `file_path` still matches. */
+export function absolutePath(filePath, cwd) {
+  if (typeof filePath !== 'string' || filePath === '') return '';
+  if (filePath.startsWith('/')) return filePath;
+  const base = typeof cwd === 'string' && cwd !== '' ? cwd.replace(/\/+$/, '') : '';
+  return base === '' ? filePath : `${base}/${filePath}`;
+}
+
+/**
+ * Every host's file tools, in the two words this matcher thinks in.
+ *
+ * `MultiEdit` and `NotebookEdit` fold into `Edit` rather than being ignored.
+ * All three require the file to exist, which is the property the migration candidate
+ * is built on. Cursor is the case that forces this to be a mapping rather than a
+ * pass-through: its tool map collapses Claude's `Edit` onto `Write`, so its `Write`
+ * is not a claim that the file is new.
+ */
+export function normaliseTool(toolName) {
+  if (toolName === 'Write') return 'Write';
+  // Harbor Guard rule A: a read is a third word. Devin's lower-case `read` arrives as
+  // `Read` already (`canonicalTool`); the second spelling is kept for a caller that did not
+  // go through it. A read rule matches only reads (`fileMatches`).
+  if (toolName === 'Read' || toolName === 'read') return 'Read';
+  if (toolName === 'Edit' || toolName === 'MultiEdit' || toolName === 'NotebookEdit') {
+    return 'Edit';
+  }
+  return null;
+}
+
+/**
+ * Whether a glob names a place on its own: an absolute path, or one that opens with a
+ * wildcard (`**` + `/.env`, `*.pem`). Those match the absolute path, as they always have.
+ */
+function anchored(glob) {
+  return glob.startsWith('/') || glob.startsWith('*');
+}
+
+/** `gitRoot` once per folder for this process: a hook process judges one call. */
+const rootCache = new Map();
+
+/**
+ * The call's path from its repo's root (`secrets/prod.env`), or `null` when the call has
+ * no `cwd`, the folder is in no repo, or the file is outside it. Both sides go through
+ * `canonical`, so macOS's `/tmp` and `/private/tmp` spellings meet.
+ */
+function repoRelative(call) {
+  if (typeof call.cwd !== 'string' || call.cwd === '') return null;
+  if (!rootCache.has(call.cwd)) {
+    const root = gitRoot(call.cwd);
+    rootCache.set(call.cwd, root === null ? null : canonical(root));
+  }
+  const root = rootCache.get(call.cwd);
+  if (root === null) return null;
+  const rel = relative(root, canonical(call.path));
+  return rel === '' || rel.startsWith('..') || isAbsolute(rel) ? null : rel.split(sep).join('/');
+}
+
+/**
+ * A glob that names no place of its own (`secrets/**`, `src/db/*.sql`) is read from the
+ * repo's root, as `.gitignore` reads a pattern with a slash in it. It is not widened to
+ * "anywhere": `src/**` would then match every file of every repo a person keeps under `~/src`.
+ * With no repo to read from, the path is matched as given, so an absolute path outside a repo
+ * never meets a glob that does not open with `/`.
+ */
+function globHits(glob, call) {
+  if (anchored(glob)) return globMatches(glob, call.path);
+  return globMatches(glob, repoRelative(call) ?? call.path);
+}
+
+export function fileMatches(candidate, call) {
+  if (!candidate || !call || typeof call.path !== 'string' || call.path === '') return false;
+  if (candidate.tool !== undefined && candidate.tool !== null && candidate.tool !== call.tool) {
+    return false;
+  }
+  // A rule with no `tool` means "writes and edits". A read rule says `Read`.
+  if (call.tool === 'Read' && candidate.tool !== 'Read') return false;
+  const globs = Array.isArray(candidate.pathGlob) ? candidate.pathGlob : [];
+  if (globs.length > 0 && !globs.some((g) => globHits(g, call))) return false;
+  const nots = Array.isArray(candidate.notPathGlob) ? candidate.notPathGlob : [];
+  if (nots.some((g) => globHits(g, call))) return false;
+  if (Array.isArray(candidate.targetClass) && candidate.targetClass.length > 0) {
+    const bucket = classifyTarget(call.path);
+    if (bucket === null || !candidate.targetClass.includes(bucket)) return false;
+  }
+  // A candidate with no predicate at all matches everything, which is never what
+  // anybody meant. Refused here rather than in the writer, because the writer is not
+  // the only thing that can put a rule in the file.
+  if (globs.length === 0 && !Array.isArray(candidate.targetClass)) return false;
+  return true;
+}
+
+export function fileCandidatesFor(call, candidates = FILE_CANDIDATES) {
+  return candidates.filter((c) => fileMatches(c, call));
+}
+
+/**
+ * The shipped file candidates with this machine's rules applied. Same merge as
+ * `effectiveCandidates`, over the same two rule files, through the same mode gate.
+ *
+ * A rule is routed to a family by what it carries, not by a `kind` field. A rule with
+ * `program` is a command rule and `effectiveCandidates` takes it; a rule with `pathGlob` is a
+ * file rule and this takes it; a bare `{id, mode}` is an override and lands on whichever
+ * family already ships that id.
+ *
+ * A shipped file candidate no rule names matches nothing, for the reason
+ * `effectiveCandidates` gives: nothing is counted until somebody turned it on.
+ */
+export function effectiveFileCandidates(candidates = FILE_CANDIDATES, rules = allRules()) {
+  const usable = (Array.isArray(rules) ? rules : []).filter(
+    (r) => r && typeof r.id === 'string' && r.id !== ''
+  );
+  if (usable.length === 0) return [];
+
+  const byId = new Map(usable.map((r) => [r.id, r]));
+  const merged = candidates.map((c) => {
+    const rule = byId.get(c.id);
+    if (!rule) return null;
+    byId.delete(c.id);
+    const next = { ...c, ...rule };
+    return { ...next, mode: allowedMode(next, rule.mode) };
+  }).filter((c) => c !== null);
+
+  for (const rule of byId.values()) {
+    if (!Array.isArray(rule.pathGlob) || rule.pathGlob.length === 0) continue;
+    // The other half of the same guard - see `effectiveCandidates`. A rule carrying
+    // `program` too is malformed, and a malformed rule must do nothing rather than do
+    // two things.
+    if (typeof rule.program === 'string' && rule.program !== '') continue;
+    // …and the same guard against the MCP family (`_mcp-guardrail.mjs`).
+    if (typeof rule.mcpTool === 'string' && rule.mcpTool !== '') continue;
+    if (Array.isArray(rule.mcpApproved)) continue;
+    merged.push({ ...rule, mode: allowedMode(rule, rule.mode) });
+  }
+  return merged;
+}
+
+/**
+ * The read rules this repo has at Block or Hold, merged as the Read tool's check merges them
+ * (workspace rules, Space rules, local overrides). The leak catch's list (`_leak-catch.mjs`):
+ * a rule at Watch is not in it. `[]` on any error.
+ */
+export function armedReadRules(originUrl) {
+  try {
+    const layers = ruleLayers(originUrl);
+    return effectiveFileCandidates(FILE_CANDIDATES, allRules(originUrl, layers)).filter(
+      (c) => c.tool === 'Read' && modeOf(c) !== 'observe'
+    );
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Count one file tool call, and say whether anything asks to stop it.
+ *
+ * Fail-open in every direction, like `observeCommand`: a guardrail that throws while counting
+ * must not affect the write it was counting. The ledger row has the same shape a command fire
+ * writes: `program` holds the tool name and `argv` holds the one path.
+ *
+ * Only the rules that can stop this write (block and hold) are matched here. `countObserved`
+ * matches the observe rules after the hook has printed the decision, so a slow observe rule
+ * cannot hold it back.
+ */
+/** `record: false` decides without writing the fire down. See `observeCommand`. */
+export function observeFileWrite(toolName, filePath, cwd, sessionId, originUrl, options = {}) {
+  return observeFileWrites([{ toolName, filePath }], cwd, sessionId, originUrl, options);
+}
+
+/**
+ * `observeFileWrite` for one tool call that writes several files: Copilot's
+ * `apply_patch` (`toolFilePaths`). `writes` is `[{toolName, filePath}]`, one per file,
+ * because one patch can add one file and change another (`newFilePaths`).
+ *
+ * One `settle` for the whole call, not one per file. `settle` spends a grant only when
+ * every rule in its list has one, so settling file by file would spend an allow-once for
+ * the first file while the second still refused the patch. Settled together, the refusal
+ * names whichever code is still missing, and nothing is spent until the patch runs.
+ */
+/**
+ * Each rule that matches these calls, once per real file it matches.
+ *
+ * A path and the file it resolves to are one read. The read arm names a symlink and
+ * its target both (`withRealPath` in `_action-command.mjs`), so a rule on the target is
+ * not dodged through the link. On macOS every path under `/tmp` or `/var` is such a pair
+ * (`/private/tmp`), so without this a rule matched one read twice: two fires uploaded, and
+ * the one code the agent was shown could not lift the second match (`settle` lifts only
+ * when every code is granted). The first spelling is kept, which is the one the agent used.
+ */
+function oncePerFile(calls, candidates) {
+  const seen = new Set();
+  const out = [];
+  for (const call of calls) {
+    const file = canonical(call.path);
+    for (const candidate of fileCandidatesFor(call, candidates)) {
+      const key = `${candidate.id}\0${call.tool}\0${file}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ call, candidate });
+    }
+  }
+  return out;
+}
+
+export function observeFileWrites(writes, cwd, sessionId, originUrl, options = {}) {
+  const record = options.record !== false;
+  let blocking = null;
+  let countObserved = () => {};
+  try {
+    const calls = [];
+    for (const { toolName, filePath } of writes) {
+      const tool = normaliseTool(toolName);
+      const path = tool === null ? '' : absolutePath(filePath, cwd);
+      if (path !== '') calls.push({ tool, path, cwd });
+    }
+    if (calls.length === 0) return { blocking, countObserved };
+
+    // Same Space rule as the command arm: only this repo's Space joins (`allRules`).
+    const layers = ruleLayers(originUrl);
+    const overrides = localOverrides(layers);
+    const candidates = effectiveFileCandidates(FILE_CANDIDATES, allRules(originUrl, layers));
+    const enforcing = oncePerFile(calls, candidates.filter((c) => modeOf(c) !== 'observe')).map(({ call, candidate }) => {
+      const mode = modeOf(candidate);
+      // Round 6: the code names this rule refusing this tool on this path (`settle`).
+      return { call, candidate, mode, code: refusalCode(candidate.id, `${call.tool}:${call.path}`) };
+    });
+    // The refused candidate carries its own file's path, so a `{{targets}}` remedy
+    // renders the file the developer was about to change.
+    const { stop, lifted } = settle(
+      enforcing.map(({ call, candidate, mode, code }) => ({
+        ...candidate,
+        mode,
+        targets: [call.path],
+        targetClass: classifyTarget(call.path),
+        code,
+        via: 'file',
+        subject: `${call.tool} ${call.path}`,
+      })),
+      options.allowOnce === true
+    );
+    blocking = stop;
+    if (!record) return { blocking, countObserved };
+
+    const writeFire = ({ call, candidate, mode, code }) => {
+      recordFire({
+        at: new Date().toISOString(),
+        sessionId: typeof sessionId === 'string' ? sessionId : '',
+        candidate: candidate.id,
+        mode,
+        // The same stamp the command arm writes (`localOverrides`).
+        ...(overrides.has(candidate.id) ? { localMode: overrides.get(candidate.id) } : {}),
+        program: call.tool,
+        argv: [call.path],
+        via: 'file',
+        // The same three uploaded fields a command fire carries, filled the same
+        // way: the bucket decided while the path is still in hand, the arity, and the
+        // repo. A fire names exactly one path (a patch writes one row per file), so
+        // `operandCount` is always 1, written literally rather than as `argv.length`
+        // so it cannot silently start meaning something else if this row ever carries
+        // a second path.
+        targetClass: classifyTarget(call.path),
+        operandCount: 1,
+        originUrl: typeof originUrl === 'string' ? originUrl : '',
+        ...exceptionFields(lifted, code),
+      });
+    };
+    enforcing.forEach(writeFire);
+    countObserved = () => {
+      try {
+        const watching = candidates.filter((c) => modeOf(c) === 'observe');
+        for (const { call, candidate } of oncePerFile(calls, watching)) {
+          writeFire({ call, candidate, mode: 'observe', code: null });
+        }
+      } catch {
+        // best-effort: fail open, exactly like everything else on this path.
+      }
+    };
+  } catch {
+    // best-effort: fail open, exactly like everything else on this path.
+  }
+  return { blocking, countObserved };
+}

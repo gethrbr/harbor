@@ -1,0 +1,64 @@
+{
+  "name": "harborloop",
+  "version": "0.7.0",
+  "description": "Memory and guardrails for AI coding agents, on your machine. Recall, capture and command guardrails for Claude Code, Codex, Cursor and GitHub Copilot.",
+  "type": "module",
+  "license": "MIT",
+  "homepage": "https://github.com/gethrbr/harborloop#readme",
+  "bin": {
+    "harbor": "dist/index.js"
+  },
+  "main": "dist/api.js",
+  "types": "dist/api.d.ts",
+  "files": [
+    "dist",
+    "hooks",
+    "LICENSE",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && tsc -p tsconfig.hooks.json && node -e \"require('fs').chmodSync('dist/index.js', 0o755)\"",
+    "dev": "tsx src/index.ts",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json",
+    "pretest": "tsc -p tsconfig.hooks.json",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "e2e": "npm run e2e:offline && node e2e/loop.e2e.mjs",
+    "e2e:offline": "node e2e/offline.mjs",
+    "e2e:hooks": "node e2e/hooks.e2e.mjs",
+    "e2e:loop": "node e2e/loop.e2e.mjs"
+  },
+  "keywords": [
+    "claude-code",
+    "codex",
+    "cursor",
+    "mcp",
+    "context",
+    "memory",
+    "guardrails",
+    "github-copilot",
+    "ai-agents",
+    "knowledge-graph",
+    "agents.md"
+  ],
+  "devDependencies": {
+    "@types/node": "^22.10.1",
+    "tsx": "^4.21.0",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gethrbr/harborloop.git",
+    "directory": "packages/cli"
+  },
+  "bugs": {
+    "url": "https://github.com/gethrbr/harborloop/issues"
+  }
+}

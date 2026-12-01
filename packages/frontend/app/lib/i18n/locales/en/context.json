@@ -1,0 +1,140 @@
+{
+  "recommendations": {
+    "title": "Review",
+    "description": "Learnings and drafts waiting for your call.",
+    "dismiss": "Dismiss",
+    "dismissConfirm": {
+      "CONVENTION": "Dismiss this suggestion? The draft rule behind it will be unlinked.",
+      "FACT": "Dismiss this suggestion? The draft fact will be archived.",
+      "PATTERN": "Dismiss this pattern suggestion?",
+      "GOTCHA": "Dismiss this gotcha suggestion?",
+      "PREFERENCE": "Dismiss this preference suggestion?"
+    },
+    "empty": "All caught up.",
+    "emptySubtitle": "When an agent or a connected source saves a learning that needs your call, it shows up here.",
+    "emptyFiltered": "No learnings match the current filters.",
+    "reviewingSource": "Reviewing the rules from {{source}}.",
+    "thatFile": "that file",
+    "showEverything": "Show everything",
+    "emptySource": "Nothing from this file is waiting for review."
+  },
+  "scope": {
+    "label": "Scope",
+    "space": "Space",
+    "spaces": "Spaces",
+    "selectSpace": "Select a Space",
+    "levels": {
+      "WORKSPACE": "Workspace",
+      "PROJECT": "Space"
+    }
+  },
+  "conventions": {
+    "edit": "Edit rule",
+    "archive": "Archive",
+    "body": "Rule",
+    "bodyPlaceholder": "One sentence: what to do, and why it matters.",
+    "category": "Category",
+    "status": "Status",
+    "empty": "No rules yet",
+    "emptyFiltered": "No rules match the current filters.",
+    "bulkActivate": "Activate selected",
+    "bulkArchive": "Archive selected",
+    "categories": {
+      "CODING": "Coding",
+      "TESTING": "Testing",
+      "ARCHITECTURE": "Architecture",
+      "TOOLING": "Tooling",
+      "STYLE": "Style",
+      "WORKFLOW": "Workflow",
+      "OTHER": "Other"
+    },
+    "statuses": {
+      "ACTIVE": "Active",
+      "DRAFT": "Draft",
+      "ARCHIVED": "Archived"
+    }
+  },
+  "setup": {
+    "generateToken": "Generate token",
+    "regenerateToken": "Regenerate Token",
+    "revokeToken": "Revoke token",
+    "tokenWarning": "This token will only be shown once. Copy the config below now.",
+    "copied": "Copied",
+    "lastActive": "Last active {{time}}",
+    "revokeConfirm": "This will disconnect your AI tool. You'll need to regenerate a token to reconnect."
+  },
+  "sources": {
+    "editSource": "Edit source",
+    "name": "Name",
+    "content": "Content",
+    "url": "URL",
+    "tags": "Tags",
+    "tagsPlaceholder": "Comma-separated tags",
+    "contentPlaceholder": "Paste your CLAUDE.md or any configuration file content...",
+    "urlPlaceholder": "https://...",
+    "createAndExtract": "Create & extract",
+    "readSiteAndExtract": "Read pages & extract",
+    "wholeSite": "Read every page under this address",
+    "wholeSiteHint": "Each page becomes its own source, named after its title. Up to 30 pages, all tagged with the address.",
+    "save": "Save",
+    "resync": "Re-sync",
+    "archive": "Archive",
+    "edit": "Edit",
+    "modeUpload": "Upload",
+    "modePaste": "Paste text",
+    "modeLink": "Link",
+    "dropzoneTitle": "Drag & drop a file, or click to browse",
+    "dropzoneHint": "PDF, Word, Excel, PowerPoint, web page, Markdown, text, or CSV · up to 10MB",
+    "dropzoneActive": "Drop the file here...",
+    "removeFile": "Remove file",
+    "uploadAndExtract": "Upload & extract"
+  },
+  "knowledge": {
+    "title": "Knowledge",
+    "description": "Everything Harbor has learned. Where knowledge sits decides which agents read it.",
+    "addTo": "Add to {{target}}",
+    "addKnowledge": "Add knowledge",
+    "workspaceRoot": "Workspace",
+    "dropInto": "Drop to add to {{target}}",
+    "emptyTitle": "Nothing here yet",
+    "emptyHint": "Drop a file here, or use Add to paste text or link a page.",
+    "scopedToSpace": "Scoped to {{space}}: every agent working on {{space}} reads these.",
+    "scopedToWorkspace": "Scoped to the whole workspace — every agent in it reads these.",
+    "workspaceRootSeam": "The workspace root holds files and links; docs and folders live inside a {{rung}}.",
+    "editTargetMissing": "That rule no longer exists in your library."
+  },
+  "memories": {
+    "description": "Longer notes about a process, reference or decision. Harbor syncs them to your bound repos and recalls them when relevant.",
+    "add": "New fact",
+    "edit": "Edit fact",
+    "archive": "Archive",
+    "name": "Name",
+    "namePlaceholder": "e.g. PR review process",
+    "descriptionField": "Description",
+    "descriptionPlaceholder": "One line on when it matters (used to find it)",
+    "content": "Content",
+    "contentPlaceholder": "Full markdown content...",
+    "type": "Type",
+    "category": "Category",
+    "status": "Status",
+    "types": {
+      "FEEDBACK": "Feedback",
+      "PROJECT": "Project",
+      "REFERENCE": "Reference"
+    },
+    "categories": {
+      "CODING": "Coding",
+      "TESTING": "Testing",
+      "ARCHITECTURE": "Architecture",
+      "TOOLING": "Tooling",
+      "STYLE": "Style",
+      "WORKFLOW": "Workflow",
+      "OTHER": "Other"
+    },
+    "statuses": {
+      "ACTIVE": "Active",
+      "DRAFT": "Draft",
+      "ARCHIVED": "Archived"
+    }
+  }
+}

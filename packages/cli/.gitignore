@@ -1,0 +1,8 @@
+# Compiled binaries, one per platform, tens of MB each: build output, never
+# source. `bin/harbor.mjs` is tracked: it is the published shim, written by
+# hand.
+binaries/
+dist-packages/
+
+# The plugins marketplace tree, generated from `src/plugin.ts`.
+dist-plugins/

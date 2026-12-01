@@ -1,0 +1,130 @@
+{
+  "root": true,
+  "env": {
+    "browser": true,
+    "es2024": true,
+    "node": true
+  },
+  "extends": [
+    "eslint:recommended",
+    "plugin:@typescript-eslint/recommended",
+    "plugin:react/recommended",
+    "plugin:react/jsx-runtime",
+    "plugin:react-hooks/recommended",
+    "plugin:jsx-a11y/recommended",
+    "plugin:prettier/recommended"
+  ],
+  "parser": "@typescript-eslint/parser",
+  "parserOptions": {
+    "ecmaVersion": "latest",
+    "sourceType": "module",
+    "ecmaFeatures": {
+      "jsx": true
+    }
+  },
+  "plugins": [
+    "react",
+    "react-hooks",
+    "@typescript-eslint",
+    "jsx-a11y",
+    "prettier",
+    "import"
+  ],
+  "rules": {
+    "react/react-in-jsx-scope": "off",
+    "react/prop-types": "off",
+    "@typescript-eslint/explicit-module-boundary-types": "off",
+    "@typescript-eslint/no-unused-vars": [
+      "error",
+      {
+        "argsIgnorePattern": "^_",
+        "varsIgnorePattern": "^_",
+        "caughtErrorsIgnorePattern": "^_"
+      }
+    ],
+    "@typescript-eslint/no-explicit-any": "warn",
+    "@typescript-eslint/no-unused-expressions": ["error", {
+      "allowShortCircuit": true,
+      "allowTernary": true,
+      "allowTaggedTemplates": true
+    }],
+    "no-console": ["warn", { "allow": ["warn", "error"] }],
+    "prettier/prettier": ["error", {}, { "usePrettierrc": true }],
+    "import/order": [
+      "error",
+      {
+        "groups": ["builtin", "external", "internal", ["parent", "sibling"]],
+        "pathGroups": [
+          {
+            "pattern": "react",
+            "group": "external",
+            "position": "before"
+          }
+        ],
+        "pathGroupsExcludedImportTypes": ["react"],
+        "newlines-between": "always",
+        "alphabetize": {
+          "order": "asc",
+          "caseInsensitive": true
+        }
+      }
+    ],
+    "react-hooks/rules-of-hooks": "error",
+    "react-hooks/exhaustive-deps": "warn",
+    "jsx-a11y/anchor-is-valid": [
+      "error",
+      {
+        "components": ["Link"],
+        "specialLink": ["hrefLeft", "hrefRight"],
+        "aspects": ["invalidHref", "preferButton"]
+      }
+    ]
+  },
+  "overrides": [
+    {
+      "files": ["app/**/*.{ts,tsx}"],
+      "excludedFiles": [
+        "app/lib/navigation/use-reload-app.ts",
+        "app/components/shared/error-boundary-state.tsx",
+        "app/lib/api/personal-agents.ts",
+        "app/routes/app/layout.tsx",
+        "app/cloud/shell.tsx",
+        "app/routes/cli-sign-in.tsx",
+        "app/routes/unsubscribe.tsx",
+        "app/routes/mcp.authorize.tsx",
+        "app/routes/auth/onboarding.tsx",
+        "app/lib/local-edition/sign-in-stand-ins/react-router.tsx",
+        "app/lib/local-edition/sign-out.ts"
+      ],
+      "rules": {
+        "no-restricted-syntax": [
+          "error",
+          {
+            "selector": "MemberExpression[object.object.name='window'][object.property.name='location'][property.name=/^(href|assign|replace|reload)$/]",
+            "message": "Raw window.location navigation skips the router. Use useNavigate / useSearchParams for in-app navigation, or useReloadApp() (app/lib/navigation/use-reload-app.ts) when a full re-bootstrap is needed. Web-only funnel routes are allowlisted in .eslintrc.json."
+          },
+          {
+            "selector": "MemberExpression[object.object.name='window'][object.property.name='history'][property.name=/^(pushState|replaceState)$/]",
+            "message": "Raw window.history writes desync the router. Use useSearchParams()/useNavigate() instead."
+          }
+        ]
+      }
+    }
+  ],
+  "settings": {
+    "react": {
+      "version": "detect"
+    },
+    "import/resolver": {
+      "typescript": {}
+    }
+  },
+  "ignorePatterns": [
+    "node_modules",
+    "build",
+    "dist",
+    "public",
+    "*.config.js",
+    "*.config.ts"
+  ]
+}

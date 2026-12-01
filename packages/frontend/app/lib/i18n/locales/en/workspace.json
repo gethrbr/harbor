@@ -1,0 +1,32 @@
+{
+  "general": {
+    "title": "General settings",
+    "description": "Manage your workspace basic information",
+    "workspaceImage": "Workspace image",
+    "basicInfo": "Basic information",
+    "workspaceName": "Workspace name",
+    "workspaceNamePlaceholder": "Enter workspace name",
+    "descriptionLabel": "Description",
+    "descriptionPlaceholder": "Describe your workspace",
+    "advancedOptions": "Advanced options",
+    "upload": "Upload",
+    "uploading": "Uploading...",
+    "imageHint": "PNG, JPG up to 5MB",
+    "validation": {
+      "nameRequired": "Name is required",
+      "nameTooLong": "Name is too long",
+      "descriptionTooLong": "Description is too long"
+    },
+    "toast": {
+      "imageUpdated": "Workspace image updated successfully",
+      "workspaceUpdated": "Workspace updated successfully",
+      "invalidImage": "Please select a valid image file",
+      "imageTooLarge": "Image size must be less than 5MB",
+      "timezoneSaved": "Timezone set to {{timezone}}.",
+      "workingDayOn": "{{day}} is a working day.",
+      "workingDayOff": "{{day}} is no longer a working day.",
+      "workingHoursSaved": "Working hours are {{start}} to {{end}}."
+    }
+  },
+  "selectWorkspace": "Select workspace"
+}

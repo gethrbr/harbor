@@ -1,0 +1,1250 @@
+/* The three faces, self-hosted, so they render offline and behind firewalls
+   that block font CDNs, under a `font-src 'self'` CSP. `opsz.css` keeps
+   Inter's optical-size axis, which `font-optical-sizing: auto` keys to
+   font-size. Family names carry fontsource's `Variable` suffix (`Inter
+   Variable`), and `tailwind.config.ts` must match. Subsets are
+   `unicode-range`-gated, so a latin-only user downloads only latin. */
+@import "@fontsource-variable/inter/opsz.css";
+@import "@fontsource-variable/jetbrains-mono/wght.css";
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer utilities {
+  .text-balance {
+    text-wrap: balance;
+  }
+
+  /* Material: floating translucent chrome. Content runs edge to edge and the
+     controls sit on glass above it (the graph canvas toolbar, search, zoom
+     cluster, inspector card). `saturate(180%)` matters as much as the blur:
+     colour bleeding through is what separates material from a grey scrim.
+     Never stack `.glass` on `.glass`; a child of a glass surface uses a solid
+     token. The reduced-transparency and forced-colors fallbacks below are
+     required, not polish. */
+  /* Two edges. The border is the silhouette, which must contrast with the
+     page (dark on paper, light on a dark field). The inset shadow is the
+     highlight along the top edge, always light. */
+  .glass {
+    background-color: hsl(var(--card) / 0.72);
+    backdrop-filter: blur(20px) saturate(180%);
+    -webkit-backdrop-filter: blur(20px) saturate(180%);
+    border: 1px solid var(--glass-edge);
+    box-shadow:
+      inset 0 1px 0 var(--glass-highlight),
+      var(--glass-shadow);
+  }
+
+  /* Bigger surfaces read thicker: more blur, deeper shadow. This restates the
+     inset highlight because `box-shadow` is one property, and listing only the
+     outer shadow would drop `.glass`'s top edge. */
+  .glass-lg {
+    backdrop-filter: blur(32px) saturate(180%);
+    -webkit-backdrop-filter: blur(32px) saturate(180%);
+    box-shadow:
+      inset 0 1px 0 var(--glass-highlight),
+      var(--glass-shadow-lg);
+  }
+
+  /* Field: the lit sheet a canvas sits on. A base a shade under the page, a
+     bloom above the top edge, and a vignette that keeps the centre clean and
+     shades the corners. The first `background-image` layer paints on top, so
+     the vignette is listed first. Both values are tokens, not `dark:`
+     variants, so the field never jumps in brightness between themes. */
+  .canvas-field {
+    background-color: hsl(var(--canvas-field));
+    background-image:
+      radial-gradient(
+        118% 88% at 50% 42%,
+        transparent 28%,
+        var(--canvas-vignette) 100%
+      ),
+      radial-gradient(130% 82% at 50% -8%, var(--canvas-bloom), transparent 72%);
+  }
+
+  /* The shell's toolbar: the same material as `.glass`, shaped as an edge
+     instead of a card, so no all-round border and no shadow. The hairline is
+     a scroll edge, not a border: it appears only once content passes beneath
+     (`data-scrolled`), and the fill firms up with it so text cannot bleed
+     through. It reads `--background`, not `--card`, because it sits on the
+     page; a card tint would show as a seam. */
+  .material-bar {
+    background-color: hsl(var(--background) / 0.72);
+    backdrop-filter: blur(20px) saturate(180%);
+    -webkit-backdrop-filter: blur(20px) saturate(180%);
+    border-bottom: 1px solid transparent;
+    transition:
+      border-color var(--dur-base) var(--ease-apple),
+      background-color var(--dur-base) var(--ease-apple);
+  }
+
+  .material-bar[data-scrolled="true"] {
+    background-color: hsl(var(--background) / 0.88);
+    border-bottom-color: hsl(var(--border));
+  }
+
+  /* The same three accessibility signals as `.glass`. Reduced transparency
+     drops the blur but keeps the scroll edge: knowing where the chrome ends
+     is information, the blur is decoration. */
+  @media (prefers-reduced-transparency: reduce) {
+    .material-bar,
+    .material-bar[data-scrolled="true"] {
+      background-color: hsl(var(--background));
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+    }
+  }
+
+  @media (prefers-contrast: more) {
+    .material-bar,
+    .material-bar[data-scrolled="true"] {
+      background-color: hsl(var(--background));
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+      border-bottom-color: hsl(var(--foreground) / 0.4);
+    }
+  }
+
+  @media (forced-colors: active) {
+    .material-bar {
+      background-color: Canvas;
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+      border-bottom-color: CanvasText;
+    }
+  }
+
+  /* The edge is information; the 200ms it takes to arrive is not. */
+  @media (prefers-reduced-motion: reduce) {
+    .material-bar {
+      transition: none;
+    }
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    .glass {
+      background-color: hsl(var(--card));
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+    }
+  }
+
+  /* More contrast is a separate request from less transparency, and it also
+     gets a near-solid surface with a defined border. */
+  @media (prefers-contrast: more) {
+    .glass {
+      background-color: hsl(var(--card));
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+      border-color: hsl(var(--foreground) / 0.4);
+    }
+  }
+
+  @media (forced-colors: active) {
+    .glass {
+      background-color: Canvas;
+      border-color: CanvasText;
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+    }
+  }
+
+  /* Scrim: the dimming layer under a modal surface. The blur animates with
+     the opacity, so the glass materializes instead of landing frosted on the
+     first frame. A scrim means the task is blocking; a non-blocking side
+     panel gets no scrim. The fallbacks drop the blur and keep the dim, because
+     the dim is the message. */
+  .scrim {
+    background-color: rgb(0 0 0 / 0.5);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+  }
+
+  .scrim[data-state="open"] {
+    animation: scrim-in var(--dur-base) var(--ease-apple);
+  }
+
+  .scrim[data-state="closed"] {
+    /* Every dismissable surface enters at `--dur-base` and leaves at
+       `--dur-fast` along the mirrored curve: the exit retraces the entry's
+       path, faster, because leaving is a decision already made. */
+    animation: scrim-out var(--dur-fast) var(--ease-apple-in);
+  }
+
+  @keyframes scrim-in {
+    from {
+      opacity: 0;
+      backdrop-filter: blur(0px);
+      -webkit-backdrop-filter: blur(0px);
+    }
+  }
+
+  @keyframes scrim-out {
+    to {
+      opacity: 0;
+      backdrop-filter: blur(0px);
+      -webkit-backdrop-filter: blur(0px);
+    }
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    .scrim,
+    .scrim[data-state="open"],
+    .scrim[data-state="closed"] {
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+      background-color: rgb(0 0 0 / 0.72);
+    }
+    /* The keyframes still name a blur, so they are swapped too; otherwise the
+       animation re-applies the filter this block removes. */
+    .scrim[data-state="open"] {
+      animation: fade-in-scrim var(--dur-base) var(--ease-apple);
+    }
+    .scrim[data-state="closed"] {
+      animation: fade-out-scrim var(--dur-fast) var(--ease-apple-in);
+    }
+  }
+
+  @media (prefers-contrast: more) {
+    .scrim {
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+      background-color: rgb(0 0 0 / 0.82);
+    }
+  }
+
+  @media (forced-colors: active) {
+    .scrim {
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+    }
+  }
+
+  /* Reduced motion keeps the dim (knowing the page went inert is information)
+     and drops the travel: a gentler equivalent, not none. */
+  @media (prefers-reduced-motion: reduce) {
+    .scrim[data-state="open"] {
+      animation: fade-in-scrim var(--dur-fast) linear;
+    }
+    .scrim[data-state="closed"] {
+      animation: fade-out-scrim var(--dur-fast) linear;
+    }
+  }
+
+  @keyframes fade-in-scrim {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes fade-out-scrim {
+    to {
+      opacity: 0;
+    }
+  }
+
+  .hide-scrollbar {
+    -ms-overflow-style: none; /* IE and Edge */
+    scrollbar-width: none; /* Firefox */
+    &::-webkit-scrollbar {
+      /* Chrome, Safari and Opera */
+      display: none;
+    }
+  }
+
+  @keyframes highlight-pulse {
+    0%,
+    100% {
+      box-shadow:
+        inset 0 0 0 2px rgb(59 130 246),
+        0 0 10px rgba(59, 130, 246, 0.2);
+      opacity: 0.9;
+    }
+    50% {
+      box-shadow:
+        inset 0 0 0 2px rgb(59 130 246),
+        0 0 15px rgba(59, 130, 246, 0.4);
+      opacity: 1;
+    }
+  }
+
+  @keyframes highlight-fade-out {
+    from {
+      box-shadow:
+        inset 0 0 0 2px rgb(59 130 246),
+        0 0 10px rgba(59, 130, 246, 0.2);
+      opacity: 0.9;
+    }
+    to {
+      box-shadow:
+        inset 0 0 0 2px rgb(59 130 246),
+        0 0 0px rgba(59, 130, 246, 0);
+      opacity: 0;
+    }
+  }
+
+  .animate-highlight-pulse {
+    animation: highlight-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  }
+
+  .animate-highlight-fade-out {
+    animation: highlight-fade-out 0.5s ease-out forwards;
+  }
+
+  /* Agent thinking text reveal - smooth character appearance */
+  @keyframes text-reveal {
+    from {
+      opacity: 0;
+      filter: blur(2px);
+      transform: translateY(2px);
+    }
+    to {
+      opacity: 1;
+      filter: blur(0);
+      transform: translateY(0);
+    }
+  }
+
+  .animate-text-reveal {
+    animation: text-reveal 0.4s ease-out forwards;
+  }
+
+  @keyframes sparkle-pulse {
+    0%,
+    100% {
+      opacity: 0.6;
+      transform: scale(1);
+    }
+    50% {
+      opacity: 1;
+      transform: scale(1.1);
+    }
+  }
+
+  .animate-sparkle-pulse {
+    animation: sparkle-pulse 1.5s ease-in-out infinite;
+  }
+}
+
+@layer base {
+  :root {
+    /* Light theme (Paper). Roles:
+         Ink      --foreground #101C20 for text; --primary and --action #23363A
+                  for filled controls.
+         Teal     --sun and --chart-accent #0F9F8C: Harbor's own marks, never
+                  words. A teal fill carries Ink, never white
+                  (`--sun-foreground`); teal words use `--sun-text` #137A6B.
+         Grounds  cool neutrals (OKhue 197, inks 216).
+       At a ground's chroma (~0.003) HSL rounding moves the OKhue by up to 17°,
+       so the canvas and the rail are hexes whose stored value lands on 197.1
+       (the theme contract checks within 8°). Small labels use JetBrains Mono in
+       capitals (`.label-tech`); controls take `--radius`. */
+    /* Surfaces separate by a hairline (`--border`) and by tone, never by a drop
+       shadow. `--glass-shadow*` are a transparent zero (`none` would void the
+       `.glass` shadow list), and `shadow-float` is only for things that float:
+       menus, popovers, dialogs, toasts. */
+    /* Every neutral is solved in OKLCH and converted back, which is why the HSL
+       numbers look irregular. Two rules hold the system together:
+       1. The tint lives in the grounds, not the ink: chroma stays low and the
+          reading greys sit on a small floor. Do not fix a grey by raising HSL
+          S%; at high L% that barely moves real chroma.
+       2. Preserve each value's OKLCH lightness. A re-hue changes hue and chroma
+          only, so no contrast pair moves; re-run the contrast check after any
+          change. */
+    /* The canvas sits just under white on purpose: many components paint
+       `bg-background`, so a darker canvas would turn dialogs, sheets, toasts and
+       Select triggers into grey panels. Cards separate by a hairline, not by
+       recession or a shadow. */
+    --background: 180 27.3% 97.8%; /* #F8FBFB  near white, so `bg-background` surfaces stay airy */
+    --foreground: 195 33.3% 9.4%; /* #101C20  Ink */
+    --card: 0 0% 100%; /* #FFFFFF */
+    --card-foreground: 195 33.3% 9.4%;
+    /* Identical to --card in light: a surface cannot lift above white, so
+       popover elevation comes from `shadow-float` and a border. The two diverge
+       in Night. */
+    --popover: 0 0% 100%; /* #FFFFFF */
+    --popover-foreground: 195 33.3% 9.4%;
+    /* Filled controls are Ink one step softer than text (`--foreground`). */
+    --primary: 190.4 24.7% 18.2%; /* #23363A  Ink, as a control */
+    --primary-foreground: 0 0% 100%; /* 12.6:1 */
+    --secondary: 180 16.7% 95.3%; /* #F1F5F5  Paper */
+    --secondary-foreground: 192 17.2% 17.1%; /* #243033 */
+    --muted: 180 16.7% 95.3%; /* #F1F5F5  Paper: the rail and the bands */
+    --muted-foreground: 190.6 8.2% 40.6%; /* #5F6D70  5.2:1 on the canvas, 4.95:1 on Paper */
+    --accent: 180 16.7% 95.3%; /* #F1F5F5  hover fill */
+    --accent-foreground: 192 17.2% 17.1%; /* #243033 */
+    /* One red for words and marks; a delete confirm fills with
+       `--destructive-solid`, which differs only in Night. */
+    --destructive: 4.2 76.5% 40%; /* #B42318  6.6:1 on Paper */
+    --destructive-foreground: 0 0% 100%;
+    --destructive-solid: 4.2 76.5% 40%; /* #B42318  white label 6.6:1 */
+    --destructive-solid-hover: 4 71.6% 33.1%; /* #912018 */
+    /* The sidebar counts (`nav-count-badge.tsx`). Unread is a bright red so it
+       reads on a 16px pill; white on it is 3.9:1, the trade every badge red
+       makes. */
+    --badge-alert: 358.1 75.1% 59%; /* #E5484D */
+    /* The Review queue pill is amber: a warm gold that is neither the red
+       unread pill nor a state. `--violet` is the onboarding's second hue. */
+    --badge-queue: 39.5 100% 92%; /* #FFF1D6  amber wash */
+    --badge-queue-foreground: 36.1 100% 27.1%; /* #8A5300  5.7:1 on the wash */
+    --violet: 248.5 38% 52.5%; /* #6558B4  the onboarding's second hue */
+    --border: 180 12% 90.2%; /* #E3E9E9  the hairline every surface separates by */
+    /* The edge of a field and a checkbox: Ink at 26%, a notch over the
+       secondary button's edge, so an empty field reads as a field rather than
+       plain page. Only form controls read it; surfaces keep `--border`. */
+    --input: 192 8.1% 75.7%; /* #BCC4C6  1.8:1 */
+    /* Focus is Ink, 2px on a 2px offset, on every control. Not the action
+       colour: focus says where you are, not what to press. */
+    --ring: 195 33.3% 9.4%; /* #101C20  Ink */
+
+    /* The primary button, one per view, and nothing else; `--primary` paints
+       every other control. Ink, like `--primary`, with its own token so the
+       primary button has one place to change. */
+    --action: 190.4 24.7% 18.2%; /* #23363A  Ink, as --primary: white label 14.7:1 */
+    --action-hover: 190 21.1% 22.4%; /* #2D4145  one step up on hover */
+    --action-pressed: 190.4 33.3% 13.5%; /* #172A2E */
+    --action-foreground: 0 0% 100%;
+    /* Secondary: card fill with a 1px inset edge; ghost: no fill until hover. */
+    --button-edge: 195 33.3% 9.4% / 0.2; /* Ink at 20% */
+    --button-secondary-hover: 180 20% 95.1%; /* #F0F5F5 */
+    --button-secondary-pressed: 180 13.6% 91.4%; /* #E6ECEC */
+    --button-ghost-hover: 195 33.3% 9.4% / 0.05;
+    --button-ghost-pressed: 195 33.3% 9.4% / 0.09;
+
+    /* Charts - Crisp palette with good distinction */
+    --chart-1: 190.4 24.7% 18.2%; /* #23363A  Ink, follows --primary */
+    --chart-2: 124 37.1% 48.5%; /* #4EA954  green */
+    --chart-3: 188.6 5.9% 53.7%; /* #828E90  gray */
+    --chart-4: 38 75% 52%; /* Amber */
+    --chart-5: 348 55% 52%; /* Rose */
+
+    /* The data palette is grey plus one accent. Anything that is not the point
+       is drawn in the neutral ramp (`neutral-200` bars, `neutral-300` for a
+       quieter share, on a `neutral-150` track). The one mark per card that is
+       the point takes `--chart-accent`. The three verdict colours are for the
+       rule checks only, always beside their label, and are pulled apart in
+       lightness for colour-blind readers. */
+    --chart-accent: 172.1 82.8% 34.1%; /* #0F9F8C  Teal as a mark, 3.3:1 on the card (as --sun) */
+    --chart-good: 146.1 47.9% 37.6%; /* #328E5A  "Still true" */
+    --chart-bad: 5.3 71.2% 40.8%; /* #B22B1E  "Looks wrong" */
+    --chart-unsure: 39 48.8% 58.6%; /* #C9A562  "Unclear" */
+
+    --radius: 0.375rem; /* 6px, the Element tier (buttons, inputs) */
+
+    /* The one shadow (tailwind `shadow-float`): menus, popovers, dialogs,
+       toasts. Two soft layers in Ink at low alpha; nothing static uses it. */
+    --shadow-float:
+      0 1px 2px rgb(16 28 32 / 0.04), 0 12px 32px -12px rgb(16 28 32 / 0.18);
+
+    /* The shell toolbar's height, so other sticky layers in a page pin below
+       it instead of under it (`/knowledge` stacks the bar, the filter chrome and
+       the table's `<thead>`). A constant fits here because the bar is one row
+       that truncates; `components/shared/sticky-chrome.tsx` measures its own
+       height because it reflows. */
+    --app-header-h: 2.75rem;
+
+    /* Sidebar: a recessed panel, a step under the canvas so the rail reads as
+       its own structural region. The hover, border and active steps are deltas
+       from the panel and move with it. */
+    --sidebar-background: 180 16.7% 95.3%; /* #F1F5F5  the rail, Paper */
+    --sidebar-foreground: 195 12.5% 25.1%; /* #384448 */
+    --sidebar-primary: 195 33.3% 9.4%; /* #101C20  Ink */
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 180 14.3% 91.8%; /* #E7EDED  hover */
+    --sidebar-accent-foreground: 195 33.3% 9.4%;
+    /* The press step of a sidebar row. A recessed nav panel needs four levels:
+       resting, hover (`--sidebar-accent/60`), selected (`--sidebar-accent`) and
+       pressed (here), because a row can be selected and pressed at once. It
+       lands on `--sidebar-border`, the deepest step the panel reaches. A token,
+       not a neutral at the call site, because the ramp recesses in light and
+       lifts in Night. */
+    --sidebar-accent-pressed: 180 10% 88.2%; /* #DEE4E4 */
+    --sidebar-border: 180 12% 90.2%; /* #E3E9E9 */
+    --sidebar-ring: 195 33.3% 9.4%; /* follows --ring */
+    --sidebar-text-not-active: 190.6 9.9% 33.5%; /* #4D5B5E */
+
+    /* Neutral ramp: even OKLCH steps, ~10 through the dark half, tighter toward
+       white where the eye needs less. */
+    --neutral-900: 195 33.3% 9.4%; /* #101C20  Ink, text-primary */
+    --neutral-800: 192 17.2% 17.1%; /* #243033 */
+    --neutral-700: 195 12.5% 25.1%; /* #384448 */
+    --neutral-600: 190.6 9.9% 33.5%; /* #4D5B5E  text-secondary 6.9:1 */
+    --neutral-500: 190.6 8.2% 40.6%; /* #5F6D70  text-tertiary 5.2:1 */
+    --neutral-400: 190 6% 60.8%; /* #959FA1  disabled */
+    --neutral-300: 192 9.4% 79.2%; /* #C5CDCF */
+    --neutral-200: 180 10% 88.2%; /* #DEE4E4 */
+    --neutral-150: 180 14.3% 91.8%; /* #E7EDED */
+    --neutral-100: 180 16.7% 95.3%; /* #F1F5F5  Paper */
+    --neutral-50: 180 27.3% 97.8%; /* #F8FBFB */
+
+    /* Bulk-action bar: the floating multi-select pill shared by every list. Its
+       own token, not `popover`, and a control, so it wears `--primary`'s
+       colours: Ink in Paper, near-white in Night. It separates by contrast, not
+       by a shadow. */
+    --bulk-bar: 190.4 24.7% 18.2%; /* #23363A  Ink, as a control (see --primary) */
+    --bulk-bar-hover: 190 21.1% 22.4%; /* #2D4145  one step up, so a hover still shows on the bar */
+    /* What is drawn on the bar: the count and every action label. */
+    --bulk-bar-foreground: 0 0% 100%;
+
+    /* Material (`.glass` above): the values that differ by theme. Two edges,
+       two jobs: the silhouette outlines the object against the page (dark on
+       paper), the highlight is light catching the top (always light).
+       `--glass-shadow*` are a transparent zero: the design is flat and the
+       silhouette does the separating. */
+    --glass-edge: rgba(
+      16,
+      28,
+      32,
+      0.1
+    ); /* silhouette: Ink at 10%, the hairline */
+    --glass-highlight: rgba(255, 255, 255, 0.75); /* the lit top edge */
+    --glass-shadow: 0 0 #0000; /* the language is flat: no drop shadows */
+    --glass-shadow-lg: 0 0 #0000;
+
+    /* Field (`.canvas-field`): the graph canvas's three atmosphere layers.
+       `--canvas-field` sits a hair under the page so the bloom has somewhere to
+       go. The vignette is a shadow on the ground's own hue at low chroma, so it
+       darkens the corners without a colour cast. The bloom is white: light has
+       no hue to get wrong. */
+    --canvas-field: 180 27.3% 97.8%; /* #F8FBFB = --background */
+    --canvas-bloom: rgba(255, 255, 255, 0.95);
+    --canvas-vignette: rgba(
+      159,
+      162,
+      163,
+      0.11
+    ); /* OKL 71.1, on the ground's hue */
+
+    /* Timing: the CSS half of `lib/motion.ts`. Radix open/close states run on
+       tailwindcss-animate's CSS keyframes, which the spring presets cannot
+       reach, so these set them. Not redefined under `.dark`: a duration belongs
+       to the interaction, not the palette. `tailwind.config.ts` reads them back
+       (`duration-base` is `var(--dur-base)`), and `duration-*` also sets
+       `animation-duration`, so one utility governs both the enter keyframe and
+       the hover transition. */
+    --ease-apple: cubic-bezier(0.32, 0.72, 0, 1);
+    /* Its mirror, for the return leg. Derived, not chosen: reversing
+       cubic-bezier(x1,y1,x2,y2) gives cubic-bezier(1-x2, 1-y2, 1-x1, 1-y1), the
+       same method as the `collapsible-down`/`-up` pair in tailwind.config.ts. */
+    --ease-apple-in: cubic-bezier(1, 0, 0.68, 0.28);
+    /* The disclosure curve and its mirror, shared by a <Collapsible> body
+       (`collapsible-down` in tailwind.config.ts) and the chevrons that rotate
+       with it. A named token rather than `ease-[cubic-bezier(...)]`, which is
+       ambiguous to Tailwind (tailwindcss-animate extends the animation timing
+       from the transition timing) and warns on every build. Not `--ease-apple`:
+       this is Material's standard curve, and the chevron must track its panel. */
+    --ease-collapse: cubic-bezier(0.2, 0, 0, 1);
+    --ease-collapse-in: cubic-bezier(1, 0, 0.8, 1);
+    --dur-fast: 150ms; /* small chrome: tooltips, chevrons. SPRING_FAST's neighbour. */
+    --dur-base: 250ms; /* menus, popovers, dialogs, sheets. SPRING's neighbour. */
+    --dur-press: 100ms; /* The press must land inside the pointer-down, not after it. */
+
+    --text-primary: var(--neutral-900);
+    --text-secondary: var(--neutral-600);
+    --text-tertiary: var(--neutral-500);
+    --text-disabled: var(--neutral-400);
+
+    /* Gradients: Ink, one step lifted. */
+    --primary-action: linear-gradient(to right, #101c20, #23363a);
+
+    --bar-list-item: linear-gradient(
+      to right,
+      hsla(195, 33.3%, 9.4%, 0.9),
+      hsla(190.4, 24.7%, 18.2%, 0.7)
+    );
+
+    --primary-glow-color: 172.1 82.8% 34.1% / 0; /* transparent: the design has no glows */
+
+    /* Sun: Harbor's own marks and nothing else: the agent's orb, sparkle and
+       live hairline, the rail's you-are-here mark, the workspace tile. Never a
+       button, never a word, and not the warning band (`--status-warning`,
+       `--chart-4`). Sun never fills a list-row background: dot or tint only.
+       Three tokens because a mark and a word need different contrast: `--sun`
+       clears 3:1 for a dot or icon, words use `--sun-text`, tints use
+       `--sun-wash`. */
+    --sun: 172.1 82.8% 34.1%; /* #0F9F8C  teal as a mark, deep enough to clear 3:1 on the rail */
+    --sun-text: 171.3 73% 27.6%; /* #137A6B  teal for words, 5.0:1 on the canvas */
+    --sun-wash: 170.4 49% 90%; /* #D9F2EE  teal wash */
+    /* The label on a `--sun` fill: the workspace tile's letter. Nothing else
+       sits on a sun fill. */
+    --sun-foreground: 195 33.3% 9.4%; /* #101C20  Ink: a teal fill always carries ink (5.3:1), never white (3.2:1) */
+
+    /* Priority colors - Clean and crisp */
+    --priority-urgent-bg: 0 75% 93%;
+    --priority-urgent-text: 0 70% 32%;
+
+    /* Hue 32: between urgent red and the medium amber. */
+    --priority-high-bg: 32 80% 92%;
+    --priority-high-text: 32 75% 30%;
+
+    --priority-medium-bg: 45 75% 91%;
+    --priority-medium-text: 42 80% 35%;
+
+    --priority-low-bg: 210 55% 93%;
+    --priority-low-text: 215 55% 38%;
+
+    /* Certainty status: traffic-light palette */
+    --certainty-green-bg: 142 50% 91%;
+    --certainty-green-text: 142 60% 36%;
+    --certainty-yellow-bg: 43 85% 91%;
+    --certainty-yellow-text: 43 90% 38%;
+    --certainty-red-bg: 2 65% 93%;
+    --certainty-red-text: 2 68% 46%;
+
+    /* Status tokens (light). Read as words in many places, so each one clears
+       4.5:1 on Paper. */
+    --status-danger: 0 70% 45%; /* #C32222  5.9:1 */
+    --status-success: 141.7 59.5% 31%; /* #207E42  5.1:1 */
+    --status-warning: 38.1 79.8% 32.9%; /* #976611  5.0:1 */
+
+    /* The switch's on colour: Apple's system green (#34C759), not Ink, so an
+       on switch reads as on at a glance. Only the track; words and badges keep
+       --status-success. */
+    --switch-on: 135 59% 49%;
+
+    /* Hold, the guardrail rung between Observe and Block. The mode column is a
+       traffic light: Observe neutral, Hold sand-gold, Block red. Hold sits in
+       the warning band ("look before you act") at OKLCH chroma 0.10 to match
+       the brand's tone. The chosen mode is a tint of the mark (12% fill, 40%
+       edge, see `SegmentedGroup`) with a dark label in its hue; Block has the
+       same pair below. */
+    --mode-hold: 38.7 62.1% 44.5%; /* #B8862B  the Hold mark, and its tint's edge and fill */
+    --mode-hold-foreground: 38.5 76.8% 27.1%; /* #7A5410  the label on the tint, 6.0:1 */
+    --mode-block: 5.4 65.4% 49.8%; /* #D23B2C  the Block mark, and its tint's edge and fill */
+    --mode-block-foreground: 4.2 76.5% 40%; /* #B42318  the label on the tint, 5.7:1 */
+    /* A segmented control is a bordered track with a raised thumb. Two tokens
+       because no existing pair is white-on-grey in light and lighter-on-darker
+       in Night. */
+    --control-track: 180 16.7% 95.3%; /* #F1F5F5 */
+    --control-thumb: 0 0% 100%; /* #FFFFFF */
+    /* The tool marks on /guardrails' library, in their vendors' colours. At
+       16px with no tile they name the tool at a glance and stay quieter than
+       the command. Each clears 3:1 on the card; .ENV's yellow and AWS's orange
+       are taken darker because their own fail on white. */
+    --tool-git: 9.5 86.4% 56.9%; /* #F05032  3.6:1 */
+    --tool-github: 0 2.1% 9.2%; /* #181717 */
+    --tool-docker: 206 84.8% 53.5%; /* #2496ED  3.2:1 */
+    --tool-kubernetes: 220.6 77.5% 54.7%; /* #326CE5 */
+    --tool-terraform: 269.7 43.7% 52%; /* #844FBA */
+    --tool-postgres: 225 72.7% 56.9%; /* #4169E1 */
+    --tool-npm: 0.4 58.7% 50.6%; /* #CB3837 */
+    --tool-dotenv: 51.9 100% 32%; /* #A38D00  3.3:1 */
+    --tool-aws: 35 100% 39%; /* #C77400  3.4:1 */
+
+    /* Knowledge atom kinds: the `/knowledge` lists. A kind is a category, so it
+       never wears a state's hue; the kinds sit in the cool band (OKLCH hue):
+       Pattern teal 192, Memory sky 232, Rule azure 265, How-to indigo 284,
+       violet 303, Gotcha plum 345, Always-on Ink, Source grey. The violet
+       `--atom-skill-*` pair is not a kind; it tints attachments and people
+       notices. Every label clears 5.2:1 on its tint; the glyph and the word
+       carry the kind, the hue only groups. */
+    --atom-rule-bg: 218.2 100% 95.7%; /* #E9F1FF */
+    --atom-rule-text: 221.8 40.6% 42.9%; /* #415C9A  5.74:1 */
+
+    --atom-pattern-bg: 174.8 59% 92.4%; /* #E0F7F5 */
+    --atom-pattern-text: 178.8 91.2% 22.4%; /* #056D6B  5.52:1 */
+
+    --atom-gotcha-bg: 328.4 90.5% 95.9%; /* #FEEBF5 */
+    --atom-gotcha-text: 324.7 33.3% 40%; /* #88446C  5.96:1 */
+
+    --atom-always-on-bg: 180 14.3% 93.1%; /* #EBF0F0 */
+    --atom-always-on-text: 191.3 15.7% 20%; /* #2B383B  10.6:1 */
+
+    --atom-skill-bg: 261.2 100% 96.7%; /* #F4EEFF */
+    --atom-skill-text: 266.2 28.8% 43.5%; /* #6B4F8F  5.90:1 */
+
+    --atom-memory-bg: 202.8 100% 94.3%; /* #E2F4FF */
+    --atom-memory-text: 198.6 61.7% 32.7%; /* #206787  5.56:1 */
+
+    --atom-source-bg: 180 15.2% 93.5%; /* #ECF1F1 */
+    --atom-source-text: 190.6 8.8% 37.8%; /* #586669  5.27:1 */
+
+    --atom-how-to-bg: 236.5 100% 96.7%; /* #EEEFFF */
+    --atom-how-to-text: 242.9 26.8% 46.1%; /* #595695  5.78:1 */
+
+    /* Flagged row / card highlight: warm amber tint */
+    /* Chroma is set so the tint's perceptual distance from the canvas is ΔE
+       3.80. A contrast ratio cannot see this (it stays near 1.05:1), so if the
+       canvas moves, re-solve to 3.80 rather than eyeballing it. */
+    --flagged-bg: 41 90.2% 92%; /* #FDF1D8 */
+  }
+
+  .dark {
+    /* Night: a neutral black. Grounds: the rail #08090B under the window
+       #0B0C0E, plates #111214, popovers #17181B. Words #F7F8F8 at full, 78% and
+       56%. Lines are white at 9% / 16%. Controls are a white pill. The one
+       accent is a sea grey #D0D6E0 / #8A8F98, used by `--sun` and
+       `--chart-accent`. States: green done, coral wrong, amber out of date. */
+    /* The same hierarchy as light, in small OKL steps: the rail under the
+       canvas, cards and popovers above it. Separation is the edge's job, since a
+       shadow is invisible on a dark field. The tint lives in the grounds only;
+       text greys keep a low chroma floor, or every paragraph reads tinted. */
+    --background: 220 12% 4.9%; /* #0B0C0E  the window, on a #08090A ground */
+    --foreground: 180 6.7% 97.1%; /* #F7F8F8 */
+    --card: 220 8.1% 7.3%; /* #111214  the plate */
+    --card-foreground: 180 6.7% 97.1%;
+    --popover: 225 8% 9.8%; /* #17181B  the plate a step more */
+    --popover-foreground: 180 6.7% 97.1%;
+    --primary: 180 6.7% 97.1%; /* #F7F8F8  the white pill */
+    --primary-foreground: 210 11.1% 3.5%; /* #08090A */
+    --secondary: 225 7.1% 11%; /* #1A1B1E */
+    --secondary-foreground: 210 1.7% 76.9%; /* #C3C4C5  ink at 78% */
+    /* One step above the card, so logo tiles, the Tabs track and muted bands
+       stay visible in Night. */
+    --muted: 225 7.1% 11%; /* #1A1B1E */
+    --muted-foreground: 218.6 6.4% 56.9%; /* #8A8F98  grey */
+    --accent: 225 7.1% 11%; /* #1A1B1E  hover fill */
+    --accent-foreground: 180 6.7% 97.1%;
+    /* Words and marks need a light red on Night, a white label needs a dark
+       one, and no single red does both, so the confirm fill is its own token. */
+    --destructive: 3.9 86% 58%; /* #F04438  5.1:1 on Night */
+    --destructive-foreground: 0 0% 100%;
+    --destructive-solid: 4.2 76.5% 40%; /* #B42318  white label 6.6:1 */
+    --destructive-solid-hover: 6 73.3% 45.5%; /* #C9301F */
+    --badge-alert: 358.1 75.1% 59%; /* #E5484D  4.9:1 on Night */
+    --badge-queue: 38 48.4% 12.2%; /* #2E2310  amber on the Night card */
+    --badge-queue-foreground: 40.4 100% 67.1%; /* #FFC857  10:1 on the wash */
+    --violet: 251.5 70.1% 86.9%; /* #CFC6F5  violet ink */
+    --border: 220 4.6% 12.7%; /* #1F2022  white at 9% on the window */
+    --input: 220 4.9% 23.9%; /* #3A3C40 */
+    --ring: 217.5 20.5% 84.7%; /* #D0D6E0  the focus ring */
+
+    /* Ink inverts in Night like every control: a near-white fill with Night
+       text. */
+    --action: 180 6.7% 97.1%; /* #F7F8F8  the white pill */
+    --action-hover: 0 0% 100%; /* #FFFFFF  the pill lights on hover */
+    --action-pressed: 216 9.4% 89.6%; /* #E2E4E7 */
+    --action-foreground: 210 11.1% 3.5%; /* #08090A */
+    --button-edge: 180 6.7% 97.1% / 0.16; /* white at 16% */
+    --button-secondary-hover: 225 7.1% 11%; /* #1A1B1E */
+    --button-secondary-pressed: 220 4.6% 12.7%; /* #1F2022 */
+    --button-ghost-hover: 180 6.7% 97.1% / 0.06;
+    --button-ghost-pressed: 180 6.7% 97.1% / 0.1;
+
+    /* Charts - Colorful scale (matches light mode semantics) */
+    --chart-1: 180 6.7% 97.1%; /* #F7F8F8 */
+    --chart-2: 131 43.3% 58.3%; /* #67C377  green */
+    --chart-3: 218.6 6.4% 56.9%; /* #8A8F98 */
+    --chart-4: 38 82% 62%; /* Amber / warning */
+    --chart-5: 348 68% 64%; /* Rose */
+
+    /* A step lighter on the dark card. The verdicts are measured here on their
+       own: the light set's green sits too close to the gold for a deutan reader. */
+    --chart-accent: 217.5 20.5% 84.7%; /* #D0D6E0  the one accent, sea grey */
+    --chart-good: 139.4 40.9% 68.8%; /* #8FD0A4  "Still true" */
+    --chart-bad: 8.6 61.2% 68.6%; /* #E08C7E  coral, "Looks wrong" */
+    --chart-unsure: 34.3 48.4% 68.8%; /* #D6B589  amber, "Unclear" */
+
+    /* Sidebar: the deepest surface in the elevation ladder */
+    --sidebar-background: 220 15.8% 3.7%; /* #08090B  under the window, on the window's hue (theme contract) */
+    --sidebar-foreground: 210 1.7% 76.9%; /* #C3C4C5 */
+    --sidebar-primary: 180 6.7% 97.1%;
+    --sidebar-primary-foreground: 210 11.1% 3.5%;
+    --sidebar-accent: 225 8.7% 9%; /* #151619  hover */
+    --sidebar-accent-foreground: 180 6.7% 97.1%;
+    /* Above the hover, not below it. Night's rail is the deepest surface and
+       its states lift off it, so one step further is lighter; a darker press
+       would make a row quieter when pushed. */
+    --sidebar-accent-pressed: 225 7.1% 11%; /* #1A1B1E */
+    --sidebar-border: 220 7.3% 8%; /* #131416 */
+    --sidebar-ring: 217.5 20.5% 84.7%;
+    --sidebar-text-not-active: 218.6 6.4% 56.9%; /* #8A8F98 */
+
+    /* Neutral ramp: even OKLCH steps. Chroma rises toward the dark end here: the
+       tint belongs to the surfaces, and in Night the surfaces are the dark end.
+       The mirror image of the light ramp. */
+    --neutral-900: 180 6.7% 97.1%; /* #F7F8F8  text-primary */
+    --neutral-800: 210 1.7% 76.9%; /* #C3C4C5  ink at 78% */
+    --neutral-700: 216 2.8% 64.9%; /* #A3A5A8  text-secondary */
+    --neutral-600: 218.6 6.4% 56.9%; /* #8A8F98  text-tertiary */
+    --neutral-500: 220 4.5% 39%; /* #5F6268  disabled */
+    --neutral-400: 222.9 4.8% 28.4%; /* #45474C */
+    --neutral-300: 220 5.6% 21.2%; /* #333539 */
+    --neutral-200: 220 3.2% 18.6%; /* #2E2F31  white at 16% */
+    --neutral-150: 220 4.6% 12.7%; /* #1F2022 */
+    --neutral-100: 225 7.1% 11%; /* #1A1B1E */
+    --neutral-50: 225 8.7% 9%; /* #151619  the row hover */
+
+    /* Bulk-action bar: lifted off the canvas so the floating pill reads as
+       elevated. See the :root note. */
+    --bulk-bar: 180 6.7% 97.1%; /* #F7F8F8 */
+    --bulk-bar-hover: 0 0% 100%;
+    --bulk-bar-foreground: 210 11.1% 3.5%;
+
+    /* Material: see the :root note. On a dark field a whisper of white does
+       both jobs, so both tokens stay light. The highlight sits below the edge
+       so the top does not double into a bright line. */
+    --glass-edge: rgba(255, 255, 255, 0.09);
+    --glass-highlight: rgba(255, 255, 255, 0.06);
+    --glass-shadow: 0 0 #0000; /* flat */
+    --glass-shadow-lg: 0 0 #0000;
+
+    /* Field: see the :root note. The bloom is a cool light rather than white
+       (white on near-black is a flare, not a light), and the corners fall to
+       black because on dark the vignette is depth. */
+    --canvas-field: 220 12% 4.9%; /* = --background */
+    --canvas-bloom: rgba(247, 248, 248, 0.04); /* ink, low */
+    --canvas-vignette: rgba(0, 0, 0, 0.35);
+
+    --text-primary: var(--neutral-900);
+    --text-secondary: var(--neutral-700);
+    --text-tertiary: var(--neutral-600);
+    --text-disabled: var(--neutral-500);
+
+    /* Gradients: see the :root note. */
+    --primary-action: linear-gradient(to right, #f7f8f8, #e2e4e7);
+
+    --bar-list-item: linear-gradient(
+      to right,
+      hsla(40, 8%, 92%, 0.9),
+      hsla(40, 5%, 70%, 0.7)
+    );
+
+    --primary-glow-color: 170 56.7% 50.2% / 0; /* transparent: no glows */
+    --shadow-float:
+      0 1px 2px rgb(0 0 0 / 0.3), 0 16px 40px -12px rgb(0 0 0 / 0.6);
+
+    /* Sun: see the :root block for its job. In Night the marks take the sea grey. */
+    --sun: 217.5 20.5% 84.7%; /* #D0D6E0  sea grey */
+    --sun-text: 217.5 20.5% 84.7%; /* #D0D6E0 */
+    --sun-wash: 220 9.1% 12.9%; /* #1E2024  the grey at 13% on the plate */
+    --sun-foreground: 210 11.1% 3.5%; /* #08090A */
+
+    /* Dark mode priority colors: tinted graphite pills, vivid text */
+    --priority-urgent-bg: 0 45% 22%;
+    --priority-urgent-text: 0 88% 82%;
+
+    /* Hue 32: between urgent red and the medium amber. */
+    --priority-high-bg: 32 48% 22%;
+    --priority-high-text: 32 90% 80%;
+
+    --priority-medium-bg: 40 40% 22%;
+    --priority-medium-text: 42 90% 78%;
+
+    --priority-low-bg: 218 38% 24%;
+    --priority-low-text: 214 80% 82%;
+
+    /* Certainty status: traffic-light palette */
+    --certainty-green-bg: 142 40% 20%;
+    --certainty-green-text: 142 55% 65%;
+    --certainty-yellow-bg: 43 55% 20%;
+    --certainty-yellow-text: 43 80% 68%;
+    --certainty-red-bg: 2 50% 22%;
+    --certainty-red-text: 2 65% 68%;
+
+    /* Status tokens (dark). All three clear 6:1 on Night. */
+    --status-danger: 0 75% 68%;
+    --status-success: 142 55% 65%;
+    --status-warning: 38 85% 65%;
+    --switch-on: 135 64% 50%; /* Apple's dark-mode green, #30D158 */
+
+    /* Hold and Block for Night (see the :root block). */
+    --mode-hold: 38.9 59.4% 63.3%; /* #D9B26A  the Hold mark, and its tint's edge and fill */
+    --mode-hold-foreground: 40.2 67.8% 72%; /* #E8C887  the label on the tint, 8.9:1 */
+    --mode-block: 6.4 83.3% 64.7%; /* #F06A5A */
+    --mode-block-foreground: 6.8 100% 75.9%; /* #FF9284  7.1:1 on the tint */
+    --control-track: 220 10.3% 5.7%; /* #0D0E10 */
+    --control-thumb: 225 5% 15.7%; /* #26272A */
+    /* The tool marks (see :root). GitHub turns white; the blues, purple and
+       red step lighter to keep 3:1 on the night card. */
+    --tool-git: 9.5 86.4% 56.9%; /* #F05032 */
+    --tool-github: 180 6.7% 97.1%; /* #F7F8F8 */
+    --tool-docker: 206 84.8% 53.5%; /* #2496ED */
+    --tool-kubernetes: 220.7 83.2% 64.9%; /* #5B8BF0 */
+    --tool-terraform: 266.9 56.6% 62.9%; /* #9B6BD6 */
+    --tool-postgres: 223.8 81.6% 68%; /* #6B8FF0 */
+    --tool-npm: 3.2 70.8% 58.4%; /* #E0524A */
+    --tool-dotenv: 52 82% 58.6%; /* #ECD53F */
+    --tool-aws: 36 100% 50%; /* #FF9900 */
+
+    /* Dark mode knowledge atom kinds: the same OKLCH hues, the tint a step
+       above the Night card and the label lifted to ~72-86% L. Every label
+       clears 7:1 on its tint. */
+    --atom-rule-bg: 220 31.9% 18.4%; /* #202A3E */
+    --atom-rule-text: 220.9 88% 80.4%; /* #A1BDF9  7.63:1 */
+
+    --atom-pattern-bg: 176.8 26% 14.3%; /* #1B2E2D */
+    --atom-pattern-text: 177.1 46.7% 64.7%; /* #7BCFCB  7.88:1 */
+
+    --atom-gotcha-bg: 324.5 24.4% 17.6%; /* #38222F */
+    --atom-gotcha-text: 326.8 58.6% 78.2%; /* #E8A7CB  7.52:1 */
+
+    --atom-always-on-bg: 190 7.1% 16.5%; /* #272C2D */
+    --atom-always-on-text: 193.3 12.3% 85.7%; /* #D6DDDF */
+
+    --atom-skill-bg: 265.7 22.1% 18.6%; /* #2E253A */
+    --atom-skill-text: 264.2 64.6% 81.2%; /* #C9B0EE  7.58:1 */
+
+    --atom-memory-bg: 202.5 29.3% 16.1%; /* #1D2C35 */
+    --atom-memory-text: 200.4 72% 72%; /* #84C8EB  7.82:1 */
+
+    --atom-source-bg: 195 4.7% 16.9%; /* #292C2D */
+    --atom-source-text: 196.4 7.6% 71.6%; /* #B1B9BC  7.04:1 */
+
+    --atom-how-to-bg: 242.7 22% 19.6%; /* #28273D */
+    --atom-how-to-text: 240 78% 83.9%; /* #B6B6F6  7.61:1 */
+
+    /* Flagged row / card highlight, #4A3A26 */
+    --flagged-bg: 28 32% 22%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground;
+    /* Grayscale smoothing. macOS's default draws dark text on a light ground a
+       weight heavier, which makes Ink text read bold. */
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  html {
+    /* Reserve space for scrollbar to prevent layout shift when modals open */
+    scrollbar-gutter: stable;
+  }
+}
+
+/* The small label: JetBrains Mono in capitals, opened up so the capitals do
+   not crowd. Short labels only (a sidebar group, a table head, an eyebrow),
+   never a heading or a sentence. No colour here, so the call site's
+   `text-*` sets the tone. */
+@layer components {
+  .label-tech {
+    font-family: theme("fontFamily.mono");
+    font-size: 11px;
+    line-height: 1.2;
+    font-weight: 500;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+  }
+}
+
+/* Mobile input zoom prevention & touch improvements */
+input,
+textarea,
+select {
+  font-size: 16px;
+  touch-action: manipulation;
+}
+
+/* Mobile-specific global styles */
+@media (max-width: 767px) {
+  /* Prevent text selection during drag interactions */
+  .dragging {
+    user-select: none;
+    -webkit-user-select: none;
+  }
+}
+
+/* Highlight animation */
+.animate-highlight-pulse {
+  animation: highlight-pulse 1.5s ease-in-out;
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.3);
+}
+
+.animate-highlight-fade-out {
+  animation: highlight-fade-out 0.5s ease-out forwards;
+}
+
+@keyframes highlight-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(59, 130, 246, 0);
+  }
+  50% {
+    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.5);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(59, 130, 246, 0);
+  }
+}
+
+@keyframes highlight-fade-out {
+  0% {
+    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.5);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(59, 130, 246, 0);
+  }
+}
+
+.animate-scale-in {
+  animation: scale-in 0.2s ease-out;
+}
+
+@keyframes scale-in {
+  0% {
+    transform: scale(0.95);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+/* A floating-ui portal sits above the mobile Sheet (z-50). */
+div[data-floating-ui-portal] {
+  z-index: 9999 !important;
+  pointer-events: auto !important;
+}
+
+/* Global scrollbar styles */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: hsl(var(--secondary));
+  border-radius: 6px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: hsl(var(--neutral-300)); /* Even lighter for light mode */
+  border-radius: 6px;
+  border: 2px solid hsl(var(--secondary));
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: hsl(var(--neutral-400));
+}
+
+/* Firefox scrollbar styles */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: hsl(var(--neutral-300)) hsl(var(--neutral-50));
+}
+
+/* Dark mode specific scrollbar adjustments */
+.dark ::-webkit-scrollbar-track {
+  background: hsl(var(--neutral-200));
+}
+
+.dark ::-webkit-scrollbar-thumb {
+  background: hsl(var(--neutral-200)); /* Even darker for dark mode */
+  border: 2px solid hsl(var(--neutral-50));
+}
+
+.dark ::-webkit-scrollbar-thumb:hover {
+  background: hsl(var(--neutral-300));
+}
+
+/* Firefox dark mode */
+.dark * {
+  scrollbar-color: hsl(var(--neutral-200)) hsl(var(--neutral-100));
+}
+
+/* Custom link underline behaviors for link lists */
+.no-underline-container a,
+.no-underline-container a * {
+  text-decoration: none !important;
+}
+
+.no-underline-container a:hover {
+  text-decoration: underline !important;
+}
+
+.no-underline-container *:not(a):hover a {
+  text-decoration: none !important;
+}
+
+.no-underline-container a:hover span,
+.no-underline-container a:hover div {
+  text-decoration: none !important;
+}
+
+/* The dialog box itself. Radix focuses the content element when a dialog has
+   nothing tabbable, and a ring round the whole modal is not a focus cue. */
+[role="dialog"] {
+  outline: none !important;
+}
+
+/* A button with no focus style of its own gets a visible ring, so raw
+   `<button>`s (section toggles, chips, rows) are not left without focus.
+   - Anything whose classes name its own focus treatment (`focus-visible:ring`,
+     `:outline`, `:bg`, or the `focus:` spellings) is skipped, so the shared
+     Button and every ringed control keep exactly one ring.
+   - `:where()` holds it at zero specificity, so any utility on the element,
+     such as a plain `outline-none`, still wins.
+   - The look matches the shared Button's `ring-1 ring-ring/60`, drawn as an
+     outline with a 2px gap because a raw button often has no edge of its own. */
+:where(button, [role="button"]):where(
+  :focus-visible:not(
+    [class*="focus-visible:ring"],
+    [class*="focus:ring"],
+    [class*="focus-visible:outline"],
+    [class*="focus:outline"],
+    [class*="focus-visible:bg"],
+    [class*="focus:bg"]
+  )
+) {
+  outline: 1px solid hsl(var(--ring) / 0.6);
+  outline-offset: 2px;
+}
+
+/* A row or card that already shows the keyboard cursor does not also ring a
+   control inside it: Chrome re-arms :focus-visible on the last clicked
+   element when any key is pressed, which would nest a stale ring inside the
+   cursor's. The container's cursor is the indicator.
+
+   The element type in each selector is load-bearing: `[data-focused] :focus-
+   visible` ties with Tailwind's `.focus-visible\:ring-1:focus-visible` at
+   (0,2,0) and loses on source order, because the generated utilities land
+   after this file. Adding `button` / `[role="button"]` outranks them outright
+   and keeps `!important` out of it.
+
+   The row's gutter actions (`[data-inbox-actions]`, Mark read and Dismiss)
+   are left out, so Tab between them shows the shared Button's ring. The
+   Inbox also blurs an in-row control when its cursor moves (`inbox-page.tsx`,
+   `releaseRowFocus`). */
+[data-inbox-row] button:focus-visible:not([data-inbox-actions] *),
+[data-inbox-row] [role="button"]:focus-visible:not([data-inbox-actions] *),
+[data-focused] button:focus-visible:not([data-inbox-actions] *),
+[data-focused] [role="button"]:focus-visible:not([data-inbox-actions] *) {
+  outline: none;
+  box-shadow: none;
+}
+
+/* Where focus lands when a page opens: a page's `<h1>` or the shell's
+   `<main>` (`lib/page-focus.ts`). Neither is a control, so neither draws a
+   ring: the screen reader announces the page, and the next Tab rings the
+   first control inside it. Plain `:focus` on purpose; these are only ever
+   focused by script. */
+h1[tabindex="-1"]:focus,
+#main-content:focus {
+  outline: none;
+}
+
+/* Tab never parks a row under the sticky chrome. The shell's scroll box
+   reserves the toolbar (`scroll-padding`, `routes/app/layout.tsx`); a page
+   that pins more under it publishes that layer's height as `--chrome-h` on
+   the element holding its rows (/knowledge's table, /review's card), so
+   everything inside reserves that too, plus the column heads that pin under
+   it (2.5rem clears both pages'). */
+[style*="--chrome-h"] * {
+  scroll-margin-top: calc(var(--chrome-h, 0px) + 2.5rem);
+}
+
+/* Initials avatars (`UserAvatarFallback`). One hue per person, set inline
+   as `--avatar-h`; this draws it for each theme, so Night gets a deep tint
+   with light initials instead of Paper's pastel. */
+.avatar-tint {
+  background-color: hsl(var(--avatar-h) 65% 88%);
+  color: hsl(var(--avatar-h) 65% 26%);
+}
+
+.dark .avatar-tint {
+  background-color: hsl(var(--avatar-h) 30% 22%);
+  color: hsl(var(--avatar-h) 55% 80%);
+}
+
+/* ── Skeletons: a sweep across the placeholder, not a strobe ─────────────
+   A sheen travelling left to right says the content is filling in, where an
+   opacity pulse strobes the whole box and reads as a render fault at card
+   size. The sweep is a `::after` in a clipping box: one composited
+   transform per skeleton. The keyframes hold at the far edge for the last
+   40% of the cycle, so it reads as a pulse of life, not a progress bar.
+
+   `--skeleton-delay` is inherited, so a page staggers its blocks into one
+   wave down the screen; custom properties reach pseudo-elements, so setting
+   it on any ancestor is enough.
+
+   The base fill stays a Tailwind utility on the component
+   (`bg-neutral-150`), not a `background-color` here: this file is emitted
+   after the utilities layer, so a background declared here would outrank
+   every `bg-*` a caller passes. */
+.skeleton {
+  position: relative;
+  overflow: hidden;
+  /* The travelling highlight is one rung up the neutral ladder from the fill,
+     in both modes: white in light, a lighter neutral in Night, where white
+     would blow out. Sheen and fill are a pair; moving one without the other
+     erases the sweep or turns it into a flashbulb. */
+  --skeleton-sheen: hsl(var(--neutral-50) / 0.95);
+}
+
+.dark .skeleton {
+  --skeleton-sheen: hsl(var(--neutral-300) / 0.9);
+}
+
+.skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--skeleton-sheen) 50%,
+    transparent 100%
+  );
+  transform: translateX(-100%);
+  animation: skeleton-sweep 1.9s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  animation-delay: var(--skeleton-delay, 0s);
+}
+
+@keyframes skeleton-sweep {
+  0% {
+    transform: translateX(-100%);
+  }
+  60%,
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+/* The placeholders arrive on a delay, so a cached or fast response never
+   flashes grey cards for two frames; `both` holds them at opacity 0 through
+   the delay. */
+.skeleton-group {
+  animation: skeleton-in 0.24s ease-out 0.15s both;
+}
+
+@keyframes skeleton-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* A gentler equivalent, not none. The placeholder still says "not yet"
+   by being a placeholder; the travelling highlight is the part that has to go,
+   and the group fade stays because it is what suppresses the flash. */
+@media (prefers-reduced-motion: reduce) {
+  .skeleton::after {
+    display: none;
+  }
+}
+
+/* ── Reduced motion: overlays fade, they do not travel ───────────────────
+   Dialog, AlertDialog, Sheet, Tooltip, Popover, DropdownMenu, Select and
+   ContextMenu enter and leave through tailwindcss-animate's `enter` and
+   `exit` keyframes, which read their zoom, slide and spin from these
+   variables and their fade from `--tw-*-opacity`. Holding the travel at rest
+   keeps the fade in one place, rather than a `motion-reduce:` variant on
+   every content class (including those `OVERLAY_MOTION` in `lib/motion.ts`
+   hands out).
+
+   `!important` because the utilities that set them (`zoom-in-95`,
+   `slide-in-from-top-[48%]`) sit behind a `data-[state=open]:` attribute and
+   outrank a plain selector. The sidebar's and the shell's width transitions
+   snap through `motion-reduce:transition-none` on the elements themselves. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    --tw-enter-scale: 1 !important;
+    --tw-enter-rotate: 0 !important;
+    --tw-enter-translate-x: 0 !important;
+    --tw-enter-translate-y: 0 !important;
+    --tw-exit-scale: 1 !important;
+    --tw-exit-rotate: 0 !important;
+    --tw-exit-translate-x: 0 !important;
+    --tw-exit-translate-y: 0 !important;
+  }
+}
