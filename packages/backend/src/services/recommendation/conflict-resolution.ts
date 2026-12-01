@@ -24,7 +24,6 @@ import {
   NEWEST_WINS_SIGNAL_KIND,
   PERSON_CORRECTION_SIGNAL_KIND,
 } from '@/lib/kg/corpus-ledger';
-import logger from '@/lib/utils/logger';
 import { AppError } from '@/middleware/error-handler';
 
 import {

@@ -67,7 +67,6 @@ import { StagingService } from '@/services/staging.service';
 
 const WS = 'ws_until';
 const KEY_OWNER = 'user_key_owner';
-const KEY_NAME = 'Cloud agents';
 const THURSDAY = new Date('2026-10-08T23:59:59.999Z');
 
 let previousDedupeFlag: string | undefined;

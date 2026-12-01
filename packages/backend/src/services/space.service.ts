@@ -3,7 +3,7 @@ import type { Space } from '@prisma/client';
 import { NewSpace } from '@/lib/types/space';
 import logger from '@/lib/utils/logger';
 import { AppError } from '@/middleware/error-handler';
-import { editionPeople, type SpaceSeat } from '@/services/edition-people';
+import { editionPeople } from '@/services/edition-people';
 import { OUTSIDE_REPOS_ORIGIN } from '@/utils/origin-url';
 
 import { BaseService } from './base.service';

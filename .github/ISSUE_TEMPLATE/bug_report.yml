@@ -1,0 +1,44 @@
+name: Bug report
+description: Something in Harbor does not work as it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen again
+      placeholder: |
+        1. harbor local
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Harbor version
+      description: The output of `harbor --version`
+    validations:
+      required: true
+  - type: dropdown
+    id: agent
+    attributes:
+      label: Agent
+      multiple: true
+      options: [Claude Code, Codex, Cursor, GitHub Copilot, Other]
+  - type: input
+    id: os
+    attributes:
+      label: Operating system and Node version
+      placeholder: macOS 15.4, Node 22.12
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `harbor doctor`
+      description: Check it for anything private before you paste it.
+      render: text

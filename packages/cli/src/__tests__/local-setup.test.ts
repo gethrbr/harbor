@@ -323,7 +323,7 @@ describe('harbor local, native', () => {
 
     const server = join(cliDir, 'server');
     const install = calls.find((call) => call.includes('install'));
-    expect(install).toEqual(expect.arrayContaining(['--prefix', server, '--omit=dev', 'harborloop-server@9.9.9']));
+    expect(install).toEqual(expect.arrayContaining(['--prefix', server, '--omit=dev', '--allow-remote=all', 'harborloop-server@9.9.9']));
     const launcher = join(server, 'node_modules', 'harborloop-server', 'launcher.mjs');
     expect(calls).toContainEqual(['/usr/bin/node', launcher, 'prepare']);
     expect(started).toEqual([['/usr/bin/node', launcher, 'run', nativeState(), '4100', join(nativeState(), 'server.log')]]);

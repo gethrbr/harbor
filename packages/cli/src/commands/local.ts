@@ -500,9 +500,23 @@ async function runNativeUp(deps: LocalDeps, options: LocalOptions): Promise<void
     await mkdir(where.server, { recursive: true, mode: 0o700 });
     deps.say(`installing the Harbor app (${spec}; the first install downloads a few hundred MB and takes a minute or two)`);
     const npm = npmCommand(deps);
+    // The app depends on xlsx from its maker's CDN, a tarball URL. npm 12 refuses
+    // a URL dependency unless `allow-remote` says otherwise; npm 11 ignores the flag.
     const done = await deps.run(
       npm.command,
-      [...npm.prefix, 'install', '--prefix', where.server, '--omit=dev', '--no-audit', '--no-fund', '--no-update-notifier', '--loglevel=error', spec],
+      [
+        ...npm.prefix,
+        'install',
+        '--prefix',
+        where.server,
+        '--omit=dev',
+        '--no-audit',
+        '--no-fund',
+        '--no-update-notifier',
+        '--loglevel=error',
+        '--allow-remote=all',
+        spec,
+      ],
       true
     );
     if (done.code !== 0) throw new LocalSetupError(`npm could not install the Harbor app (exit ${done.code}). Its message is above.`);

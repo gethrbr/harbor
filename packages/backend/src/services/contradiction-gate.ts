@@ -6,10 +6,7 @@ import {
 
 import { conventionAtomKey, factAtomKey } from '@/lib/kg/atom-keys';
 import type { ConflictLabel } from '@/lib/kg/conflict-classifier';
-import {
-  CAPTURE_SIGNAL_KIND,
-  type RealitySignalKind,
-} from '@/lib/kg/reality-signal';
+import { type RealitySignalKind } from '@/lib/kg/reality-signal';
 import { reportSensorSweep } from '@/lib/kg/sensor-sweep-outcome';
 import logger from '@/lib/utils/logger';
 

@@ -19,7 +19,6 @@ import {
   type GuardrailIntentRefine,
 } from '@/lib/kg/guardrail-intent-drafter';
 import { workspacePii } from '@/lib/kg/workspace-people';
-import logger from '@/lib/utils/logger';
 import { resolveWorkspaceUsageActor } from '@/lib/utils/usage-actor';
 import {
   type DraftedCommandMatcher,

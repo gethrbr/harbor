@@ -1,0 +1,124 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="666" viewBox="0 0 1000 666" role="img" aria-label="Harbor against four memory tools on 117 merged pull requests from 15 public repos">
+<style>
+  .bg { fill: #fcfcfb; }
+  text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+  .t-head { font-size: 22px; font-weight: 600; fill: #0b0b0b; }
+  .t-sub { font-size: 14px; fill: #52514e; }
+  .t-title { font-size: 15px; font-weight: 600; fill: #0b0b0b; }
+  .t-note, .t-foot { font-size: 12px; fill: #52514e; }
+  .t-name { font-size: 13px; fill: #52514e; }
+  .t-name-h { font-size: 13px; font-weight: 600; fill: #0b0b0b; }
+  .t-val { font-size: 13px; fill: #52514e; }
+  .t-val-h { font-size: 13px; font-weight: 600; fill: #0b0b0b; }
+  .b-harbor { fill: #2a78d6; }
+  .b-rival, .baseline-tick { fill: #b5b4ad; }
+  .axis { stroke: #e1e0d9; stroke-width: 1; }
+  @media (prefers-color-scheme: dark) {
+    .bg { fill: #1a1a19; }
+    .t-head, .t-title, .t-name-h, .t-val-h { fill: #f0efec; }
+    .t-sub, .t-note, .t-foot, .t-name, .t-val { fill: #c3c2b7; }
+    .b-harbor { fill: #3987e5; }
+    .b-rival, .baseline-tick { fill: #6b6a65; }
+    .axis { stroke: #2c2c2a; }
+  }
+</style>
+<rect class="bg" width="1000" height="666" rx="8"/>
+<text class="t-head" x="32" y="44">Which rules does a coding agent need for this change?</text>
+<text class="t-sub" x="32" y="70">122 merged pull requests from 15 public repos Harbor was never tuned on. Higher is better in every panel.</text>
+<text class="t-title" x="32" y="112">Found a rule the change needed</text>
+<text class="t-note" x="32" y="130">of 117 merged PRs</text>
+<line class="axis" x1="200" x2="200" y1="142" y2="296"/>
+<g><title>Harbor: 48 (found a rule the change needed)</title>
+<text class="t-name-h" x="190" y="160" text-anchor="end">Harbor</text>
+<path class="b-harbor" d="M201,148 h184 a4,4 0 0 1 4,4 v8 a4,4 0 0 1 -4,4 h-184 z"/>
+<text class="t-val-h" x="397" y="160">48</text></g>
+<g><title>mem0: 44 (found a rule the change needed)</title>
+<text class="t-name" x="190" y="190" text-anchor="end">mem0</text>
+<path class="b-rival" d="M201,178 h168 a4,4 0 0 1 4,4 v8 a4,4 0 0 1 -4,4 h-168 z"/>
+<text class="t-val" x="381" y="190">44</text></g>
+<g><title>basic-memory: 43 (found a rule the change needed)</title>
+<text class="t-name" x="190" y="220" text-anchor="end">basic-memory</text>
+<path class="b-rival" d="M201,208 h164 a4,4 0 0 1 4,4 v8 a4,4 0 0 1 -4,4 h-164 z"/>
+<text class="t-val" x="377" y="220">43</text></g>
+<g><title>claude-mem: 41 (found a rule the change needed)</title>
+<text class="t-name" x="190" y="250" text-anchor="end">claude-mem</text>
+<path class="b-rival" d="M201,238 h156 a4,4 0 0 1 4,4 v8 a4,4 0 0 1 -4,4 h-156 z"/>
+<text class="t-val" x="369" y="250">41</text></g>
+<g><title>Keyword search (BM25): 40 (found a rule the change needed)</title>
+<text class="t-name" x="190" y="280" text-anchor="end">Keyword search (BM25)</text>
+<path class="b-rival" d="M201,268 h153 a4,4 0 0 1 4,4 v8 a4,4 0 0 1 -4,4 h-153 z"/>
+<text class="t-val" x="366" y="280">40</text></g>
+<text class="t-title" x="520" y="112">Found every rule the change needed</text>
+<text class="t-note" x="520" y="130">of 117 merged PRs</text>
+<line class="axis" x1="688" x2="688" y1="142" y2="296"/>
+<g><title>Harbor: 17 (found every rule the change needed)</title>
+<text class="t-name-h" x="678" y="160" text-anchor="end">Harbor</text>
+<path class="b-harbor" d="M689,148 h184 a4,4 0 0 1 4,4 v8 a4,4 0 0 1 -4,4 h-184 z"/>
+<text class="t-val-h" x="885" y="160">17</text></g>
+<g><title>mem0: 13 (found every rule the change needed)</title>
+<text class="t-name" x="678" y="190" text-anchor="end">mem0</text>
+<path class="b-rival" d="M689,178 h140 a4,4 0 0 1 4,4 v8 a4,4 0 0 1 -4,4 h-140 z"/>
+<text class="t-val" x="841" y="190">13</text></g>
+<g><title>basic-memory: 12 (found every rule the change needed)</title>
+<text class="t-name" x="678" y="220" text-anchor="end">basic-memory</text>
+<path class="b-rival" d="M689,208 h129 a4,4 0 0 1 4,4 v8 a4,4 0 0 1 -4,4 h-129 z"/>
+<text class="t-val" x="830" y="220">12</text></g>
+<g><title>claude-mem: 9 (found every rule the change needed)</title>
+<text class="t-name" x="678" y="250" text-anchor="end">claude-mem</text>
+<path class="b-rival" d="M689,238 h95 a4,4 0 0 1 4,4 v8 a4,4 0 0 1 -4,4 h-95 z"/>
+<text class="t-val" x="796" y="250">9</text></g>
+<g><title>Keyword search (BM25): 11 (found every rule the change needed)</title>
+<text class="t-name" x="678" y="280" text-anchor="end">Keyword search (BM25)</text>
+<path class="b-rival" d="M689,268 h118 a4,4 0 0 1 4,4 v8 a4,4 0 0 1 -4,4 h-118 z"/>
+<text class="t-val" x="819" y="280">11</text></g>
+<text class="t-title" x="32" y="346">Share of served rules that were relevant</text>
+<text class="t-note" x="32" y="364">average per answered PR</text>
+<line class="axis" x1="200" x2="200" y1="376" y2="530"/>
+<g><title>Harbor: 37% (share of served rules that were relevant)</title>
+<text class="t-name-h" x="190" y="394" text-anchor="end">Harbor</text>
+<path class="b-harbor" d="M201,382 h184 a4,4 0 0 1 4,4 v8 a4,4 0 0 1 -4,4 h-184 z"/>
+<text class="t-val-h" x="397" y="394">37%</text></g>
+<g><title>mem0: 33% (share of served rules that were relevant)</title>
+<text class="t-name" x="190" y="424" text-anchor="end">mem0</text>
+<path class="b-rival" d="M201,412 h163 a4,4 0 0 1 4,4 v8 a4,4 0 0 1 -4,4 h-163 z"/>
+<text class="t-val" x="376" y="424">33%</text></g>
+<g><title>basic-memory: 30% (share of served rules that were relevant)</title>
+<text class="t-name" x="190" y="454" text-anchor="end">basic-memory</text>
+<path class="b-rival" d="M201,442 h150 a4,4 0 0 1 4,4 v8 a4,4 0 0 1 -4,4 h-150 z"/>
+<text class="t-val" x="363" y="454">30%</text></g>
+<g><title>claude-mem: 30% (share of served rules that were relevant)</title>
+<text class="t-name" x="190" y="484" text-anchor="end">claude-mem</text>
+<path class="b-rival" d="M201,472 h148 a4,4 0 0 1 4,4 v8 a4,4 0 0 1 -4,4 h-148 z"/>
+<text class="t-val" x="361" y="484">30%</text></g>
+<g><title>Keyword search (BM25): 28% (share of served rules that were relevant)</title>
+<text class="t-name" x="190" y="514" text-anchor="end">Keyword search (BM25)</text>
+<path class="b-rival" d="M201,502 h137 a4,4 0 0 1 4,4 v8 a4,4 0 0 1 -4,4 h-137 z"/>
+<text class="t-val" x="350" y="514">28%</text></g>
+<text class="t-title" x="520" y="346">Stayed quiet when no rule applied</text>
+<text class="t-note" x="520" y="364">of 5 PRs that needed none</text>
+<line class="axis" x1="688" x2="688" y1="376" y2="530"/>
+<g><title>Harbor: 2 of 5 (stayed quiet when no rule applied)</title>
+<text class="t-name-h" x="678" y="394" text-anchor="end">Harbor</text>
+<path class="b-harbor" d="M689,382 h82 a4,4 0 0 1 4,4 v8 a4,4 0 0 1 -4,4 h-82 z"/>
+<text class="t-val-h" x="783" y="394">2 of 5</text></g>
+<g><title>mem0: 0 of 5 (stayed quiet when no rule applied)</title>
+<text class="t-name" x="678" y="424" text-anchor="end">mem0</text>
+<rect class="baseline-tick" x="689" y="412" width="2" height="16"/>
+<text class="t-val" x="699" y="424">0 of 5</text></g>
+<g><title>basic-memory: 0 of 5 (stayed quiet when no rule applied)</title>
+<text class="t-name" x="678" y="454" text-anchor="end">basic-memory</text>
+<rect class="baseline-tick" x="689" y="442" width="2" height="16"/>
+<text class="t-val" x="699" y="454">0 of 5</text></g>
+<g><title>claude-mem: 0 of 5 (stayed quiet when no rule applied)</title>
+<text class="t-name" x="678" y="484" text-anchor="end">claude-mem</text>
+<rect class="baseline-tick" x="689" y="472" width="2" height="16"/>
+<text class="t-val" x="699" y="484">0 of 5</text></g>
+<g><title>Keyword search (BM25): 0 of 5 (stayed quiet when no rule applied)</title>
+<text class="t-name" x="678" y="514" text-anchor="end">Keyword search (BM25)</text>
+<rect class="baseline-tick" x="689" y="502" width="2" height="16"/>
+<text class="t-val" x="699" y="514">0 of 5</text></g>
+<text class="t-foot" x="32" y="580">15 public repos (permissive licences, 3,000+ stars); each repo's own agent rule file, one rule per bullet, is its own brain.</text>
+<text class="t-foot" x="32" y="598">Each system is asked the PR title and first sentence. Two model graders (gpt-4.1, gpt-4.1-mini) read the diff and named the rules</text>
+<text class="t-foot" x="32" y="616">it had to follow, blind (agreement 0.368). The set was frozen before any system ran, and no Harbor setting was chosen on it.</text>
+<text class="t-foot" x="32" y="634">Every system at its default: top 3 for the rivals, mem0 without its LLM (infer=False). Runners and data: scripts/bench/.</text>
+</svg>

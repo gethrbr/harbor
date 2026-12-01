@@ -7,7 +7,6 @@ import { AppError } from '@/middleware/error-handler';
 import { BaseService } from './base.service';
 import {
   editionPeople,
-  type WorkspacePerson,
   type PersonUser,
   type SpaceSeat,
 } from './edition-people';

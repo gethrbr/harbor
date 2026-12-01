@@ -82,13 +82,6 @@ beforeEach(() => {
   conflictCheckMock.mockReset().mockResolvedValue(false);
 });
 
-/** The connector inlet: with the `conflictCheck` cap off it takes the lexical check. */
-const CONNECTOR_ITEM = {
-  label: 'an item ingested from the slack connector',
-  ref: 'https://example.slack.com/archives/C1/p1',
-  kind: 'connector_item' as const,
-};
-
 describe('resolveContradictsLiveAtom: tier gate', () => {
   it('routes to the SEMANTIC detector with the `conflictCheck` cap on and skips the lexical check', async () => {
     conflictCheckMock.mockResolvedValue(true);
