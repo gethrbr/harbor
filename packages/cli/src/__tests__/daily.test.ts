@@ -57,7 +57,7 @@ const fakeFetch = (async (input: unknown, init?: RequestInit): Promise<Response>
   });
   const json = (code: number, body: unknown): Response =>
     new Response(JSON.stringify(body), { status: code, headers: { 'content-type': 'application/json' } });
-  if (url.includes('registry.npmjs.org')) return json(200, { version: '9.9.9' });
+  if (new URL(url).hostname === 'registry.npmjs.org') return json(200, { version: '9.9.9' });
   if (url.endsWith('/auth/runner-token/refresh')) {
     return json(status.refresh ?? 200, { token: RENEWED });
   }

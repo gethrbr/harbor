@@ -1951,7 +1951,7 @@ describe('the Receipt line, per agent', () => {
 describe('the Version line', () => {
   const registry = (version: string): typeof fetch =>
     (async (url: unknown) =>
-      String(url).includes('registry.npmjs.org')
+      new URL(String(url)).hostname === 'registry.npmjs.org'
         ? new Response(JSON.stringify({ version }), {
             status: 200,
             headers: { 'content-type': 'application/json' },

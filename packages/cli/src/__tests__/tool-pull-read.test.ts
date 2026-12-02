@@ -362,4 +362,17 @@ describe('shellReadPath', () => {
   ])('%s -> %s', (command, path) => {
     expect(shellReadPath(command, '/r')).toBe(path);
   });
+
+  it('reads a print script with spaces around its addresses and parts', () => {
+    expect(shellReadPath("sed -n ' 1 , 5 p ; 10p ; ' a.js", '/r')).toBe('/r/a.js');
+    expect(shellReadPath("sed -n '1p 2p' a.js", '/r')).toBe('');
+  });
+
+  // CodeQL js/redos: two `\s*` around an optional address let each space of `p; p; p;...`
+  // go either side, so a long script that then failed took exponential time in a hook.
+  it('turns down a long sed script that fails at its end in linear time', () => {
+    const start = performance.now();
+    expect(shellReadPath(`sed -n 'p;${' p;'.repeat(5000)}x' a.js`, '/r')).toBe('');
+    expect(performance.now() - start).toBeLessThan(500);
+  });
 });

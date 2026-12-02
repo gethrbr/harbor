@@ -418,6 +418,17 @@ function notApproved(candidate, label, server) {
   return { ...candidate, why: `${title}: ${label} is not on the approved list`, approvalServer: server };
 }
 
+/**
+ * What a fire names. A rule-B fire names the server it stopped, by what it is, since that is
+ * what the list approves and what the page offers to approve; the tool is in the refusal.
+ * Past the wire's 80 characters the name is cut with `…`, which approves nothing.
+ */
+function firedProgram(candidate, toolName) {
+  if (typeof candidate.approvalServer !== 'string' || candidate.approvalServer === '') return toolName;
+  const server = candidate.approvalServer;
+  return server.length <= 80 ? server : `${server.slice(0, 79)}…`;
+}
+
 /** The matched rules' one decision, and a fire per rule (unless `record: false`). */
 function settleAndRecord(candidates, toolName, sessionId, originUrl, overrides, options) {
   const record = options.record !== false;
@@ -442,7 +453,7 @@ function settleAndRecord(candidates, toolName, sessionId, originUrl, overrides, 
       candidate: candidate.id,
       mode,
       ...(overrides.has(candidate.id) ? { localMode: overrides.get(candidate.id) } : {}),
-      program: toolName,
+      program: firedProgram(candidate, toolName),
       via: 'mcp',
       targetClass: null,
       operandCount: 0,

@@ -12,6 +12,7 @@
 // A `Revocation` names the credential and never carries it: `--json` prints these.
 import { ApiError, revokeMcpKey, revokeRunnerToken, type McpKeyRevocation } from './api.js';
 import { jwtExpiry, readAuth } from './auth/store.js';
+import { UNREACHED_HEAD } from './edition-words.js';
 import { resolveEndpoints } from './endpoints.js';
 import * as claude from './providers/claude.js';
 import * as codex from './providers/codex.js';
@@ -169,10 +170,7 @@ export function renderRevocations(revocations: readonly Revocation[]): string[] 
     }
   };
   if (unreached.length > 0) {
-    lines.push(
-      '⚠ Harbor could not be reached to cancel these. They are gone from this machine,',
-      '  but a copy kept anywhere else works until it expires:'
-    );
+    lines.push(...UNREACHED_HEAD);
     list(unreached, 'no answer');
   }
   if (kept.length > 0) {

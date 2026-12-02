@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CLI_PACKAGE } from '../cli-package.js';
+import { UNREACHED_HEAD } from '../edition-words.js';
 
 /** PATH before `beforeEach` empties it: the one test that runs `git` needs it back. */
 const REAL_PATH = process.env.PATH ?? '';
@@ -506,7 +507,8 @@ describe('logout and uninstall cancel credentials on the server', () => {
     );
 
     const text = renderLogout(result);
-    expect(text).toContain('Harbor could not be reached to cancel these');
+    // The edition's own heading: the free copy says the app was not running.
+    expect(text).toContain(UNREACHED_HEAD[0]);
     expect(text).toContain('the Claude key, until 2027-10-08');
   });
 

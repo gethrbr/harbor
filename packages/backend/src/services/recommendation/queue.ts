@@ -26,6 +26,7 @@ import {
   lexicalCandidate,
   normalize,
   similarityAtLeast,
+  withoutSharedTopic,
 } from '@/lib/utils/string-similarity';
 import { AppError } from '@/middleware/error-handler';
 
@@ -311,10 +312,12 @@ export async function findContradictingActiveConventions(
     // `levenshteinSimilarity(...) >= SIMILARITY_THRESHOLD` at lower cost. This
     // runs on every approve over every ACTIVE convention in the category, and
     // the exact function allocates `m + 1` arrays per comparison.
+    // Two rules under one heading are compared on what each says, not on it.
+    const [mine, theirs] = withoutSharedTopic(args.body, c.body);
     return (
       similarityAtLeast(
-        challenger,
-        lexicalCandidate(normalize(c.body)),
+        theirs === c.body ? challenger : lexicalCandidate(normalize(mine)),
+        lexicalCandidate(normalize(theirs)),
         SIMILARITY_THRESHOLD
       ) !== null
     );

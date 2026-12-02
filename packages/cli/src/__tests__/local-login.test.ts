@@ -229,7 +229,7 @@ describe('localLogin', () => {
     const app = localApp();
     const { reused } = await localLogin(LOCAL, { secret: SECRET, fetchImpl: app });
     expect(reused).toBe(false);
-    expect(app.calls.some((c) => c.url.startsWith('https://app.example.com'))).toBe(false);
+    expect(app.calls.some((c) => new URL(c.url).hostname === 'app.example.com')).toBe(false);
     expect(await savedAuth()).toMatchObject({ workspaceId: 'ws_local', apiUrl: LOCAL.apiUrl });
   });
 

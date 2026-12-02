@@ -342,6 +342,18 @@ function importRulesFlag(flags: ParsedArgs['flags']): boolean | undefined {
   return flags['import-rules'] === true ? true : undefined;
 }
 
+/**
+ * The Node the local app runs on. From source that is this process; the
+ * compiled binary is not Node, so it is the `node` on PATH, or none (empty).
+ */
+function nodeForApp(
+  find: () => import('./commands/local.js').NodeRuntime | null
+): { nodePath: string; nodeVersion: string } {
+  if (!isCompiledBinary()) return { nodePath: process.execPath, nodeVersion: process.versions.node };
+  const found = find();
+  return found ? { nodePath: found.path, nodeVersion: found.version } : { nodePath: '', nodeVersion: '' };
+}
+
 /** What `commands/local.ts` runs on: this process, this terminal, this machine. */
 async function localDeps(flags: ParsedArgs['flags']): Promise<import('./commands/local.js').LocalDeps> {
   const local = await import('./commands/local.js');
@@ -360,8 +372,10 @@ async function localDeps(flags: ParsedArgs['flags']): Promise<import('./commands
     command: classifyInstall(process.execPath, isCompiledBinary()) === 'npx' ? `npx ${CLI_PACKAGE}` : 'harbor',
     startDetached: local.systemStartDetached(env),
     signal: local.systemSignal,
-    nodePath: process.execPath,
-    nodeVersion: process.versions.node,
+    isRoot: process.getuid?.() === 0,
+    // The compiled binary is not Node: the app runs on the `node` on PATH. An
+    // empty path tells `harbor local` there is none.
+    ...nodeForApp(() => local.pathNode(env)),
   };
 }
 

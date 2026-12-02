@@ -32,7 +32,7 @@ const MIN_PAGE_TEXT_CHARS = 300;
 const FETCH_TIMEOUT_MS = 15_000;
 
 const USER_AGENT =
-  'Mozilla/5.0 (compatible; HarborBot/1.0; +https://github.com/gethrbr/harborloop)';
+  'Mozilla/5.0 (compatible; HarborBot/1.0; +https://github.com/gethrbr/harbor)';
 
 const PAGE_ACCEPT =
   'text/html,application/xhtml+xml,text/markdown,text/plain;q=0.9,application/pdf;q=0.8,*/*;q=0.5';

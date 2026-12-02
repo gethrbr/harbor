@@ -1,9 +1,8 @@
-import { Boxes, Brain, Settings } from "lucide-react";
+import { Boxes, Brain, Cable, Settings } from "lucide-react";
 import { NavLink } from "react-router";
 
 import { useSidebarOptional } from "@/components/ui/sidebar";
 import { cn } from "@/lib/utils";
-import { useWorkspaceStore } from "@/stores/workspaces";
 
 interface NavItem {
   to: string;
@@ -17,10 +16,10 @@ interface NavItem {
  * a phone too, so it has no panel of its own: no fill, width or corner.
  */
 export function SettingsSidebar(): React.ReactElement {
-  const activeWorkspace = useWorkspaceStore((s) => s.activeWorkspace);
-  // Profile and Coding agents are the Account dialog's sections
-  // (`components/account/`), so these are the workspace's rows only.
+  // One person on one machine: no account menu, so Coding agents is a row here.
+  const sectionTitle = "Settings";
   const workspaceItems: NavItem[] = [
+    { to: "/settings/agents", label: "Coding agents", icon: Cable },
     { to: "/settings/workspace/general", label: "General", icon: Settings },
     { to: "/settings/workspace/spaces", label: "Spaces", icon: Boxes },
     { to: "/settings/workspace/brain", label: "Brain governance", icon: Brain },
@@ -33,10 +32,7 @@ export function SettingsSidebar(): React.ReactElement {
   return (
     // A div: the app rail wraps these rows in its one "Main" `<nav>`.
     <div className="flex flex-col gap-6">
-      <Section
-        title={activeWorkspace?.name ?? "Workspace"}
-        items={workspaceItems}
-      />
+      <Section title={sectionTitle} items={workspaceItems} />
     </div>
   );
 }

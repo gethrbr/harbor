@@ -6,9 +6,11 @@
 // installer typed, so it looks the key up in the host's own config and names the server with
 // the scan's code (`_mcp-identity.mjs`).
 //
-// It matches only what it can name and finds unapproved. Harbor's own host, a call with no
-// server (see `cursorServerIdentity`), a key no config names and an unreadable config all
-// fail open. `HOME` and `CODEX_HOME` are read per call, not at import.
+// A key no config names (a server built into the agent, like Claude Code's `claude-in-chrome`,
+// or one a plugin or a connector adds) is named by its key, `claude-in-chrome (no config)`,
+// and is unapproved until that name is on the list: "only approved servers run" has no
+// side door. Harbor's own host passes, and a call with no server (see `cursorServerIdentity`)
+// or no HOME to read fails open. `HOME` and `CODEX_HOME` are read per call, not at import.
 
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -185,13 +187,30 @@ function lookUpIdentity(key, cwd) {
  */
 const identityCache = new Map();
 
-/** The identity of the server under `key`, cached for this process. `null` when unknown. */
+/** The suffix of a server named by its key because no config names it. */
+export const NO_CONFIG = '(no config)';
+
+/**
+ * The name of a server no config names: its key, cut to a plain shape (it lands in a
+ * refusal and on the page), and marked so it never equals a host or a local program. A key
+ * spelled `mcp.linear.app` must not borrow that host's approval.
+ */
+export function keyIdentity(key) {
+  const plain = String(key).replace(/[^\w.@+-]/g, '').slice(0, 60);
+  return plain === '' ? null : `${plain} ${NO_CONFIG}`;
+}
+
+/**
+ * The identity of the server under `key`, cached for this process: what its config says it
+ * is, or its key (`keyIdentity`) when no config names it. `null` only with no HOME to read.
+ */
 export function serverIdentity(key, cwd) {
   const cacheKey = `${process.env.HOME ?? ''}\u0000${process.env.CODEX_HOME ?? ''}\u0000${cwd ?? ''}\u0000${key}`;
   if (identityCache.has(cacheKey)) return identityCache.get(cacheKey);
   let identity = null;
   try {
     identity = lookUpIdentity(key, cwd);
+    if (identity === null && (process.env.HOME ?? '') !== '') identity = keyIdentity(key);
   } catch {
     identity = null;
   }
@@ -221,8 +240,8 @@ export function isApproved(list, identity) {
 
 /**
  * The identity of an unapproved server this call reaches, or `null` when the rule does not
- * apply: a matcher that is not an approved list, a call with no server, a server no config
- * names, Harbor's own server (by host), or one on the list.
+ * apply: a matcher that is not an approved list, a call with no server, a server with no
+ * identity, Harbor's own server (by host), or one on the list.
  *
  * `identityOf` stands in for the config lookup (tests pass a map).
  */

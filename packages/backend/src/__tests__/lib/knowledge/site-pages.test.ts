@@ -104,6 +104,9 @@ describe('a hostile sitemap or robots.txt parses in linear time', () => {
     expect(readSitemap(urlset(pages)).pages).toHaveLength(50_000);
   });
 
+  // Each bound tells linear from quadratic, not fast from slow: a quadratic
+  // pass over these megabytes takes minutes, a linear one tens of milliseconds.
+  // 100 ms failed a busy CI runner at 111 ms (2026-12-01), so 500 ms.
   const ms = (work: () => unknown): number => {
     const started = performance.now();
     work();
@@ -112,20 +115,20 @@ describe('a hostile sitemap or robots.txt parses in linear time', () => {
 
   it('a <loc> that runs into megabytes of spaces and never closes', () => {
     const xml = `<urlset><url><loc>${' '.repeat(FIVE_MB)}x`;
-    expect(ms(() => readSitemap(xml))).toBeLessThan(100);
+    expect(ms(() => readSitemap(xml))).toBeLessThan(500);
   });
 
   it('many <loc> entries each followed by spaces', () => {
     const entry = `<loc>${' '.repeat(20_000)}x`;
     const xml = entry.repeat(Math.floor(FIVE_MB / entry.length));
-    expect(ms(() => readSitemap(xml))).toBeLessThan(100);
+    expect(ms(() => readSitemap(xml))).toBeLessThan(500);
   });
 
   it('a robots.txt of blank lines with no Sitemap line after them', () => {
     // From every line start `^\s*` ran across all the blank lines below it.
     const robots = `${'\n'.repeat(FIVE_MB)}User-agent: *`;
     let found: string[] = ['not read'];
-    expect(ms(() => (found = readRobotsSitemaps(robots)))).toBeLessThan(100);
+    expect(ms(() => (found = readRobotsSitemaps(robots)))).toBeLessThan(500);
     expect(found).toEqual([]);
   });
 
@@ -188,7 +191,7 @@ describe('a hostile sitemap or robots.txt parses in linear time', () => {
 
   it('a start address of slashes and one letter', () => {
     const start = `https://acme.dev/docs${'/'.repeat(1024 * 1024)}x`;
-    expect(ms(() => siteScope(start))).toBeLessThan(100);
+    expect(ms(() => siteScope(start))).toBeLessThan(500);
   });
 
   it('trims and decodes each <loc>, drops an empty one, reads robots lines', () => {

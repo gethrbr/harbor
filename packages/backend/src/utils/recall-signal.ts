@@ -286,10 +286,12 @@ export function stripAttachmentMentions(text: string): {
       cursor = i;
     }
   }
+  // The first replace leaves no run of spaces and tabs longer than one, so the
+  // second needs only one blank before a newline.
   const stripped = pieces
     .join('')
     .replace(/[ \t]{2,}/g, ' ')
-    .replace(/[ \t]+\n/g, '\n')
+    .replace(/[ \t]\n/g, '\n')
     .trim();
   return { stripped, hadAttachment };
 }

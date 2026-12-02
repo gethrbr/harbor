@@ -110,5 +110,5 @@ tools you already use and cloud agents, and has its own CLI.
 
 ## Source
 
-[github.com/gethrbr/harborloop](https://github.com/gethrbr/harborloop). Issues
+[github.com/gethrbr/harbor](https://github.com/gethrbr/harbor). Issues
 and pull requests are welcome there.

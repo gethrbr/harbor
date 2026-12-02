@@ -16,6 +16,16 @@ export const UNINSTALL_CLOSING: readonly string[] = [
   'your agents on this machine. `harbor local` sets it up again.',
 ];
 
+/**
+ * Above the credentials the app did not cancel because it was not running. They
+ * work only with the app on this machine, so "a copy kept elsewhere" is not the risk.
+ */
+export const UNREACHED_HEAD: readonly string[] = [
+  '⚠ The Harbor app was not running, so it did not cancel these. They work only with',
+  '  the app on this machine, until they expire. Deleting the app with your rules',
+  '  (harbor local stop, then remove ~/.harbor) cancels them now:',
+];
+
 /** After "`harbor logout` or `harbor uninstall` ... does that": the other ways a credential is revoked. */
 export const OTHER_REVOKES = '.';
 

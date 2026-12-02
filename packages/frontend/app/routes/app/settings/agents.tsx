@@ -1,15 +1,23 @@
 /**
- * `/settings/agents`: a redirect to the Account dialog's Coding agents section.
+ * `/settings/agents`: the agents on this machine that Harbor is connected to.
  *
- * The body lives in `components/account/coding-agents-settings.tsx`. The
- * address stays alive because notification emails and /start link to it.
+ * The local edition has no account menu, so this is a settings page.
  */
-import { Navigate } from "react-router";
+
+import { LocalAgentsSettings } from "@/components/account/local-agents-settings";
+import { SettingsPage } from "@/routes/app/settings/_components/settings-primitives";
 
 export function meta() {
   return [{ title: "Coding agents | Harbor" }];
 }
 
-export default function CodingAgentsSettingsRedirect(): React.ReactElement {
-  return <Navigate to="/home?account=agents" replace />;
+export default function CodingAgentsSettings(): React.ReactElement {
+  return (
+    <SettingsPage
+      title="Coding agents"
+      description="The agents on this machine that Harbor is connected to."
+    >
+      <LocalAgentsSettings />
+    </SettingsPage>
+  );
 }
