@@ -18,9 +18,21 @@ repo's Security tab ("Report a vulnerability").
    `npm test -w packages/cli`.
 3. Open a pull request that says what changed and why.
 
-Every pull request is reviewed by hand, and the same code also ships in Harbor's
-hosted version, so a change can take a few days to land. Small, focused pull
+Every pull request is reviewed by hand and needs CI to pass. Small, focused pull
 requests land fastest.
+
+## Releasing
+
+Maintainers release from this repo:
+
+1. In a pull request, bump `version` in `packages/cli/package.json` and the
+   `packages/cli` entry in `package-lock.json`. Merge it.
+2. Publish a GitHub release tagged `v<that version>` on the merge commit.
+
+The Release workflow then publishes `harborloop`, its six platform packages and
+`harborloop-server` to npm, and `ghcr.io/gethrbr/harbor-local` to GitHub's
+registry. If npm is slow and a publish job times out, rerun the failed job:
+packages already on npm are skipped.
 
 ## License
 
