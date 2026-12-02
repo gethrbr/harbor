@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -121,9 +121,7 @@ describe('capture arm: `harbor off --capture` ⇄ the Stop hook', () => {
   it('the pause `off --capture` writes is the `pause` shape, not the legacy flag', async () => {
     await toggle.runOff({ cwd: repo, captureOnly: true });
     const written = JSON.parse(
-      execFileSync('cat', [join(harborDir, 'synced-origins.json')], {
-        encoding: 'utf8',
-      })
+      readFileSync(join(harborDir, 'synced-origins.json'), 'utf8')
     ) as { pause?: { repos?: Record<string, string> }; capture?: boolean };
 
     expect(written.pause?.repos?.[ORIGIN]).toBe('capture');

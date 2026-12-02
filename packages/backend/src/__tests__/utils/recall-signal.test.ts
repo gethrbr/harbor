@@ -60,6 +60,15 @@ describe('stripAttachmentMentions / distinctiveTokens helpers', () => {
     expect(stripAttachmentMentions('a @b.ts c').hadAttachment).toBe(false);
   });
 
+  it('drops blanks before a newline, in linear time', () => {
+    expect(stripAttachmentMentions('a \t \nb\t\nc @x.png  \nd').stripped).toBe(
+      'a\nb\nc\nd'
+    );
+    const start = performance.now();
+    stripAttachmentMentions(`a${'\t'.repeat(200_000)}x`);
+    expect(performance.now() - start).toBeLessThan(500);
+  });
+
   it('distinctiveTokens strips stopwords + short tokens, dedupes', () => {
     expect(distinctiveTokens('the the OAuth oauth a db')).toEqual([
       'oauth',

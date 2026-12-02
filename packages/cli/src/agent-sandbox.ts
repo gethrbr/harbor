@@ -118,15 +118,20 @@ export function claudeSandboxVerdict(
   return { guarded: gaps.length === 0, gaps };
 }
 
+/** `text` as a literal inside a `RegExp`, every metacharacter escaped. */
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 /** The value of a `key = "..."` line, single or double quoted. */
 function tomlStringValue(line: string, key: string): string | undefined {
-  const match = new RegExp(`^\\s*${key.replace(/\./g, '\\.')}\\s*=\\s*(["'])(.*?)\\1`).exec(line);
+  const match = new RegExp(`^\\s*${escapeRegExp(key)}\\s*=\\s*(["'])(.*?)\\1`).exec(line);
   return match ? match[2] : undefined;
 }
 
 /** The strings of a `key = [ ... ]` array starting at `lines[i]`, which may span lines. */
 function tomlStringArray(lines: readonly string[], i: number, key: string): string[] | undefined {
-  if (!new RegExp(`^\\s*${key.replace(/\./g, '\\.')}\\s*=\\s*\\[`).test(lines[i] ?? '')) {
+  if (!new RegExp(`^\\s*${escapeRegExp(key)}\\s*=\\s*\\[`).test(lines[i] ?? '')) {
     return undefined;
   }
   let text = '';

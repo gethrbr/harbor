@@ -1185,6 +1185,23 @@ async function draftFromIntent(
 }
 
 /** Draft the guardrails one sentence asks for. Writes nothing. */
+/**
+ * Whether "What should your agents never do?" can draft rules: it needs a key
+ * for the draft model. A local install without one says `false` on
+ * `/health`; a hosted server says nothing, and always has the key.
+ */
+export function useGuardrailDraftsAvailable(): boolean {
+  const { data } = useQuery({
+    queryKey: ["health", "guardrail-drafts"],
+    queryFn: async () => {
+      const res = await api.get<{ guardrailDrafts?: boolean }>("/health");
+      return res.data.guardrailDrafts !== false;
+    },
+    staleTime: 5 * 60_000,
+  });
+  return data === true;
+}
+
 export function useDraftFromIntent() {
   const workspaceId = useWorkspaceStore((s) => s.activeWorkspace?.id) ?? "";
 

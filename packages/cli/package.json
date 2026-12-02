@@ -1,10 +1,10 @@
 {
   "name": "harborloop",
-  "version": "0.7.1",
+  "version": "0.7.4",
   "description": "Memory and guardrails for AI coding agents, on your machine. Recall, capture and command guardrails for Claude Code, Codex, Cursor and GitHub Copilot.",
   "type": "module",
   "license": "MIT",
-  "homepage": "https://github.com/gethrbr/harborloop#readme",
+  "homepage": "https://github.com/gethrbr/harbor#readme",
   "bin": {
     "harbor": "dist/index.js"
   },
@@ -55,10 +55,10 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/gethrbr/harborloop.git",
+    "url": "git+https://github.com/gethrbr/harbor.git",
     "directory": "packages/cli"
   },
   "bugs": {
-    "url": "https://github.com/gethrbr/harborloop/issues"
+    "url": "https://github.com/gethrbr/harbor/issues"
   }
 }

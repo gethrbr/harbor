@@ -11,12 +11,12 @@
 // 0700 folder (`harbor.env`, `~/.harbor/install-secret`). The keys are typed
 // hidden, never printed, and sent only to the app.
 
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { closeSync, openSync } from 'node:fs';
+import { accessSync, closeSync, constants as fsConstants, openSync, statSync } from 'node:fs';
 import { chmod, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir, uptime } from 'node:os';
-import { join, resolve } from 'node:path';
+import { delimiter, isAbsolute, join, resolve } from 'node:path';
 
 import { installSecretFile } from '../auth/local-login.js';
 import { DEFAULT_LOCAL_SERVER } from '../endpoints.js';
@@ -85,6 +85,8 @@ export interface LocalDeps {
   /** The Node running this CLI; the native app runs on the same one. */
   readonly nodePath: string;
   readonly nodeVersion: string;
+  /** Running as root (uid 0). The app's Postgres refuses root, so the native app cannot start. */
+  readonly isRoot?: boolean;
 }
 
 /** What one `harbor local` was asked for on its command line. */
@@ -427,6 +429,51 @@ function npmCommand(deps: LocalDeps): { command: string; prefix: string[] } {
 }
 
 /** Logs past 10 MB start over; the last one is kept beside it. */
+/** The Node that runs the app: its absolute path and version. */
+export interface NodeRuntime {
+  readonly path: string;
+  readonly version: string;
+}
+
+/**
+ * The `node` on PATH, asked for its own path and version. The npm-installed
+ * `harbor` is a compiled binary, so `process.execPath` is `harbor` itself, and
+ * handing it the app's launcher runs `harbor launcher.mjs`, an unknown command.
+ * Null when there is no Node to ask.
+ *
+ * Only absolute PATH entries are searched, and the file found is run by its
+ * absolute path: a relative entry such as `.` would run a `node` planted in
+ * whatever repo `harbor local` is started from.
+ */
+export function pathNode(env: NodeJS.ProcessEnv): NodeRuntime | null {
+  const name = process.platform === 'win32' ? 'node.exe' : 'node';
+  const found = (env.PATH ?? env.Path ?? '')
+    .split(delimiter)
+    .filter((dir) => dir !== '' && isAbsolute(dir))
+    .map((dir) => join(dir, name))
+    .find((file) => {
+      try {
+        accessSync(file, fsConstants.X_OK);
+        return statSync(file).isFile();
+      } catch {
+        return false;
+      }
+    });
+  if (found === undefined) return null;
+  try {
+    const out = execFileSync(found, ['-p', 'process.execPath + "\\n" + process.versions.node'], {
+      env,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 10_000,
+    });
+    const [path, version] = out.trim().split('\n');
+    return path && version ? { path, version } : null;
+  } catch {
+    return null;
+  }
+}
+
 async function rotateLog(logFile: string): Promise<void> {
   try {
     if ((await stat(logFile)).size > 10 * 1024 * 1024) await rename(logFile, `${logFile}.1`);
@@ -436,6 +483,16 @@ async function rotateLog(logFile: string): Promise<void> {
 }
 
 async function runNativeUp(deps: LocalDeps, options: LocalOptions): Promise<void> {
+  if (deps.isRoot === true) {
+    throw new LocalSetupError(
+      "Harbor's database (Postgres) does not run as the root user, so the app cannot start. Run harbor local as your normal user, or run harbor local --docker to run the app in Docker instead."
+    );
+  }
+  if (deps.nodePath === '') {
+    throw new LocalSetupError(
+      `Harbor's app runs on Node ${SERVER_MIN_NODE} or newer, and no \`node\` was found on your PATH. Install the current Node (nodejs.org) and run this again, or run harbor local --docker to run the app in Docker instead.`
+    );
+  }
   if (!nodeAtLeast(deps.nodeVersion, SERVER_MIN_NODE)) {
     throw new LocalSetupError(
       `Harbor needs Node ${SERVER_MIN_NODE} or newer, and this is Node ${deps.nodeVersion}. Install the current Node (nodejs.org) and run this again, or run harbor local --docker to run the app in Docker instead.`

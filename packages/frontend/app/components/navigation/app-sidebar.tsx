@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from "react";
 
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Settings } from "lucide-react";
 import { useLocation } from "react-router";
 
 import { APP_HOME_PATH } from "@/lib/constants/routes";
@@ -8,9 +8,7 @@ import { SettingsSidebar } from "@/routes/app/settings/_components/settings-side
 
 import { NavGettingStarted } from "./nav-getting-started";
 import { NavMain } from "./nav-main";
-import { NavUser } from "./nav-user";
 import { SidebarNavRow } from "./sidebar-nav-row";
-import { useWorkspaces } from "../../lib/api/workspaces";
 import type { User, Workspace } from "../../lib/types/interfaces";
 import { cn } from "../../lib/utils";
 import {
@@ -23,18 +21,38 @@ import {
   SidebarRail,
   SidebarTrigger,
 } from "../ui/sidebar";
-import { WorkspaceMenu } from "../workspace/workspace-menu";
 
-export function AppSidebar({
-  user,
-  workspaces,
-}: {
-  user: User;
-  workspaces: Workspace[];
-}) {
-  const WorkspaceSwitcher = WorkspaceMenu;
-  const { data: liveWorkspaces } = useWorkspaces();
-  const activeWorkspaces = liveWorkspaces ?? workspaces;
+/**
+ * The local edition's rail: one person and one workspace on one machine, so no
+ * workspace menu and no account menu. The rail names Harbor at the top and ends
+ * with Settings.
+ */
+function LocalRailTitle(): React.ReactElement {
+  return (
+    <div className="flex h-8 items-center gap-2 px-2 text-sm font-medium text-text-primary">
+      <img src="/icon.svg" alt="" className="size-5" />
+      Harbor
+    </div>
+  );
+}
+
+function LocalSettingsRow({ active }: { active: boolean }): React.ReactElement {
+  return (
+    <SidebarMenu>
+      <SidebarMenuItem>
+        <SidebarNavRow
+          label="Settings"
+          icon={Settings}
+          isActive={active}
+          to="/settings"
+        />
+      </SidebarMenuItem>
+    </SidebarMenu>
+  );
+}
+
+// The layout passes the person and workspaces; the local rail shows neither.
+export function AppSidebar(_props: { user: User; workspaces: Workspace[] }) {
   const [isScrolled, setIsScrolled] = useState(false);
   const scrollableRef = useRef<HTMLDivElement>(null);
   const location = useLocation();
@@ -89,10 +107,7 @@ export function AppSidebar({
             cannot reopen itself. */}
         <div className="flex items-center gap-1">
           <div className="min-w-0 flex-1">
-            <WorkspaceSwitcher
-              user={user}
-              workspaces={activeWorkspaces || []}
-            />
+            <LocalRailTitle />
           </div>
           <SidebarTrigger className="shrink-0" />
         </div>
@@ -145,7 +160,7 @@ export function AppSidebar({
           marks it as a footer rather than a drifted nav row. No Settings row
           here: Settings opens from the workspace menu. */}
       <SidebarFooter className="border-t border-sidebar-border p-2">
-        <NavUser user={user} />
+        <LocalSettingsRow active={inSettings} />
       </SidebarFooter>
       <SidebarRail />
     </Sidebar>

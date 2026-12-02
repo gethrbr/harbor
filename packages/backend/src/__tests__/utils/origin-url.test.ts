@@ -52,6 +52,20 @@ describe('normalizeOriginUrl', () => {
     expect(normalizeOriginUrl('Org/Repo')).toBe('https://org/repo');
   });
 
+  // CodeQL js/polynomial-redos: `/\/+$/` was tried at every slash of a run,
+  // quadratic on an origin the caller sent. 200k slashes took seconds.
+  it('strips trailing slashes in linear time, and only trailing ones', () => {
+    const run = '/'.repeat(200_000);
+    const start = performance.now();
+    normalizeOriginUrl(`org${run}x`);
+    normalizeOriginUrl(`::${run}x`);
+    expect(performance.now() - start).toBeLessThan(500);
+    expect(normalizeOriginUrl('https://github.com/org/app.git///')).toBe(
+      'https://github.com/org/app'
+    );
+    expect(normalizeOriginUrl('::a///')).toBe('https://::a');
+  });
+
   it('never throws on garbage / empty input', () => {
     for (const junk of ['', '   ', '@@@', 'http://', '::::', 'C:\\weird']) {
       expect(() => normalizeOriginUrl(junk)).not.toThrow();

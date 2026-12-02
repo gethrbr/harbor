@@ -12,6 +12,32 @@ export function normalize(s: string): string {
     .trim();
 }
 
+/** A rule filed under its heading: "Testing: Run the suite before a push". */
+const TOPIC_PREFIX = /^([^:\n]{1,80}):\s+(?=\S)/;
+
+/**
+ * Two rules with the heading they share taken off both.
+ *
+ * A rules file imported without a model files each rule as "<section>: <rule>"
+ * (`rulesFileVerbatim`), so two short rules of one section share most of their
+ * characters and read as one rule restated: held, or archived as a near-duplicate.
+ * Compared without the heading, they are judged on what each says. Text with no
+ * heading, or with different ones, comes back as it was.
+ */
+export function withoutSharedTopic(
+  a: string,
+  b: string
+): readonly [string, string] {
+  const left = a.trim();
+  const right = b.trim();
+  const topicA = TOPIC_PREFIX.exec(left);
+  const topicB = TOPIC_PREFIX.exec(right);
+  if (topicA === null || topicB === null) return [a, b];
+  const topic = normalize(topicA[1]);
+  if (topic === '' || topic !== normalize(topicB[1])) return [a, b];
+  return [left.slice(topicA[0].length), right.slice(topicB[0].length)];
+}
+
 function levenshteinDistance(a: string, b: string): number {
   const m = a.length;
   const n = b.length;

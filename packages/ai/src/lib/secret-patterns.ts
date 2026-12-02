@@ -85,8 +85,10 @@ export const SECRET_PATTERNS: readonly RegExp[] = [
   /(?<=:\/\/)[0-9a-f]{32}(?=[:@])/g,
   // Generic API key patterns in env vars / configs
   /(?:api[_-]?key|secret|password|token|auth)\s*[=:]\s*['"]?[A-Za-z0-9._~+/=-]{16,}['"]?/gi,
-  // PEM private keys
-  /-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----[\s\S]*?-----END (?:[A-Z]+ )*PRIVATE KEY-----/g,
+  // PEM private keys. The body stops at the next BEGIN, so a text of many
+  // headers and no END is read once, not once per header (quadratic). A key cut
+  // before its END is the next pattern's.
+  /-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----(?:(?!-----BEGIN )[\s\S])*?-----END (?:[A-Z]+ )*PRIVATE KEY-----/g,
   // A private key cut before its END line, by an excerpt or a tail:
   // the header and the base64 lines after it, raw or JSON-escaped. At least
   // 16 characters of key, so prose that names the header is left alone.

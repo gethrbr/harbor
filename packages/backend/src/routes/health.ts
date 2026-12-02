@@ -60,8 +60,13 @@ router.get('/ready', async (_req: Request, res: Response) => {
  */
 router.get('/', (_req: Request, res: Response) => {
   // Whether Harbor's own model checks have a key, so `harbor doctor` can say
-  // who does them.
-  res.status(200).json({ status: 'healthy', aiKey: localAiKey() });
+  // who does them, and whether the Guardrails page can draft rules from a
+  // sentence (it needs the draft model's key; without one the box is hidden).
+  res.status(200).json({
+    status: 'healthy',
+    aiKey: localAiKey(),
+    guardrailDrafts: isProviderAvailable(GUARDRAIL_DRAFT_MODEL.provider),
+  });
 });
 
 /**

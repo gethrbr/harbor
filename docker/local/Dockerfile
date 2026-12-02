@@ -24,7 +24,9 @@ FROM node:22-bookworm-slim AS cli-build
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY packages/cli/package.json ./packages/cli/
-RUN npm pkg delete scripts.prepare && npm ci
+# Each `npm ci` here gets one retry on a clean cache: npm can race itself writing one
+# package to its cache ("EEXIST ... rename"), which failed the 0.7.2 image release once.
+RUN npm pkg delete scripts.prepare && { npm ci || { echo "npm ci failed once, retrying with a clean cache"; npm cache clean --force && npm ci; }; }
 COPY packages/cli ./packages/cli/
 RUN cd packages/cli && npm run build && mkdir /out && npm pack --pack-destination /out
 
@@ -59,7 +61,7 @@ COPY packages/ai/package.json ./packages/ai/
 COPY packages/mcp-server/package.json ./packages/mcp-server/
 COPY packages/frontend/package.json ./packages/frontend/
 ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 HUSKY=0
-RUN npm pkg delete scripts.prepare && npm ci
+RUN npm pkg delete scripts.prepare && { npm ci || { echo "npm ci failed once, retrying with a clean cache"; npm cache clean --force && npm ci; }; }
 
 COPY packages/backend/prisma ./packages/backend/prisma/
 RUN npm run prisma:generate -w packages/backend
@@ -111,7 +113,7 @@ COPY package.json package-lock.json ./
 COPY packages/backend/package.json ./packages/backend/
 COPY packages/ai/package.json ./packages/ai/
 COPY packages/mcp-server/package.json ./packages/mcp-server/
-RUN npm pkg delete scripts.prepare && npm ci --omit=dev && npm cache clean --force
+RUN npm pkg delete scripts.prepare && { npm ci --omit=dev || { echo "npm ci failed once, retrying with a clean cache"; npm cache clean --force && npm ci --omit=dev; }; } && npm cache clean --force
 
 # The local edition's embedding model, so search by meaning needs no key and no
 # network (packages/ai/src/lib/local-embeddings.ts says why this model). The

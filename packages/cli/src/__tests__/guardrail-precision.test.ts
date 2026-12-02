@@ -209,6 +209,16 @@ describe('a remedy that carries this call\'s own arguments', () => {
     expect(render(['$TMPHOME'])).toContain('mv "$TMPHOME"');
     expect(render(['$SP/probe'])).toContain('mv "$SP/probe"');
     expect(render(['${HOME}/x'])).toContain('mv "${HOME}/x"');
+    expect(render(['$A0_b/$Cd9'])).toContain('mv "$A0_b/$Cd9"');
+  });
+
+  // CodeQL js/redos: `$VAR` took its whole name while the plain class took the same letters,
+  // so `$Ab$Ab...` split many ways and a word that then failed took exponential time.
+  it('quotes a long run of variables that ends in a stray character in linear time', () => {
+    const word = `$A${'0$A'.repeat(5000)}!`;
+    const start = performance.now();
+    expect(render([word])).toContain(`mv '${word}'`);
+    expect(performance.now() - start).toBeLessThan(500);
   });
 
   it('leaves a tilde expandable, which quoting it whole would not', () => {

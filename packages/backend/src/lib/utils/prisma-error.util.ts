@@ -15,6 +15,17 @@ export enum PrismaErrorCode {
   RELATED_RECORD_NOT_FOUND = 'P2015',
 }
 
+/** A unique-key violation (P2002), duck-typed so any Prisma client's error matches. */
+export function isUniqueViolation(err: unknown): boolean {
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    'code' in err &&
+    (err as { code: unknown }).code ===
+      PrismaErrorCode.UNIQUE_CONSTRAINT_VIOLATION
+  );
+}
+
 // Define custom error types
 enum CustomErrorType {
   DUPLICATE_ENTRY = 'DUPLICATE_ENTRY',

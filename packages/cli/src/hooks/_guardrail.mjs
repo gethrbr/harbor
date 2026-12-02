@@ -807,8 +807,12 @@ const SAFE_BARE = /^[A-Za-z0-9_@%+=:,./-]+$/;
  * A path built out of plain characters and simple `$VAR` / `${VAR}` references, and nothing
  * else. `$(` fails it because `$` must be followed by `{` or a letter, and a backtick is in
  * no class here - so command substitution can never reach the double-quoted form.
+ *
+ * A bare `$VAR` is matched as `$` plus its first letter only: the rest of the name is plain
+ * characters the last class already takes. Matching the whole name there too gave `$Ab$Ab...`
+ * many ways to split, and a long word that then failed took exponential time in a hook.
  */
-const SAFE_VAR = /^(\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$[A-Za-z_][A-Za-z0-9_]*|[A-Za-z0-9_@%+=:,./-])+$/;
+const SAFE_VAR = /^(?:\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$[A-Za-z_]|[A-Za-z0-9_@%+=:,./-])+$/;
 
 /**
  * A variable-shaped path is double-quoted, where the shell expands it, and everything else is

@@ -46,7 +46,7 @@ export const SECRET_PATTERNS = [
   /(?<=:\/\/[^:\s/?#[\]]*:)(?!\d{1,5}[/?#])(?!\[REDACTED\]@)\S{1,1024}?(?=@[^\s@/?#]{0,253}(?:[/?#:\s]|$))/g,
   /(?<=:\/\/)[0-9a-f]{32}(?=[:@])/g,
   /(?:api[_-]?key|secret|password|token|auth)\s*[=:]\s*['"]?[A-Za-z0-9._~+/=-]{16,}['"]?/gi,
-  /-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----[\s\S]*?-----END (?:[A-Z]+ )*PRIVATE KEY-----/g,
+  /-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----(?:(?!-----BEGIN )[\s\S])*?-----END (?:[A-Z]+ )*PRIVATE KEY-----/g,
   /-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----(?:\\[nr]|[A-Za-z0-9+/=\r\n]){16,}/g,
   /\b[sr]k_(live|test)_[A-Za-z0-9]{20,}\b/g,
   /\b[0-9a-f]{32}\b(?=.*(?:twilio|auth_token))/gi,

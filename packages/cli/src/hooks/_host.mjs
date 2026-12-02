@@ -347,8 +347,12 @@ export function shellReadPath(command, cwd) {
  * names is not known here, so a command with one is not a read.
  */
 const SHELL_EXPANDS = /[*?[\]{}$`]|^~/;
-/** The only `sed` scripts read as printing: line ranges and `$`, each ending in `p`. */
-const SED_PRINT_SCRIPT = /^\s*(?:\d+|\$)?\s*(?:,\s*(?:\d+|\$)\s*)?p\s*(?:;\s*(?:\d+|\$)?\s*(?:,\s*(?:\d+|\$)\s*)?p\s*)*;?\s*$/;
+/**
+ * The only `sed` scripts read as printing: line ranges and `$`, each ending in `p`. Each run of
+ * spaces has exactly one place in the pattern that can take it (the space after an address
+ * belongs to that address), so a long `p; p; p;...x` fails in linear time, not exponential.
+ */
+const SED_PRINT_SCRIPT = /^\s*(?:(?:\d+|\$)\s*)?(?:,\s*(?:\d+|\$)\s*)?p(?:\s*;\s*(?:(?:\d+|\$)\s*)?(?:,\s*(?:\d+|\$)\s*)?p)*\s*(?:;\s*)?$/;
 
 /**
  * Every file a print-only shell command names, in order, or `[]` (`shellReadPath`). Fails

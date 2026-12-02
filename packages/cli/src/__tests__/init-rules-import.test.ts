@@ -457,9 +457,24 @@ describe('the question', () => {
     ['Yes', true],
     ['n', false],
     ['no', false],
-    ['later', false],
   ] as const)('%j is %s', async (typed, expected) => {
     expect((await ask(typed)).answer).toBe(expected);
+  });
+
+  it.each(['later', 'ʋ', 'ט'])('asks again after %j, never reads it as a no', async (stray) => {
+    const { askToSendRules } = await import('../commands/init.js');
+    const input = new PassThrough();
+    const output = new PassThrough();
+    let printed = '';
+    output.on('data', (chunk: Buffer) => {
+      printed += chunk.toString();
+    });
+    const answer = askToSendRules(['CLAUDE.md'], { input, output, terminal: false });
+    input.write(`${stray}\n`);
+    await new Promise((resolve) => setImmediate(resolve));
+    input.write('\n');
+    expect(await answer).toBe(true);
+    expect(printed).toContain('Please type y or n (Enter is yes).');
   });
 
   it('is a no when stdin closes without an answer', async () => {
