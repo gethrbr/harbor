@@ -26,9 +26,31 @@ const BATCH = 500;
  * spelling matches almost nothing - and one line to make the payload's
  * "no path leaves here" claim structural rather than probable.
  */
-function wireProgram(program) {
+function wireProgram(program, via) {
+  if (via === 'mcp') return wireServerName(program);
   const cut = program.lastIndexOf('/');
   return cut === -1 ? program : program.slice(cut + 1);
+}
+
+/**
+ * An MCP fire's program, a tool or a server's name, with any path cut out of it.
+ *
+ * A server's name (`_mcp-identity.mjs`) is a host or a program and package, but a local
+ * server's "package" can be a script path (`node /Users/someone/srv.js`) and a URL spec keeps
+ * its path. A scoped package (`@scope/pkg`) and a word with no slash pass; a host with a path
+ * keeps the host; any other path keeps its last part. Each cut leaves `…`, so the name on
+ * the page approves nothing and the person approves the server by what `harbor scan` prints.
+ */
+export function wireServerName(program) {
+  return program
+    .split(' ')
+    .map((token) => {
+      if (!/[\\/]/.test(token) || /^@[\w.-]+\/[\w.@-]+$/.test(token)) return token;
+      const host = /^([\w-]+(?:\.[\w-]+)+(?::\d+)?)\//.exec(token);
+      if (host !== null) return `${host[1]}/…`;
+      return `…/${token.split(/[\\/]/).pop() ?? ''}`;
+    })
+    .join(' ');
 }
 
 /**
@@ -90,7 +112,7 @@ export function toOutgoingFire(row) {
   const firedAt = typeof row.at === 'string' ? row.at : '';
 
   if (candidateKey === '' || candidateKey.length > 120) return null;
-  if (program === '' || wireProgram(program).length > 80) return null;
+  if (program === '' || wireProgram(program, via).length > 80) return null;
   if (via === '') return null;
   // Only a sessionId that is present and OVERLONG is a defect worth dropping the
   // row for. An absent one is simply unattributed, and travels as `null`.
@@ -112,7 +134,7 @@ export function toOutgoingFire(row) {
 
   return {
     candidateKey,
-    program: wireProgram(program),
+    program: wireProgram(program, via),
     via: wireVia(via),
     sessionId: sessionId === '' ? null : sessionId,
     // Minted by `recordFire` at fire time. A ledger row without one is sent

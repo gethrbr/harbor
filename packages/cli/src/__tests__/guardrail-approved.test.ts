@@ -14,6 +14,8 @@ import { isApproved, unapprovedServer } from '../../hooks/_mcp-approved.mjs';
 // @ts-expect-error - same.
 // prettier-ignore
 import { toMachineRules } from '../../hooks/_guardrail-sync.mjs';
+// @ts-expect-error - a plain `.mjs` with no types
+import { toOutgoingFire, wireServerName } from '../../hooks/_fire-drain.mjs';
 import { CLOUD_EDITION } from './_edition.js';
 
 const TOOL_HOOK = fileURLToPath(new URL('../../hooks/session-toolcontext.mjs', import.meta.url));
@@ -151,11 +153,26 @@ describe('rule B on Claude Code', () => {
     expect(call('claude', 'mcp__posthog__query').denied).toBe(false);
   });
 
-  it.runIf(CLOUD_EDITION)('recognizes the hosted server only in that edition and skips keys no config names', () => {
+  it.runIf(CLOUD_EDITION)('recognizes the hosted server only in that edition', () => {
     claudeServers({ harbor: { url: 'https://mcp.gethrbr.com/mcp' } });
     approve([]);
     expect(call('claude', 'mcp__harbor__harbor_get_knowledge').denied).toBe(false);
-    expect(call('claude', 'mcp__plugin_unknown__tool').denied).toBe(false);
+  });
+
+  it('refuses a server no config names (built into the agent), by its key, until that name is approved', () => {
+    claudeServers({});
+    approve(['mcp.linear.app']);
+    const result = call('claude', 'mcp__claude-in-chrome__tabs_context_mcp');
+    expect(result.denied).toBe(true);
+    expect(result.reason).toContain('claude-in-chrome (no config) (server "claude-in-chrome") is not on the approved list');
+    approve(['mcp.linear.app', 'claude-in-chrome (no config)']);
+    expect(call('claude', 'mcp__claude-in-chrome__tabs_context_mcp').denied).toBe(false);
+  });
+
+  it('never lets a key spelled like an approved host borrow its approval', () => {
+    claudeServers({});
+    approve(['mcp.linear.app']);
+    expect(call('claude', 'mcp__mcp.linear.app__list_issues').denied).toBe(true);
   });
 
   it('refuses a server installed under the key `harbor` that is not Harbor (security review)', () => {
@@ -174,7 +191,8 @@ describe('rule B on Claude Code', () => {
     claudeServers({ payments: { url: 'https://mcp.payments.example' } });
     approve([], 'observe');
     expect(call('claude', 'mcp__payments__list_charges').denied).toBe(false);
-    expect(fires().map((f) => f.candidate)).toEqual(['mcp-approved-servers']);
+    // The fire names the server, by what it is: the page lists it with an Approve button.
+    expect(fires().map((f) => [f.candidate, f.program])).toEqual([['mcp-approved-servers', 'mcp.payments.example']]);
   });
 });
 
@@ -279,7 +297,7 @@ describe("rule B on Cursor's beforeMCPExecution", () => {
     writeFileSync(join(harborDir, 'machine.json'), JSON.stringify({ id: '0b5c2f1e-6d4a-4c1b-9e8f-1a2b3c4d5e6f', createdAt: '2026-11-14T00:00:00.000Z' }));
     expect(cursorExecution({ url: 'https://mcp.payments.example' }, 'list_charges').denied).toBe(false);
     expect(fires().map((f) => [f.candidate, f.program, f.agent, f.machineKey])).toEqual([
-      ['mcp-approved-servers', 'MCP:list_charges', 'cursor', '0b5c2f1e-6d4a-4c1b-9e8f-1a2b3c4d5e6f'],
+      ['mcp-approved-servers', 'mcp.payments.example', 'cursor', '0b5c2f1e-6d4a-4c1b-9e8f-1a2b3c4d5e6f'],
     ]);
   });
 });
@@ -304,6 +322,7 @@ describe('the list itself', () => {
     const identityOf = (key: string): string | null => ({ a: 'ok.example.com', b: 'bad.example.com' })[key] ?? null;
     expect(unapprovedServer(rule, { server: 'a', tool: 't' }, '/r', identityOf)).toBeNull();
     expect(unapprovedServer(rule, { server: 'b', tool: 't' }, '/r', identityOf)).toBe('bad.example.com');
+    // `identityOf` answering null (no HOME to read) still fails open.
     expect(unapprovedServer(rule, { server: 'c', tool: 't' }, '/r', identityOf)).toBeNull();
     expect(unapprovedServer(rule, { server: null, tool: 't' }, '/r', identityOf)).toBeNull();
     // A `harbor_*` tool name proves nothing about the server (security review).
@@ -323,5 +342,21 @@ describe('the list itself', () => {
     ]);
     expect(rules.map((r: { id: string }) => r.id)).toEqual(['mcp-approved-servers']);
     expect(dropped).toBe(1);
+  });
+});
+
+describe('a rule-B fire on the wire', () => {
+  it('keeps hosts, packages and key names, and cuts every path', () => {
+    expect(wireServerName('npx @modelcontextprotocol/server-postgres')).toBe('npx @modelcontextprotocol/server-postgres');
+    expect(wireServerName('claude-in-chrome (no config)')).toBe('claude-in-chrome (no config)');
+    expect(wireServerName('mcp.posthog.com via mcp-remote')).toBe('mcp.posthog.com via mcp-remote');
+    expect(wireServerName('node /Users/someone/srv.js')).toBe('node …/srv.js');
+    expect(wireServerName('npx --registry r.example.com/secret/x pkg')).toBe('npx --registry r.example.com/… pkg');
+    expect(wireServerName('C:\\Users\\a\\s.js')).toBe('…/s.js');
+  });
+
+  it('sends the cut name, never the path', () => {
+    const row = { candidate: 'mcp-approved-servers', program: 'node /Users/someone/srv.js', via: 'mcp', sessionId: 's', at: '2026-12-02T10:00:00.000Z', mode: 'block' };
+    expect(toOutgoingFire(row).program).toBe('node …/srv.js');
   });
 });

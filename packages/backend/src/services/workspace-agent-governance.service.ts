@@ -9,6 +9,7 @@ import {
   UNUSED_RETIRE_DAY_OPTIONS,
   isUnusedRetireDays,
 } from '@/lib/kg/unused-rule-policy';
+import { isUniqueViolation } from '@/lib/utils/prisma-error.util';
 import { AppError } from '@/middleware/error-handler';
 
 import { BaseService } from './base.service';
@@ -37,11 +38,21 @@ export class WorkspaceAgentGovernanceService extends BaseService {
   async getOrCreateSettings(
     workspaceId: string
   ): Promise<WorkspaceAgentSettings> {
-    return this.prisma.workspaceAgentSettings.upsert({
-      where: { workspaceId },
-      create: { workspaceId },
-      update: {},
-    });
+    try {
+      return await this.prisma.workspaceAgentSettings.upsert({
+        where: { workspaceId },
+        create: { workspaceId },
+        update: {},
+      });
+    } catch (err) {
+      // Two first reads at once (a rules import captures in parallel on a new
+      // workspace) both try the create, and the loser hits the unique key. The
+      // row it wanted now exists, so read it.
+      if (!isUniqueViolation(err)) throw err;
+      return this.prisma.workspaceAgentSettings.findUniqueOrThrow({
+        where: { workspaceId },
+      });
+    }
   }
 
   /**

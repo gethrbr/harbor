@@ -219,7 +219,10 @@ function scanHeredocs(cmd) {
   const outer = cmd.replace(HEREDOC, (_all, head, _tag, body) => {
     const w = /(?:cat|tee)\s+>?\s*([\w./~$-]+)/.exec(head);
     if (w) written.set(w[1].split('/').pop(), body);
-    else if (/(?:python3?|node|tsx|deno|bun)\b[^|;&]*(?:\s-\s*(?:<<|$)|\s-\s)/.test(`${head} <<`) || /(?:python3?|node|tsx)\s*(?:-\S*\s*)*-?\s*$/.test(head.trim())) executed.push(body);
+    // An interpreter followed only by flags reads the heredoc. Flags are split on spaces
+    // alone: `-\S*` repeated with nothing between them let `tsx-----...` split many ways,
+    // exponential on a long head that then failed.
+    else if (/(?:python3?|node|tsx|deno|bun)\b[^|;&]*(?:\s-\s*(?:<<|$)|\s-\s)/.test(`${head} <<`) || /(?:python3?|node|tsx)\s*(?:-\S*(?:\s+-\S*)*)?\s*$/.test(head.trim())) executed.push(body);
     return `${head} `;
   });
   return { outer, executed, written };

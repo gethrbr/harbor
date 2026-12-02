@@ -40,20 +40,27 @@ export function normalizeOriginUrl(raw: string): string {
     // The trailing slash comes off before the `.git`. The pre-parse strip above
     // is anchored at end of string, so `https://github.com/org/app.git/` would
     // keep its `.git`. The pre-parse strip stays for the unparseable branch.
-    parsed.pathname = parsed.pathname
-      .toLowerCase()
-      .replace(/\/+$/, '')
-      .replace(/\.git$/, '');
+    parsed.pathname = stripTrailingSlashes(
+      parsed.pathname.toLowerCase()
+    ).replace(/\.git$/, '');
     return parsed.toString().replace(/\/$/, '');
   } catch {
     // Truly unparseable - a lowercased best-effort key. Never throw: the scope
     // ladder treats a non-resolving key as workspace-only.
     // The same two rules in the same order, so the two branches cannot drift.
-    return url
-      .toLowerCase()
-      .replace(/\/+$/, '')
-      .replace(/\.git$/, '');
+    return stripTrailingSlashes(url.toLowerCase()).replace(/\.git$/, '');
   }
+}
+
+/**
+ * `text` without its trailing slashes. A loop, not `/\/+$/`: that regex is
+ * tried at every slash of a long run that does not end the string, which is
+ * quadratic in the run on an origin the caller sent.
+ */
+function stripTrailingSlashes(text: string): string {
+  let end = text.length;
+  while (end > 0 && text[end - 1] === '/') end -= 1;
+  return text.slice(0, end);
 }
 
 /** The transports git itself fetches over. */

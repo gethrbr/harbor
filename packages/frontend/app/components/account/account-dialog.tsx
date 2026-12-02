@@ -32,9 +32,11 @@ import {
 const ProfileSettings = lazy(() =>
   import("./profile-settings").then((m) => ({ default: m.ProfileSettings })),
 );
-const CodingAgentsSettings = lazy(() =>
-  import("./coding-agents-settings").then((m) => ({
-    default: m.CodingAgentsSettings,
+// On a local install `harbor local` already connected every agent, so the
+// section shows their status and the commands, with no token cards.
+const LocalAgentsSettings = lazy(() =>
+  import("./local-agents-settings").then((m) => ({
+    default: m.LocalAgentsSettings,
   })),
 );
 
@@ -54,10 +56,9 @@ const SECTIONS: Record<AccountSection, SectionCopy> = {
   },
   agents: {
     label: "Coding agents",
-    description:
-      "Connect Claude Code, Cursor and other MCP clients on this machine to Harbor. The command line does all of it; the token cards below are for wiring one agent by hand.",
+    description: "The agents on this machine that Harbor is connected to.",
     icon: Cable,
-    Body: CodingAgentsSettings,
+    Body: LocalAgentsSettings,
   },
 };
 

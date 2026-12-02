@@ -22,12 +22,6 @@ i18n
   .use(initReactI18next)
   .init({
     resources,
-    // i18next v25 prints a Locize ad to the console on every init (see
-    // `showSupportNotice` in its options - default `true`). It fires once per
-    // process, so in dev it is the first thing under the server banner and in
-    // the browser it is the first line of the app's console. Nothing here uses
-    // the Locize backend; the notice is pure noise for us.
-    showSupportNotice: false,
     fallbackLng: "en",
     defaultNS: "common",
     ns: ["common", "context", "workspace"],

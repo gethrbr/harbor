@@ -19,6 +19,7 @@ import {
   localServerUrl,
   nodeAtLeast,
   parseEnvFile,
+  pathNode,
   runLocalKeys,
   runLocalStop,
   runLocalUp,
@@ -264,6 +265,8 @@ function nativeFake(options: {
   installs?: string;
   answersFirst?: boolean;
   nodeVersion?: string;
+  nodePath?: string;
+  isRoot?: boolean;
 } = {}): Fake & { started: string[][]; signals: [number, NodeJS.Signals | 0][]; alive: Set<number> } {
   const calls: string[][] = [];
   const said: string[] = [];
@@ -300,8 +303,9 @@ function nativeFake(options: {
       if (signal !== 0) alive.delete(pid);
       return alive.has(pid);
     },
-    nodePath: '/usr/bin/node',
+    nodePath: options.nodePath ?? '/usr/bin/node',
     nodeVersion: options.nodeVersion ?? '22.12.0',
+    isRoot: options.isRoot ?? false,
   };
   return { deps, calls, said, asked: [], started, signals, alive };
 }
@@ -356,6 +360,44 @@ describe('harbor local, native', () => {
     expect(said.join('\n')).toContain('Harbor is running at http://localhost:4300');
     expect(() => localPort({ HARBOR_LOCAL_PORT: '80' })).toThrow(/1024 to 65535/);
     expect(localServerUrl({})).toBe('http://localhost:4100');
+  });
+
+  // The npm-installed harbor is a compiled binary, not Node: it must never hand
+  // the launcher to itself (0.7.1 did, and "harbor local" failed for everyone).
+  it('says so, and installs nothing, when there is no node to run the app on', async () => {
+    const { deps, calls } = nativeFake({ nodePath: '', nodeVersion: '' });
+    await expect(runLocalUp(deps)).rejects.toThrow(/no `node` was found on your PATH/);
+    expect(calls).toEqual([]);
+  });
+
+  it('finds the node on PATH with its own path and version, and none on an empty PATH', () => {
+    const found = pathNode(process.env);
+    expect(found?.version).toBe(process.versions.node);
+    expect(found?.path.endsWith('node') || found?.path.endsWith('node.exe')).toBe(true);
+    expect(pathNode({ PATH: join(tmpdir(), 'no-such-dir') })).toBeNull();
+  });
+
+  it('never runs a node found through a relative PATH entry', async () => {
+    const repo = await mkdtemp(join(tmpdir(), 'harbor-planted-'));
+    const planted = join(repo, 'node');
+    const marker = join(repo, 'ran');
+    await writeFile(planted, `#!/bin/sh\ntouch "${marker}"\necho /planted/node\necho 99.0.0\n`, { mode: 0o755 });
+    const cwd = process.cwd();
+    try {
+      process.chdir(repo);
+      expect(pathNode({ PATH: `.${process.platform === 'win32' ? ';' : ':'}node_modules/.bin` })).toBeNull();
+    } finally {
+      process.chdir(cwd);
+    }
+    await expect(stat(marker)).rejects.toThrow();
+    await rm(repo, { recursive: true, force: true });
+  });
+
+  // Postgres refuses root: 0.7.3 downloaded the app as root, then said only that it stopped.
+  it('says root cannot run the app, and installs nothing, before any download', async () => {
+    const { deps, calls } = nativeFake({ isRoot: true });
+    await expect(runLocalUp(deps)).rejects.toThrow(/does not run as the root user.*harbor local --docker/);
+    expect(calls).toEqual([]);
   });
 
   it('refuses a Node older than the server runs on', async () => {

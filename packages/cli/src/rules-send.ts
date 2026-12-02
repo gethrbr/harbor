@@ -7,6 +7,7 @@ import { createInterface } from 'node:readline/promises';
 
 import { importRepoRules, type RepoBinding } from './api.js';
 import type { Endpoints } from './endpoints.js';
+import { askYesByDefault } from './console-prompt.js';
 import { findRulesFiles, MAX_RULES_FILES, OVER_CAP, SENT_BEFORE } from './rules-import.js';
 import type { SpacePromptIo } from './space-choice.js';
 
@@ -86,15 +87,15 @@ export async function askToSendRules(
   try {
     rl.once('SIGINT', () => rl.close());
     const closed = new Promise<null>((resolve) => rl.once('close', () => resolve(null)));
-    const answer = await Promise.race([
-      rl.question(sendRulesQuestion(files)),
-      closed,
-    ]);
-    if (answer === null) {
+    const yes = await askYesByDefault(
+      (prompt) => Promise.race([rl.question(prompt), closed]),
+      sendRulesQuestion(files)
+    );
+    if (yes === null) {
       io.output.write('\n');
       return false;
     }
-    return /^(y|yes)?$/i.test(answer.trim());
+    return yes;
   } finally {
     rl.close();
   }

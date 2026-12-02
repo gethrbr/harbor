@@ -23,6 +23,7 @@ import logger from '@/lib/utils/logger';
 import {
   normalize,
   levenshteinSimilarity,
+  withoutSharedTopic,
 } from '@/lib/utils/string-similarity';
 import { AppError } from '@/middleware/error-handler';
 
@@ -916,12 +917,14 @@ export class ConventionService extends BaseService {
       where,
     });
 
-    const normalizedBody = normalize(body);
-    const toArchive = activeInCategory.filter(
-      (c) =>
-        levenshteinSimilarity(normalizedBody, normalize(c.body)) >=
+    // Two rules under one heading are compared on what each says, not on it.
+    const toArchive = activeInCategory.filter((c) => {
+      const [mine, theirs] = withoutSharedTopic(body, c.body);
+      return (
+        levenshteinSimilarity(normalize(mine), normalize(theirs)) >=
         SIMILARITY_THRESHOLD
-    );
+      );
+    });
 
     if (toArchive.length > 0) {
       await this.prisma.convention.updateMany({

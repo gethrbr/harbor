@@ -97,6 +97,31 @@ describe('redactSecretsInString', () => {
     }
   });
 
+  // CodeQL js/polynomial-redos: the PEM body was `[\s\S]*?`, so every header
+  // of a text with many and no END scanned to the end of the text. The body
+  // now stops at the next BEGIN.
+  it('reads many PEM headers with no END in linear time, and still redacts a key after them', () => {
+    const header = `-----BEGIN ${['PRIVATE', 'KEY'].join(' ')}-----`;
+    const start = performance.now();
+    redactSecretsInString(header.repeat(20_000));
+    expect(performance.now() - start).toBeLessThan(500);
+
+    const body = 'MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7';
+    const end = header.replace('BEGIN', 'END');
+    const out = redactSecretsInString(
+      `${header} cut\n${header}\n${body}\n${end}\ntail`
+    );
+    expect(out.text).not.toContain(body);
+    expect(out.text).toContain('tail');
+  });
+
+  it('redacts a legacy encrypted PEM key, whose headers hold dashes', () => {
+    const marker = ['RSA', 'PRIVATE', 'KEY'].join(' ');
+    const body = 'MIIBVQIBADANBgkqhkiG9w0BAQEFAASCAT8wggE7AgEAAkEA1234567890';
+    const pem = `-----BEGIN ${marker}-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,AB12\n\n${body}\n-----END ${marker}-----`;
+    expect(redactSecretsInString(`x\n${pem}\ny`).text).toBe('x\n[REDACTED]\ny');
+  });
+
   it('redacts a basic-auth password embedded in a URL', () => {
     const out = redactSecretsInString(
       'connecting to postgres://user:s3cr3tP@host:5432/db'

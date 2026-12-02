@@ -34,6 +34,7 @@ import {
   levenshteinSimilarity,
   normalize,
   similarityAtLeast,
+  withoutSharedTopic,
 } from '@/lib/utils/string-similarity';
 import { resolveWorkspaceUsageActor } from '@/lib/utils/usage-actor';
 
@@ -977,25 +978,31 @@ export class ContradictionService extends BaseService {
     // Built once for the challenger; each pool person's counts are built once
     // per rule. Linear work where the DP was quadratic.
     const challenger = lexicalCandidate(normalizedNew);
+    // The challenger without its heading, built the first time a rule shares it.
+    let untitled:
+      | { text: string; candidate: ReturnType<typeof lexicalCandidate> }
+      | undefined;
 
     const scored: ContradictionCandidate[] = [];
     for (const c of actives) {
-      const normalizedExisting = normalize(c.body);
+      // Two rules under one heading are scored on what each says, not on it.
+      const [mine, theirs] = withoutSharedTopic(trimmedBody, c.body);
+      const shared = theirs !== c.body;
+      if (shared && untitled === undefined) {
+        const text = normalize(mine);
+        untitled = { text, candidate: lexicalCandidate(text) };
+      }
+      const newText = shared && untitled ? untitled.text : normalizedNew;
+      const normalizedExisting = normalize(theirs);
       const lex = similarityAtLeast(
-        challenger,
+        shared && untitled ? untitled.candidate : challenger,
         lexicalCandidate(normalizedExisting),
         CONTRADICTION_THRESHOLDS.MIN_SHOW
       );
       // Provably below MIN_SHOW: skip without computing the exact score.
       if (lex === null) continue;
       scored.push(
-        this.scoreLexical(
-          c,
-          normalizedNew,
-          newHasNegation,
-          normalizedExisting,
-          lex
-        )
+        this.scoreLexical(c, newText, newHasNegation, normalizedExisting, lex)
       );
     }
     // Pushed in pool order and sorted with a stable sort, so ties keep the pool's

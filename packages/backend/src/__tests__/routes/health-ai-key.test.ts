@@ -32,7 +32,17 @@ describe('GET /health', () => {
       process.env.HARBOR_EDITION = 'local';
       keyed.mockImplementation(impl);
       const res = await request(app).get('/health');
-      expect(res.body).toEqual({ status: 'healthy', aiKey: expected });
+      expect(res.body).toMatchObject({ status: 'healthy', aiKey: expected });
+    }
+  );
+
+  it.each([false, true])(
+    'says guardrail drafting is %s on the local edition, by the draft model key',
+    async (expected: boolean) => {
+      process.env.HARBOR_EDITION = 'local';
+      keyed.mockImplementation((): boolean => expected);
+      const res = await request(app).get('/health');
+      expect(res.body.guardrailDrafts).toBe(expected);
     }
   );
 });

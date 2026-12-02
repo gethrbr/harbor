@@ -1053,7 +1053,7 @@ function segmentSource(segment) {
       if (j >= segment.length || chars === '') return null;
       body += negate ? `[^/${chars}]` : `(?!/)[${chars}]`;
       i = j;
-    } else body += c.replace(/[.+^${}()|\]]/g, '\\$&');
+    } else body += c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   }
   return body;
 }
@@ -3040,7 +3040,7 @@ function plainSpellings(command, blind = false) {
     const name = c === '$' ? /^[A-Za-z_]\w*/.exec(command.slice(i + 1)) : null;
     const after = name === null ? '' : command.slice(i + 1 + name[0].length, i + 3 + name[0].length);
     if (name !== null && (/^["']/.test(after) || (after[0] === '\\' && after[1] !== '\n'))) {
-      out += `\${${name[0]}}`;
+      out += '${' + name[0] + '}';
       i += name[0].length;
       continue;
     }

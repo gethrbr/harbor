@@ -515,7 +515,7 @@ const PROGRAMS = [
   'mvn',
 ];
 const PROGRAM_WORD = new RegExp(
-  `(^|[^\\w-])(${PROGRAMS.map((p) => p.replace(/[-]/g, '\\-')).join('|')})(?=$|[^\\w-])`,
+  `(^|[^\\w-])(${PROGRAMS.map((p) => p.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&')).join('|')})(?=$|[^\\w-])`,
   'i'
 );
 const BACKTICKED = /`[^`\n]+`/;

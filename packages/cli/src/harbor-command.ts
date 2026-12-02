@@ -17,6 +17,7 @@ import { posix, win32 } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 
 import { npmProgram, PACKAGE } from './commands/update.js';
+import { askYesByDefault } from './console-prompt.js';
 import { whichOnPath } from './providers/detect.js';
 
 export interface CommandDeps {
@@ -227,12 +228,12 @@ export async function askOnTerminal(question: string): Promise<boolean> {
   try {
     rl.once('SIGINT', () => rl.close());
     const closed = new Promise<null>((resolve) => rl.once('close', () => resolve(null)));
-    const answer = await Promise.race([rl.question(question), closed]);
-    if (answer === null) {
+    const yes = await askYesByDefault((prompt) => Promise.race([rl.question(prompt), closed]), question);
+    if (yes === null) {
       process.stderr.write('\n');
       return false;
     }
-    return /^(y|yes)?$/i.test(answer.trim());
+    return yes;
   } finally {
     rl.close();
   }

@@ -84,6 +84,7 @@ import {
   summarizeFires,
   useCreateGuardrail,
   useDeleteGuardrail,
+  useGuardrailDraftsAvailable,
   useGuardrailFires,
   useGuardrailLibrary,
   useGuardrails,
@@ -2209,6 +2210,8 @@ function GuardrailsPage() {
   );
   // Rule B's list has its own section; the On now table is one rule per row.
   const approvedList = findApprovedList(allRows);
+  // Drafting from a sentence needs a model key; without one the box is hidden.
+  const draftsAvailable = useGuardrailDraftsAvailable();
   const rows = useMemo(
     () => allRows.filter((row) => row !== approvedList),
     [allRows, approvedList],
@@ -2246,7 +2249,7 @@ function GuardrailsPage() {
           `ContextPage`'s own gap is the one under the title. */}
       <div className={cn("flex flex-col", pageRhythm.sections)}>
         {rows.some((row) => row.mode !== "OBSERVE") && <EnforcementReach />}
-        <IntentBar describe={matcherTitle} />
+        {draftsAvailable && <IntentBar describe={matcherTitle} />}
         {isLoading ? (
           <GuardrailsSkeleton />
         ) : rulesFailed ? (
@@ -2265,12 +2268,7 @@ function GuardrailsPage() {
           <NothingOn />
         )}
         {isLoading || rulesFailed ? null : (
-          <ApprovedServers
-            guardrail={approvedList}
-            ladder={
-              approvedList ? <ModeLadder guardrail={approvedList} /> : null
-            }
-          />
+          <ApprovedServers guardrail={approvedList} />
         )}
         {/* The library waits on the same read: with no rows it would mark every
           command off and offer to add the ones already blocking. */}
