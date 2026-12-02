@@ -480,7 +480,7 @@ To delete those too, run `harbor local stop` and then remove `~/.harbor`.
 ## Build from source
 
 ```sh
-git clone https://github.com/gethrbr/harborloop.git
+git clone https://github.com/gethrbr/harbor.git
 cd harborloop
 npm ci
 scripts/local/harbor-local.sh setup
