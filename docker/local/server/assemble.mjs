@@ -112,6 +112,9 @@ writeFileSync(
       description: "Harbor's local edition server: installed and started by `harbor local` (the harborloop package).",
       type: 'module',
       license: 'MIT',
+      // npm provenance rejects a publish whose repository does not match the
+      // repo that built it.
+      repository: { type: 'git', url: 'git+https://github.com/gethrbr/harbor.git', directory: 'docker/local/server' },
       engines: { node: '>=22.12' },
       bin: { 'harbor-server': 'launcher.mjs' },
       files: ['launcher.mjs', 'README.md', 'backend', 'mcp-server', 'web', 'models'],
