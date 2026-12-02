@@ -1,0 +1,317 @@
+# Publishes a Harbor release: the `harborloop` CLI (a compiled binary in seven
+# npm packages), the app `harborloop-server` that `harbor local` installs, and
+# the Docker image `ghcr.io/gethrbr/harbor-local` that `harbor local --docker`
+# runs.
+#
+# How to release: bump `packages/cli/package.json` (and its entry in
+# package-lock.json) in a pull request, merge it, then publish a GitHub release
+# tagged `v<that version>` on the merge commit. Only this workflow ships Harbor:
+# the npm packages trust it and nothing else, so no laptop can publish.
+#
+# npm trusted publishing (OIDC), so there is no npm token anywhere. Each of the
+# eight packages trusts this repository, this file and the `npm-release`
+# environment, which admits only `v*` tags. The repository is public, so npm
+# attaches a provenance statement to every package automatically.
+#
+# Two settings break OIDC while looking right:
+#   1. no `registry-url:` on setup-node: it writes an empty token into .npmrc
+#      and npm never tries OIDC (actions/setup-node#1551);
+#   2. npm 11.5.1 or newer: Node 22 ships npm 10, which has no OIDC.
+#
+# Jobs that run third-party code (build, server, image) hold no npm credential.
+# The jobs that hold one (publish, publish-server) install nothing and run only
+# this repository's scripts, which import only `node:` built-ins.
+
+name: Release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # A tag can point at any commit. Only a commit on main was reviewed.
+      - name: the tagged commit is on main
+        run: |
+          git rev-parse --verify refs/remotes/origin/main
+          git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main \
+            || { echo "::error::$GITHUB_SHA is not on main. Merge first, then tag the merge commit."; exit 1; }
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: package-lock.json
+
+      - name: npm 11
+        run: npm install -g npm@11 && npm --version
+
+      # From npm rather than a setup action: one less repository running code
+      # in the job that compiles the binaries. Pinned: the compiler is an input.
+      - name: bun (the compiler, pinned)
+        run: npm install -g bun@1.4.2 && bun --version
+
+      # Only the CLI's own devDependencies, with install scripts off.
+      - name: install packages/cli's dependencies, scripts off
+        run: npm ci --ignore-scripts --no-audit --no-fund -w packages/cli
+
+      - name: tag matches packages/cli/package.json
+        run: |
+          name=$(node -p "require('./packages/cli/package.json').name")
+          version=$(node -p "require('./packages/cli/package.json').version")
+          echo "name=$name version=$version tag=$GITHUB_REF_NAME"
+          test "$name" = harborloop
+          test "v$version" = "$GITHUB_REF_NAME"
+
+      - name: gates
+        working-directory: packages/cli
+        run: |
+          npm run typecheck
+          npm run test
+          npm run build
+          npm run e2e:offline
+
+      - name: compile the six binaries
+        working-directory: packages/cli
+        run: node scripts/build-binary.mjs
+
+      # The hooks run inside the agent's repo: the binary must not load that
+      # repo's bunfig.toml or .env.
+      - name: the binary ignores a repo's bunfig.toml and .env
+        working-directory: packages/cli
+        run: node scripts/check-binary-autoload.mjs binaries/harbor-linux-x64
+
+      - name: assemble seven packages and the integrity manifest
+        working-directory: packages/cli
+        run: node scripts/build-packages.mjs
+
+      # linux-x64 is this runner's platform, so that binary can be run here.
+      - name: e2e against the compiled binary
+        working-directory: packages/cli
+        run: HARBOR_E2E_BIN="$PWD/binaries/harbor-linux-x64" npm run e2e:offline
+
+      - name: verify the release
+        working-directory: packages/cli
+        run: node scripts/verify-release.mjs
+
+      # Only the six binaries cross to `publish`; it rebuilds every manifest
+      # and wrapper from its own checkout.
+      - name: pack the six binaries
+        working-directory: packages/cli
+        run: |
+          files=$(node --input-type=module -e "import { TARGETS } from './scripts/build-packages.mjs'; for (const t of TARGETS) console.log('binaries/harbor-' + t.name + t.ext)")
+          tar -cf "$GITHUB_WORKSPACE/harborloop-binaries.tar" $files
+          tar -tvf "$GITHUB_WORKSPACE/harborloop-binaries.tar"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: harborloop-binaries
+          path: harborloop-binaries.tar
+          if-no-files-found: error
+          retention-days: 1
+
+  # The app `harbor local` installs: `harborloop-server@<the CLI's version>`.
+  server:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: the tagged commit is on main
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main \
+            || { echo "::error::$GITHUB_SHA is not on main."; exit 1; }
+
+      - name: pack harborloop-server
+        run: |
+          version=$(node -p "require('./packages/cli/package.json').version")
+          test "v$version" = "$GITHUB_REF_NAME"
+          docker build -f docker/local/Dockerfile --target server \
+            --build-arg "HARBOR_VERSION=$version" -o "$RUNNER_TEMP/server" .
+          tgz="$RUNNER_TEMP/server/harborloop-server-$version.tgz"
+          test -f "$tgz"
+          mv "$tgz" "$GITHUB_WORKSPACE/harborloop-server.tgz"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: harborloop-server
+          path: harborloop-server.tgz
+          if-no-files-found: error
+          retention-days: 1
+
+  publish-server:
+    # build carries the gates (typecheck, tests, e2e). npm versions are final, so
+    # nothing publishes until they pass.
+    needs: [server, build]
+    if: startsWith(github.ref, 'refs/tags/v')
+    environment: npm-release
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+
+      - name: npm 11
+        run: npm install -g npm@11 && npm --version
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: harborloop-server
+          path: ${{ runner.temp }}/handoff
+
+      # A version already on npm is left alone, so a rerun is safe.
+      - name: publish harborloop-server
+        env:
+          npm_config_ignore_scripts: 'true'
+        run: |
+          tgz="$RUNNER_TEMP/handoff/harborloop-server.tgz"
+          manifest=$(tar -xOzf "$tgz" package/package.json)
+          name=$(node -e "console.log(JSON.parse(process.argv[1]).name)" "$manifest")
+          version=$(node -e "console.log(JSON.parse(process.argv[1]).version)" "$manifest")
+          echo "name=$name version=$version"
+          test "$name" = harborloop-server
+          test "v$version" = "$GITHUB_REF_NAME"
+          # Every machine that installs the app would run a lifecycle script.
+          node -e "const m = JSON.parse(process.argv[1]); if (m.scripts && Object.keys(m.scripts).length) { console.error('::error::harborloop-server has scripts: ' + Object.keys(m.scripts).join(', ')); process.exit(1); }" "$manifest"
+          if [ "$(npm view "harborloop-server@$version" version 2>/dev/null)" = "$version" ]; then
+            echo "harborloop-server@$version is already on npm"
+            exit 0
+          fi
+          npm publish "$tgz" --access public
+          for i in $(seq 1 60); do
+            [ "$(npm view "harborloop-server@$version" version 2>/dev/null)" = "$version" ] && { echo "on npm"; exit 0; }
+            sleep 10
+          done
+          echo "::error::harborloop-server@$version did not appear on npm within 10 minutes"
+          exit 1
+
+  # `ghcr.io/gethrbr/harbor-local:<version>`, and `:latest` for a stable version,
+  # amd64 and arm64. After the npm release, so the image never runs ahead of it.
+  image:
+    needs: publish
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: the tagged commit is on main
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main \
+            || { echo "::error::$GITHUB_SHA is not on main."; exit 1; }
+
+      # arm64 under emulation; the emulator image is pinned by digest.
+      - name: build and push for amd64 and arm64
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version=$(node -p "require('./packages/cli/package.json').version")
+          test "v$version" = "$GITHUB_REF_NAME"
+          docker run --privileged --rm tonistiigi/binfmt@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0 --install arm64
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx create --use --name harbor-release
+          tags=(-t "ghcr.io/gethrbr/harbor-local:$version")
+          case "$version" in *-*) ;; *) tags+=(-t ghcr.io/gethrbr/harbor-local:latest) ;; esac
+          docker buildx build --platform linux/amd64,linux/arm64 \
+            -f docker/local/Dockerfile \
+            "${tags[@]}" \
+            --label "org.opencontainers.image.source=https://github.com/gethrbr/harbor" \
+            --label "org.opencontainers.image.licenses=MIT" \
+            --push .
+
+  # After the app: a CLI whose `harbor local` finds no harborloop-server of its
+  # version fails on a new machine.
+  publish:
+    needs: [build, publish-server]
+    if: startsWith(github.ref, 'refs/tags/v')
+    environment: npm-release
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+
+      - name: npm 11
+        run: npm install -g npm@11 && npm --version
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: harborloop-binaries
+          path: ${{ runner.temp }}/handoff
+
+      # Exactly the six expected names, all regular files, before unpacking.
+      - name: unpack the six binaries, and only them
+        working-directory: packages/cli
+        run: |
+          tarball="$RUNNER_TEMP/handoff/harborloop-binaries.tar"
+          expected=$(node --input-type=module -e "import { TARGETS } from './scripts/build-packages.mjs'; for (const t of TARGETS) console.log('binaries/harbor-' + t.name + t.ext)" | sort)
+          actual=$(tar -tf "$tarball" | sort)
+          if [ "$actual" != "$expected" ]; then
+            echo "::error::The build's tar does not hold exactly the six binaries."
+            printf 'expected:\n%s\nactual:\n%s\n' "$expected" "$actual"
+            exit 1
+          fi
+          if tar -tvf "$tarball" | grep -qv '^-'; then
+            echo "::error::The build's tar holds something that is not a regular file."
+            exit 1
+          fi
+          unpacked="$RUNNER_TEMP/unpacked"
+          mkdir "$unpacked"
+          tar -xf "$tarball" -C "$unpacked" --no-same-owner --no-same-permissions
+          rm -rf binaries && mkdir binaries
+          for name in $expected; do mv "$unpacked/$name" binaries/; done
+
+      - name: tag matches packages/cli/package.json
+        run: test "v$(node -p "require('./packages/cli/package.json').version")" = "$GITHUB_REF_NAME"
+
+      - name: assemble the seven packages from this checkout
+        working-directory: packages/cli
+        run: node scripts/build-packages.mjs
+
+      - name: verify the release
+        working-directory: packages/cli
+        env:
+          npm_config_ignore_scripts: 'true'
+        run: node scripts/verify-release.mjs
+
+      # Platform packages first, then the wrapper that depends on them, each
+      # confirmed against the registry.
+      - name: publish
+        working-directory: packages/cli
+        env:
+          npm_config_ignore_scripts: 'true'
+        run: node scripts/publish-release.mjs --publish
