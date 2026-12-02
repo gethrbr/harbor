@@ -235,7 +235,7 @@ jobs:
           docker buildx build --platform linux/amd64,linux/arm64 \
             -f docker/local/Dockerfile \
             -t "ghcr.io/gethrbr/harbor-local:$version" -t ghcr.io/gethrbr/harbor-local:latest \
-            --label "org.opencontainers.image.source=https://github.com/gethrbr/harborloop" \
+            --label "org.opencontainers.image.source=https://github.com/gethrbr/harbor" \
             --label "org.opencontainers.image.licenses=MIT" \
             --push .
 
