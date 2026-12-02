@@ -48,6 +48,9 @@ export function platformManifest(target, version) {
     description: `The harbor CLI binary for ${target.os} ${target.cpu}${target.libc ? ` (${target.libc})` : ''}.`,
     license: pkg.license,
     homepage: pkg.homepage,
+    // npm provenance rejects a publish whose repository does not match the repo
+    // that built it.
+    repository: pkg.repository,
     // What npm resolves on. Without these the wrong binary installs everywhere.
     os: [target.os],
     cpu: [target.cpu],
@@ -103,6 +106,7 @@ export function wrapperManifest(source, version) {
     type: 'module',
     license: source.license,
     homepage: source.homepage,
+    repository: source.repository,
     bin: { harbor: 'bin/harbor.mjs' },
     // No `main`, no `types`, no `dist`, no `hooks`. See the header.
     files: ['bin', 'LICENSE', 'README.md'],
