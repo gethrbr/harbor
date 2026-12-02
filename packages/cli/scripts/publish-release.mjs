@@ -120,7 +120,7 @@ export function tarballShasum(tgz) {
  * rather than growing a second slightly-different copy.
  */
 export async function fetchVersionDoc(name, wanted) {
-  const res = await fetch(`${REGISTRY}/${name.replace('/', '%2f')}/${wanted}`);
+  const res = await fetch(`${REGISTRY}/${name.replaceAll('/', '%2f')}/${wanted}`);
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(`registry returned ${res.status} for ${name}@${wanted}`);
   return await res.json();
