@@ -156,7 +156,9 @@ jobs:
           retention-days: 1
 
   publish-server:
-    needs: server
+    # build carries the gates (typecheck, tests, e2e). npm versions are final, so
+    # nothing publishes until they pass.
+    needs: [server, build]
     if: startsWith(github.ref, 'refs/tags/v')
     environment: npm-release
     runs-on: ubuntu-latest
@@ -203,8 +205,10 @@ jobs:
           echo "::error::harborloop-server@$version did not appear on npm within 10 minutes"
           exit 1
 
-  # `ghcr.io/gethrbr/harbor-local:<version>` and `:latest`, amd64 and arm64.
+  # `ghcr.io/gethrbr/harbor-local:<version>`, and `:latest` for a stable version,
+  # amd64 and arm64. After the npm release, so the image never runs ahead of it.
   image:
+    needs: publish
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -232,9 +236,11 @@ jobs:
           docker run --privileged --rm tonistiigi/binfmt@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0 --install arm64
           echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker buildx create --use --name harbor-release
+          tags=(-t "ghcr.io/gethrbr/harbor-local:$version")
+          case "$version" in *-*) ;; *) tags+=(-t ghcr.io/gethrbr/harbor-local:latest) ;; esac
           docker buildx build --platform linux/amd64,linux/arm64 \
             -f docker/local/Dockerfile \
-            -t "ghcr.io/gethrbr/harbor-local:$version" -t ghcr.io/gethrbr/harbor-local:latest \
+            "${tags[@]}" \
             --label "org.opencontainers.image.source=https://github.com/gethrbr/harbor" \
             --label "org.opencontainers.image.licenses=MIT" \
             --push .

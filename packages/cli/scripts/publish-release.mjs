@@ -103,8 +103,7 @@ export function tarballIntegrity(tgz) {
  * ⚠️ sha1, and not because we chose it. `npm stage list` reports `shasum` and
  * no sha512, so this is the only digest the two sides can compare while a
  * package is staged. It is weaker than the `integrity` check used for published
- * packages, and it is not the last word: `approve-release.mjs` downloads the
- * staged tarball and verifies the real bytes before anything is approved. This
+ * packages, so download and check a staged tarball before approving it. This
  * comparison exists to make the STAGE step resumable, not to be the security
  * property.
  */
@@ -115,9 +114,8 @@ export function tarballShasum(tgz) {
 /**
  * The registry's document for one exact version, or null when it has none.
  *
- * Exported and version-parameterised so `approve-release.mjs` confirms an
- * approval against the same endpoint and the same 404-means-absent reading,
- * rather than growing a second slightly-different copy.
+ * Exported and version-parameterised so other release tooling reads the same
+ * endpoint with the same 404-means-absent rule.
  */
 export async function fetchVersionDoc(name, wanted) {
   const res = await fetch(`${REGISTRY}/${name.replaceAll('/', '%2f')}/${wanted}`);
@@ -415,8 +413,8 @@ export async function main() {
   // Nothing staged is installable, so no user can observe a wrapper without its
   // platforms and the upload order stops mattering here. The window it was
   // protecting now opens at APPROVE time instead, which is why the assertion
-  // above stays (the shape is still the shape) and why `approve-release.mjs`
-  // carries the ordering rather than a human clicking through npm's web UI.
+  // above stays (the shape is still the shape): approve the platform packages
+  // first and the wrapper last.
   if (STAGE) {
     const uploaded = plan.filter((p) => upload(p));
     if (uploaded.length > 0) {
@@ -425,9 +423,8 @@ export async function main() {
         console.log(
           '\n  ⚠ NOT CONFIRMED. `npm stage list` could not be read, so this run cannot\n' +
             '    prove the uploads landed, only that npm exited 0 — which this file\n' +
-            '    exists to distrust. `approve-release.mjs` re-checks every byte before\n' +
-            '    approving, so nothing unverified can reach a user; but treat this run\n' +
-            '    as unconfirmed rather than green.'
+            '    exists to distrust. Treat this run as unconfirmed rather than green,\n' +
+            '    and check each staged tarball before approving it.'
         );
       } else {
         for (const p of uploaded) {
@@ -447,8 +444,8 @@ export async function main() {
       DRY
         ? '\nDry run only. Re-run with --publish --stage.'
         : `\n${PACKAGE} v${version} STAGED, not published. Nothing is installable yet.\n` +
-            `Approve it with 2FA from a trusted machine:\n\n` +
-            `    npm run approve:release\n`
+            `Approve each package with 2FA (platform packages first, ${PACKAGE} last):\n\n` +
+            `    npm stage list, then npm stage approve <id>\n`
     );
     return;
   }
