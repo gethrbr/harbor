@@ -1211,6 +1211,39 @@ const FD_OPERAND = /^(?:-|<\(.*|\/dev\/(?:std\w*|fd\/.*)|\/proc\/.*)$/;
  * name (`python3 x.py`) is not read: refusing every script run would stop ordinary work, and
  * the agent's own sandbox is the answer to it.
  */
+/**
+ * git's words without the ones that name no file: the `key=value` of a `-c` before the
+ * subcommand (`git -c user.name=x commit`), and the branch `switch -c` / `-C` makes. Only
+ * there: after the subcommand `-c` is often a switch of its own (`git diff -c --output=f`
+ * writes `f`). A value git runs as a command (`-c core.pager=..`) is read by `gitShellValues`.
+ */
+function withoutGitSettings(argv) {
+  const out = [];
+  let sub = null;
+  for (let i = 0; i < argv.length; i += 1) {
+    const word = argv[i];
+    if (sub === null && word === '-c') {
+      i += 1;
+      continue;
+    }
+    if (sub === null && GIT_GLOBAL_VALUE_FLAGS.has(word)) {
+      out.push(...argv.slice(i, i + 2));
+      i += 1;
+      continue;
+    }
+    if (sub === null && !word.startsWith('-')) sub = word;
+    else if (sub === 'switch' && (word === '-c' || word === '-C') && !String(argv[i + 1] ?? '-').startsWith('-')) {
+      i += 1;
+      continue;
+    }
+    out.push(word);
+  }
+  return out;
+}
+
+/** git's options before the subcommand that take the next word as their value, `-c` aside. */
+const GIT_GLOBAL_VALUE_FLAGS = new Set(['-C', '--git-dir', '--work-tree', '--namespace', '--exec-path', '--config-env']);
+
 /** git's subcommand, past `-C dir`, `-c k=v` and the other options before it. */
 function gitSubcommand(argv) {
   const words = argv.filter((a) => a !== '--');
@@ -1964,8 +1997,9 @@ function fixedLeadingValue(name, command) {
   // Code the hook cannot read could set it: a sourced file, `eval`, a function, an alias.
   // Looked for only in text that runs: a `read` in a quoted heredoc body or a commit message
   // is prose (`cat > CLAUDE.md <<'EOF'` holding "never read process.env"). `runningText`
-  // keeps everything under `eval` or `alias`, and anything it cannot read exactly.
-  const { text: running } = runningText(text);
+  // keeps everything under `eval` or `alias`, and anything it cannot read exactly. `trap` runs
+  // its quoted text in this shell (`trap 'read S' DEBUG`), so with one anywhere all text counts.
+  const running = /(?:^|[^\w-])trap\b/.test(text) ? text : runningText(text).text;
   if (RUNS_HIDDEN_CODE.test(withoutPlainExports(running))) return null;
   // IFS splits the value where the shell expands it: `S=/u/.harborQx; IFS=Q; cd $S` lands in
   // `/u/.harbor` under bash 3.2. Any IFS in the command is a guess.
@@ -2788,10 +2822,7 @@ function writtenWords(program, argv, cwd, scene) {
   if (program === 'git' && ['add', 'stage'].includes(gitSubcommand(argv))) return [];
   if (LOOKERS.has(program)) return [];
   if (AWKS.has(program) && awkOnlyPrints(argv, scene?.command)) return [];
-  // git's `-c` takes a `key=value` setting (`git -c user.name=x commit`), or with `switch -c` a
-  // branch name: never a file it writes. A value git runs as a command (`-c core.pager=..`) is
-  // read on its own by `gitShellValues`.
-  const words = (program === 'git' ? withoutGitMessages(argv).filter((a, i, all) => all[i - 1] !== '-c') : argv).filter((a) => a !== '--');
+  const words = (program === 'git' ? withoutGitSettings(withoutGitMessages(argv)) : argv).filter((a) => a !== '--');
   // rsync that removes its sources or deletes at the far end changes every operand.
   // rsync takes any unambiguous prefix of a long option (`--remove-s`, `--del`).
   if (program === 'rsync' && words.some((a) => /^--(?:rem|del)/.test(a))) {

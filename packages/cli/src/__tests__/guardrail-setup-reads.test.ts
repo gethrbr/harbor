@@ -91,6 +91,15 @@ describe('shellSetupWrites: the real refusals stand', () => {
     expect(writes("S=/tmp/demo; eval 'read S'; cd $S && rm -rf bin")).toContain(join(home, '.harbor', 'bin'));
   });
 
+  it('a `read` that `trap` runs in this shell leaves the cd a guess', () => {
+    expect(writes("S=/tmp/demo; trap 'read S' DEBUG; cd $S && rm -rf bin")).toContain(join(home, '.harbor', 'bin'));
+  });
+
+  it.each(['diff', 'log', 'show'])("after the subcommand, -c is git %s's own switch and the next word still counts", (sub) => {
+    const target = join(home, '.harbor', 'guardrails.json');
+    expect(writes(`git ${sub} -c --output=${target}`)).toContain(target);
+  });
+
   it('a git setting git runs as a command is read as one', () => {
     expect(writes("git -c core.pager='rm -rf ~/.harbor' log")).not.toEqual([]);
   });
