@@ -97,6 +97,11 @@ describe('shellSetupWrites: the real refusals stand', () => {
     "\\trap 'read S' DEBUG",
     "\"tr\"ap 'read S' DEBUG",
     "T=trap; $T 'read S' DEBUG",
+    "tr?p 'read S' DEBUG",
+    "{trap,} 'read S' DEBUG",
+    "tra[p] 'read S' DEBUG",
+    "$'\\x74rap' 'read S' DEBUG",
+    "tr\\\nap 'read S' DEBUG",
     "E=eval; $E 'read S'",
   ])('a `read` run in this shell by %s leaves the cd a guess', (runner) => {
     expect(writes(`S=/tmp/demo; ${runner}; cd $S && rm -rf bin`)).toContain(join(home, '.harbor', 'bin'));
