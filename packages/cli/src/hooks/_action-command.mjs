@@ -2084,15 +2084,21 @@ function withoutPlainExports(text) {
 /**
  * Whether the command may hand quoted text to a builtin that runs it in this shell (`trap`,
  * `eval`), so quoted text can set a variable. Fails closed: the word is matched with quotes and
- * backslashes taken out (`t'r'ap`, `\trap`), the programs the parser resolves are checked too
- * (`T=trap; $T 'read S' DEBUG`), and a program it cannot name counts.
+ * backslashes taken out (`t'r'ap`, `\trap`), lines a backslash joins joined (`tr\⏎ap`) and
+ * `$'..'` decoded (`$'\x74rap'`); the programs the parser resolves are checked too
+ * (`T=trap; $T 'read S' DEBUG`); and a program it cannot name for certain counts: one from a
+ * variable, a substitution, a glob or braces (`tr?p`, `{trap,}`).
  */
 function runsQuotedTextHere(text) {
-  if (/(?:^|[^\w-])(?:trap|eval)\b/.test(text.replace(/["'\\]/g, ''))) return true;
+  const flat = text
+    .replace(/\\\n/g, '')
+    .replace(/\$'((?:[^'\\]|\\.)*)'/g, (_whole, body) => ansiCText(body))
+    .replace(/["'\\]/g, '');
+  if (/(?:^|[^\w-])(?:trap|eval)\b/.test(flat)) return true;
   try {
     return resolveCommand(text, '/').some(({ program }) => {
       const name = basename(String(program));
-      return name === 'trap' || name === 'eval' || /[$`]/.test(name);
+      return name === 'trap' || name === 'eval' || /[$`*?[\]{}]/.test(name);
     });
   } catch {
     return true;
