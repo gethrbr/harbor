@@ -91,8 +91,15 @@ describe('shellSetupWrites: the real refusals stand', () => {
     expect(writes("S=/tmp/demo; eval 'read S'; cd $S && rm -rf bin")).toContain(join(home, '.harbor', 'bin'));
   });
 
-  it('a `read` that `trap` runs in this shell leaves the cd a guess', () => {
-    expect(writes("S=/tmp/demo; trap 'read S' DEBUG; cd $S && rm -rf bin")).toContain(join(home, '.harbor', 'bin'));
+  it.each([
+    "trap 'read S' DEBUG",
+    "t'r'ap 'read S' DEBUG",
+    "\\trap 'read S' DEBUG",
+    "\"tr\"ap 'read S' DEBUG",
+    "T=trap; $T 'read S' DEBUG",
+    "E=eval; $E 'read S'",
+  ])('a `read` run in this shell by %s leaves the cd a guess', (runner) => {
+    expect(writes(`S=/tmp/demo; ${runner}; cd $S && rm -rf bin`)).toContain(join(home, '.harbor', 'bin'));
   });
 
   it.each(['diff', 'log', 'show'])("after the subcommand, -c is git %s's own switch and the next word still counts", (sub) => {

@@ -1999,7 +1999,7 @@ function fixedLeadingValue(name, command) {
   // is prose (`cat > CLAUDE.md <<'EOF'` holding "never read process.env"). `runningText`
   // keeps everything under `eval` or `alias`, and anything it cannot read exactly. `trap` runs
   // its quoted text in this shell (`trap 'read S' DEBUG`), so with one anywhere all text counts.
-  const running = /(?:^|[^\w-])trap\b/.test(text) ? text : runningText(text).text;
+  const running = runsQuotedTextHere(text) ? text : runningText(text).text;
   if (RUNS_HIDDEN_CODE.test(withoutPlainExports(running))) return null;
   // IFS splits the value where the shell expands it: `S=/u/.harborQx; IFS=Q; cd $S` lands in
   // `/u/.harbor` under bash 3.2. Any IFS in the command is a guess.
@@ -2079,6 +2079,24 @@ function withoutPlainExports(text) {
     /(^|[\s;&|(){}!`])export((?:\s+[A-Za-z_]\w*(?:=[^\s;&|()<>`$"'\\*?[\]{}~]*)?)+)(?=\s*(?:$|[;&|\n)]))/gm,
     (_whole, lead) => `${lead}:`
   );
+}
+
+/**
+ * Whether the command may hand quoted text to a builtin that runs it in this shell (`trap`,
+ * `eval`), so quoted text can set a variable. Fails closed: the word is matched with quotes and
+ * backslashes taken out (`t'r'ap`, `\trap`), the programs the parser resolves are checked too
+ * (`T=trap; $T 'read S' DEBUG`), and a program it cannot name counts.
+ */
+function runsQuotedTextHere(text) {
+  if (/(?:^|[^\w-])(?:trap|eval)\b/.test(text.replace(/["'\\]/g, ''))) return true;
+  try {
+    return resolveCommand(text, '/').some(({ program }) => {
+      const name = basename(String(program));
+      return name === 'trap' || name === 'eval' || /[$`]/.test(name);
+    });
+  } catch {
+    return true;
+  }
 }
 
 /** Variables the shell gives values of its own, never trusted as set by the command. */
