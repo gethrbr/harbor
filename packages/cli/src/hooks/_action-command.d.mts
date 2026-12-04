@@ -33,3 +33,15 @@ export function mcpActions(toolName: string, toolInput: unknown): ActionHit[];
 export function callText(toolName: string, toolInput: unknown): string;
 /** Whether every word of at least one name is in the text; true when there are no names. */
 export function namesMatch(names: unknown, text: string): boolean;
+
+/** A part of Harbor's setup a shell command would write, move or delete. */
+export interface SetupWrite {
+  path: string;
+  /** From `setupPathKind`: `harbor`, `harbor-parent`, `agent-config`, ... */
+  kind: string;
+  /** Set when an interpreter in the command names the path: its code cannot be read first. */
+  inCode?: boolean;
+}
+
+/** The parts of Harbor's setup a shell command would write, move or delete. Never throws. */
+export function shellSetupWrites(command: unknown, cwd: string): SetupWrite[];

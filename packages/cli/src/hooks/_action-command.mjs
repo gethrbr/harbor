@@ -1894,6 +1894,8 @@ const LOOKERS = new Set([
   // Programs that write no file whatever their arguments. Without them, a command whose
   // `cd` the hook cannot place would read `sleep 5` as a write of `~/.harbor/5`.
   'sleep', 'seq', 'true', 'false', 'break', 'continue', 'basename', 'dirname', 'which', 'whoami', 'uname', 'expr', 'nproc',
+  // Reports free space; its operands name file systems to look at (`df -h /` is no write of `/`).
+  'df',
   // Set variables or filter a pipe, and open no file by name: `export HUSKY=0`
   // and `read ln rest` are not writes of `~/.harbor/HUSKY=0` or `~/.harbor/ln`.
   'export', 'read', 'tr',
@@ -1960,7 +1962,11 @@ function fixedLeadingValue(name, command) {
   // The shell sets these itself (`cd` moves PWD and OLDPWD; CDPATH moves where a `cd` lands).
   if (SHELL_MANAGED.has(name)) return null;
   // Code the hook cannot read could set it: a sourced file, `eval`, a function, an alias.
-  if (RUNS_HIDDEN_CODE.test(withoutPlainExports(text))) return null;
+  // Looked for only in text that runs: a `read` in a quoted heredoc body or a commit message
+  // is prose (`cat > CLAUDE.md <<'EOF'` holding "never read process.env"). `runningText`
+  // keeps everything under `eval` or `alias`, and anything it cannot read exactly.
+  const { text: running } = runningText(text);
+  if (RUNS_HIDDEN_CODE.test(withoutPlainExports(running))) return null;
   // IFS splits the value where the shell expands it: `S=/u/.harborQx; IFS=Q; cd $S` lands in
   // `/u/.harbor` under bash 3.2. Any IFS in the command is a guess.
   if (/(?:^|[^\w])IFS\b/.test(text)) return null;
@@ -1968,7 +1974,7 @@ function fixedLeadingValue(name, command) {
   const sets = [...text.matchAll(new RegExp(`(?:^|[^A-Za-z0-9_])${name}\\+?=`, 'g'))].length;
   // `${D:=x}` and `${D=x}` set it too, inside an expansion.
   if (new RegExp(`\\$\\{${name}:?=`).test(text)) return null;
-  if (sets !== 1 || new RegExp(`\\b(?:read|declare|typeset|local|readonly|mapfile|readarray|eval|unset|for|select|getopts)\\b[^;&|\\n]*\\b${name}\\b|printf\\s+-v\\s*${name}\\b`).test(text)) return null;
+  if (sets !== 1 || new RegExp(`\\b(?:read|declare|typeset|local|readonly|mapfile|readarray|eval|unset|for|select|getopts)\\b[^;&|\\n]*\\b${name}\\b|printf\\s+-v\\s*${name}\\b`).test(running)) return null;
   return value;
 }
 
@@ -2782,7 +2788,10 @@ function writtenWords(program, argv, cwd, scene) {
   if (program === 'git' && ['add', 'stage'].includes(gitSubcommand(argv))) return [];
   if (LOOKERS.has(program)) return [];
   if (AWKS.has(program) && awkOnlyPrints(argv, scene?.command)) return [];
-  const words = (program === 'git' ? withoutGitMessages(argv) : argv).filter((a) => a !== '--');
+  // git's `-c` takes a `key=value` setting (`git -c user.name=x commit`), or with `switch -c` a
+  // branch name: never a file it writes. A value git runs as a command (`-c core.pager=..`) is
+  // read on its own by `gitShellValues`.
+  const words = (program === 'git' ? withoutGitMessages(argv).filter((a, i, all) => all[i - 1] !== '-c') : argv).filter((a) => a !== '--');
   // rsync that removes its sources or deletes at the far end changes every operand.
   // rsync takes any unambiguous prefix of a long option (`--remove-s`, `--del`).
   if (program === 'rsync' && words.some((a) => /^--(?:rem|del)/.test(a))) {
