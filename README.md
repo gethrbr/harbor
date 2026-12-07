@@ -472,7 +472,7 @@ To delete those too, run `harbor local stop` and then remove `~/.harbor`.
 
 ## Requirements
 
-- macOS or Linux. Windows is not supported yet.
+- macOS, Linux or Windows.
 - Node 22.12 or newer.
 - At least one of Claude Code, Codex, Cursor or GitHub Copilot.
 - For `--docker`: Docker Desktop with Compose.
