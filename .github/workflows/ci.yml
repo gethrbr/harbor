@@ -181,6 +181,8 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           npm ci --no-audit --no-fund --prefix packages/desktop
+          # The CLI files the app imports load its hook scripts, emitted from src/hooks.
+          npx tsc -p packages/cli/tsconfig.hooks.json
 
       - name: Type-check, lint, test and bundle
         working-directory: packages/desktop
@@ -221,6 +223,7 @@ jobs:
         run: |
           npm ci --ignore-scripts --no-audit --no-fund -w packages/cli
           npm ci --no-audit --no-fund --prefix packages/desktop
+          npx tsc -p packages/cli/tsconfig.hooks.json
 
       - name: Type-check, lint, test and bundle
         working-directory: packages/desktop
