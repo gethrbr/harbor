@@ -34,7 +34,7 @@
 # A dry run on a version already on npm fails the registry check: bump first.
 #
 # Which desktop apps a release carries is one switch, DESKTOP_PLATFORMS below:
-# "mac" ships the macOS zips alone (Roei, 2026-12-09: macOS first, Windows and
+# "mac" ships the macOS zips alone (decided 2026-12-09: macOS first, Windows and
 # Linux in the next release), "mac linux windows" ships all five builds. The
 # CLI's APP_RELEASED_PLATFORMS (packages/cli/src/commands/app.ts) must name the
 # same systems, or `harbor app` asks the release for a build it does not hold.
@@ -122,7 +122,7 @@ jobs:
           cache-dependency-path: package-lock.json
 
       - name: npm 11
-        run: npm install -g npm@11 && npm --version
+        run: npm install -g npm@11.21.3 && npm --version
 
       # From npm rather than a setup action: one less repository running code
       # in the job that compiles the binaries. Pinned: the compiler is an input.
@@ -300,7 +300,7 @@ jobs:
             test -f "$out/Harbor.app/Contents/Resources/$icon" || { echo "::error::$zip has no icon ($icon)"; exit 1; }
             codesign --verify --deep --strict "$out/Harbor.app"
             cpu=$arch; [ "$arch" = x64 ] && cpu=x86_64
-            lipo -archs "$out/Harbor.app/Contents/MacOS/Harbor" | grep -qw "$cpu" \
+            grep -qw "$cpu" <<< "$(lipo -archs "$out/Harbor.app/Contents/MacOS/Harbor")" \
               || { echo "::error::$zip is not built for $arch"; exit 1; }
           done
           shasum -a 256 -c SHA256SUMS.txt
@@ -377,7 +377,7 @@ jobs:
             test -f "$image" || { echo "::error::$image was not built"; ls -la; exit 1; }
             grep -q "  $image\$" SHA256SUMS.txt || { echo "::error::SHA256SUMS.txt has no line for $image"; exit 1; }
             want=x86-64; [ "$arch" = arm64 ] && want=aarch64
-            file "$image" | grep -q "ELF 64-bit.*$want" || { echo "::error::$image is not an ELF for $arch"; file "$image"; exit 1; }
+            grep -q "ELF 64-bit.*$want" <<< "$(file "$image")" || { echo "::error::$image is not an ELF for $arch"; file "$image"; exit 1; }
           done
           sha256sum -c SHA256SUMS.txt
           mkdir "$GITHUB_WORKSPACE/desktop-release"
@@ -560,7 +560,7 @@ jobs:
           node-version: '22'
 
       - name: npm 11
-        run: npm install -g npm@11 && npm --version
+        run: npm install -g npm@11.21.3 && npm --version
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
@@ -657,7 +657,7 @@ jobs:
           node-version: '22'
 
       - name: npm 11
-        run: npm install -g npm@11 && npm --version
+        run: npm install -g npm@11.21.3 && npm --version
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
@@ -676,7 +676,7 @@ jobs:
             printf 'expected:\n%s\nactual:\n%s\n' "$expected" "$actual"
             exit 1
           fi
-          if tar -tvf "$tarball" | grep -qv '^-'; then
+          if grep -qv '^-' <<< "$(tar -tvf "$tarball")"; then
             echo "::error::The build's tar holds something that is not a regular file."
             exit 1
           fi
@@ -791,7 +791,7 @@ jobs:
           node-version: '22'
 
       - name: npm 11
-        run: npm install -g npm@11 && npm --version
+        run: npm install -g npm@11.21.3 && npm --version
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
@@ -827,7 +827,7 @@ jobs:
             printf 'expected:\n%s\nactual:\n%s\n' "$expected" "$actual"
             exit 1
           fi
-          if tar -tvf "$tarball" | grep -qv '^-'; then
+          if grep -qv '^-' <<< "$(tar -tvf "$tarball")"; then
             echo "::error::The build's tar holds something that is not a regular file."
             exit 1
           fi

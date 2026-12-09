@@ -111,7 +111,7 @@ jobs:
       matrix:
         os: [macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    # Windows comes in the next release (Roei, 2026-12-09): its run is reported, not
+    # Windows comes in the next release (decided 2026-12-09): its run is reported, not
     # required, until it passes. macOS gates.
     continue-on-error: ${{ matrix.os == 'windows-latest' }}
     timeout-minutes: 30
@@ -194,7 +194,7 @@ jobs:
   # table each have a Windows branch, and the tests must pass where they run for real.
   desktop-windows:
     runs-on: windows-latest
-    # Windows comes in the next release (Roei, 2026-12-09): reported, not required, until
+    # Windows comes in the next release (decided 2026-12-09): reported, not required, until
     # the Windows release.
     continue-on-error: true
     timeout-minutes: 25
@@ -264,7 +264,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    # Windows comes in the next release (Roei, 2026-12-09): its run is reported, not
+    # Windows comes in the next release (decided 2026-12-09): its run is reported, not
     # required, until it passes. Linux and macOS gate.
     continue-on-error: ${{ matrix.os == 'windows-latest' }}
     timeout-minutes: 40
@@ -308,7 +308,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    # The Linux app comes in the next release (Roei, 2026-12-09) and this run has never
+    # The Linux app comes in the next release (decided 2026-12-09) and this run has never
     # passed yet: reported, not required, until it does. macOS gates.
     continue-on-error: ${{ matrix.os == 'ubuntu-latest' }}
     timeout-minutes: 45
@@ -317,9 +317,14 @@ jobs:
       PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
       PLAYWRIGHT_HTML_OPEN: never
       E2E_WIRE_ALL: "1"
-      E2E_WORK: ${{ runner.temp }}/e2e-run
-      E2E_SERVER_PACKAGE: ${{ runner.temp }}/server/harborloop-server.tgz
     steps:
+      # `runner.temp` is not available in a job's `env` (GitHub rejects the whole
+      # workflow file), so the two paths under it are set here for every later step.
+      - name: Point the e2e run at the runner's temp folder
+        run: |
+          echo "E2E_WORK=$RUNNER_TEMP/e2e-run" >> "$GITHUB_ENV"
+          echo "E2E_SERVER_PACKAGE=$RUNNER_TEMP/server/harborloop-server.tgz" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
