@@ -1,0 +1,36 @@
+{
+  "name": "@harbor/desktop",
+  "version": "0.7.7",
+  "private": true,
+  "type": "module",
+  "description": "Harbor's desktop app: a window around the local app, with the writes only Harbor on this Mac can make.",
+  "license": "MIT",
+  "author": "Harbor",
+  "main": "dist/main.cjs",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "postinstall": "node scripts/dev-name.mjs",
+    "start": "npm run build && node scripts/dev-name.mjs && electron .",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src scripts",
+    "test": "vitest run",
+    "e2e": "playwright test -c e2e/playwright.config.ts",
+    "dist:mac": "npm run build && electron-builder --mac --arm64 --x64 && node scripts/checksums.mjs release",
+    "dist:linux": "npm run build && electron-builder --linux --x64 --arm64 && node scripts/checksums.mjs release",
+    "dist:win": "npm run build && electron-builder --win --x64 && node scripts/checksums.mjs release"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "@playwright/test": "^1.65.2",
+    "@types/node": "^22.20.7",
+    "@typescript-eslint/eslint-plugin": "^8.74.0",
+    "@typescript-eslint/parser": "^8.74.0",
+    "diff": "^9.0.0",
+    "electron": "45.6.1",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "eslint": "^9.39.5",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12"
+  }
+}

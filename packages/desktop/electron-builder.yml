@@ -1,0 +1,53 @@
+# The desktop builds `harbor app` downloads. The names must match `appAsset` in
+# packages/cli/src/commands/app.ts: Harbor-<version>-mac-<arch>.zip,
+# Harbor-<version>-linux-<arch>.AppImage and Harbor-<version>-win-x64.zip. The
+# `desktop-*` jobs in .github/workflows/release.yml build each system's files
+# on that system and `publish-desktop` puts them, with one SHA256SUMS.txt
+# (scripts/checksums.mjs), on the GitHub release v<version>.
+# The version is this package's, which must equal packages/cli's.
+appId: com.gethrbr.harbor
+productName: Harbor
+artifactName: "${productName}-${version}-${os}-${arch}.${ext}"
+directories:
+  output: release
+  # Not "build": the repo ignores every build/ folder. scripts/build-icons.sh
+  # draws what is in it.
+  buildResources: icons
+files:
+  - dist/main.cjs
+  - dist/preload.cjs
+  - assets/**
+  - package.json
+publish: null
+mac:
+  category: public.app-category.developer-tools
+  icon: icons/icon.icns
+  target:
+    - target: zip
+      arch: [arm64, x64]
+  # Ad-hoc signature (codesign -s -): no Apple account, no notarization. It
+  # opens with no Gatekeeper prompt only because `harbor app` downloads it with
+  # Node, which sets no quarantine flag. Never offer it as a browser download.
+  identity: "-"
+  # Hardened runtime with an ad-hoc signature rejects Electron's own frameworks.
+  hardenedRuntime: false
+  notarize: false
+linux:
+  category: Development
+  icon: icons/icon.png
+  target:
+    - target: AppImage
+      arch: [x64, arm64]
+win:
+  # The .ico is made from the 1024 PNG at build time.
+  icon: icons/icon.png
+  # A zip, not an installer: `harbor app` unpacks it into ~/.harbor/app the way
+  # it does the mac zip, so updating and finding launch.json work the same. An
+  # installer would put it in %LOCALAPPDATA%\Programs instead. Windows on Arm
+  # runs this x64 build under emulation, as it runs the x64 CLI and server.
+  target:
+    - target: zip
+      arch: [x64]
+  # Unsigned. Downloaded by Node, the zip carries no mark of the web, so
+  # SmartScreen does not stop it. Never offer it as a browser download.
+  signAndEditExecutable: true

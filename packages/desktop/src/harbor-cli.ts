@@ -1,0 +1,558 @@
+// Running the `harbor` command from the app.
+//
+// An app opened from the Dock gets a bare PATH and none of the shell's
+// environment, so `harbor app` leaves `launch.json` beside the app: the exact
+// command that runs the CLI, and the few variables it needs (PATH for the
+// `node` that `harbor local` runs the server on, HARBOR_HOME, the port).
+
+import { execFile } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { basename, delimiter, dirname, join, posix, win32 } from 'node:path';
+
+import { harborDir } from '../../cli/src/paths.js';
+
+import type { CommandMatch, DoctorCheck, HiddenProject, ListedProject, SetupReport, UsageCount } from './bridge.js';
+
+export interface LaunchFile {
+  readonly cli: readonly string[];
+  readonly env: Readonly<Record<string, string>>;
+}
+
+export interface CliResult {
+  readonly code: number;
+  readonly stdout: string;
+  readonly stderr: string;
+}
+
+/** Run the CLI; `env` adds to the environment it runs with, `cwd` is the folder it runs in. */
+export type RunCli = (
+  args: readonly string[],
+  timeoutMs: number,
+  env?: Readonly<Record<string, string>>,
+  cwd?: string
+) => Promise<CliResult>;
+
+/** A scan or start the person asked for that did not happen, said in plain words. */
+export class CliError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'CliError';
+  }
+}
+
+/**
+ * A full path on any system the app runs on: `/Users/me/x` on macOS and
+ * Linux, `C:\Users\me\x` (or a `\\server\share` path) on Windows. The scan's
+ * paths come from the CLI on this same computer; a relative one is not one.
+ */
+export function isAbsolutePath(path: string): boolean {
+  return posix.isAbsolute(path) || win32.isAbsolute(path);
+}
+
+/**
+ * Where `launch.json` may be: beside the installed app (`~/.harbor/app`, found
+ * from the running program so a moved HARBOR_HOME still works), then the
+ * default Harbor data dir. The app is `Harbor.app` on macOS, the folder
+ * `Harbor` holding `Harbor.exe` on Windows, and an AppImage on Linux.
+ */
+export function launchFileCandidates(execPath: string, appImage: string | undefined): string[] {
+  const candidates: string[] = [];
+  if (appImage) candidates.push(join(dirname(appImage), 'launch.json'));
+  const bundle = execPath.match(/^(.*[\\/][^\\/]+\.app)[\\/]Contents[\\/]MacOS[\\/][^\\/]+$/)?.[1];
+  if (bundle) candidates.push(join(dirname(bundle), 'launch.json'));
+  if (/^harbor\.exe$/i.test(win32.basename(execPath))) {
+    candidates.push(win32.join(win32.dirname(win32.dirname(execPath)), 'launch.json'));
+  }
+  candidates.push(join(harborDir(), 'app', 'launch.json'));
+  return candidates;
+}
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.length > 0 && value.every((part) => typeof part === 'string' && part !== '');
+}
+
+/** The first readable, well-formed `launch.json`, or null. */
+export function readLaunchFile(candidates: readonly string[]): LaunchFile | null {
+  for (const path of candidates) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(readFileSync(path, 'utf8'));
+    } catch {
+      continue;
+    }
+    if (typeof parsed !== 'object' || parsed === null) continue;
+    const { cli, env } = parsed as { cli?: unknown; env?: unknown };
+    if (!isStringArray(cli)) continue;
+    const cleanEnv: Record<string, string> = {};
+    if (typeof env === 'object' && env !== null) {
+      for (const [name, value] of Object.entries(env)) if (typeof value === 'string') cleanEnv[name] = value;
+    }
+    return { cli, env: cleanEnv };
+  }
+  return null;
+}
+
+/** Folders where `harbor` and `node` usually are, for a run with no launch file. */
+function usualBinDirs(home: string, platform: NodeJS.Platform, env: NodeJS.ProcessEnv): string[] {
+  if (platform === 'win32') {
+    // npm's global folder (`npm prefix -g`), and where the Node installer puts node.exe.
+    const appData = env['APPDATA'] ?? win32.join(home, 'AppData', 'Roaming');
+    const programFiles = env['ProgramFiles'] ?? 'C:\\Program Files';
+    return [win32.join(appData, 'npm'), win32.join(programFiles, 'nodejs')];
+  }
+  return ['/opt/homebrew/bin', '/usr/local/bin', posix.join(home, '.local', 'bin'), posix.join(home, '.npm-global', 'bin'), '/usr/bin', '/bin'];
+}
+
+/**
+ * How to run `harbor` on Windows with no launch file, with no shell. npm
+ * installs it as `harbor.cmd`, which `execFile` cannot run, and a shell would
+ * read the words of a command being checked (`harbor check -- "<cmd>"`). So
+ * the shim's own target runs instead: `node <npm folder>\node_modules\harborloop\bin\harbor.mjs`.
+ * A `harbor.exe` on the path runs as it is. Null when neither is found.
+ */
+export function windowsHarbor(
+  dirs: readonly string[],
+  exists: (path: string) => boolean
+): { command: string; prefix: string[] } | null {
+  const node = dirs.map((dir) => win32.join(dir, 'node.exe')).find(exists);
+  for (const dir of dirs) {
+    const exe = win32.join(dir, 'harbor.exe');
+    if (exists(exe)) return { command: exe, prefix: [] };
+    if (!exists(win32.join(dir, 'harbor.cmd'))) continue;
+    const target = win32.join(dir, 'node_modules', 'harborloop', 'bin', 'harbor.mjs');
+    if (!exists(target)) continue;
+    // npm's shim runs the node beside it first, then the one on the path: the same here.
+    const besideShim = win32.join(dir, 'node.exe');
+    return { command: exists(besideShim) ? besideShim : (node ?? 'node.exe'), prefix: [target] };
+  }
+  return null;
+}
+
+/** The command and environment the CLI runs with. */
+export function cliInvocation(
+  launch: LaunchFile | null,
+  env: NodeJS.ProcessEnv,
+  home: string = homedir(),
+  platform: NodeJS.Platform = process.platform,
+  exists: (path: string) => boolean = existsSync
+): { command: string; prefix: string[]; env: NodeJS.ProcessEnv } {
+  const merged: NodeJS.ProcessEnv = { ...env, ...(launch?.env ?? {}) };
+  const sep = platform === 'win32' ? win32.delimiter : platform === process.platform ? delimiter : posix.delimiter;
+  // Windows spells it `Path`; only one spelling is passed on, or a child could read the old one.
+  const inherited = merged['PATH'] ?? merged['Path'] ?? '';
+  delete merged['Path'];
+  // The PATH `harbor app` saved is the person's own shell PATH: it is used as it is.
+  // The scanner counts an agent as present when its program is on PATH, so adding
+  // folders to it would report agents this person's shell never sees. Only a run
+  // with no saved PATH (a Dock launch with no launch file) gets the usual folders.
+  const saved = launch?.env['PATH'];
+  const path = saved
+    ? saved
+    : [inherited, ...usualBinDirs(home, platform, merged)].filter((part) => part !== '').join(sep);
+  const runEnv: NodeJS.ProcessEnv = { ...merged, PATH: path, NO_COLOR: '1' };
+  if (launch !== null) {
+    const [command, ...prefix] = launch.cli;
+    return { command: command!, prefix, env: runEnv };
+  }
+  if (platform === 'win32') {
+    const found = windowsHarbor(
+      path.split(sep).filter((dir) => dir !== ''),
+      exists
+    );
+    if (found !== null) return { ...found, env: runEnv };
+  }
+  return { command: 'harbor', prefix: [], env: runEnv };
+}
+
+/** `RunCli` over a real child process. */
+export function systemRunCli(invocation: ReturnType<typeof cliInvocation>): RunCli {
+  return (args, timeoutMs, env = {}, cwd) =>
+    new Promise((done) => {
+      execFile(
+        invocation.command,
+        [...invocation.prefix, ...args],
+        {
+          env: { ...invocation.env, ...env },
+          ...(cwd === undefined ? {} : { cwd }),
+          encoding: 'utf8',
+          timeout: timeoutMs,
+          maxBuffer: 64 * 1024 * 1024,
+        },
+        (err, stdout, stderr) => {
+          if (err !== null && typeof err.code === 'string') {
+            // ENOENT and friends: the command itself could not start.
+            done({ code: 127, stdout: '', stderr: `${invocation.command}: ${err.message}` });
+            return;
+          }
+          const code = err === null ? 0 : typeof err.code === 'number' ? err.code : err.killed ? 124 : 1;
+          done({ code, stdout: stdout ?? '', stderr: stderr ?? '' });
+        }
+      );
+    });
+}
+
+/** The last line the CLI printed to stderr, without its `harbor:` prefix. */
+function lastSaid(result: CliResult): string {
+  const lines = result.stderr
+    .split('\n')
+    .map((line) => line.replace(/^harbor:\s*/, '').trim())
+    .filter((line) => line !== '');
+  return lines.at(-1) ?? `it stopped with exit code ${result.code}`;
+}
+
+const NOT_FOUND =
+  'Harbor could not find the harbor command on this computer. Run harbor app once from your terminal, so the app learns where it is.';
+
+/** What the last scan of this Mac read, from the CLI's own output, not from the server. */
+export interface ScanList {
+  /** Each item's file and each file the scan sent whole. */
+  readonly files: string[];
+  /** Rules files an agent reads that are not there yet (`giveFiles`): Give may make them. */
+  readonly makeable: string[];
+  /** Each repo's folder. */
+  readonly repos: string[];
+  /** Each repo the scan listed, with the id the page knows it by. */
+  readonly projects: ListedProject[];
+  /** How many items each agent loads, by agent id: what the first-open screen counts. */
+  readonly agents: Record<string, number>;
+}
+
+/** How many of the snapshot's items each agent loads, from each item's `loadedBy`. */
+function agentCounts(items: unknown): Record<string, number> {
+  const counts: Record<string, number> = {};
+  if (!Array.isArray(items)) return counts;
+  for (const item of items) {
+    const loadedBy = typeof item === 'object' && item !== null ? (item as { loadedBy?: unknown }).loadedBy : null;
+    if (!Array.isArray(loadedBy)) continue;
+    for (const agent of loadedBy) {
+      if (typeof agent === 'string') counts[agent] = (counts[agent] ?? 0) + 1;
+    }
+  }
+  return counts;
+}
+
+/** Each repo in the snapshot with a string id, name and absolute path. */
+function listedProjects(repos: unknown): ListedProject[] {
+  if (!Array.isArray(repos)) return [];
+  return repos.flatMap((repo): ListedProject[] => {
+    const { id, name, path, origin } = (typeof repo === 'object' && repo !== null ? repo : {}) as Record<string, unknown>;
+    if (typeof id !== 'string' || typeof name !== 'string' || typeof path !== 'string' || !isAbsolutePath(path)) return [];
+    return [{ id, name, path, ...(typeof origin === 'string' ? { origin } : {}) }];
+  });
+}
+
+/** The files and repos in a scan's JSON output; empty when the output is not a snapshot. */
+export function scannedPaths(stdout: string): ScanList {
+  let snapshot: unknown;
+  try {
+    snapshot = JSON.parse(stdout);
+  } catch {
+    return { files: [], makeable: [], repos: [], projects: [], agents: {} };
+  }
+  const collect = (list: unknown, pathOf: (entry: Record<string, unknown>) => unknown): string[] => {
+    const paths = new Set<string>();
+    if (Array.isArray(list)) {
+      for (const entry of list) {
+        const path = typeof entry === 'object' && entry !== null ? pathOf(entry as Record<string, unknown>) : null;
+        if (typeof path === 'string' && isAbsolutePath(path)) paths.add(path);
+      }
+    }
+    return [...paths];
+  };
+  const { items, files, repos, giveFiles } = (snapshot ?? {}) as {
+    items?: unknown;
+    files?: unknown;
+    repos?: unknown;
+    giveFiles?: unknown;
+  };
+  const sourcePath = (item: Record<string, unknown>): unknown => (item['source'] as { path?: unknown } | undefined)?.path;
+  return {
+    files: [...new Set([...collect(items, sourcePath), ...collect(files, (file) => file['path'])])],
+    makeable: collect(giveFiles, (give) => give['path']),
+    repos: collect(repos, (repo) => repo['path']),
+    projects: listedProjects(repos),
+    agents: agentCounts(items),
+  };
+}
+
+/**
+ * Run `harbor knowledge --send --json`, the scanner, and return what it read.
+ * Throws `CliError` with what to do.
+ */
+export async function runScan(run: RunCli): Promise<ScanList> {
+  const result = await run(['knowledge', '--send', '--json'], 5 * 60_000);
+  if (result.code === 0) return scannedPaths(result.stdout);
+  if (result.code === 127) throw new CliError(NOT_FOUND);
+  if (/there is no command "knowledge"/.test(result.stderr)) {
+    throw new CliError(
+      'This version of the harbor command cannot scan your rules yet. Run harbor update in your terminal, then scan again.'
+    );
+  }
+  if (result.code === 124) throw new CliError('The scan took more than 5 minutes and was stopped. Try Scan now again.');
+  // What the CLI said is the why; harbor doctor is the way out when it names no fix.
+  throw new CliError(
+    `The scan did not finish: ${lastSaid(result).replace(/[.\s]+$/, '')}. Run harbor doctor in your terminal to see why, then scan again.`
+  );
+}
+
+/**
+ * Turn Harbor on in the repo at `folder`: the CLI's own `harbor bind`, unchanged.
+ * `--json` never asks a question, so with one Space the repo goes there; with
+ * several, bind stops and says so, and the person picks one in a terminal.
+ * `--no-import-rules`: the scan already reads the repo's rules files.
+ * Throws `CliError` with what to do.
+ */
+export async function runBind(run: RunCli, folder: string, spaceId?: string): Promise<void> {
+  const space = spaceId === undefined ? [] : ['--space', spaceId];
+  const result = await run(['bind', ...space, '--json', '--no-import-rules'], 2 * 60_000, {}, folder);
+  if (result.code === 0) return;
+  if (result.code === 127) throw new CliError(NOT_FOUND);
+  const name = basename(folder);
+  if (/there was no terminal to ask which one/.test(result.stderr)) {
+    throw new CliError(
+      `Harbor has more than one Space, so it needs to know which one ${name} belongs to. ` +
+        `Open a terminal in ${name} and run harbor bind to pick it.`
+    );
+  }
+  if (result.code === 124) throw new CliError(`Connecting ${name} took more than 2 minutes and was stopped. Try again.`);
+  throw new CliError(`Harbor could not connect ${name}: ${lastSaid(result)}`);
+}
+
+const PROJECTS_TOO_OLD =
+  'This version of the harbor command cannot hide projects yet. Run harbor update in your terminal, then try again.';
+
+/** Run `harbor projects <args> --json`; throws `CliError` with what to do. */
+async function runProjects(run: RunCli, args: readonly string[], failure: string): Promise<CliResult> {
+  const result = await run(['projects', ...args, '--json'], 2 * 60_000);
+  if (result.code === 0) return result;
+  if (result.code === 127) throw new CliError(NOT_FOUND);
+  if (/there is no command "projects"/.test(result.stderr)) throw new CliError(PROJECTS_TOO_OLD);
+  if (result.code === 124) throw new CliError(`${failure}: it took more than 2 minutes and was stopped. Try again.`);
+  throw new CliError(`${failure}: ${lastSaid(result)}`);
+}
+
+/**
+ * Take the repo at `path` out of Harbor: the CLI's own `harbor projects hide`.
+ * `--yes`: the page already asked. Nothing in the folder is touched.
+ */
+export async function runHideProject(run: RunCli, path: string): Promise<void> {
+  await runProjects(run, ['hide', path, '--yes'], `Harbor could not hide ${basename(path)}`);
+}
+
+/** Bring a hidden project back: the CLI's own `harbor projects show`. */
+export async function runShowProject(run: RunCli, path: string): Promise<void> {
+  await runProjects(run, ['show', path], `Harbor could not bring ${basename(path)} back`);
+}
+
+/** The hidden projects, from `harbor projects --json`. */
+export async function readHiddenProjects(run: RunCli): Promise<HiddenProject[]> {
+  const result = await runProjects(run, [], 'Harbor could not read the hidden projects');
+  let rows: unknown;
+  try {
+    rows = (JSON.parse(result.stdout) as { projects?: unknown }).projects;
+  } catch {
+    rows = undefined;
+  }
+  if (!Array.isArray(rows)) throw new CliError('Harbor could not read the hidden projects: the harbor command gave no list. Run harbor update.');
+  return rows.flatMap((row): HiddenProject[] => {
+    const { name, path, connected, hidden, hiddenAt } = (typeof row === 'object' && row !== null ? row : {}) as Record<string, unknown>;
+    if (hidden !== true || typeof name !== 'string' || typeof path !== 'string' || !isAbsolutePath(path)) return [];
+    return [{ name, path, connected: connected === true, hiddenAt: typeof hiddenAt === 'string' ? hiddenAt : '' }];
+  });
+}
+
+const CHECK_TOO_OLD =
+  'This version of the harbor command cannot check a command yet. Run harbor update in your terminal, then check again.';
+
+/** What `harbor check --json` said about one command in one folder. */
+export interface CommandCheck {
+  readonly guardOn: boolean;
+  readonly matches: CommandMatch[];
+}
+
+/** The rules in `harbor check --json` output, or null when the output is not its answer. */
+export function commandMatches(stdout: string): CommandCheck | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stdout);
+  } catch {
+    return null;
+  }
+  const { matches, toolGuard } = (typeof parsed === 'object' && parsed !== null ? parsed : {}) as Record<string, unknown>;
+  if (!Array.isArray(matches)) return null;
+  return {
+    guardOn: toolGuard === true,
+    matches: matches.flatMap((match): CommandMatch[] => {
+      const { ruleId, mode, reason } = (typeof match === 'object' && match !== null ? match : {}) as Record<string, unknown>;
+      if (typeof ruleId !== 'string') return [];
+      // A mode this app does not know is read as the mildest: it never claims a stop it cannot vouch for.
+      const known = mode === 'hold' || mode === 'block' ? mode : 'observe';
+      return [{ rule: ruleId, mode: known, told: typeof reason === 'string' ? reason : '' }];
+    }),
+  };
+}
+
+/**
+ * Ask which rule stops `command` in the project at `folder`: the CLI's own
+ * `harbor check --json`, so the answer is the hook's matcher on this Mac's
+ * rules. The command goes after a bare `--`, as one word, so none of its flags
+ * is read as harbor's; nothing runs it, and nothing is sent.
+ * Throws `CliError` with what to do.
+ */
+export async function runCommandCheck(run: RunCli, folder: string, command: string): Promise<CommandCheck> {
+  const result = await run(['check', '--json', '--cwd', folder, '--', command], 60_000, {}, folder);
+  if (result.code === 127) throw new CliError(NOT_FOUND);
+  if (/there is no command "check"/.test(result.stderr)) throw new CliError(CHECK_TOO_OLD);
+  if (result.code === 0) {
+    const check = commandMatches(result.stdout);
+    if (check !== null) return check;
+    throw new CliError('Harbor could not check this command: the harbor command gave no answer. Run harbor update, then check again.');
+  }
+  // A folder no rule follows (no git remote): nothing applies there, which is an answer.
+  if (/guardrails follow a repo, so none applies here/.test(result.stderr)) return { guardOn: true, matches: [] };
+  const name = basename(folder);
+  if (result.code === 124) throw new CliError(`Checking this command in ${name} took more than a minute and was stopped. Try again.`);
+  throw new CliError(
+    `Harbor could not check this command in ${name}: ${lastSaid(result).replace(/[.\s]+$/, '')}. Run harbor doctor in your terminal to see why.`
+  );
+}
+
+const CHECK_STATES = new Set(['ok', 'warn', 'fail', 'unknown']);
+
+/** doctor's checks from its `--json` output, or null when the output is not a report. */
+export function doctorChecks(stdout: string): DoctorCheck[] | null {
+  let rows: unknown;
+  try {
+    rows = (JSON.parse(stdout) as { checks?: unknown }).checks;
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(rows)) return null;
+  return rows.flatMap((row): DoctorCheck[] => {
+    const { label, state, detail, fix } = (typeof row === 'object' && row !== null ? row : {}) as Record<string, unknown>;
+    if (typeof label !== 'string' || typeof state !== 'string' || !CHECK_STATES.has(state)) return [];
+    return [
+      {
+        label,
+        state: state as DoctorCheck['state'],
+        detail: typeof detail === 'string' ? detail : '',
+        ...(typeof fix === 'string' && fix !== '' ? { fix } : {}),
+      },
+    ];
+  });
+}
+
+/** "v22.12.0" as "22.12.0"; null for anything that is not a version. */
+export function nodeVersionOf(stdout: string): string | null {
+  return stdout.trim().match(/^v?(\d+\.\d+\.\d+)/)?.[1] ?? null;
+}
+
+/**
+ * Check this Mac's setup for first-open, changing nothing: the harbor command
+ * and its version (`harbor --version`), the Node on the PATH the app runs it
+ * with (`runNode`), and `harbor doctor --json`. Doctor exits non-zero when a
+ * check fails, so its output is read whatever the exit code.
+ */
+export async function checkSetup(run: RunCli, runNode: RunCli): Promise<SetupReport> {
+  const [version, node] = await Promise.all([run(['--version'], 30_000), runNode(['--version'], 30_000)]);
+  const nodeVersion = node.code === 0 ? nodeVersionOf(node.stdout) : null;
+  if (version.code === 127) {
+    return { cli: { found: false, version: null }, node: nodeVersion, checks: null, error: NOT_FOUND };
+  }
+  const cli = { found: true, version: version.stdout.trim().match(/\d+\.\d+\.\d+\S*/)?.[0] ?? null };
+  const doctor = await run(['doctor', '--json'], 2 * 60_000);
+  const checks = doctorChecks(doctor.stdout);
+  if (checks !== null) return { cli, node: nodeVersion, checks, error: null };
+  const why =
+    doctor.code === 124
+      ? 'The check took more than 2 minutes and was stopped. Try again.'
+      : `Harbor could not check your agents: ${lastSaid(doctor).replace(/[.\s]+$/, '')}. Run harbor doctor in your terminal to see why.`;
+  return { cli, node: nodeVersion, checks: null, error: why };
+}
+
+/**
+ * Run `harbor update`: install the latest release if this Mac is behind, then
+ * relink every agent's hooks to it. Throws `CliError` with what to do.
+ */
+export async function runUpdate(run: RunCli): Promise<void> {
+  const result = await run(['update', '--json'], 10 * 60_000);
+  if (result.code === 0) return;
+  if (result.code === 127) throw new CliError(NOT_FOUND);
+  if (result.code === 124) throw new CliError('harbor update took more than 10 minutes and was stopped. Run it in your terminal.');
+  throw new CliError(`harbor update did not finish: ${lastSaid(result).replace(/[.\s]+$/, '')}. Run it in your terminal to see why.`);
+}
+
+/**
+ * Run `harbor local`, which starts the app (and sets it up the first time), on
+ * the port of `origin`: the app the window will then open. Without it the CLI
+ * starts the app on its default port, 4100, and the window waits on a port
+ * nothing answers.
+ */
+export async function startLocalApp(run: RunCli, origin: string): Promise<void> {
+  const url = new URL(origin);
+  const port = url.port !== '' ? url.port : url.protocol === 'https:' ? '443' : '80';
+  const result = await run(['local'], 10 * 60_000, { HARBOR_LOCAL_PORT: port });
+  if (result.code === 0) return;
+  if (result.code === 127) throw new CliError(NOT_FOUND);
+  throw new CliError(`Harbor could not start: ${lastSaid(result)} Run harbor doctor in your terminal to see why.`);
+}
+
+/** A one-time sign-in link for the window (`harbor open --no-browser --json`). */
+export async function signInLink(run: RunCli): Promise<string> {
+  const result = await run(['open', '--no-browser', '--json'], 60_000);
+  if (result.code === 127) throw new CliError(NOT_FOUND);
+  if (result.code !== 0) throw new CliError(`Harbor could not sign this window in: ${lastSaid(result)}`);
+  let url: unknown;
+  try {
+    url = (JSON.parse(result.stdout) as { url?: unknown }).url;
+  } catch {
+    url = undefined;
+  }
+  if (typeof url !== 'string') {
+    throw new CliError('Harbor could not sign this window in: the harbor command gave no link. Run harbor update, then open the app again.');
+  }
+  return url;
+}
+
+const USAGE_TOO_OLD =
+  'This version of the harbor command has no usage count yet. Run harbor update in your terminal, then try again.';
+
+/** The usage count in `harbor telemetry --json` output, or null when the output is not its answer. */
+export function parseUsageCount(stdout: string): UsageCount | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stdout);
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== 'object' || parsed === null) return null;
+  const row = parsed as Record<string, unknown>;
+  if (typeof row['enabled'] !== 'boolean' || typeof row['asked'] !== 'boolean') return null;
+  const blocked = row['blockedBy'];
+  const next = row['next'];
+  return {
+    enabled: row['enabled'],
+    asked: row['asked'],
+    blockedBy: blocked === 'env' || blocked === 'off' || blocked === 'no-key' ? blocked : null,
+    envVariable: typeof row['envVariable'] === 'string' ? row['envVariable'] : null,
+    next: typeof next === 'object' && next !== null && !Array.isArray(next) ? (next as Record<string, unknown>) : null,
+    nextAt: typeof row['nextAt'] === 'string' ? row['nextAt'] : null,
+  };
+}
+
+/**
+ * Read or change the usage count: the CLI's own `harbor telemetry status|on|off --json`,
+ * so the app and the terminal change one setting the same way.
+ */
+export async function runUsageCount(run: RunCli, action: 'status' | 'on' | 'off'): Promise<UsageCount> {
+  const failure = action === 'status' ? 'Harbor could not read the usage count' : 'Harbor could not change the usage count';
+  const result = await run(['telemetry', action, '--json'], 60_000);
+  if (result.code === 127) throw new CliError(NOT_FOUND);
+  if (/there is no command "telemetry"/.test(result.stderr)) throw new CliError(USAGE_TOO_OLD);
+  if (result.code === 124) throw new CliError(`${failure}: it took more than a minute and was stopped. Try again.`);
+  if (result.code !== 0) throw new CliError(`${failure}: ${lastSaid(result)}`);
+  const usage = parseUsageCount(result.stdout);
+  if (usage === null) throw new CliError(USAGE_TOO_OLD);
+  return usage;
+}
