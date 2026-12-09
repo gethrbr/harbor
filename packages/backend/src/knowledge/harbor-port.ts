@@ -24,6 +24,10 @@ import { workspacePii } from '@/lib/kg/workspace-people';
 import { prisma } from '@/lib/utils/db';
 import logger from '@/lib/utils/logger';
 import { AppError } from '@/middleware/error-handler';
+import {
+  RULES_IMPORT_SESSION_PREFIX,
+  rulesImportPath,
+} from '@/services/capture-origin';
 import { conflictModelAvailable } from '@/services/contradiction.service';
 import { titleFromRule } from '@/services/guardrail.service';
 import {
@@ -256,7 +260,7 @@ export const prismaHarborPort: HarborPort = {
   },
 
   async liveRules(workspaceId) {
-    const [rules, bindings] = await Promise.all([
+    const [rules, bindings, imported] = await Promise.all([
       prisma.convention.findMany({
         where: {
           workspaceId,
@@ -272,13 +276,31 @@ export const prismaHarborPort: HarborPort = {
           scopeLevel: true,
           spaceId: true,
           spaceIds: true,
+          recommendationId: true,
         },
       }),
       prisma.repoBinding.findMany({
         where: { workspaceId, spaceId: { not: null } },
         select: { originUrl: true, spaceId: true },
       }),
+      // The rules a repo's rules file was copied in from (`harbor init`'s
+      // import), so a check never reports the copy as written twice
+      // against the file it came from.
+      prisma.stagedMemoryChunk.findMany({
+        where: {
+          workspaceId,
+          sourceSessionId: { startsWith: RULES_IMPORT_SESSION_PREFIX },
+          recommendationId: { not: null },
+        },
+        select: { sourceSessionId: true, recommendationId: true },
+      }),
     ]);
+    const copiedFrom = new Map<string, string>();
+    for (const chunk of imported) {
+      const path = rulesImportPath(chunk.sourceSessionId);
+      if (path !== null && chunk.recommendationId !== null)
+        copiedFrom.set(chunk.recommendationId, path);
+    }
     const originsOf = new Map<string, string[]>();
     for (const b of bindings) {
       const list = originsOf.get(b.spaceId as string) ?? [];
@@ -289,6 +311,10 @@ export const prismaHarborPort: HarborPort = {
       id: r.id,
       text: r.body,
       createdAt: r.createdAt,
+      copiedFrom:
+        r.recommendationId === null
+          ? null
+          : (copiedFrom.get(r.recommendationId) ?? null),
       // A project rule reaches every repo its Spaces bind; `spaceId` mirrors
       // spaceIds[0] and is the only target on some rows, so both are read.
       origins:

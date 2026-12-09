@@ -451,12 +451,34 @@ describe('/v1/knowledge', () => {
           c.path,
         ])
       ).toEqual([
+        // Cursor's and Copilot's own rules move out of their files: both
+        // agents read AGENTS.md, where the give writes them, so leaving a
+        // copy behind would have them read each rule twice.
+        ['file-edit', '/Users/dev/code/shop-web/.cursor/rules/tooling.mdc'],
+        [
+          'file-edit',
+          '/Users/dev/code/shop-web/.github/copilot-instructions.md',
+        ],
         ['file-edit', '/Users/dev/code/shop-web/AGENTS.md'],
         ['file-edit', '/Users/dev/code/shop-web/CLAUDE.md'],
       ]);
-      expect(res.body.changes[0].after).toContain(
+      const after = (path: string): string =>
+        (res.body.changes as { path: string; after: string }[]).find(
+          (c) => c.path === path
+        )?.after ?? '';
+      const agentsMd = after('/Users/dev/code/shop-web/AGENTS.md');
+      expect(agentsMd).toContain(
         '- Money is stored in cents as integers, never floats'
       );
+      // Nothing moved is lost: every line taken out lands in AGENTS.md.
+      for (const moved of [
+        'Always use pnpm for installs',
+        'Run pnpm lint before a commit',
+        'Write TypeScript, never plain JavaScript',
+        'Run the tests with jest: npm run test',
+      ]) {
+        expect(agentsMd).toContain(`- ${moved}`);
+      }
       expect(harbor.rules).toEqual([]);
     });
 
@@ -950,11 +972,19 @@ describe('/v1/knowledge', () => {
           .filter((f) => f.kind !== 'share')
           .flatMap((f) => f.evidence.map((e) => e.text))
       );
-      const rule = scanned('multi').items.find(
+      // A copy in a file no agent reads together with CLAUDE.md makes no
+      // card, so it is not quoted, yet a Harbor copy would join it: the
+      // rule must be written once in the scan.
+      const all = scanned('multi').items;
+      const once = (text: string): boolean =>
+        all.filter((i) => i.text.toLowerCase() === text.toLowerCase())
+          .length === 1;
+      const rule = all.find(
         (i) =>
           i.source.path === CLAUDE_MD &&
           i.text.split(' ').length >= 6 &&
-          !quoted.has(i.text)
+          !quoted.has(i.text) &&
+          once(i.text)
       );
       if (!rule) throw new Error('no quiet rule in the fixture');
       return rule;
@@ -1024,8 +1054,11 @@ describe('/v1/knowledge', () => {
       ).toBe(false);
     });
 
-    it('finds a file rule that copies a Harbor rule as a double, keeps the Harbor copy, and drops the card once the rule is retired', async () => {
+    it('never offers to take a file rule out for its Harbor copy, and counts no card for the pair', async () => {
       await post(scanned('multi'));
+      const before = knowledgeSummarySchema.parse(
+        (await request(app).get('/knowledge/summary')).body
+      ).findingsOpen;
       const rule = await quietRule();
       harbor.live = [
         {
@@ -1036,30 +1069,24 @@ describe('/v1/knowledge', () => {
         },
       ];
       await post(scanned('multi'));
-      const double = await one(
-        (f) =>
-          f.kind === 'double' &&
+      // A Harbor rule reaches agents only while Harbor runs, and its copy
+      // reaches agents the file does not: neither copy can go, so there is
+      // nothing to ask (decided 2026-12-09, real files over Harbor copies).
+      const fileOut = (await findings()).filter((f) =>
+        f.options.some((o) =>
+          o.changes.some((c) => c.type === 'file-edit' && c.path === CLAUDE_MD)
+        )
+      );
+      expect(
+        fileOut.some((f) =>
           f.evidence.some((e) => e.path === 'harbor:conv-copy')
-      );
-      expect(double.evidence.map((e) => e.path).sort()).toEqual(
-        [CLAUDE_MD, 'harbor:conv-copy'].sort()
-      );
-      const keep = double.options.find((o) => o.id === 'keep-one');
-      expect(keep?.label).toBe('Keep the copy in Harbor');
-      expect(keep?.changes).toEqual([
-        expect.objectContaining({ type: 'file-edit', path: CLAUDE_MD }),
-      ]);
-
-      const open = knowledgeSummarySchema.parse(
-        (await request(app).get('/knowledge/summary')).body
-      ).findingsOpen;
-      harbor.live = [];
-      expect((await findings()).some((f) => f.id === double.id)).toBe(false);
+        )
+      ).toBe(false);
       expect(
         knowledgeSummarySchema.parse(
           (await request(app).get('/knowledge/summary')).body
         ).findingsOpen
-      ).toBe(open - 1);
+      ).toBe(before);
     });
 
     it('does not offer to share a file rule Harbor already gives every agent', async () => {

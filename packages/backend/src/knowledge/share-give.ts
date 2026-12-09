@@ -1,6 +1,6 @@
 /**
- * What the "Only some agents get it" card writes (Roei, 2026-12-09: "write
- * real files"): each rule goes into a rules file every agent that misses it
+ * What the "Only some agents get it" card writes (decided 2026-12-09:
+ * real files): each rule goes into a rules file every agent that misses it
  * reads, made when it is not there yet: AGENTS.md for Codex and OpenCode,
  * GEMINI.md for Gemini CLI, CLAUDE.md for Claude Code. An agent that keeps
  * no such file (Cursor and Copilot, for every project) gets the rule from
@@ -27,6 +27,8 @@ export interface ShareGive {
   files: string[];
   /** Agents that get the rules from Harbor: they keep no file for them. */
   fromHarbor: AgentId[];
+  /** The names of the files a copy moved out of: its readers read a new copy. */
+  movedFrom: string[];
 }
 
 /**
@@ -45,6 +47,7 @@ export function shareGive(
   const ops: ItemOp[] = [];
   const harbor: Change[] = [];
   const fromHarbor = new Set<AgentId>();
+  const movedFrom = new Set<string>();
   // The same words in two files are one rule: given once.
   const seen = new Set<string>();
   try {
@@ -66,6 +69,7 @@ export function shareGive(
         snapshot
       );
       ops.push(...given.ops);
+      for (const item of given.moved) movedFrom.add(fileName(item.source.path));
       if (given.without.length > 0) {
         for (const agent of given.without) fromHarbor.add(agent);
         harbor.push({
@@ -76,16 +80,26 @@ export function shareGive(
       }
     }
     const plan = planWrites(snapshot, files, ops);
+    // The files the rules are added to: not the ones a copy only moves out of.
+    const targets = new Set(
+      ops.flatMap((op) =>
+        op.kind === 'create' && op.to.kind === 'file' ? [op.to.path] : []
+      )
+    );
     return {
       changes: [...plan.changes, ...harbor],
       files: [
         ...new Set(
-          plan.changes
-            .filter((c) => c.type === 'file-edit' || c.type === 'file-create')
-            .map((c) => fileName(c.path))
+          plan.changes.flatMap((c) =>
+            (c.type === 'file-edit' || c.type === 'file-create') &&
+            targets.has(c.path)
+              ? [fileName(c.path)]
+              : []
+          )
         ),
       ],
       fromHarbor: AGENT_IDS.filter((a) => fromHarbor.has(a)),
+      movedFrom: [...movedFrom],
     };
   } catch (error) {
     // A file Harbor cannot write: the caller falls back to Harbor rules.

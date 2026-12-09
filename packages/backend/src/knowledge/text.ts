@@ -20,6 +20,17 @@ export function findingId(kind: string, parts: readonly string[]): string {
   return `${kind}-${hash}`;
 }
 
+/**
+ * `text` without the run of `char` at its end. A backwards scan: a regex like
+ * `/\/+$/` is quadratic on a long run of `char` that is not at the end
+ * (CodeQL js/polynomial-redos).
+ */
+export function withoutTrailing(text: string, char: string): string {
+  let end = text.length;
+  while (end > 0 && text[end - 1] === char) end -= 1;
+  return text.slice(0, end);
+}
+
 /** "CLAUDE.md" from "/Users/dev/code/shop-web/CLAUDE.md". */
 export function fileName(path: string): string {
   const parts = path.split('/').filter(Boolean);

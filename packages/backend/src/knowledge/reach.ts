@@ -11,6 +11,7 @@
  * trimmed for the person.
  */
 import type {
+  AgentId,
   Change,
   Finding,
   FindingEvidence,
@@ -27,6 +28,8 @@ export interface ReachContext {
   snapshot: KnowledgeSnapshot;
   /** Full file text by path, when the scanner sent it. */
   files: Map<string, string>;
+  /** Who reads each rule in some copy, by item id (`copyReaders`): absent, only the item's own readers. */
+  copyReaders?: Map<string, Set<AgentId>>;
 }
 
 const NONE: Change[] = [{ type: 'none' }];
@@ -136,8 +139,14 @@ export function missedFindings(ctx: ReachContext): Finding[] {
         fileName(i.source.path) === 'AGENTS.md'
     )
   );
-  for (const [agentsPath, rules] of byPath) {
-    if (rules.some((r) => r.loadedBy.includes('claude'))) continue;
+  for (const [agentsPath, all] of byPath) {
+    if (all.some((r) => r.loadedBy.includes('claude'))) continue;
+    // A rule Claude Code reads in another copy (its CLAUDE.md says it too,
+    // as after Send) is not one it misses.
+    const rules = all.filter(
+      (r) => !(ctx.copyReaders?.get(r.id)?.has('claude') ?? false)
+    );
+    if (rules.length === 0) continue;
     const claudePath = `${dirOf(agentsPath)}/CLAUDE.md`;
     // A CLAUDE.md the scan could not read cannot be edited safely.
     if (skipped.has(claudePath)) continue;

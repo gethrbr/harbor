@@ -130,8 +130,8 @@ describe('planRelocate: what giving and moving write', () => {
     );
   });
 
-  // Roei, 2026-12-08: "when I hear give any agent, I think, okay, you're
-  // gonna create agents MD for me and put it there".
+  // Decided 2026-12-08: giving a rule to an agent means writing it into a
+  // rules file that agent reads, made (for example AGENTS.md) when missing.
   it('makes the file an agent reads when it reads none in the project, and keeps the line', () => {
     const plan = planRelocate(
       items,

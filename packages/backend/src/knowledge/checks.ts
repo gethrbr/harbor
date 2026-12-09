@@ -48,6 +48,7 @@ import {
   listWords,
   normalizeRule,
   quote,
+  withoutTrailing,
 } from './text';
 import { choices, statedNodeVersions } from './tool-choice';
 
@@ -521,10 +522,21 @@ function isOldProjectNote(item: KnowledgeItem, takenAt: string): boolean {
 }
 
 /** The notes a line of a memory file links to, `[title](note.md)`, by file name. */
-function linkedNoteFiles(line: string): string[] {
-  return [
-    ...line.matchAll(/\]\(\s*(?:\.\/)?([^)\s/#]+\.md)(?:#[^)\s]*)?\s*\)/g),
-  ].flatMap((match) => (match[1] === undefined ? [] : [match[1]]));
+export function linkedNoteFiles(line: string): string[] {
+  // A scan for each `](` and its closing `)`, then an anchored test of what is
+  // between: one regex over the whole line was quadratic on many `](` with no
+  // `.md` (CodeQL js/polynomial-redos).
+  const names: string[] = [];
+  let at = line.indexOf('](');
+  while (at !== -1) {
+    const close = line.indexOf(')', at + 2);
+    if (close === -1) break;
+    const target = line.slice(at + 2, close).trim();
+    const name = /^(?:\.\/)?([^\s/#]+\.md)(?:#\S*)?$/.exec(target)?.[1];
+    if (name !== undefined) names.push(name);
+    at = line.indexOf('](', close + 1);
+  }
+  return names;
 }
 
 /**
@@ -746,6 +758,25 @@ function isIndexLine(item: KnowledgeItem): boolean {
 }
 
 /**
+ * Whether `copy` is a Harbor rule copied in from the file `file` comes from:
+ * the same words, read once from the file and once from Harbor, are one rule
+ * the person never wrote twice (decided 2026-12-09).
+ */
+function copiedFromFileOf(copy: KnowledgeItem, file: KnowledgeItem): boolean {
+  if (copy.source.kind !== 'harbor' || !copy.copiedFrom) return false;
+  if (file.source.kind === 'harbor') return false;
+  if (
+    copy.repoId !== null &&
+    file.repoId !== null &&
+    copy.repoId !== file.repoId
+  )
+    return false;
+  const path = file.source.path.replace(/\\/g, '/');
+  const from = copy.copiedFrom.replace(/\\/g, '/').replace(/^\.\//, '');
+  return path === from || path.endsWith(`/${from}`);
+}
+
+/**
  * Whether one agent reads both rules in the same chat. Skills describe
  * themselves and are never doubles. Two memory folders never load together,
  * and a MEMORY.md line sums up a note in its own folder on purpose. A
@@ -753,6 +784,7 @@ function isIndexLine(item: KnowledgeItem): boolean {
  */
 function readTogether(a: KnowledgeItem, b: KnowledgeItem): boolean {
   if (a.source.kind === 'skill' || b.source.kind === 'skill') return false;
+  if (copiedFromFileOf(a, b) || copiedFromFileOf(b, a)) return false;
   if (!a.loadedBy.some((agent) => b.loadedBy.includes(agent))) return false;
   if (
     (a.source.kind === 'harbor' || b.source.kind === 'harbor') &&
@@ -975,17 +1007,34 @@ export function markOpposites(
 }
 
 const clusterCache = new WeakMap<CheckContext, KnowledgeItem[][]>();
+const copyCache = new WeakMap<CheckContext, KnowledgeItem[][]>();
 
 /**
- * Groups of rules that say the same thing, from the duplicate pairs one
- * agent reads together. Every rule in a group agrees with every other: a
- * pair whose wording says the opposite, or that is a conflict, is never
- * joined, and a group that two copies joined anyway ("tabs" and "no tabs"
- * both close to "tabs or spaces") is split again.
+ * Whether two copies of one rule may join a group of copies at all: skills
+ * describe themselves, and a Harbor rule for one project never reaches
+ * another.
  */
-export function duplicateClusters(ctx: CheckContext): KnowledgeItem[][] {
-  const cached = clusterCache.get(ctx);
-  if (cached) return cached;
+function mayBeCopies(a: KnowledgeItem, b: KnowledgeItem): boolean {
+  if (a.source.kind === 'skill' || b.source.kind === 'skill') return false;
+  return !(
+    (a.source.kind === 'harbor' || b.source.kind === 'harbor') &&
+    a.repoId !== null &&
+    b.repoId !== null &&
+    a.repoId !== b.repoId
+  );
+}
+
+/**
+ * Groups of rules that say the same thing, from the duplicate pairs `joins`
+ * lets through. Every rule in a group agrees with every other: a pair whose
+ * wording says the opposite, or that is a conflict, is never joined, and a
+ * group that two copies joined anyway ("tabs" and "no tabs" both close to
+ * "tabs or spaces") is split again.
+ */
+function clustersOf(
+  ctx: CheckContext,
+  joins: (a: KnowledgeItem, b: KnowledgeItem) => boolean
+): KnowledgeItem[][] {
   const conflicted = new Set(ctx.conflicts.map((c) => pairKey(c.a.id, c.b.id)));
   const apart = (a: KnowledgeItem, b: KnowledgeItem): boolean => {
     const key = pairKey(a.id, b.id);
@@ -1001,7 +1050,7 @@ export function duplicateClusters(ctx: CheckContext): KnowledgeItem[][] {
   };
   for (const pair of ctx.pairs) {
     if (!isDuplicate(pair)) continue;
-    if (!readTogether(pair.a, pair.b)) continue;
+    if (!joins(pair.a, pair.b)) continue;
     if (apart(pair.a, pair.b)) continue;
     parent.set(find(pair.a.id), find(pair.b.id));
   }
@@ -1024,8 +1073,50 @@ export function duplicateClusters(ctx: CheckContext): KnowledgeItem[][] {
     }
     result.push(...parts.filter((p) => p.length > 1));
   }
+  return result;
+}
+
+/** Groups of rules that say the same thing, from the duplicate pairs one agent reads together. */
+export function duplicateClusters(ctx: CheckContext): KnowledgeItem[][] {
+  const cached = clusterCache.get(ctx);
+  if (cached) return cached;
+  const result = clustersOf(ctx, readTogether);
   clusterCache.set(ctx, result);
   return result;
+}
+
+/**
+ * Every copy of each rule, whoever reads it: the same rule in CLAUDE.md and
+ * in GEMINI.md is one rule two agents know, though no agent reads both.
+ */
+function copyClusters(ctx: CheckContext): KnowledgeItem[][] {
+  const cached = copyCache.get(ctx);
+  if (cached) return cached;
+  const result = clustersOf(ctx, mayBeCopies);
+  copyCache.set(ctx, result);
+  return result;
+}
+
+/**
+ * The agents that read each rule in some copy, by item id, for the rules
+ * with a copy. A copy counts only where it reaches: a copy in another
+ * project does not tell this project's agents anything.
+ */
+export function copyReaders(ctx: CheckContext): Map<string, Set<AgentId>> {
+  const readers = new Map<string, Set<AgentId>>();
+  for (const cluster of copyClusters(ctx)) {
+    for (const item of cluster) {
+      readers.set(
+        item.id,
+        new Set(
+          cluster
+            .filter((other) => sameScope(item, other))
+            .flatMap((other) => other.loadedBy)
+        )
+      );
+    }
+  }
+  return readers;
 }
 
 /** "twice", "three times", "5 times". */
@@ -1066,7 +1157,7 @@ function copyNames(
       continue;
     }
     const repo = repoOf.get(item.repoId!);
-    const root = repo ? `${repo.path.replace(/\/+$/, '')}/` : null;
+    const root = repo ? `${withoutTrailing(repo.path, '/')}/` : null;
     const name =
       sameName(item) && root && item.source.path.startsWith(root)
         ? item.source.path.slice(root.length)
@@ -1088,10 +1179,15 @@ function copyToKeep(cluster: readonly KnowledgeItem[]): {
   keep: KnowledgeItem;
   covered: KnowledgeItem[];
 } {
+  // A Harbor rule never makes a file's copy the one to remove: it reaches
+  // agents only while Harbor runs, and Send gives it to the agents that keep
+  // no file (Cursor and Copilot) beside the files it writes for the rest.
   const coveredBy = (keep: KnowledgeItem): KnowledgeItem[] =>
     cluster.filter(
       (i) =>
-        i.id !== keep.id && i.loadedBy.every((a) => keep.loadedBy.includes(a))
+        i.id !== keep.id &&
+        !(keep.source.kind === 'harbor' && i.source.kind !== 'harbor') &&
+        i.loadedBy.every((a) => keep.loadedBy.includes(a))
     );
   const isMain = (i: KnowledgeItem): number =>
     i.source.kind.startsWith('global-') ? 1 : 0;
@@ -1520,12 +1616,8 @@ function clashLine(
 export function shareFindings(ctx: CheckContext): Finding[] {
   const agents = ctx.snapshot.agents;
   if (agents.length < 2) return [];
-  // An agent reads a rule if it reads any copy of it.
-  const readers = new Map<string, Set<AgentId>>();
-  for (const cluster of duplicateClusters(ctx)) {
-    const all = new Set(cluster.flatMap((i) => i.loadedBy));
-    for (const item of cluster) readers.set(item.id, all);
-  }
+  // An agent reads a rule if it reads any copy of it, in any file.
+  const readers = copyReaders(ctx);
   // A rule another one contradicts is settled first, then shared.
   const contested = contestedIds(ctx);
   const byRepo = new Map<
@@ -1580,7 +1672,7 @@ export function shareFindings(ctx: CheckContext): Finding[] {
       );
       const items = ordered.map((r) => r.item);
       const missingOf = new Map(ordered.map((r) => [r.item.id, r.missing]));
-      // Real files first (Roei, 2026-12-09): each rule goes into the file
+      // Real files first (decided 2026-12-09): each rule goes into the file
       // each agent that misses it reads. Harbor only when Harbor cannot
       // write the files.
       const given = shareGive(
@@ -1674,7 +1766,11 @@ function shareDetail(
     given.fromHarbor.length > 0
       ? ` ${agentsLabel(given.fromHarbor)} ${given.fromHarbor.length === 1 ? 'keeps' : 'keep'} no such file, so ${given.fromHarbor.length === 1 ? 'it gets' : 'they get'} ${them} from Harbor.`
       : '';
-  return `Adds ${them} to ${files}${readers}.${harbor} Undo takes ${them} out again.`;
+  const moved =
+    given.movedFrom.length > 0
+      ? ` ${capital(them === 'it' ? 'it moves' : 'they move')} out of ${andWords(given.movedFrom)}, so no agent reads ${them} twice.`
+      : '';
+  return `Adds ${them} to ${files}${readers}.${moved}${harbor} Undo puts everything back.`;
 }
 
 /** "a", "a and b", "a, b and c". */
@@ -2065,7 +2161,7 @@ function userSettingsOf(rows: readonly SkillUse[]): string | null {
 
 /**
  * A part of a whole in plain words: "about 1 in 7", "about half", "under 1%".
- * Never a big number: Roei, 2026-12-07, on a card that said millions of tokens.
+ * Never a big number (decided 2026-12-07, after a card that said millions of tokens).
  */
 export function shareSaid(part: number, whole: number): string {
   if (whole <= 0 || part <= 0) return 'none';

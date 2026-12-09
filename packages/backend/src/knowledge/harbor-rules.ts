@@ -23,6 +23,11 @@ export interface LiveRule {
   createdAt: Date;
   /** The origins of the repos its Spaces bind; null when it reaches the whole workspace. */
   origins: string[] | null;
+  /**
+   * The repo file it was copied in from (`harbor init`'s rules import, e.g.
+   * `CLAUDE.md`); null or absent for a rule written any other way.
+   */
+  copiedFrom?: string | null;
 }
 
 /** The contract's item id for a Harbor rule: sha1 of its path and normalized text. */
@@ -81,6 +86,7 @@ export function withLiveRules(
       loadedBy: [...snapshot.agents],
       heading: null,
       writtenAt: rule.createdAt.toISOString(),
+      ...(rule.copiedFrom ? { copiedFrom: rule.copiedFrom } : {}),
     });
   }
   return {

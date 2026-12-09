@@ -144,6 +144,12 @@ export const knowledgeItemSchema = z.object({
    * other item.
    */
   indexed: z.boolean().optional(),
+  /**
+   * A Harbor rule copied in from a repo's rules file (`harbor init`'s rules
+   * import): the file's path in that repo, e.g. `CLAUDE.md`. The checks never
+   * call it a second copy of the line it came from. Absent for anything else.
+   */
+  copiedFrom: z.string().min(1).optional(),
 });
 export type KnowledgeItem = z.infer<typeof knowledgeItemSchema>;
 

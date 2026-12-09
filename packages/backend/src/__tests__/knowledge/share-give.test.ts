@@ -1,5 +1,5 @@
 /**
- * The "Only some agents get it" card writes real files (Roei, 2026-12-09):
+ * The "Only some agents get it" card writes real files (decided 2026-12-09):
  * each rule goes into the file every agent that misses it reads, made when
  * it is not there; Cursor and Copilot, which keep no file for every
  * project, get it from Harbor. A file Harbor cannot write sends the whole

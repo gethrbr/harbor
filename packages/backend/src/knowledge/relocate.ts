@@ -211,7 +211,7 @@ function readersOf(
  * Where a rule goes when one agent is given it: a rules file of its project
  * that agent reads and that covers the whole project, most rules first, so
  * the agents that knew it still do; with none, the file that agent reads
- * there, which Harbor makes (Roei, 2026-12-08: Give writes to a file the
+ * there, which Harbor makes (decided 2026-12-08: Give writes to a file the
  * agent reads, never to a copy kept out of sight). Null when the agent
  * keeps no such file (Cursor and Copilot, for every project).
  */
@@ -243,6 +243,8 @@ export interface GiveToEach {
   ops: ItemOp[];
   /** Agents that keep no rules file here (Cursor and Copilot, for every project). */
   without: AgentId[];
+  /** Copies taken out: every agent that read one reads a new copy in one file. */
+  moved: KnowledgeItem[];
 }
 
 /**
@@ -283,7 +285,21 @@ export function giveToEach(
       reads.add(reader);
     }
   }
-  return { ops, without };
+  // A copy whose every reader now reads the rule in one new file would be
+  // read twice ("Written twice", Cursor's own rule after a give to CLAUDE.md):
+  // it moves into the new copies instead.
+  const made = [...writing].map((path) => readersOf(path, items, where));
+  const moved = rule.places.filter(
+    (place) =>
+      isFiles(place) &&
+      folderOf(place, items) === null &&
+      place.loadedBy.length > 0 &&
+      made.some((readers) =>
+        place.loadedBy.every((agent) => readers.includes(agent))
+      )
+  );
+  for (const item of moved) ops.push({ kind: 'delete', item });
+  return { ops, without, moved };
 }
 
 /**

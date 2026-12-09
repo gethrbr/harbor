@@ -7,6 +7,7 @@ import {
   brokenFindings,
   type CheckContext,
   conflictFindings,
+  copyReaders,
   costFindings,
   skillsFindings,
   doubleFindings,
@@ -168,7 +169,7 @@ export async function buildFindings(
     ...costFindings(ctx),
     ...skillsFindings(ctx),
     ...unusedFindings(ctx),
-    ...missedFindings(ctx),
+    ...missedFindings({ ...ctx, copyReaders: copyReaders(ctx) }),
     ...cutFindings(ctx),
   ];
   // Ids are made from what a finding is about, so two can only meet if one

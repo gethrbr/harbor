@@ -74,7 +74,7 @@ describe('knowledge checks', () => {
       const solo = await build(
         withFiles(fixtureSnapshot('solo'), fixtureFiles())
       );
-      // "Agent" is the word (Roei, 2026-12-06); "helper" is not.
+      // "Agent" is the word (decided 2026-12-06); "helper" is not.
       const jargon =
         /\b(helpers?|repos?|repository|tokens?|prompts?|context|guardrails?|MCP|snapshots?|sessions?)\b/i;
       for (const finding of [...findings, ...solo]) {
@@ -185,17 +185,21 @@ describe('knowledge checks', () => {
         ['keep', 'Keep them where they are'],
       ]);
       const send = web?.options.find((o) => o.id === 'send');
-      // Real files (Roei, 2026-12-09): each rule goes into the file the
+      // Real files (decided 2026-12-09): each rule goes into the file the
       // agents that miss it read, one edit per file, and nothing to Harbor
       // when every agent keeps a file there.
       expect(
         send?.changes.map((c) => (c.type === 'file-edit' ? c.path : c.type))
       ).toEqual([
+        // A copy only Cursor or only Copilot read moves into AGENTS.md,
+        // which they read too: left there, it would be read twice.
+        '/Users/dev/code/shop-web/.cursor/rules/tooling.mdc',
+        '/Users/dev/code/shop-web/.github/copilot-instructions.md',
         '/Users/dev/code/shop-web/AGENTS.md',
         '/Users/dev/code/shop-web/CLAUDE.md',
       ]);
       expect(send?.detail).toBe(
-        'Adds them to AGENTS.md and CLAUDE.md, which Claude Code, Codex, Cursor and Copilot read. Undo takes them out again.'
+        'Adds them to AGENTS.md and CLAUDE.md, which Claude Code, Codex, Cursor and Copilot read. They move out of tooling.mdc and copilot-instructions.md, so no agent reads them twice. Undo puts everything back.'
       );
       // A file Harbor cannot write (no text, no file the agent reads) sends
       // the rules to Harbor, as before.
@@ -487,6 +491,36 @@ describe('what counts as a double', () => {
     // A skill describes itself, MEMORY.md sums up its own notes on purpose,
     // and two memory folders are never loaded in one chat.
     expect(found).toEqual([]);
+  });
+
+  // Clean install, 2026-12-09: `harbor init` copied CLAUDE.md into Harbor, and
+  // every copied rule came back as "Written twice" against its own line.
+  it('skips a Harbor rule copied in from the very file it is matched against', async () => {
+    const rule = 'Use early returns to reduce nesting';
+    const file = '/Users/dev/code/shop-web/CLAUDE.md';
+    const harbor = (id: string, copiedFrom?: string): KnowledgeItem => ({
+      ...item(id, rule, 'harbor', `harbor:${id}`),
+      source: { kind: 'harbor', path: `harbor:${id}`, line: null },
+      ...(copiedFrom ? { copiedFrom } : {}),
+    });
+
+    const copied = await doubles(
+      [item('file', rule, 'claude-md', file), harbor('copy', 'CLAUDE.md')],
+      groups([rule])
+    );
+    expect(copied).toEqual([]);
+
+    // Written by hand, or copied from another file: still a second copy.
+    const byHand = await doubles(
+      [item('file', rule, 'claude-md', file), harbor('typed')],
+      groups([rule])
+    );
+    expect(byHand).toHaveLength(1);
+    const elsewhere = await doubles(
+      [item('file', rule, 'claude-md', file), harbor('other', 'AGENTS.md')],
+      groups([rule])
+    );
+    expect(elsewhere).toHaveLength(1);
   });
 
   // E2E proof, 2026-12-07: 520 notes "old fact 1" to "old fact 520" were one double, and

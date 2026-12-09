@@ -7,6 +7,8 @@
  * deleted: the moved text lives on as Harbor rules.
  */
 
+import { withoutTrailing } from './text';
+
 /** A line that forbids, or says always or never ("every", "must" and "required" say always too). */
 const MUST =
   /\b(?:never|always|every|must|required|don't|do not|dont|must not|mustn't|cannot|can't|forbidden|not allowed|avoid|no longer)\b/i;
@@ -151,9 +153,10 @@ export function cutRulesFile(text: string): CutResult {
     }
     out.push('');
   }
-  const after = out
-    .join('\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .replace(/\n+$/, text.endsWith('\n') ? '\n' : '');
+  // The trailing newlines go by a scan, not `/\n+$/` (quadratic, CodeQL js/polynomial-redos).
+  const joined = out.join('\n').replace(/\n{3,}/g, '\n\n');
+  const after = joined.endsWith('\n')
+    ? withoutTrailing(joined, '\n') + (text.endsWith('\n') ? '\n' : '')
+    : joined;
   return { after, moved: moved.filter((m) => m.length > 0) };
 }
