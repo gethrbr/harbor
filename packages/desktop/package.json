@@ -1,6 +1,6 @@
 {
   "name": "@harbor/desktop",
-  "version": "0.8.1",
+  "version": "0.8.2",
   "private": true,
   "type": "module",
   "description": "Harbor's desktop app: a window around the local app, with the writes only Harbor on this Mac can make.",
