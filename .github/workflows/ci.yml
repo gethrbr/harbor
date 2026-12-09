@@ -101,3 +101,284 @@ jobs:
 
       - name: First run, as a new user would
         run: scripts/oss/proof/run-native-proof.sh
+
+  # The CLI suite on the other two systems people run Harbor on (Linux runs it in `test`):
+  # paths, the home folder, hooks and the `harbor` lookup each have a macOS and a Windows
+  # branch, and the hooks run in the agents' own shells there.
+  cli:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    # Windows comes in the next release (Roei, 2026-12-09): its run is reported, not
+    # required, until it passes. macOS gates.
+    continue-on-error: ${{ matrix.os == 'windows-latest' }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      HUSKY: "0"
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22.12"
+          cache: npm
+
+      - name: Install and build
+        run: |
+          npm ci --no-audit --no-fund -w packages/ai -w packages/cli
+          npm run build -w packages/ai
+          npm run build -w packages/cli
+
+      # On Windows this leaves out the files in packages/cli/windows-known-failures.json
+      # (vitest.config.ts), so it gates every other file.
+      - name: Type-check and test
+        run: |
+          npm run typecheck -w packages/cli
+          npm test -w packages/cli
+
+      # The files that still fail on Windows, run so the job shows where they stand. A file
+      # that passes here comes off the list (it is then gated by the step above).
+      - name: Files still failing on Windows (may fail)
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        env:
+          HARBOR_WINDOWS_KNOWN_FAILURES: only
+        run: npm test -w packages/cli
+
+  # The desktop app. It is not a root workspace (so a root `npm ci` never fetches Electron):
+  # it has its own lockfile, and imports a few CLI source files, which need the root install.
+  # On Linux and macOS here; Windows is `desktop-windows` below.
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      HUSKY: "0"
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+      # The tests never start Electron; the 100 MB binary is only for running the app.
+      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22.12"
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            packages/desktop/package-lock.json
+
+      - name: Install
+        run: |
+          npm ci --no-audit --no-fund
+          npm ci --no-audit --no-fund --prefix packages/desktop
+
+      - name: Type-check, lint, test and bundle
+        working-directory: packages/desktop
+        run: |
+          npm run typecheck
+          npm run lint
+          npm test
+          npm run build
+
+  # The same desktop gates on Windows: the paths, the `harbor` lookup and the editor
+  # table each have a Windows branch, and the tests must pass where they run for real.
+  desktop-windows:
+    runs-on: windows-latest
+    # Windows comes in the next release (Roei, 2026-12-09): reported, not required, until
+    # the Windows release.
+    continue-on-error: true
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    env:
+      HUSKY: "0"
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22.12"
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            packages/desktop/package-lock.json
+
+      # The app bundles a few CLI source files, which need the CLI's packages only.
+      - name: Install
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund -w packages/cli
+          npm ci --no-audit --no-fund --prefix packages/desktop
+
+      - name: Type-check, lint, test and bundle
+        working-directory: packages/desktop
+        run: |
+          npm run typecheck
+          npm run lint
+          npm test
+          npm run build
+
+  # The server package `harbor local` installs, packed from this commit the way a release
+  # packs it, for the native proof on each system below.
+  server-package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: pack harborloop-server
+        run: |
+          version=$(node -p "require('./packages/cli/package.json').version")
+          docker build -f docker/local/Dockerfile --target server \
+            --build-arg "HARBOR_VERSION=$version" -o "$RUNNER_TEMP/server" .
+          mv "$RUNNER_TEMP/server/harborloop-server-$version.tgz" "$GITHUB_WORKSPACE/harborloop-server.tgz"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: harborloop-server-ci
+          path: harborloop-server.tgz
+          if-no-files-found: error
+          retention-days: 3
+
+  # `harbor local` with no Docker, on Linux, macOS and Windows: it installs that package in a
+  # scratch HOME, answers /v1/health/ready and the knowledge API, and `harbor local stop`
+  # frees the port and leaves no process behind (scripts/oss/proof/native-proof.mjs). On
+  # macOS and Linux the proof puts logging shims for launchctl, systemctl and open first
+  # on PATH, so nothing is registered with the runner's launchd or systemd.
+  native-proof:
+    needs: server-package
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    # Windows comes in the next release (Roei, 2026-12-09): its run is reported, not
+    # required, until it passes. Linux and macOS gate.
+    continue-on-error: ${{ matrix.os == 'windows-latest' }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    env:
+      HUSKY: "0"
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22.12"
+          cache: npm
+
+      - name: Install and build the CLI
+        run: |
+          npm ci --no-audit --no-fund -w packages/ai -w packages/cli
+          npm run build -w packages/ai
+          npm run build -w packages/cli
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: harborloop-server-ci
+          path: ${{ runner.temp }}/server
+
+      - name: harbor local, as a person on ${{ runner.os }} would run it
+        run: node scripts/oss/proof/native-proof.mjs "$RUNNER_TEMP/server/harborloop-server.tgz"
+
+  # The desktop app end to end: the real Electron app driven by real clicks against a
+  # scratch account with its own Harbor (packages/desktop/e2e/rig/setup.sh), each test
+  # checking the files on disk and what the `harbor` CLI reports. The rig is POSIX shell
+  # (shims for launchctl, systemctl, open and the six agents), so it runs on Linux and
+  # macOS; Windows is covered by `desktop-windows`, `cli` and `native-proof`.
+  e2e:
+    needs: server-package
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    # The Linux app comes in the next release (Roei, 2026-12-09) and this run has never
+    # passed yet: reported, not required, until it does. macOS gates.
+    continue-on-error: ${{ matrix.os == 'ubuntu-latest' }}
+    timeout-minutes: 45
+    env:
+      HUSKY: "0"
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+      PLAYWRIGHT_HTML_OPEN: never
+      E2E_WIRE_ALL: "1"
+      E2E_WORK: ${{ runner.temp }}/e2e-run
+      E2E_SERVER_PACKAGE: ${{ runner.temp }}/server/harborloop-server.tgz
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22.12"
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            packages/desktop/package-lock.json
+
+      # The root install serves this checkout's pages (the frontend dev server) and builds
+      # the CLI; the desktop install fetches the Electron the tests start.
+      - name: Install and build the CLI
+        run: |
+          npm ci --no-audit --no-fund
+          npm ci --no-audit --no-fund --prefix packages/desktop
+          npm run build -w packages/ai
+          npm run build -w packages/cli
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: harborloop-server-ci
+          path: ${{ runner.temp }}/server
+
+      # Ubuntu 24.04 stops unprivileged user namespaces, which Chromium's sandbox needs.
+      # `harbor app` passes --no-sandbox only where this rule is on; the runner lifts it.
+      - name: Let Electron's sandbox start (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          if [ -f /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+
+      - name: End-to-end, as a person clicks it
+        working-directory: packages/desktop
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run --auto-servernum npm run e2e -- --reporter=list,html
+          else
+            npm run e2e -- --reporter=list,html
+          fi
+
+      - name: Collect the rig's logs
+        if: failure()
+        run: |
+          mkdir -p "$RUNNER_TEMP/e2e-logs"
+          for f in local.log web.log shim.log env.json; do
+            [ -f "$E2E_WORK/$f" ] && cp "$E2E_WORK/$f" "$RUNNER_TEMP/e2e-logs/"
+          done
+          [ -f "$E2E_WORK/home/.harbor/local/server.log" ] && cp "$E2E_WORK/home/.harbor/local/server.log" "$RUNNER_TEMP/e2e-logs/"
+          true
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: failure()
+        with:
+          name: e2e-report-${{ matrix.os }}
+          path: |
+            packages/desktop/playwright-report/
+            packages/desktop/e2e/results/
+            ${{ runner.temp }}/e2e-logs/
+          if-no-files-found: ignore
+          retention-days: 7
