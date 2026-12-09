@@ -1,6 +1,6 @@
 {
   "name": "harborloop",
-  "version": "0.8.4",
+  "version": "0.8.5",
   "description": "Memory and guardrails for AI coding agents, on your machine. Recall, capture and command guardrails for Claude Code, Codex, Cursor, GitHub Copilot, Gemini CLI and OpenCode.",
   "type": "module",
   "license": "MIT",
