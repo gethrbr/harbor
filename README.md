@@ -7,7 +7,7 @@
 
 <p align="center">
   <b>Memory and guardrails for your AI coding agents, running on your own computer.</b><br>
-  Harbor keeps what Claude Code, Codex, Cursor and Copilot learn, and hands each one the right rule at the right moment.
+  Harbor keeps what Claude Code, Codex, Cursor, Copilot, Gemini CLI and OpenCode learn, and hands each one the right rule at the right moment.
 </p>
 
 <p align="center">
@@ -15,11 +15,12 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
   <img src="https://img.shields.io/badge/node-22.12%2B-brightgreen" alt="Node 22.12 or newer">
   <img src="https://img.shields.io/badge/runs-100%25%20on%20your%20machine-2a78d6" alt="Runs on your machine">
-  <img src="https://img.shields.io/badge/works%20with-Claude%20Code%20%7C%20Codex%20%7C%20Cursor%20%7C%20Copilot-555" alt="Works with Claude Code, Codex, Cursor and Copilot">
+  <img src="https://img.shields.io/badge/works%20with-Claude%20Code%20%7C%20Codex%20%7C%20Cursor%20%7C%20Copilot%20%7C%20Gemini%20CLI%20%7C%20OpenCode-555" alt="Works with Claude Code, Codex, Cursor, Copilot, Gemini CLI and OpenCode">
 </p>
 
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
+  <a href="#the-harbor-app">The Harbor app</a> ·
   <a href="#how-it-works">How it works</a> ·
   <a href="#what-runs-on-your-computer">What runs on your computer</a> ·
   <a href="#benchmark">Benchmark</a> ·
@@ -44,11 +45,12 @@ and hands them to the agent. The agent names the rules it used, so you see what 
 session ends, what the agent learned waits for you to keep or drop.
 
 - **Runs on your computer.** The app, its database and its search model run locally and listen on
-  `127.0.0.1` only. No account, no telemetry.
+  `127.0.0.1` only. No account. The one count it can send is off unless you say yes
+  ([What Harbor sends](#what-harbor-sends)).
 - **No AI key needed.** Search runs on a small embedding model that ships inside the app. Your own
   coding agent does the checks a key would do.
-- **One set of rules for every agent.** Claude Code, Codex, Cursor and GitHub Copilot get the same
-  rules, from the same place.
+- **One set of rules for every agent.** Claude Code, Codex, Cursor, GitHub Copilot, Gemini CLI and
+  OpenCode get the same rules, from the same place.
 - **Quiet when nothing fits.** A rule must clear a similarity bar to be sent. No "top 5 memories"
   stuffed into every prompt.
 - **Guardrails.** Stop a risky shell command, file write or MCP call before it runs, with the reason
@@ -62,6 +64,9 @@ session ends, what the agent learned waits for you to keep or drop.
 npm install -g harborloop
 harbor local
 ```
+
+Install Harbor from npm: `npm install -g harborloop`, then `harbor local`, or `npx harborloop local`
+with no global install. Both work. The desktop app comes after, from `harbor app` (below).
 
 `harbor local` does four things:
 
@@ -92,6 +97,39 @@ reboot.
 
 </details>
 
+## The Harbor app
+
+The Harbor app finds every rule your AI coding agents read on this Mac, shows them in one place, and
+points out the ones that disagree, repeat, go out of date or only some agents know, so you can fix
+each one once for all of them.
+
+```sh
+harbor app
+```
+
+It downloads the app for this machine from this release, checks it, and opens it. This release
+has the app for macOS (Apple silicon and Intel). The Windows and Linux apps come in the next
+release; until then `harbor app` says so there and downloads nothing, and `harbor ui` opens the
+same app in your browser.
+
+Never download the app's zip from the releases page in a browser. The app is not notarized by
+Apple, so macOS blocks a copy that came through a browser and will not open it. `harbor app` fetches
+the same file without that block, and checks it against the release's checksums first.
+
+<p align="center">
+  <img src="docs/images/knowledge-needs-you.png" alt="The Harbor app's Needs you page: 10 things to decide. The open one says Claude Code and Cursor ran npm install 4 times in the last 30 days though a rule says not to, and offers to block it." width="860">
+</p>
+<p align="center">
+  <img src="docs/images/knowledge-all-clear.png" alt="The Needs you page once everything is decided: Everything agrees now, 9 fixed just now, with an undo." width="860">
+</p>
+<p align="center"><i>Made from sample data, not a real machine.</i></p>
+
+What it reads, all on this Mac: the rules files in your repos (CLAUDE.md, AGENTS.md, Cursor rules,
+Copilot instructions, GEMINI.md, `.windsurfrules`), your global CLAUDE.md and AGENTS.md, Claude and
+Codex memory, skills, and the commands your agents ran in the last 30 days. It sends them only to
+the Harbor app on this machine. It changes a file only when you choose a fix, shows you the change
+first, and keeps an undo.
+
 ## What a session looks like
 
 You ask your agent for something. Before it answers, Harbor sends it the rules that fit:
@@ -117,7 +155,7 @@ agent learned (a fix, a convention, a trap) waits for you in `harbor review`.
 flowchart LR
   subgraph machine["Your computer"]
     direction LR
-    agent["Your coding agent<br/>Claude Code, Codex, Cursor, Copilot"]
+    agent["Your coding agent<br/>Claude Code, Codex, Cursor, Copilot, Gemini CLI, OpenCode"]
     hooks["Harbor hooks<br/>~/.harbor/bin<br/>redact secrets, check guardrails"]
     subgraph app["Harbor app on 127.0.0.1:4100"]
       api["API and web app"]
@@ -232,6 +270,8 @@ Harbor adds its own entries and touches nothing else in these files. `harbor uni
 | Codex | `~/.codex/hooks.json` | `~/.codex/config.toml` |
 | Cursor | `~/.cursor/hooks.json` | `~/.cursor/mcp.json` |
 | GitHub Copilot CLI | `~/.copilot/hooks/harbor.json` | `~/.copilot/mcp-config.json` |
+| Gemini CLI | `~/.gemini/settings.json` | `~/.gemini/settings.json` |
+| OpenCode | `~/.config/opencode/plugins/harbor.js` | `~/.config/opencode/opencode.json` |
 
 ### Network calls
 
@@ -240,11 +280,40 @@ Harbor adds its own entries and touches nothing else in these files. `harbor uni
 | npm registry | when you install or update: `harborloop`, then the app package `harborloop-server` |
 | `registry.npmjs.org/harborloop/latest` | the update check: once a day from the daily job, and when you run `harbor doctor` or `harbor update` |
 | `ghcr.io` and Docker Hub | only with `--docker`: the app image and `postgres:17` |
+| `github.com/gethrbr/harbor/releases` | only when you run `harbor app`: the desktop app and its checksums file |
 | websites you imported | a daily recheck, only for sites you added yourself |
 | OpenAI or Anthropic | only if you add a key with `harbor local keys` |
+| `us.i.posthog.com` | only if you said yes to the usage count: once a week, from the daily job ([What Harbor sends](#what-harbor-sends)) |
 
 That is the full list. The search model ships inside the app package and is never downloaded at run
-time. There is no telemetry: the local edition reports nothing to anyone.
+time.
+
+### What Harbor sends
+
+Nothing, unless you say yes. `harbor local` and the desktop app ask once: "Send an anonymous weekly
+count to help Harbor? (y/N)". The answer is No unless you type y. It tells us how many people use
+Harbor, which download numbers cannot.
+
+If you said yes, the daily job sends one line, at most once a week, with exactly these fields:
+
+| Field | Example | What it is |
+|---|---|---|
+| `id` | `3b0f8c1e-…` | a random id made on your computer when you said yes. Nothing about the machine goes into it, and turning the count off deletes it |
+| `version` | `0.7.0` | the Harbor version |
+| `os`, `arch` | `darwin`, `arm64` | the operating system and processor type, nothing more |
+| `agents` | `["claude", "codex"]` | which coding agents have Harbor connected |
+| `sessionsHelped` | `12` | how many sessions Harbor gave its rules to in the last 7 days |
+
+Nothing else: no host name, user name, paths, repo names, prompts, rules or email. It goes to
+PostHog as one event with no person profile and no location lookup, and the project is set to
+discard IP addresses.
+
+- `harbor telemetry status` prints the exact line it would send next, and when.
+- `harbor telemetry off` turns it off; `harbor telemetry on` turns it on. The app has the same
+  switch in Settings, Coding agents.
+- `HARBOR_TELEMETRY=0` or `DO_NOT_TRACK=1` turns it off on that machine whatever you answered.
+- The answer is kept in `~/.harbor/telemetry.json`. CI, tests and runs with no terminal never ask
+  and never send.
 
 **What stays on your computer:** your prompts, your code, your rules and the database. The hooks
 redact secrets (API keys, tokens, private keys, passwords in URLs and more) before a prompt even
@@ -321,8 +390,10 @@ until you ask.
 | Codex | prompt recall, subagent recall, tool context, guardrails, capture, after compaction |
 | Cursor | session and prompt recall, tool context, guardrails (shell and MCP), capture, before compaction |
 | GitHub Copilot CLI | prompt recall, subagent recall, tool context, guardrails, capture |
+| Gemini CLI | session and prompt recall, tool context, guardrails, capture, before compaction, session report |
+| OpenCode | prompt recall, tool context, guardrails, capture, before compaction |
 
-Pick agents with `--codex`, `--cursor`, `--copilot` (or `--no-...`). In VS Code, start the `harbor`
+Pick agents with `--codex`, `--cursor`, `--copilot`, `--gemini`, `--opencode` (or `--no-...`). In VS Code, start the `harbor`
 MCP server once: **MCP: List Servers**, harbor, **Start Server**.
 
 **Turn it on in another repo:**
@@ -342,21 +413,24 @@ Everything the web app does day to day, you can do from the terminal.
 
 | Command | What it does |
 |---|---|
-| `harbor review` | what waits for your approval, one at a time (`--list`, `approve --all`) |
-| `harbor rules` | the rules your agents get (`search`, `add`, `edit`, `rm`, `restore`) |
+| `harbor review` | what waits for your approval, one at a time: proposals, draft rules and memories, agents' how-to edits (`--list`, `approve --all`, `dismiss`, `edit <id> "<text>"`, `keep`, `confirm`) |
+| `harbor rules` | the rules your agents get (`search`, `add`, `edit`, `rm`, `restore`, `move <id> to <Space>`) |
+| `harbor instructions` | every rule in your agents' rules files, who reads each (`edit`, `rm`, `move`, `give`; `shared` and `shared fix <n>` for rules repeated across files, `who` for which agents miss what) |
+| `harbor plugins` | Claude Code's plugins, on or off, with Undo in History |
 | `harbor spaces` | your Spaces, to keep one project's rules apart from another's |
 | `harbor howtos` | step-by-step how-tos your agents saved, with every version (`show`, `revert`) |
-| `harbor guardrails` | what stops an agent, and how often each one caught something (`mode <id> observe\|hold\|block`) |
+| `harbor guardrails` | what stops an agent, and how often each one caught something (`mode <id> observe\|hold\|block`); add one by hand, from the library or from the suggestions (`add`), draft them from your rules, your words or one rule (`draft`, `draft "<words>"`, `from-rule <id>`), and keep the approved MCP servers list (`servers`) |
 | `harbor check "<cmd>"` | which guardrail would stop this command; runs nothing |
 | `harbor guardrail test` | how often each guardrail would have fired over your agents' history |
 | `harbor handoffs` | notes one session left for the next |
 | `harbor home` | the numbers: sessions helped, rules sent, catches (`--days 7\|30\|90`) |
-| `harbor context` | what Harbor and your other tools add to every turn |
+| `harbor context` | what Harbor and your other tools add to every turn (`--agent <id>`: what one agent reads, as the Tools page counts it) |
 | `harbor scan` | your agents and the MCP servers each can reach; sends nothing |
 | `harbor settings` | how Harbor learns: capture mode, learning from corrections, retiring unused rules |
 | `harbor doctor` | is it actually working? Every part, with the fix |
 | `harbor status` | this repo, from local files only |
 | `harbor ui` | open the web app, signed in |
+| `harbor telemetry` | the weekly anonymous usage count: `status` shows exactly what it would send, `on`, `off` |
 | `harbor update` | the latest release, hooks included |
 | `harbor local stop` | stop the app until you run `harbor local` again |
 | `harbor uninstall` | take Harbor out of your agents and this machine |
@@ -472,9 +546,11 @@ To delete those too, run `harbor local stop` and then remove `~/.harbor`.
 
 ## Requirements
 
-- macOS, Linux or Windows.
+- macOS or Linux. Windows support is coming: `harbor local` first ran on Windows in December 2026
+  and is not proven there yet.
+- The desktop app: macOS now; Windows and Linux in the next release.
 - Node 22.12 or newer.
-- At least one of Claude Code, Codex, Cursor or GitHub Copilot.
+- At least one of Claude Code, Codex, Cursor, GitHub Copilot, Gemini CLI or OpenCode.
 - For `--docker`: Docker Desktop with Compose.
 
 ## Build from source
@@ -496,6 +572,7 @@ logs | status`).
 | `packages/mcp-server` | the MCP server your agents call |
 | `packages/frontend` | the web app |
 | `packages/ai` | embeddings, model providers, secret and PII masking |
+| `packages/desktop` | the desktop app (Electron), installed on its own: see `CONTRIBUTING.md` |
 | `docker/local` | the app's image and the launcher that runs it without Docker |
 
 ## Contributing
