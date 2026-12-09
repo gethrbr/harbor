@@ -245,17 +245,19 @@ done
 # ─── This checkout's pages, hot, with /v1 proxied to that app ───────────────
 (
   cd "$ROOT/packages/frontend"
-  HARBOR_EDITION=local HARBOR_LOCAL_API="http://localhost:$PORT" \
+  NO_COLOR=1 HARBOR_EDITION=local HARBOR_LOCAL_API="http://localhost:$PORT" \
     nohup npx react-router dev --config vite.dev-local.config.ts --port "$WEB_PORT" --strictPort \
     > "$WORK/web.log" 2>&1 &
   echo "web $!" >> "$WORK/pids"
 )
-# A cold CI runner optimises the page dependencies first: give it three minutes.
+# A cold CI runner optimises the page dependencies first: give it three minutes. The
+# address line may carry colour codes between "localhost:" and the port.
+ESC=$(printf '\033')
 for _ in $(seq 1 360); do
-  grep -q "localhost:$WEB_PORT" "$WORK/web.log" 2>/dev/null && break
+  grep -qE "localhost:(${ESC}\[[0-9;]*m)*$WEB_PORT" "$WORK/web.log" 2>/dev/null && break
   sleep 0.5
 done
-grep -q "localhost:$WEB_PORT" "$WORK/web.log" || { tail -40 "$WORK/web.log" 2>/dev/null; die "the dev server did not start (log: $WORK/web.log)"; }
+grep -qE "localhost:(${ESC}\[[0-9;]*m)*$WEB_PORT" "$WORK/web.log" || { tail -40 "$WORK/web.log" 2>/dev/null; die "the dev server did not start (log: $WORK/web.log)"; }
 
 cat > "$WORK/env.json" <<EOF
 {
