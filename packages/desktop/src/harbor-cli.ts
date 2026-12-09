@@ -1,15 +1,17 @@
 // Running the `harbor` command from the app.
 //
 // An app opened from the Dock gets a bare PATH and none of the shell's
-// environment, so `harbor app` leaves `launch.json` beside the app: the exact
-// command that runs the CLI, and the few variables it needs (PATH for the
-// `node` that `harbor local` runs the server on, HARBOR_HOME, the port).
+// environment, so `harbor app` leaves `launch.json` beside the installed app,
+// in Harbor's own folder: the exact command that runs the CLI, and the few
+// variables it needs (PATH for the `node` that `harbor local` runs the server
+// on, HARBOR_HOME, the port).
 
 import { execFile } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, openSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, delimiter, dirname, join, posix, win32 } from 'node:path';
+import { basename, delimiter, join, posix, win32 } from 'node:path';
 
+import { isLaunchEnvName } from '../../cli/src/launch-env.js';
 import { harborDir } from '../../cli/src/paths.js';
 
 import type { CommandMatch, DoctorCheck, HiddenProject, ListedProject, SetupReport, UsageCount } from './bridge.js';
@@ -51,33 +53,70 @@ export function isAbsolutePath(path: string): boolean {
 }
 
 /**
- * Where `launch.json` may be: beside the installed app (`~/.harbor/app`, found
- * from the running program so a moved HARBOR_HOME still works), then the
- * default Harbor data dir. The app is `Harbor.app` on macOS, the folder
- * `Harbor` holding `Harbor.exe` on Windows, and an AppImage on Linux.
+ * Where `launch.json` is: `app/launch.json` in Harbor's folder, the file
+ * `harbor app` writes. Never a file beside the running program: an app started
+ * from a Downloads folder would otherwise run whatever command a `launch.json`
+ * downloaded next to it names.
  */
-export function launchFileCandidates(execPath: string, appImage: string | undefined): string[] {
-  const candidates: string[] = [];
-  if (appImage) candidates.push(join(dirname(appImage), 'launch.json'));
-  const bundle = execPath.match(/^(.*[\\/][^\\/]+\.app)[\\/]Contents[\\/]MacOS[\\/][^\\/]+$/)?.[1];
-  if (bundle) candidates.push(join(dirname(bundle), 'launch.json'));
-  if (/^harbor\.exe$/i.test(win32.basename(execPath))) {
-    candidates.push(win32.join(win32.dirname(win32.dirname(execPath)), 'launch.json'));
-  }
-  candidates.push(join(harborDir(), 'app', 'launch.json'));
-  return candidates;
+export function launchFileCandidates(): string[] {
+  return [join(harborDir(), 'app', 'launch.json')];
 }
 
 function isStringArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.length > 0 && value.every((part) => typeof part === 'string' && part !== '');
 }
 
-/** The first readable, well-formed `launch.json`, or null. */
-export function readLaunchFile(candidates: readonly string[]): LaunchFile | null {
+/** Who owns a file, and its mode bits. */
+export interface FileOwner {
+  readonly uid: number;
+  readonly mode: number;
+}
+
+/** A file's text and its owner, read from one open handle. */
+export interface OwnedText {
+  readonly text: string;
+  readonly owner: FileOwner;
+}
+
+/**
+ * Null when this person may trust the file: it is theirs and nobody else can
+ * write it. Otherwise the reason it is not. Windows has no uid to compare, so
+ * the check passes there.
+ */
+export function untrustedLaunchFile(owner: FileOwner, myUid: number | null = process.getuid?.() ?? null): string | null {
+  if (myUid === null) return null;
+  if (owner.uid !== myUid) return 'it belongs to another user';
+  if ((owner.mode & 0o022) !== 0) return 'other users can change it';
+  return null;
+}
+
+/** Reads a file and its owner from one open handle, so the two cannot differ. */
+function readOwned(path: string): OwnedText {
+  const fd = openSync(path, 'r');
+  try {
+    const st = fstatSync(fd);
+    if (!st.isFile()) throw new Error(`${path} is not a file`);
+    return { text: readFileSync(fd, 'utf8'), owner: { uid: st.uid, mode: st.mode } };
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/**
+ * The first readable, well-formed `launch.json` that this person owns and only
+ * they can write, or null. Its environment keeps only the names `harbor app`
+ * saves (LAUNCH_ENV), so a NODE_OPTIONS in the file never reaches the CLI.
+ */
+export function readLaunchFile(
+  candidates: readonly string[],
+  read: (path: string) => OwnedText = readOwned
+): LaunchFile | null {
   for (const path of candidates) {
     let parsed: unknown;
     try {
-      parsed = JSON.parse(readFileSync(path, 'utf8'));
+      const { text, owner } = read(path);
+      if (untrustedLaunchFile(owner) !== null) continue;
+      parsed = JSON.parse(text);
     } catch {
       continue;
     }
@@ -86,7 +125,9 @@ export function readLaunchFile(candidates: readonly string[]): LaunchFile | null
     if (!isStringArray(cli)) continue;
     const cleanEnv: Record<string, string> = {};
     if (typeof env === 'object' && env !== null) {
-      for (const [name, value] of Object.entries(env)) if (typeof value === 'string') cleanEnv[name] = value;
+      for (const [name, value] of Object.entries(env)) {
+        if (typeof value === 'string' && isLaunchEnvName(name)) cleanEnv[name] = value;
+      }
     }
     return { cli, env: cleanEnv };
   }

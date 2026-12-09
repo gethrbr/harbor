@@ -187,7 +187,7 @@ function main(): void {
 
   // The launch file carries HARBOR_HOME, the port and PATH: set them before
   // anything reads where Harbor lives.
-  const launch = readLaunchFile(launchFileCandidates(process.execPath, process.env['APPIMAGE']));
+  const launch = readLaunchFile(launchFileCandidates());
   for (const [name, value] of Object.entries(launch?.env ?? {})) {
     if (name !== 'PATH') process.env[name] = value;
   }

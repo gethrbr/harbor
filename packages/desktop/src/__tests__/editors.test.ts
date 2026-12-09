@@ -19,7 +19,7 @@ describe('"Open the file" opens a code editor, never the OS default', () => {
     expect(findEditors(HOME, exists)).toEqual(['Cursor', 'Visual Studio Code', 'Zed', 'TextEdit']);
   });
 
-  // Roei's .md opened in Xcode, which asked to download 16 GB.
+  // A .md opened in Xcode on a test Mac, which asked to download 16 GB.
   it('never picks Xcode, even when it is the only app there', () => {
     expect(EDITORS).not.toContain('Xcode');
     expect(findEditors(HOME, installed('/Applications/Xcode.app'))).toEqual([LAST_RESORT]);

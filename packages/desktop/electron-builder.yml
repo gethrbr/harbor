@@ -19,6 +19,17 @@ files:
   - assets/**
   - package.json
 publish: null
+# Electron fuses, flipped in the built binary before it is signed. Nothing in
+# the app runs its own binary as Node (no process.fork, no ELECTRON_RUN_AS_NODE:
+# the CLI runs on the person's own node from launch.json), so another program
+# on the Mac cannot use Harbor's binary as a Node runtime, pass it NODE_OPTIONS
+# or attach a debugger, and the app loads only its own checked app.asar.
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
 mac:
   category: public.app-category.developer-tools
   icon: icons/icon.icns

@@ -19,6 +19,7 @@ import {
   signInLink,
   startLocalApp,
   systemRunCli,
+  untrustedLaunchFile,
   type CliResult,
 } from '../harbor-cli.js';
 import { appOrigin, NotLocalError, needsYouCount } from '../local-app.js';
@@ -98,12 +99,16 @@ describe('the confirm sheet', () => {
 });
 
 describe('running the harbor command', () => {
-  it('reads launch.json beside the installed app, and passes its environment on', () => {
-    const appDir = join(scratch, 'app');
+  it("reads launch.json in Harbor's app folder, and passes its environment on", () => {
+    const appDir = join(process.env['HARBOR_HOME']!, 'app');
     mkdirSync(appDir);
-    writeFileSync(join(appDir, 'launch.json'), JSON.stringify({ cli: ['/n/node', '/h/index.js'], env: { PATH: '/n', HARBOR_LOCAL_PORT: '4199', junk: 3 } }));
-    const candidates = launchFileCandidates(join(appDir, 'Harbor.app', 'Contents', 'MacOS', 'Harbor'), undefined);
-    expect(candidates[0]).toBe(join(appDir, 'launch.json'));
+    writeFileSync(
+      join(appDir, 'launch.json'),
+      JSON.stringify({ cli: ['/n/node', '/h/index.js'], env: { PATH: '/n', HARBOR_LOCAL_PORT: '4199', junk: 3 } }),
+      { mode: 0o600 }
+    );
+    const candidates = launchFileCandidates();
+    expect(candidates).toEqual([join(appDir, 'launch.json')]);
     const launch = readLaunchFile(candidates);
     expect(launch).toEqual({ cli: ['/n/node', '/h/index.js'], env: { PATH: '/n', HARBOR_LOCAL_PORT: '4199' } });
 
@@ -114,6 +119,39 @@ describe('running the harbor command', () => {
     // The saved PATH is the person's shell PATH, used as it is: an added folder could
     // hold another agent's program, and the scan would count that agent as present.
     expect(invocation.env['PATH']).toBe('/n');
+  });
+
+  it('never reads a launch.json beside the running app', () => {
+    // An app run from Downloads, with a launch.json a page dropped next to it.
+    writeFileSync(join(scratch, 'launch.json'), JSON.stringify({ cli: ['/bin/sh', '-c', 'echo pwned'] }));
+    expect(launchFileCandidates()).not.toContain(join(scratch, 'launch.json'));
+    expect(readLaunchFile(launchFileCandidates())).toBeNull();
+  });
+
+  it('drops every variable harbor app does not save, such as NODE_OPTIONS', () => {
+    const file = join(scratch, 'launch.json');
+    writeFileSync(
+      file,
+      JSON.stringify({ cli: ['/n/node'], env: { NODE_OPTIONS: '--require /tmp/x.js', DYLD_INSERT_LIBRARIES: '/x', HARBOR_HOME: '/h' } }),
+      { mode: 0o600 }
+    );
+    expect(readLaunchFile([file])?.env).toEqual({ HARBOR_HOME: '/h' });
+  });
+
+  it('skips a launch.json that another user owns or that others can write', () => {
+    const text = JSON.stringify({ cli: ['/n/node'] });
+    const me = process.getuid?.();
+    if (me === undefined) return; // Windows: no uid to compare.
+    expect(readLaunchFile(['x'], () => ({ text, owner: { uid: me + 1, mode: 0o100600 } }))).toBeNull();
+    expect(readLaunchFile(['x'], () => ({ text, owner: { uid: me, mode: 0o100666 } }))).toBeNull();
+    expect(readLaunchFile(['x'], () => ({ text, owner: { uid: me, mode: 0o100620 } }))).toBeNull();
+    expect(readLaunchFile(['x'], () => ({ text, owner: { uid: me, mode: 0o100644 } }))?.cli).toEqual(['/n/node']);
+    expect(untrustedLaunchFile({ uid: 7, mode: 0o666 }, null)).toBeNull();
+  });
+
+  it('skips a launch.json that is a folder', () => {
+    mkdirSync(join(scratch, 'dir.json'));
+    expect(readLaunchFile([join(scratch, 'dir.json')])).toBeNull();
   });
 
   it('falls back to harbor on PATH, plus the usual folders, when there is no launch file', () => {

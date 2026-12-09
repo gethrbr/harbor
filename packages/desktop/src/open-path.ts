@@ -29,7 +29,7 @@ export async function openAction(path: unknown): Promise<OpenAction> {
 /**
  * The code editors "Open the file" uses, in the order the first one found is
  * the default. Never the OS default: a `.md` opened that way went to Xcode on
- * Roei's Mac, which asked to download 16 GB of components. Xcode is not on
+ * a test Mac, which asked to download 16 GB of components. Xcode is not on
  * this list, and nothing outside it is ever opened.
  */
 export const EDITORS = ['Cursor', 'Visual Studio Code', 'Windsurf', 'Zed', 'Sublime Text'] as const;

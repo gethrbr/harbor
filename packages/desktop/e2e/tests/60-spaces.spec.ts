@@ -50,7 +50,7 @@ test('make a Space, bind a repo into it, move it, take it out, and delete the Sp
   await expect(sidePane(page)).toHaveAttribute('aria-label', SPACE, { timeout: 30_000 });
   expect(await harbor(['spaces'])).toContain(SPACE);
 
-  // Bind a repo: the menu lists projects with Harbor on (Roei, 2026-12-09), so
+  // Bind a repo: the menu lists projects with Harbor on (decided 2026-12-09), so
   // the terminal turns Harbor on in shop-web first, in no Space.
   await harbor(['bind', 'General'], running.env.repos.web);
   await harbor(['spaces', 'unbind', 'shop-web']);

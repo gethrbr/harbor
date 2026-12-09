@@ -44,23 +44,15 @@ describe('a full path, on every system', () => {
 });
 
 describe('where launch.json is', () => {
-  it('looks beside the Harbor folder on Windows, before the default', () => {
-    const candidates = launchFileCandidates('C:\\Users\\me\\.harbor\\app\\Harbor\\Harbor.exe', undefined);
-    expect(candidates[0]).toBe('C:\\Users\\me\\.harbor\\app\\launch.json');
-    expect(candidates).toHaveLength(2);
-  });
-
-  it('looks beside the .app on macOS and beside the AppImage on Linux', () => {
-    expect(launchFileCandidates('/Users/me/.harbor/app/Harbor.app/Contents/MacOS/Harbor', undefined)[0]).toBe(
-      join('/Users/me/.harbor/app', 'launch.json')
-    );
-    expect(launchFileCandidates('/tmp/.mount_x/harbor', '/home/me/.harbor/app/Harbor.AppImage')[0]).toBe(
-      join('/home/me/.harbor/app', 'launch.json')
-    );
-  });
-
-  it('does not take electron.exe from a dev run for the installed app', () => {
-    expect(launchFileCandidates('C:\\code\\node_modules\\electron\\dist\\electron.exe', undefined)).toHaveLength(1);
+  it("is only app/launch.json in Harbor's folder, the one harbor app writes, on every system", () => {
+    const before = process.env['HARBOR_HOME'];
+    process.env['HARBOR_HOME'] = join(posix.sep, 'h', 'home');
+    try {
+      expect(launchFileCandidates()).toEqual([join(posix.sep, 'h', 'home', 'app', 'launch.json')]);
+    } finally {
+      if (before === undefined) delete process.env['HARBOR_HOME'];
+      else process.env['HARBOR_HOME'] = before;
+    }
   });
 });
 

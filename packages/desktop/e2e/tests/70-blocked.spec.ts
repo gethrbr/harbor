@@ -1,6 +1,6 @@
 /**
- * Blocked commands, with real clicks (Roei, 2026-12-09: "i dont understand
- * whats on what not ... the mcp part buried on bottom"). Commands and MCP
+ * Blocked commands, with real clicks (decided 2026-12-09: it was
+ * unclear what was on, and MCP servers were buried at the bottom). Commands and MCP
  * servers are two tabs; On, Suggested and All say what is on; every row says
  * its state in one place; the mode changes from that same place. Each change
  * is checked in what the CLI reads back.

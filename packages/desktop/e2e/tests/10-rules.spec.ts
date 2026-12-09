@@ -219,7 +219,7 @@ test('a learning for every agent is kept in Harbor: listed at the top, marked Ha
   await expect(ruleRow(page, words)).toHaveCount(0);
 });
 
-// Roei, 2026-12-08: Give writes the rule into a file each agent reads, never a
+// Decided 2026-12-08: Give writes the rule into a file each agent reads, never a
 // copy kept in Harbor.
 test('Give to every agent keeps the rule in CLAUDE.md, adds it to the AGENTS.md the others read, and Undo takes that line out', async () => {
   const { page, env } = running;
@@ -405,7 +405,7 @@ test.describe('edge cases', () => {
     expect(await takeSheets(running)).toHaveLength(0);
   });
 
-  // Give makes an agent's file at a repo's top (Roei, 2026-12-08), which git does
+  // Give makes an agent's file at a repo's top (decided 2026-12-08), which git does
   // not track yet: Harbor edits that one, with its own copy as the way back.
   test("an untracked AGENTS.md at the repo's top is edited, after the Apply sheet", async () => {
     const { page, env } = running;

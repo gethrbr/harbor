@@ -120,14 +120,16 @@ test('Cancel on the sheet: nothing is written and the card stays', async () => {
 });
 
 // Skip once only moved the pane, so the card stayed and no count moved
-// (Roei, 2026-12-09). It takes the card off the list on the server now.
+// (decided 2026-12-09). It takes the card off the list on the server now.
 test('Skip takes the card off the list: no file changes, counts drop, it stays off after a reload, and Undo or the CLI put it back', async () => {
   const { page, env } = running;
   const mdc = join(env.repos.api, '.cursor', 'rules', 'style.mdc');
   const claudeMd = join(env.repos.api, 'CLAUDE.md');
   const mdcBefore = fileText(mdc);
   const claudeBefore = fileText(claudeMd);
-  const keepOne = page.getByRole('list', { name: 'Things to fix' }).getByRole('button', { name: KEEP_ONE });
+  // The card's row: with the pane open the row keeps its words and the pane
+  // holds the buttons, so the row itself says whether the card is listed.
+  const keepOne = page.getByRole('list', { name: 'Things to fix' }).getByRole('button', { name: /^Written twice / });
   const decision = page.getByRole('region', { name: 'Decision' });
   const skipIt = async (): Promise<void> => {
     await page.getByRole('button', { name: /^Written twice / }).click();
