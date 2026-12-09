@@ -14,17 +14,29 @@ export const PANE_WIDTH_KEY = "harbor.pane-width";
 export const PANE_MIN = 320;
 /** The widest a pane gets, as a share of the list and pane together. */
 export const PANE_MAX_SHARE = 0.6;
+/**
+ * The narrowest the list beside an open pane gets. At the app's 900px minimum
+ * window a 400px pane left the list too narrow to show a rule's words at all.
+ */
+export const LIST_MIN = 400;
 /** How far one arrow key press moves the handle. */
 export const PANE_KEY_STEP = 16;
 
 /**
- * A width kept between the minimum and 60% of the content area. An unknown
- * content width (not measured yet) caps nothing but the minimum.
+ * A width kept between the minimum and 60% of the content area, leaving the
+ * list at least `LIST_MIN`. An unknown content width (not measured yet) caps
+ * nothing but the minimum.
  */
 export function clampPaneWidth(width: number, contentWidth: number): number {
   const max =
     contentWidth > 0
-      ? Math.max(PANE_MIN, Math.floor(contentWidth * PANE_MAX_SHARE))
+      ? Math.max(
+          PANE_MIN,
+          Math.min(
+            Math.floor(contentWidth * PANE_MAX_SHARE),
+            Math.floor(contentWidth - LIST_MIN),
+          ),
+        )
       : Number.POSITIVE_INFINITY;
   return Math.round(Math.min(max, Math.max(PANE_MIN, width)));
 }
