@@ -1,0 +1,35 @@
+{
+  "takenAt": "2026-12-06T09:00:00.000Z",
+  "agents": [
+    "claude"
+  ],
+  "repos": [
+    {
+      "id": "shop-web",
+      "name": "shop-web"
+    },
+    {
+      "id": "shop-api",
+      "name": "shop-api"
+    },
+    {
+      "id": "docs",
+      "name": "docs"
+    }
+  ],
+  "sessions": {
+    "count": 188,
+    "days": 30,
+    "byAgent": {
+      "claude": 188
+    }
+  },
+  "items": 165,
+  "findingsOpen": 6,
+  "tokensPerPrompt": {
+    "claude": 7974
+  },
+  "tokensAfterCut": {
+    "claude": 4751
+  }
+}

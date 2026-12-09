@@ -44,6 +44,85 @@ export function entryLimitApplies(method: string, path: string): boolean {
   return !ENTRY_LIMIT_EXEMPT_ROUTES.has(`${method.toUpperCase()} ${path}`);
 }
 
+/** The byte cap and entry cap of one JSON body. */
+export interface JsonLimits {
+  bytes: string;
+  entries: number;
+}
+
+export const DEFAULT_JSON_LIMITS: JsonLimits = {
+  bytes: '5mb',
+  entries: MAX_JSON_ENTRIES,
+};
+
+/**
+ * Routes with bigger caps than DEFAULT_JSON_LIMITS, as `METHOD /full/path`.
+ * Still counted, so zod's issue list stays bounded (see the test in
+ * `json-entry-limit.test.ts` for what the worst body costs).
+ */
+export const ROUTE_JSON_LIMITS: ReadonlyMap<string, JsonLimits> = new Map([
+  // The knowledge manager's snapshot: every rule found on a Mac, about 14
+  // entries each, plus the runs of forbidden commands. A Mac with a few
+  // thousand rules is normal, and the 10,000 cap refused one past about 700.
+  // Sized for about 25,000 rules. The bytes also carry each rules and memory
+  // file's full text: a real Mac's snapshot is about 6 MB.
+  ['POST /v1/knowledge/snapshot', { bytes: '25mb', entries: 400_000 }],
+]);
+
+/** What the person sent too much of, by route: a scan, or any other request. */
+const TOO_BIG_SUBJECT: ReadonlyMap<string, string> = new Map([
+  ['POST /v1/knowledge/snapshot', 'This scan'],
+]);
+
+/** "6.2 MB", "25 MB". */
+function megabytes(bytes: number): string {
+  const mb = bytes / (1024 * 1024);
+  return `${mb >= 10 || Number.isInteger(mb) ? Math.round(mb) : mb.toFixed(1)} MB`;
+}
+
+/**
+ * The 413 message for a body over the route's byte cap, in plain words:
+ * "This scan is too big to send (31 MB, the limit is 25 MB)."
+ */
+export function tooBigMessage(
+  method: string,
+  path: string,
+  bytes: number | undefined
+): string {
+  const key = `${method.toUpperCase()} ${path}`;
+  const subject = TOO_BIG_SUBJECT.get(key) ?? 'This request';
+  const limit = megabytes(parseBytes(jsonLimitsFor(method, path).bytes));
+  const size = bytes !== undefined ? `${megabytes(bytes)}, ` : '';
+  return `${subject} is too big to send (${size}the limit is ${limit}).`;
+}
+
+/** "25mb" as bytes. Only the units the caps above use. */
+function parseBytes(limit: string): number {
+  const match = /^(\d+)(kb|mb)$/i.exec(limit.trim());
+  if (!match) return Number(limit);
+  return (
+    Number(match[1]) * (match[2]!.toLowerCase() === 'mb' ? 1024 * 1024 : 1024)
+  );
+}
+
+/** True for body-parser's error for a body over its byte cap. */
+export function isBodyTooLargeError(
+  err: unknown
+): err is Error & { status: number; length?: number } {
+  return (
+    err instanceof Error &&
+    (err as { type?: unknown }).type === 'entity.too.large'
+  );
+}
+
+/** The caps for one request. `path` is `req.path`. */
+export function jsonLimitsFor(method: string, path: string): JsonLimits {
+  return (
+    ROUTE_JSON_LIMITS.get(`${method.toUpperCase()} ${path}`) ??
+    DEFAULT_JSON_LIMITS
+  );
+}
+
 /** `type` of the error the verify hook throws, so the caller can map it. */
 export const JSON_ENTRY_LIMIT_ERROR = 'entity.too.many.entries';
 export const JSON_CHARSET_ERROR = 'charset.not.utf8';
@@ -125,26 +204,33 @@ function bodyError(status: number, type: string, message: string): Error {
  * body-parser hands the thrown error to `next` with our `status` and `type`;
  * the caller turns it into a response (see `setupBodyParsing`).
  */
-export function refuseOversizedJson(
-  _req: IncomingMessage,
-  _res: ServerResponse,
+export const refuseOversizedJson = refuseJsonOver(MAX_JSON_ENTRIES);
+
+/** The `verify` hook above with a cap of `maxEntries` (see ROUTE_JSON_LIMITS). */
+export function refuseJsonOver(
+  maxEntries: number
+): (
+  req: IncomingMessage,
+  res: ServerResponse,
   body: Buffer,
   encoding: string
-): void {
-  if (encoding !== 'utf-8') {
-    throw bodyError(
-      415,
-      JSON_CHARSET_ERROR,
-      `This request body is sent as ${encoding}. Send JSON as UTF-8.`
-    );
-  }
-  if (countJsonEntries(body, MAX_JSON_ENTRIES) > MAX_JSON_ENTRIES) {
-    throw bodyError(
-      413,
-      JSON_ENTRY_LIMIT_ERROR,
-      `This request body has more than ${MAX_JSON_ENTRIES.toLocaleString('en-US')} list items and keys in total, more than any Harbor endpoint takes. Send it in smaller parts.`
-    );
-  }
+) => void {
+  return (_req, _res, body, encoding) => {
+    if (encoding !== 'utf-8') {
+      throw bodyError(
+        415,
+        JSON_CHARSET_ERROR,
+        `This request body is sent as ${encoding}. Send JSON as UTF-8.`
+      );
+    }
+    if (countJsonEntries(body, maxEntries) > maxEntries) {
+      throw bodyError(
+        413,
+        JSON_ENTRY_LIMIT_ERROR,
+        `This request body has more than ${maxEntries.toLocaleString('en-US')} list items and keys in total, more than this endpoint takes. Send it in smaller parts.`
+      );
+    }
+  };
 }
 
 /** True for an error `refuseOversizedJson` threw, as body-parser passes it on. */

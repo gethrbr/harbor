@@ -1,6 +1,17 @@
 import dns from 'node:dns';
 import http from 'node:http';
 
+import * as undici from 'undici';
+
+// safeFetch drives undici's own fetch. Its export is a getter jest cannot spy on,
+// so the module is mocked with a fetch that calls the real one until a test
+// answers for it.
+jest.mock('undici', () => {
+  const actual = jest.requireActual<typeof import('undici')>('undici');
+  return { ...actual, fetch: jest.fn(actual.fetch) };
+});
+const undiciFetch = jest.mocked(undici.fetch);
+
 import {
   createPinnedAgent,
   isPrivateIP,
@@ -173,9 +184,11 @@ describe('the connection is pinned to the vetted addresses', () => {
 
     const agent = createPinnedAgent([{ address: '127.0.0.1', family: 4 }]);
     try {
-      const res = await fetch(`http://example.com:${port}/`, {
+      // undici's own fetch, as safeFetch uses: Node's global fetch carries its
+      // own undici, and on Node 24+ an Agent from this one breaks it.
+      const res = await undici.fetch(`http://example.com:${port}/`, {
         dispatcher: agent,
-      } as RequestInit);
+      });
       const body = await res.text();
 
       expect(res.status).toBe(200);
@@ -193,12 +206,19 @@ describe('the connection is pinned to the vetted addresses', () => {
     // than silently fall back to real DNS for the hostname.
     const agent = createPinnedAgent([{ address: '192.0.2.1', family: 4 }]); // TEST-NET-1
     try {
-      await expect(
-        fetch('http://example.com/', {
+      const failed = await undici
+        .fetch('http://example.com/', {
           dispatcher: agent,
           signal: AbortSignal.timeout(2000),
-        } as RequestInit)
-      ).rejects.toBeDefined();
+        })
+        .then(
+          () => null,
+          (error: unknown) => error
+        );
+      expect(failed).not.toBeNull();
+      // It failed to connect, not because the agent and fetch disagree.
+      const cause = (failed as { cause?: { message?: string } }).cause;
+      expect(String(cause?.message ?? failed)).not.toMatch(/onError/);
     } finally {
       await agent.close();
     }
@@ -206,27 +226,17 @@ describe('the connection is pinned to the vetted addresses', () => {
 
   it('safeFetch passes a dispatcher on every hop', async () => {
     mockResolve(['93.184.216.34'], new Error('ENODATA'));
-    const calls: RequestInit[] = [];
-    const realFetch = globalThis.fetch;
-    globalThis.fetch = jest.fn().mockImplementation((_u, init) => {
-      calls.push(init);
-      return Promise.resolve({
-        status: 200,
-        headers: { get: () => null },
-      } as unknown as Response);
-    }) as unknown as typeof fetch;
+    undiciFetch.mockClear();
+    undiciFetch.mockResolvedValueOnce(
+      new undici.Response(null, { status: 200 })
+    );
 
-    try {
-      await safeFetch('https://example.com/');
-    } finally {
-      globalThis.fetch = realFetch;
-    }
+    await safeFetch('https://example.com/');
 
-    expect(calls).toHaveLength(1);
-    expect(calls[0].redirect).toBe('manual');
-    expect(
-      (calls[0] as RequestInit & { dispatcher?: unknown }).dispatcher
-    ).toBeDefined();
+    expect(undiciFetch).toHaveBeenCalledTimes(1);
+    const init = undiciFetch.mock.calls[0][1];
+    expect(init?.redirect).toBe('manual');
+    expect(init?.dispatcher).toBeInstanceOf(undici.Agent);
   });
 
   it('re-vets AFTER a redirect, so a public host cannot bounce into loopback', async () => {
@@ -240,22 +250,19 @@ describe('the connection is pinned to the vetted addresses', () => {
         Object.assign(new Error('ENODATA'), { code: 'ENODATA' }) as never
       );
 
-    const realFetch = globalThis.fetch;
-    globalThis.fetch = jest.fn().mockResolvedValueOnce({
-      status: 302,
-      headers: {
-        get: (h: string) =>
-          h === 'location' ? 'http://rebound.example.com/' : null,
-      },
-    } as unknown as Response) as unknown as typeof fetch;
+    undiciFetch.mockClear();
+    undiciFetch.mockResolvedValueOnce(
+      new undici.Response(null, {
+        status: 302,
+        headers: { location: 'http://rebound.example.com/' },
+      })
+    );
 
-    try {
-      await expect(
-        safeFetch('https://example.com/start')
-      ).rejects.toBeInstanceOf(SsrfBlockedError);
-    } finally {
-      globalThis.fetch = realFetch;
-    }
+    await expect(safeFetch('https://example.com/start')).rejects.toBeInstanceOf(
+      SsrfBlockedError
+    );
+    // The second hop was refused before any request went out.
+    expect(undiciFetch).toHaveBeenCalledTimes(1);
     expect(resolve4).toHaveBeenCalledTimes(2);
   });
 });

@@ -3,7 +3,11 @@ import {
   extractInChild,
   IsolatedExtractionError,
 } from '@/lib/utils/isolated-extraction';
-import { safeFetch, SsrfBlockedError } from '@/lib/utils/ssrf-protection';
+import {
+  safeFetch,
+  SsrfBlockedError,
+  type SafeFetchResponse,
+} from '@/lib/utils/ssrf-protection';
 import { AppError } from '@/middleware/error-handler';
 import { serviceRegistry } from '@/services/service-registry';
 
@@ -66,7 +70,7 @@ export interface WebPage {
 }
 
 async function readCappedBody(
-  response: Response,
+  response: SafeFetchResponse,
   maxBytes: number
 ): Promise<Buffer | null> {
   const declared = Number(response.headers.get('content-length'));
@@ -107,7 +111,7 @@ export async function fetchWebResource(
   const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
 
   try {
-    let response: Response;
+    let response: SafeFetchResponse;
     try {
       response = await safeFetch(url, {
         signal: controller.signal,

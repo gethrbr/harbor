@@ -122,7 +122,6 @@ function makeRunOutcome(id: string, opts: RunOpts = {}): ManifestEntry {
     workspaceId: WS,
     spaceId,
     agentRunId: id.replace('ka_run_', 'run_'),
-    issueId: 'issue_x',
     tags: ['auth'],
     body: 'Fixed the auth JWT token refresh flow',
     confidence: opts.confidence ?? 0.7,

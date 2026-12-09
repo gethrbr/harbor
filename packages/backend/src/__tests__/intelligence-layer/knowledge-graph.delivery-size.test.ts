@@ -13,6 +13,9 @@ jest.mock('@/lib/utils/metrics.util', () => ({
   histogram: jest.fn(),
 }));
 
+import * as fs from 'fs';
+import * as path from 'path';
+
 import { systemPrincipal } from '@/lib/kg/atom-acl';
 import {
   KG_SCHEMA_VERSION,
@@ -21,7 +24,25 @@ import {
   type WorkspaceManifestEntry,
 } from '@/lib/types/knowledge-graph';
 import { KnowledgeGraphService } from '@/services/knowledge-graph.service';
-import CORPUS from '../fixtures/kg-calibration-corpus.json';
+
+/** The slice of the calibration corpus this file reads. Read with `fs` rather
+ *  than imported, because the tests tsconfig does not resolve JSON modules. */
+interface CalibrationCorpus {
+  atoms: Array<{
+    id: string;
+    type: WorkspaceManifestEntry['type'];
+    tags: string[];
+    body: string;
+    confidence?: number;
+  }>;
+  cases: Array<{ query: string }>;
+}
+const CORPUS = JSON.parse(
+  fs.readFileSync(
+    path.join(__dirname, '..', 'fixtures', 'kg-calibration-corpus.json'),
+    'utf8'
+  )
+) as CalibrationCorpus;
 
 /** The value `packages/cli`'s per-file recall arm sends. Not a round number. */
 const PROD_CHAR_BUDGET = 700;

@@ -1,6 +1,10 @@
 import express from 'express';
 import jwt from 'jsonwebtoken';
 import request from 'supertest';
+import { loopbackServers } from '../helpers/loopback';
+
+/** Each test's app on 127.0.0.1, closed after the test: see the helper. */
+const serve = loopbackServers();
 
 const revokeOwnToken = jest.fn();
 
@@ -53,7 +57,7 @@ afterAll(() => {
 
 describe('DELETE /v1/mcp-proxy/setup/token', () => {
   it('revokes the presented key by its jti', async () => {
-    const res = await request(await app())
+    const res = await request(await serve(await app()))
       .delete('/v1/mcp-proxy/setup/token')
       .set('Authorization', `Bearer ${key(MCP_KEY)}`);
 
@@ -63,13 +67,15 @@ describe('DELETE /v1/mcp-proxy/setup/token', () => {
   });
 
   it('refuses with no key', async () => {
-    const res = await request(await app()).delete('/v1/mcp-proxy/setup/token');
+    const res = await request(await serve(await app())).delete(
+      '/v1/mcp-proxy/setup/token'
+    );
     expect(res.status).toBe(401);
     expect(revokeOwnToken).not.toHaveBeenCalled();
   });
 
   it('refuses a key signed with another secret', async () => {
-    const res = await request(await app())
+    const res = await request(await serve(await app()))
       .delete('/v1/mcp-proxy/setup/token')
       .set('Authorization', `Bearer ${key(MCP_KEY, 'guess')}`);
     expect(res.status).toBe(401);
@@ -77,7 +83,7 @@ describe('DELETE /v1/mcp-proxy/setup/token', () => {
   });
 
   it('refuses a runner token: it is not an MCP key', async () => {
-    const res = await request(await app())
+    const res = await request(await serve(await app()))
       .delete('/v1/mcp-proxy/setup/token')
       .set('Authorization', `Bearer ${key({ ...MCP_KEY, type: 'runner' })}`);
     expect(res.status).toBe(401);
@@ -87,7 +93,7 @@ describe('DELETE /v1/mcp-proxy/setup/token', () => {
 
   it('answers revoked: false when there was nothing left to revoke', async () => {
     revokeOwnToken.mockResolvedValueOnce({ revoked: false });
-    const res = await request(await app())
+    const res = await request(await serve(await app()))
       .delete('/v1/mcp-proxy/setup/token')
       .set('Authorization', `Bearer ${key(MCP_KEY)}`);
     expect(res.status).toBe(200);

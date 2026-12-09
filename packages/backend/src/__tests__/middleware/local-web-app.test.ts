@@ -21,6 +21,10 @@ import {
   turnOffLocalWebPage,
   turnOnLocalWebPage,
 } from '../../middleware/local-web-app';
+import { loopbackServers } from '../helpers/loopback';
+
+/** Each test's app on 127.0.0.1, closed after the test: see the helper. */
+const serve = loopbackServers();
 
 const THEME_SCRIPT = 'document.documentElement.dataset.theme="dark"';
 const INDEX_HTML = `<!DOCTYPE html><html><head>
@@ -59,7 +63,7 @@ describe('local web app, before anyone asks for the page', () => {
   it.each(['/', '/knowledge', '/assets/entry-abc.js'])(
     'serves no page at %s, and says how to open it',
     async (url) => {
-      const res = await request(app).get(url);
+      const res = await request(await serve(app)).get(url);
       expect(res.status).toBe(404);
       expect(res.text).toBe(LOCAL_WEB_PAGE_OFF);
     }
@@ -68,7 +72,7 @@ describe('local web app, before anyone asks for the page', () => {
   it.each(['/v1/users/me', '/mcp', '/health'])(
     'still leaves %s to the API, for the agents',
     async (url) => {
-      const res = await request(app).get(url);
+      const res = await request(await serve(app)).get(url);
       expect(res.status).toBe(418);
     }
   );
@@ -80,7 +84,7 @@ describe('local web app', () => {
   it.each(['/', '/index.html', '/knowledge', '/settings/agents'])(
     'serves the app at %s with no credential',
     async (url) => {
-      const res = await request(app).get(url);
+      const res = await request(await serve(app)).get(url);
       expect(res.status).toBe(200);
       expect(res.text).toContain('<p>Harbor app</p>');
       expect(res.headers['cache-control']).toBe('no-cache');
@@ -88,7 +92,7 @@ describe('local web app', () => {
   );
 
   it('allows exactly the page inline scripts and nothing else inline', async () => {
-    const res = await request(app).get('/');
+    const res = await request(await serve(app)).get('/');
     const policy = res.headers['content-security-policy'] as string;
     expect(policy).toContain(`script-src 'self' ${sha256(THEME_SCRIPT)}`);
     expect(policy).not.toMatch(/script-src[^;]*unsafe-inline/);
@@ -98,26 +102,26 @@ describe('local web app', () => {
   });
 
   it('serves a built asset and lets the browser keep it', async () => {
-    const res = await request(app).get('/assets/entry-abc.js');
+    const res = await request(await serve(app)).get('/assets/entry-abc.js');
     expect(res.status).toBe(200);
     expect(res.text).toBe('export {};');
     expect(res.headers['cache-control']).toContain('immutable');
   });
 
   it('serves a file outside assets/ without the long cache', async () => {
-    const res = await request(app).get('/favicon.ico');
+    const res = await request(await serve(app)).get('/favicon.ico');
     expect(res.status).toBe(200);
     expect(res.headers['cache-control']).toBe('no-cache');
   });
 
   it('answers 404 for a missing file, never the app', async () => {
-    const res = await request(app).get('/assets/missing.js');
+    const res = await request(await serve(app)).get('/assets/missing.js');
     expect(res.status).toBe(404);
     expect(res.text).not.toContain('Harbor app');
   });
 
   it('never reads a file outside its folder', async () => {
-    const res = await request(app).get('/..%2f..%2fetc%2fpasswd');
+    const res = await request(await serve(app)).get('/..%2f..%2fetc%2fpasswd');
     expect(res.status).not.toBe(200);
     expect(res.text).not.toContain('root:');
   });
@@ -125,21 +129,24 @@ describe('local web app', () => {
   it.each(['/v1/users/me', '/v1', '/mcp', '/mcp/x', '/health', '/health/live'])(
     'leaves %s to the API',
     async (url) => {
-      const res = await request(app).get(url);
+      const res = await request(await serve(app)).get(url);
       expect(res.status).toBe(418);
     }
   );
 
   it.each(['POST', 'PUT', 'DELETE'])('leaves %s to the API', async (method) => {
     const verb = method.toLowerCase() as 'post' | 'put' | 'delete';
-    const res = await request(app)[verb]('/knowledge').send({});
+    const server = await serve(app);
+    const res = await request(server)[verb]('/knowledge').send({});
     expect(res.status).toBe(418);
   });
 
   it.each(['attacker.example', 'attacker.example:4100', '192.168.1.20:4100'])(
     'gives a rebinding Host (%s) no page',
     async (host) => {
-      const res = await request(app).get('/').set('Host', host);
+      const res = await request(await serve(app))
+        .get('/')
+        .set('Host', host);
       expect(res.status).toBe(403);
       expect(res.text).not.toContain('Harbor app');
     }
@@ -148,7 +155,9 @@ describe('local web app', () => {
   it.each(['localhost:4100', '127.0.0.1:4100', '[::1]:4100'])(
     'serves this machine at %s',
     async (host) => {
-      const res = await request(app).get('/').set('Host', host);
+      const res = await request(await serve(app))
+        .get('/')
+        .set('Host', host);
       expect(res.status).toBe(200);
     }
   );

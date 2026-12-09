@@ -197,9 +197,13 @@ export function readRobotsSitemaps(robots: string): string[] {
     const start = robots.lastIndexOf('\n', hit.index) + 1;
     const newline = robots.indexOf('\n', hit.index);
     const end = newline === -1 ? robots.length : newline;
-    // trim() also drops the `\r` of a CRLF line.
-    const match = /^sitemap:\s*(\S+)$/i.exec(robots.slice(start, end).trim());
-    if (match) found.push(match[1]);
+    // trim() also drops the `\r` of a CRLF line. No regex over the line: on a
+    // 5 MB line `/^sitemap:\s*(\S+)$/` ran out of stack under a full test run.
+    const line = robots.slice(start, end).trim();
+    if (line.slice(0, 'sitemap:'.length).toLowerCase() === 'sitemap:') {
+      const url = line.slice('sitemap:'.length).trimStart();
+      if (url !== '' && !/\s/.test(url)) found.push(url);
+    }
     // The rest of this line is done: never search it again.
     word.lastIndex = end;
   }

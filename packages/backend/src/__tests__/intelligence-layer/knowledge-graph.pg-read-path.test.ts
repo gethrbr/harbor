@@ -140,7 +140,7 @@ describe('KnowledgeGraphService: kg_atoms read path', () => {
           row(mk({ type: 'convention', id: 'ka_c1' }), { spaceId: null }),
           row(mk({ type: 'run-outcome', id: 'ka_t1' }), { spaceId: 'proj1' }),
           row(mk({ type: 'run-outcome', id: 'ka_t2' }), { spaceId: 'proj2' }),
-          row(mk({ type: 'doc', id: 'ka_d1' }), { spaceId: 'proj2' }),
+          row(mk({ type: 'run-outcome', id: 'ka_d1' }), { spaceId: 'proj2' }),
         ])
       );
 
@@ -304,7 +304,7 @@ describe('KnowledgeGraphService: kg_atoms read path', () => {
     ];
     const proj1Atoms: ManifestEntry[] = [
       mk({ type: 'run-outcome', id: 'ka_t1', tags: ['auth', 'jwt', 'login'] }),
-      mk({ type: 'doc', id: 'ka_d1', tags: ['unrelated'] }),
+      mk({ type: 'run-outcome', id: 'ka_d1', tags: ['unrelated'] }),
     ];
     const proj2Atoms: ManifestEntry[] = [
       mk({ type: 'run-outcome', id: 'ka_t2', tags: ['deploy', 'ci'] }),

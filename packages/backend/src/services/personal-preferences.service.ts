@@ -62,7 +62,7 @@ export const PREFERENCE_TOO_LONG_MESSAGE = `A preference is one short sentence, 
 
 /** What every door answers a new preference on a full list with. */
 export function preferencesFullMessage(max: number): string {
-  return `You keep ${max} preferences, the most Harbor holds for one person. Delete one on the Knowledge page of the Harbor web app, under Your preferences.`;
+  return `You keep ${max} preferences, the most Harbor holds for one person. Delete one in the Harbor web app, in Harbor's rules under Your preferences.`;
 }
 
 /**

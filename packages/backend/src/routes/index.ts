@@ -21,6 +21,7 @@ import howToRouter from './how-to.routes';
 import impactRouter from './impact.routes';
 import kgRouter from './kg.routes';
 import knowledgeSourceRouter from './knowledge-source.routes';
+import knowledgeRouter from './knowledge.routes';
 import localAuthRouter from './local-auth.routes';
 import machineListRouter from './machine-list.routes';
 import machineReportRouter from './machine-report.routes';
@@ -170,6 +171,8 @@ export function createApiRouter(): Router {
 
   // The Graph page.
   router.use('/kg', kgRouter);
+  // The knowledge manager: rules found on this Mac, findings, history.
+  router.use('/knowledge', knowledgeRouter);
 
   return router;
 }

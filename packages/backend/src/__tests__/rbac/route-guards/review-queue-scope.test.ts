@@ -59,9 +59,8 @@ describe('the where-clause the filter builds', () => {
     }));
     const { RecommendationService } =
       await import('@/services/recommendation.service');
-    const svc = new RecommendationService({
-      recommendation: { findMany },
-    } as never);
+    // The service reads `prisma` from '@/lib/utils/db', mocked above.
+    const svc = new RecommendationService();
     await svc.list(WORKSPACE, { readableSpaceIds });
     return findMany.mock.calls[0][0].where;
   };

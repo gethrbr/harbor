@@ -9,6 +9,8 @@ import {
   draftGuardrail,
   draftGuardrailsFromIntent,
   draftSuggestions,
+  editApprovedServers,
+  getApprovedServers,
   getGuardrail,
   getGuardrailStats,
   getSyncSet,
@@ -24,6 +26,7 @@ import {
 } from '@/controllers/guardrail.controller';
 import {
   acceptSuggestionsSchema,
+  approvedServersEditSchema,
   createDisputeSchema,
   createGuardrailSchema,
   dismissSuggestionSchema,
@@ -159,6 +162,21 @@ router.post(
   validateSchema(workspaceParamsSchema, 'params'),
   validateSchema(dismissSuggestionSchema, 'body'),
   dismissSuggestion
+);
+
+// The approved MCP servers list (rule B): read it, allow a server, remove one.
+// The page and `harbor guardrails servers` both edit it here.
+router.get(
+  '/approved-servers',
+  validateSchema(workspaceParamsSchema, 'params'),
+  getApprovedServers
+);
+
+router.post(
+  '/approved-servers',
+  validateSchema(workspaceParamsSchema, 'params'),
+  validateSchema(approvedServersEditSchema, 'body'),
+  editApprovedServers
 );
 
 // The machine's scan of a repo it works in: what its repos commit.

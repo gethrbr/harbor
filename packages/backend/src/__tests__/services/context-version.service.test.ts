@@ -52,7 +52,8 @@ describe('ContextVersionService.bump (default prisma client)', () => {
 describe('ContextVersionService.bump (tx client)', () => {
   it('routes the update through the passed transaction client', async () => {
     const txUpdate = jest.fn().mockResolvedValue({ contextVersion: 12 });
-    const tx = { workspace: { update: txUpdate } };
+    // A fake of the one delegate `bump` uses, not a whole Prisma client.
+    const tx = { workspace: { update: txUpdate } } as never;
 
     const svc = new ContextVersionService();
     const next = await svc.bump('ws_2', tx);
@@ -63,7 +64,8 @@ describe('ContextVersionService.bump (tx client)', () => {
 
   it('re-throws errors on the tx path so the caller can abort the transaction', async () => {
     const txUpdate = jest.fn().mockRejectedValue(new Error('serialization'));
-    const tx = { workspace: { update: txUpdate } };
+    // A fake of the one delegate `bump` uses, not a whole Prisma client.
+    const tx = { workspace: { update: txUpdate } } as never;
 
     const svc = new ContextVersionService();
     await expect(svc.bump('ws_3', tx)).rejects.toThrow('serialization');

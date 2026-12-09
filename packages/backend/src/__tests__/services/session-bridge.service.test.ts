@@ -229,7 +229,9 @@ describe('bridgeSessionCaptures', () => {
       },
     ]);
     // The read saw two NULLs; between read and write, another report claims one.
-    prisma.stagedMemoryChunk.updateMany = jest.fn(async () => ({ count: 1 }));
+    prisma.stagedMemoryChunk.updateMany.mockImplementation(async () => ({
+      count: 1,
+    }));
 
     const result = await bridgeSessionCaptures(asPrisma(prisma), {
       workspaceId: WORKSPACE,
@@ -322,7 +324,7 @@ describe('bridgeSessionCaptures', () => {
 
   it('never throws: the report’s real job is reinforcement', async () => {
     const { prisma } = makeFakePrisma([]);
-    prisma.stagedMemoryChunk.findMany = jest.fn(async () => {
+    prisma.stagedMemoryChunk.findMany.mockImplementation(async () => {
       throw new Error('db is down');
     });
 

@@ -13,7 +13,13 @@ import { ConventionStatus, type PrismaClient } from '@prisma/client';
 import logger from '@/lib/utils/logger';
 import { RULES_IMPORT_SESSION_PREFIX } from '@/services/capture-origin';
 
-const HOST_AGENTS = ['claude', 'codex', 'cursor'] as const;
+const HOST_AGENTS = [
+  'claude',
+  'codex',
+  'cursor',
+  'gemini',
+  'opencode',
+] as const;
 /** The coding agent a hook runs under, as the CLI hook names it. */
 type HostAgent = (typeof HOST_AGENTS)[number];
 
@@ -51,11 +57,16 @@ export function hostAgentForMcpClient(
  * `.claude/CLAUDE.md`; Codex reads `AGENTS.md`; Cursor reads `AGENTS.md` and
  * the legacy `.cursorrules`. `.cursor/rules/*.mdc` is left off: whether one
  * loads depends on its own front matter, which the server never sees.
+ * Gemini CLI reads `GEMINI.md` (other names only when its settings say so,
+ * which the server never sees). OpenCode reads `AGENTS.md`, and `CLAUDE.md`
+ * only where no `AGENTS.md` exists, so only `AGENTS.md` is certain.
  */
 const NATIVE_RULES_FILES: Readonly<Record<HostAgent, readonly string[]>> = {
   claude: ['CLAUDE.md', '.claude/CLAUDE.md'],
   codex: ['AGENTS.md'],
   cursor: ['AGENTS.md', '.cursorrules'],
+  gemini: ['GEMINI.md'],
+  opencode: ['AGENTS.md'],
 };
 
 /**

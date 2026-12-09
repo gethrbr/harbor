@@ -327,16 +327,37 @@ export const listGuardrailsQuerySchema = z.object({
   conventionId: entityId().optional(),
 });
 
-export const createGuardrailSchema = z.object({
-  title: z.string().min(1).max(200),
-  matcher: matcherSchema,
-  origin: originSchema,
-  scopeLevel: scopeLevelSchema.optional(),
-  spaceId: entityId().nullish(),
-  conventionId: entityId().nullish(),
-  evidence: evidenceSchema.nullish(),
-  remedy: remedySchema.nullish(),
-});
+/**
+ * A command as a person types it, one line: `git push --force`. The server
+ * reads it into a command matcher (`commandMatcher`), so the terminal and the
+ * page never each build one their own way.
+ */
+const typedCommandSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(300)
+  .regex(/^[^\n\r]+$/, 'One command, on one line.');
+
+/** A new rule names what it catches once: a `matcher`, or a typed `command`. */
+export const createGuardrailSchema = z
+  .object({
+    title: z.string().min(1).max(200),
+    matcher: matcherSchema.optional(),
+    command: typedCommandSchema.optional(),
+    origin: originSchema,
+    scopeLevel: scopeLevelSchema.optional(),
+    spaceId: entityId().nullish(),
+    conventionId: entityId().nullish(),
+    evidence: evidenceSchema.nullish(),
+    remedy: remedySchema.nullish(),
+  })
+  .refine(
+    (body) => (body.matcher === undefined) !== (body.command === undefined),
+    {
+      message: 'Name what the rule catches once: a matcher or a command.',
+    }
+  );
 
 /**
  * Promotion is its own endpoint and its own schema, separate from update.
@@ -403,7 +424,9 @@ const incomingFireSchema = z
      * alert can name the agent and the machine. Optional: a CLI that sends
      * neither still gets a sensible alert.
      */
-    agent: z.enum(['claude', 'codex', 'cursor', 'copilot']).optional(),
+    agent: z
+      .enum(['claude', 'codex', 'cursor', 'copilot', 'gemini', 'opencode'])
+      .optional(),
     machineKey: z
       .string()
       .regex(/^[0-9A-Za-z-]{1,64}$/)
@@ -461,7 +484,15 @@ export const createDisputeSchema = z
       .optional(),
     // The hosts that run Harbor's hooks, as the CLI names them.
     vendor: z
-      .enum(['claude', 'codex', 'cursor', 'devin', 'copilot'])
+      .enum([
+        'claude',
+        'codex',
+        'cursor',
+        'devin',
+        'copilot',
+        'gemini',
+        'opencode',
+      ])
       .optional(),
   })
   .strict();
@@ -500,12 +531,31 @@ export const updateGuardrailSchema = z
   .object({
     title: z.string().min(1).max(200).optional(),
     matcher: matcherSchema.optional(),
+    /** A typed command in place of `matcher`; the rule keeps its own id. */
+    command: typedCommandSchema.optional(),
     remedy: remedySchema.nullish(),
     conventionId: entityId().nullish(),
   })
   .strict()
   .refine((body) => Object.keys(body).length > 0, {
     message: 'Name at least one field to change.',
+  })
+  .refine((body) => body.matcher === undefined || body.command === undefined, {
+    message: 'Change what the rule catches once: a matcher or a command.',
+  });
+
+/**
+ * `POST /approved-servers`: allow one MCP server, or take one off the list,
+ * as `harbor scan` prints it. Checked again by `approvedServerError`.
+ */
+export const approvedServersEditSchema = z
+  .object({
+    add: z.string().trim().min(1).max(1000).optional(),
+    remove: z.string().min(1).max(1000).optional(),
+  })
+  .strict()
+  .refine((body) => (body.add === undefined) !== (body.remove === undefined), {
+    message: 'Allow one server or remove one.',
   });
 
 /**

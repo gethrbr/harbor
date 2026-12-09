@@ -10,7 +10,7 @@ import { ContextScopingService } from '@/services/context-scoping.service';
 const WS = 'ws_wf4';
 const ENGINEERING = 'proj_engineering';
 
-const service = new ContextScopingService({} as never);
+const service = new ContextScopingService();
 
 describe('buildMultiTargetScopeFilter', () => {
   it('keeps the workspace rung and the legacy column, and ADDS the array arm', () => {

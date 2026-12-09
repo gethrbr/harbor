@@ -9,6 +9,10 @@ import {
   getRequestContext,
   requestContextMiddleware,
 } from '../lib/utils/request-context';
+import { loopbackServers } from './helpers/loopback';
+
+/** Each test's app on 127.0.0.1, closed after the test: see the helper. */
+const serve = loopbackServers();
 
 /**
  * Captures everything the logger emits by attaching a throwaway transport.
@@ -53,7 +57,7 @@ describe('request context logging', () => {
       res.json({ ok: true });
     });
 
-    await request(app)
+    await request(await serve(app))
       .get('/thing')
       .set('X-Forwarded-For', '203.0.113.9')
       .expect(200);
@@ -77,7 +81,7 @@ describe('request context logging', () => {
       res.json({ ok: true });
     });
 
-    await request(app)
+    await request(await serve(app))
       .get('/async')
       .set('X-Forwarded-For', '198.51.100.4')
       .expect(200);
@@ -98,7 +102,7 @@ describe('request context logging', () => {
       res.json({ ok: true });
     });
 
-    await request(app)
+    await request(await serve(app))
       .get('/explicit')
       .set('X-Forwarded-For', '203.0.113.9')
       .expect(200);

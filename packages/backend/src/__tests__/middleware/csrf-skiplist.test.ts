@@ -10,6 +10,10 @@ process.env.JWT_SECRET =
 import express, { type Express, type Request, type Response } from 'express';
 import jwt from 'jsonwebtoken';
 import request from 'supertest';
+import { loopbackServers } from '../helpers/loopback';
+
+/** Each test's app on 127.0.0.1, closed after the test: see the helper. */
+const serve = loopbackServers();
 
 describe('CSRF skip-list (setupSecurity)', () => {
   let app: Express;
@@ -34,7 +38,7 @@ describe('CSRF skip-list (setupSecurity)', () => {
   });
 
   it('exempts POST /v1/context/session-bundle from CSRF (forwarded MCP Bearer, no cookies)', async () => {
-    const res = await request(app)
+    const res = await request(await serve(app))
       .post('/v1/context/session-bundle')
       .send({ sessionId: 'sid', taskContext: 'x' });
 
@@ -43,7 +47,7 @@ describe('CSRF skip-list (setupSecurity)', () => {
   });
 
   it('exempts POST /v1/context/session-report from CSRF (forwarded MCP Bearer, no cookies)', async () => {
-    const res = await request(app)
+    const res = await request(await serve(app))
       .post('/v1/context/session-report')
       .send({ sessionId: 'sid' });
 
@@ -52,7 +56,9 @@ describe('CSRF skip-list (setupSecurity)', () => {
   });
 
   it('still enforces CSRF on a non-exempt /v1 route (control)', async () => {
-    const res = await request(app).post('/v1/protected-control').send({});
+    const res = await request(await serve(app))
+      .post('/v1/protected-control')
+      .send({});
 
     expect(res.status).toBe(403);
     expect(res.body.code).toBe('EBADCSRFTOKEN');
@@ -70,7 +76,7 @@ describe('CSRF skip-list (setupSecurity)', () => {
       );
 
     it('answers 401 RUNNER_TOKEN_EXPIRED for a runner token past its exp', async () => {
-      const res = await request(app)
+      const res = await request(await serve(app))
         .post('/v1/protected-control')
         .set(
           'authorization',
@@ -83,7 +89,7 @@ describe('CSRF skip-list (setupSecurity)', () => {
     });
 
     it('control: a LIVE runner token still bypasses CSRF entirely', async () => {
-      const res = await request(app)
+      const res = await request(await serve(app))
         .post('/v1/protected-control')
         .set(
           'authorization',
@@ -95,7 +101,7 @@ describe('CSRF skip-list (setupSecurity)', () => {
     });
 
     it('control: an expired NON-runner token still gets the CSRF answer', async () => {
-      const res = await request(app)
+      const res = await request(await serve(app))
         .post('/v1/protected-control')
         .set(
           'authorization',
@@ -119,7 +125,7 @@ describe('CSRF skip-list (setupSecurity)', () => {
           expiresIn: '-1h',
         } as jwt.SignOptions
       );
-      const res = await request(app)
+      const res = await request(await serve(app))
         .post('/v1/protected-control')
         .set('authorization', `Bearer ${forged}`)
         .send({});

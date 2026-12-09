@@ -27,6 +27,8 @@ const providerEnum = z.enum([
   'cursor',
   'codex',
   'copilot',
+  'gemini_cli',
+  'opencode',
   'other',
 ]);
 

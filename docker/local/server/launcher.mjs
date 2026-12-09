@@ -141,7 +141,8 @@ async function prepare() {
 /** `NAME=value` lines; never evaluated. */
 function readEnvFile(file) {
   const values = {};
-  for (const line of readFileSync(file, 'utf8').split('\n')) {
+  // `\r?\n`: a file saved on Windows must not leave a `\r` on every secret.
+  for (const line of readFileSync(file, 'utf8').split(/\r?\n/)) {
     const match = /^([A-Z0-9_]+)=(.*)$/.exec(line);
     if (match) values[match[1]] = match[2];
   }
@@ -190,6 +191,20 @@ async function portTaken(port) {
 
 async function sleep(ms) {
   await new Promise((done) => setTimeout(done, ms));
+}
+
+/**
+ * How the database is made on first start: always UTF-8, so rules in any
+ * language and emoji can be saved. initdb otherwise takes the machine's
+ * encoding (WIN1252 on Windows, SQL_ASCII where the locale is C or POSIX), and
+ * the backend then fails on the first emoji or Hebrew letter. A UTF-8 database
+ * needs a UTF-8 locale or the C locale. Windows has no UTF-8 locale initdb
+ * accepts, so Windows, and any machine without a UTF-8 locale, gets C.
+ */
+function initdbFlags(platform, env) {
+  const locale = env.LC_ALL || env.LC_CTYPE || env.LANG || '';
+  if (platform === 'win32' || !/utf-?8/i.test(locale)) return ['--encoding=UTF8', '--locale=C'];
+  return ['--encoding=UTF8'];
 }
 
 /**
@@ -244,6 +259,17 @@ async function run(stateDir, port) {
   };
   process.on('SIGTERM', () => void stopAll(0));
   process.on('SIGINT', () => void stopAll(0));
+  // `harbor local stop` on Windows: a signal there kills this process outright
+  // and these handlers never run, leaving the backend, the MCP server and
+  // Postgres holding the port. The CLI writes this file instead, and the
+  // children are stopped here (packages/cli `stopRequestFile`).
+  const stopRequest = join(stateDir, 'server.stop');
+  rmSync(stopRequest, { force: true });
+  setInterval(() => {
+    if (!existsSync(stopRequest)) return;
+    rmSync(stopRequest, { force: true });
+    void stopAll(0);
+  }, 500).unref();
 
   try {
     const dataDir = join(stateDir, 'postgres');
@@ -259,6 +285,7 @@ async function run(stateDir, port) {
       password: secrets.HARBOR_DB_PASSWORD,
       port: pgPort,
       persistent: true,
+      initdbFlags: initdbFlags(process.platform, process.env),
       postgresFlags: ['-c', 'listen_addresses=127.0.0.1'],
       onLog: () => {},
       onError: (err) => log(`postgres: ${String(err).trim()}`),
