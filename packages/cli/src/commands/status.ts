@@ -18,6 +18,8 @@ import * as claude from '../providers/claude.js';
 import * as codex from '../providers/codex.js';
 import * as copilot from '../providers/copilot.js';
 import * as cursor from '../providers/cursor.js';
+import * as gemini from '../providers/gemini.js';
+import * as opencode from '../providers/opencode.js';
 import { detectAgents, type AgentId, type AgentPresence } from '../providers/detect.js';
 import { authFile, displayPath, syncedOriginsFile } from '../paths.js';
 import { NOT_SET_UP_FIX, type Check } from '../render.js';
@@ -60,6 +62,15 @@ const AGENT_LINES: Record<AgentId, AgentLine> = {
       copilot.readCopilotHooksJson(),
     ]);
     return copilotLine(present, mcpConfig, hooksJson);
+  },
+  gemini: async (present) => {
+    const settings = await gemini.readGeminiSettings();
+    const hooks = gemini.readInstalledHooks(settings);
+    return wiringLine('Gemini CLI', present.gemini, gemini.hasMcpServer(settings), hooks.installed, `${hooks.commands.length} installed`);
+  },
+  opencode: async (present) => {
+    const [config, plugin] = await Promise.all([opencode.readOpenCodeConfig(), opencode.readOpenCodePlugin()]);
+    return wiringLine('OpenCode', present.opencode, opencode.hasMcpServer(config), opencode.pluginInstalled(plugin), 'plugin installed');
   },
 };
 
@@ -322,4 +333,24 @@ function copilotLine(present: AgentPresence, mcpConfig: string, hooksJson: strin
     state: 'ok',
     detail: `${hooks.commands.length} installed`,
   };
+}
+
+/**
+ * The line for an agent with nothing to say past "is the MCP entry there, are the hooks
+ * there": Copilot's rules, for agents with no trust step of their own.
+ */
+function wiringLine(
+  label: string,
+  present: boolean,
+  hasMcp: boolean,
+  hooksInstalled: boolean,
+  okDetail: string
+): Check | null {
+  if (!present && !hasMcp && !hooksInstalled) return null;
+  if (!hasMcp && !hooksInstalled) {
+    return { label, state: 'warn', detail: 'installed here, but not configured', fix: 'harbor init' };
+  }
+  if (!hooksInstalled) return { label, state: 'fail', detail: 'MCP configured, but no hooks', fix: 'harbor init' };
+  if (!hasMcp) return { label, state: 'fail', detail: 'hooks registered, but no MCP bearer', fix: 'harbor init' };
+  return { label, state: 'ok', detail: okDetail };
 }

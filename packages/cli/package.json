@@ -1,7 +1,7 @@
 {
   "name": "harborloop",
-  "version": "0.7.7",
-  "description": "Memory and guardrails for AI coding agents, on your machine. Recall, capture and command guardrails for Claude Code, Codex, Cursor and GitHub Copilot.",
+  "version": "0.8.0",
+  "description": "Memory and guardrails for AI coding agents, on your machine. Recall, capture and command guardrails for Claude Code, Codex, Cursor, GitHub Copilot, Gemini CLI and OpenCode.",
   "type": "module",
   "license": "MIT",
   "homepage": "https://github.com/gethrbr/harbor#readme",
@@ -25,6 +25,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json && tsc -p tsconfig.hooks.json && node -e \"require('fs').chmodSync('dist/index.js', 0o755)\"",
     "dev": "tsx src/index.ts",
+    "km:dev-data": "tsx scripts/km-dev-data.mjs",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json",
     "pretest": "tsc -p tsconfig.hooks.json",
     "test": "vitest run",
@@ -60,5 +61,8 @@
   },
   "bugs": {
     "url": "https://github.com/gethrbr/harbor/issues"
+  },
+  "dependencies": {
+    "diff": "^9.0.0"
   }
 }

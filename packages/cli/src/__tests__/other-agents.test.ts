@@ -39,16 +39,12 @@ describe('what doctor finds', () => {
     expect(otherAgentChecks(seen, true)).toEqual([]);
   });
 
-  it('names every uncovered agent on PATH, and no fix it cannot offer', async () => {
+  it('no longer calls Gemini CLI or OpenCode uncovered: init wires both', async () => {
     install('gemini');
     install('opencode');
-    const checks = otherAgentChecks(await detectOtherAgents(home, bin), true);
-    expect(checks.map((c) => [c.label, c.state])).toEqual([
-      ['Gemini CLI', 'warn'],
-      ['OpenCode', 'warn'],
-    ]);
-    expect(checks[0]!.detail).toContain('no guardrails');
-    expect(checks[0]!.fix).toBeUndefined();
+    const seen = await detectOtherAgents(home, bin);
+    expect(seen.uncovered).toEqual([]);
+    expect(otherAgentChecks(seen, true)).toEqual([]);
   });
 
   it('does not call Copilot CLI uncovered', async () => {

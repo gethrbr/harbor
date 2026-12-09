@@ -23,7 +23,14 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export type ImpactAtomKind = 'CONVENTION' | 'FACT';
 
 /** Coding agents we can name. Anything else is `unknown` and never counts as a second agent. */
-export type AgentVendor = 'claude' | 'cursor' | 'codex' | 'copilot' | 'unknown';
+export type AgentVendor =
+  | 'claude'
+  | 'cursor'
+  | 'codex'
+  | 'copilot'
+  | 'gemini'
+  | 'opencode'
+  | 'unknown';
 
 /** A rule the viewer may read, with only the columns impact needs (never a full body). */
 export interface ImpactAtom {
@@ -635,5 +642,7 @@ export function vendorFromLabel(label: string | null | undefined): AgentVendor {
   if (value.includes('cursor')) return 'cursor';
   if (value.includes('codex')) return 'codex';
   if (value.includes('copilot') || value.includes('vscode')) return 'copilot';
+  if (value.includes('gemini')) return 'gemini';
+  if (value.includes('opencode')) return 'opencode';
   return 'unknown';
 }

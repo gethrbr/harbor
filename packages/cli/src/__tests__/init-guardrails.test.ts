@@ -101,7 +101,8 @@ afterEach(async () => {
   await rm(cwd, { recursive: true, force: true });
 });
 
-// Claude only: the codex, cursor and copilot probes shell out, and this file is about the rules.
+// Claude only: the other agents' probes shell out (and may find one installed on this
+// machine's PATH), and this file is about the rules.
 const run = async () => {
   const { runInit } = await import('../commands/init.js');
   return runInit({
@@ -110,6 +111,8 @@ const run = async () => {
     codex: false,
     cursor: false,
     copilot: false,
+    gemini: false,
+    opencode: false,
     importRules: false,
   });
 };

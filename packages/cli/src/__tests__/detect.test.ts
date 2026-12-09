@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -16,7 +16,20 @@ beforeEach(async () => {
   vi.stubEnv('PATH', join(home, 'no-bins-here'));
   vi.stubEnv('CODEX_HOME', join(home, '.codex'));
   vi.stubEnv('COPILOT_HOME', join(home, '.copilot'));
+  // Gemini and OpenCode move their folders by these; one set on this machine must not leak in.
+  vi.stubEnv('GEMINI_CLI_HOME', '');
+  vi.stubEnv('XDG_CONFIG_HOME', '');
+  vi.stubEnv('OPENCODE_CONFIG_DIR', '');
 });
+
+const NONE = {
+  claude: false,
+  codex: false,
+  cursor: false,
+  copilot: false,
+  gemini: false,
+  opencode: false,
+};
 
 afterEach(async () => {
   vi.unstubAllEnvs();
@@ -25,12 +38,34 @@ afterEach(async () => {
 
 describe('detectAgents', () => {
   it('finds neither on a bare machine', async () => {
-    expect(await detectAgents(home)).toEqual({ claude: false, codex: false, cursor: false, copilot: false });
+    expect(await detectAgents(home)).toEqual(NONE);
   });
 
   it('finds an agent by its config directory alone', async () => {
     await mkdir(join(home, '.codex'), { recursive: true });
-    expect(await detectAgents(home)).toEqual({ claude: false, codex: true, cursor: false, copilot: false });
+    expect(await detectAgents(home)).toEqual({ ...NONE, codex: true });
+  });
+
+  // `~/.gemini` alone is not Gemini: other Google tools create it. Its first-run files are.
+  it('finds Gemini CLI by its first-run file, not by a bare ~/.gemini', async () => {
+    await mkdir(join(home, '.gemini'), { recursive: true });
+    expect((await detectAgents(home)).gemini).toBe(false);
+    await writeFile(join(home, '.gemini', 'installation_id'), 'x');
+    expect((await detectAgents(home)).gemini).toBe(true);
+  });
+
+  it('finds Gemini CLI under GEMINI_CLI_HOME', async () => {
+    const moved = join(home, 'elsewhere');
+    await mkdir(join(moved, '.gemini'), { recursive: true });
+    await writeFile(join(moved, '.gemini', 'settings.json'), '{}');
+    vi.stubEnv('GEMINI_CLI_HOME', moved);
+    expect((await detectAgents(home)).gemini).toBe(true);
+  });
+
+  it('finds OpenCode by its config folder or its installer binary', async () => {
+    await mkdir(join(home, '.opencode', 'bin'), { recursive: true });
+    await writeFile(join(home, '.opencode', 'bin', process.platform === 'win32' ? 'opencode.exe' : 'opencode'), '');
+    expect((await detectAgents(home)).opencode).toBe(true);
   });
 
   // The binary alone is enough on purpose: a user who has JUST installed the
@@ -149,7 +184,7 @@ describe('detectAgents on a VS Code agent-mode machine', () => {
 });
 
 describe('selectAgents: flags are absolute, detection is the default', () => {
-  const none = { claude: false, codex: false, cursor: false, copilot: false };
+  const none = NONE;
 
   it('configures Cursor when it is detected', () => {
     expect(selectAgents({ ...none, cursor: true }).agents).toEqual(['cursor']);
@@ -164,13 +199,15 @@ describe('selectAgents: flags are absolute, detection is the default', () => {
     expect(selection.agents).toEqual(['claude']);
   });
 
-  it('orders all four the same way `readActiveCredential` does', () => {
-    expect(selectAgents({ claude: true, codex: true, cursor: true, copilot: true }).agents).toEqual([
-      'claude',
-      'codex',
-      'cursor',
-      'copilot',
-    ]);
+  it('orders all six the same way `readActiveCredential` does', () => {
+    const all = { claude: true, codex: true, cursor: true, copilot: true, gemini: true, opencode: true };
+    expect(selectAgents(all).agents).toEqual(['claude', 'codex', 'cursor', 'copilot', 'gemini', 'opencode']);
+  });
+
+  it('configures Gemini CLI and OpenCode when detected, and their flags win', () => {
+    expect(selectAgents({ ...none, gemini: true }).agents).toEqual(['gemini']);
+    expect(selectAgents({ ...none, claude: true, gemini: true }, { gemini: false }).agents).toEqual(['claude']);
+    expect(selectAgents(none, { opencode: true }).agents).toEqual(['opencode']);
   });
 
   it('configures Copilot when it is detected, and --no-copilot removes it', () => {
@@ -189,40 +226,37 @@ describe('selectAgents: flags are absolute, detection is the default', () => {
 
 describe('selectAgents', () => {
   it('configures exactly what is present', () => {
-    expect(selectAgents({ claude: true, codex: true, cursor: false, copilot: false }).agents).toEqual([
-      'claude',
-      'codex',
-    ]);
-    expect(selectAgents({ claude: true, codex: false, cursor: false, copilot: false }).agents).toEqual(['claude']);
-    expect(selectAgents({ claude: false, codex: true, cursor: false, copilot: false }).agents).toEqual(['codex']);
+    expect(selectAgents({ ...NONE, claude: true, codex: true }).agents).toEqual(['claude', 'codex']);
+    expect(selectAgents({ ...NONE, claude: true }).agents).toEqual(['claude']);
+    expect(selectAgents({ ...NONE, codex: true }).agents).toEqual(['codex']);
   });
 
   it('falls back to Claude, and flags it, when nothing is found', () => {
-    const selection = selectAgents({ claude: false, codex: false, cursor: false, copilot: false });
+    const selection = selectAgents(NONE);
     expect(selection.agents).toEqual(['claude']);
     expect(selection.fellBack).toBe(true);
   });
 
   it('does not flag a fallback when detection actually found something', () => {
-    expect(selectAgents({ claude: true, codex: false, cursor: false, copilot: false }).fellBack).toBe(false);
-    expect(selectAgents({ claude: false, codex: true, cursor: false, copilot: false }).fellBack).toBe(false);
+    expect(selectAgents({ ...NONE, claude: true }).fellBack).toBe(false);
+    expect(selectAgents({ ...NONE, codex: true }).fellBack).toBe(false);
   });
 
   it('lets --codex force an agent detection did not find', () => {
-    const selection = selectAgents({ claude: true, codex: false, cursor: false, copilot: false }, { codex: true });
+    const selection = selectAgents({ ...NONE, claude: true }, { codex: true });
     expect(selection.agents).toEqual(['claude', 'codex']);
     expect(selection.fellBack).toBe(false);
   });
 
   it('lets --no-codex skip an agent detection did find', () => {
     expect(
-      selectAgents({ claude: true, codex: true, cursor: false, copilot: false }, { codex: false }).agents
+      selectAgents({ ...NONE, claude: true, codex: true }, { codex: false }).agents
     ).toEqual(['claude']);
   });
 
   // `--no-codex` on a Codex-only machine still has to leave a known state.
   it('falls back rather than writing nothing when --no-codex empties the set', () => {
-    const selection = selectAgents({ claude: false, codex: true, cursor: false, copilot: false }, { codex: false });
+    const selection = selectAgents({ ...NONE, codex: true }, { codex: false });
     expect(selection.agents).toEqual(['claude']);
     expect(selection.fellBack).toBe(true);
   });

@@ -4,11 +4,13 @@
  * The browser holds an HttpOnly
  * `harbor_local_session` cookie, set by the one-time link `harbor open` opens.
  * The page cannot read it, so "signed in" means one thing here: the backend
- * answered `GET /v1/users/me` with a user. A 401, a network error and a bad
- * body all read as signed out.
+ * answered `GET /v1/users/me` with a user. A 401 and a bad body read as
+ * signed out; a server that does not answer reads as unreachable, so a
+ * Harbor that stopped or is restarting is not mistaken for a signed-out one.
  */
 import {
   getLocalSessionUser,
+  LocalServerUnreachableError,
   postLocalSignOut,
   type LocalSessionUser,
 } from "@/lib/api/local-auth";
@@ -18,7 +20,9 @@ export type { LocalSessionUser };
 export type LocalSession =
   | { status: "loading" }
   | { status: "signed-in"; user: LocalSessionUser }
-  | { status: "signed-out" };
+  | { status: "signed-out" }
+  /** Harbor's server did not answer; asking again may find it back. */
+  | { status: "unreachable" };
 
 type Listener = (session: LocalSession) => void;
 
@@ -31,21 +35,32 @@ function publish(next: LocalSession): void {
   for (const listener of listeners) listener(next);
 }
 
-/** Asks the backend once; later callers share the answer. */
+/**
+ * Asks the backend once; later callers share the answer. An unreachable
+ * server is not kept, so the next call asks again.
+ */
 export function loadLocalSession(
   fetchUser: () => Promise<LocalSessionUser | null> = getLocalSessionUser,
 ): Promise<LocalSession> {
   if (pending) return pending;
-  pending = fetchUser()
-    .catch(() => null)
-    .then((user): LocalSession => {
-      const session: LocalSession = user
-        ? { status: "signed-in", user }
-        : { status: "signed-out" };
+  const asked = fetchUser()
+    .then(
+      (user): LocalSession =>
+        user ? { status: "signed-in", user } : { status: "signed-out" },
+    )
+    .catch((error: unknown): LocalSession => {
+      if (error instanceof LocalServerUnreachableError) {
+        return { status: "unreachable" };
+      }
+      return { status: "signed-out" };
+    })
+    .then((session) => {
+      if (session.status === "unreachable") pending = null;
       publish(session);
       return session;
     });
-  return pending;
+  pending = asked;
+  return asked;
 }
 
 export function currentLocalSession(): LocalSession {

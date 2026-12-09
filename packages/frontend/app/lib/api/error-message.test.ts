@@ -3,6 +3,7 @@ import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import {
   describeApiError,
   STATUS_MESSAGES,
+  SERVER_OLDER_MESSAGE,
   UNEXPECTED_MESSAGE,
   UNREACHABLE_MESSAGE,
 } from "./error-message";
@@ -53,7 +54,7 @@ describe("describeApiError", () => {
   // so the message names the status and rules out the transport.
   it("names the status when the server answered without a message", () => {
     expect(describeApiError({ response: { status: 502 } }, "x")).toBe(
-      "The server rejected the request (502).",
+      "Harbor could not do that (502). Try again, and if it keeps failing, restart Harbor: harbor local",
     );
   });
 
@@ -193,5 +194,28 @@ describe("describeApiError", () => {
     describeApiError(error, "create workspace");
 
     expect(spy).toHaveBeenCalledWith("[api] create workspace failed:", error);
+  });
+
+  // A toast read "Not Found - /v1/knowledge/items/relocate": a route this
+  // app calls that the running server does not have. That is an old server.
+  describe("a route the server does not have", () => {
+    it("says the server is older and how to restart it", () => {
+      const error = {
+        response: {
+          status: 404,
+          data: { message: "Not Found - /v1/knowledge/items/relocate" },
+        },
+      };
+      const said = describeApiError(error, "x");
+      expect(said).toBe(SERVER_OLDER_MESSAGE);
+      expect(said).not.toContain("/v1/");
+    });
+
+    it("keeps a handler's own 404 sentence", () => {
+      const error = {
+        response: { status: 404, data: { message: "Rule not found" } },
+      };
+      expect(describeApiError(error, "x")).toBe("Rule not found");
+    });
   });
 });

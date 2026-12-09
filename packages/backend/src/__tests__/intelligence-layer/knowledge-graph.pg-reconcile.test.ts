@@ -18,15 +18,17 @@ jest.mock('@/lib/utils/metrics.util', () => ({
 import {
   KG_SCHEMA_VERSION,
   KG_STORE_PATHS,
+  type ConventionManifestEntry,
   type ManifestEntry,
   type WorkspaceKnowledgeManifest,
+  type WorkspaceManifestEntry,
 } from '@/lib/types/knowledge-graph';
 import { gauge } from '@/lib/utils/metrics.util';
 import { KnowledgeGraphService } from '@/services/knowledge-graph.service';
 
 const ISO = '2026-06-18T00:00:00.000Z';
 
-function convAtom(id: string, reverted = false): ManifestEntry {
+function convAtom(id: string, reverted = false): ConventionManifestEntry {
   return {
     schemaVersion: KG_SCHEMA_VERSION,
     id,
@@ -42,7 +44,7 @@ function convAtom(id: string, reverted = false): ManifestEntry {
     lastAccessedAt: ISO,
     lastReinforcedAt: ISO,
     storeKey: `s3/${id}`,
-  } as ManifestEntry;
+  } as ConventionManifestEntry;
 }
 
 /** Fake object store holding only the workspace manifest GET the reconcile reads. */
@@ -118,7 +120,7 @@ function wire(kg: KnowledgeGraphService, prisma: unknown): void {
   (kg as unknown as { prisma: unknown }).prisma = prisma;
 }
 
-function manifest(atoms: ManifestEntry[]): WorkspaceKnowledgeManifest {
+function manifest(atoms: WorkspaceManifestEntry[]): WorkspaceKnowledgeManifest {
   return {
     schemaVersion: KG_SCHEMA_VERSION,
     workspaceId: 'ws1',

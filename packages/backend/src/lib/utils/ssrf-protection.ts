@@ -1,7 +1,12 @@
 import dns from 'node:dns';
 import net from 'node:net';
 
-import { Agent } from 'undici';
+import {
+  Agent,
+  fetch as undiciFetch,
+  type RequestInit as UndiciRequestInit,
+  type Response as UndiciResponse,
+} from 'undici';
 
 /**
  * SSRF protection.
@@ -13,7 +18,19 @@ import { Agent } from 'undici';
  * no second resolution to race (DNS rebinding), and no family that is checked
  * but not connected to. The `Host` header and TLS SNI still carry the real
  * hostname, so certificate validation is unaffected.
+ *
+ * The request goes through undici's own `fetch`, never Node's global one: the
+ * `Agent` must come from the same undici as the `fetch` that drives it. Node's
+ * global `fetch` bundles its own undici (6 on Node 22, newer on 24 and 26), and
+ * a dispatcher from another major breaks the call ("invalid onError method").
+ * `harbor local` runs the server on whatever node is on PATH, so this matters.
  */
+
+/** The options `safeFetch` takes: undici's, less the two it forces. */
+export type SafeFetchInit = Omit<UndiciRequestInit, 'redirect' | 'dispatcher'>;
+
+/** What `safeFetch` answers: undici's `Response`. */
+export type SafeFetchResponse = UndiciResponse;
 
 /** Is a dotted-quad private, loopback, link-local, or otherwise not routable? */
 function isPrivateIPv4(ip: string): boolean {
@@ -303,8 +320,8 @@ export function createPinnedAgent(addresses: readonly VettedAddress[]): Agent {
  */
 export async function safeFetch(
   urlString: string,
-  init: Omit<RequestInit, 'redirect'> = {}
-): Promise<Response> {
+  init: SafeFetchInit = {}
+): Promise<SafeFetchResponse> {
   let currentUrl = urlString;
 
   for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop++) {
@@ -314,14 +331,13 @@ export async function safeFetch(
     }
 
     const agent = createPinnedAgent(vetted.addresses);
-    let response: Response;
+    let response: SafeFetchResponse;
     try {
-      response = await fetch(currentUrl, {
+      response = await undiciFetch(currentUrl, {
         ...init,
         redirect: 'manual',
-        // undici-specific; ignored by a mocked fetch in tests.
         dispatcher: agent,
-      } as RequestInit);
+      });
     } finally {
       // One agent per hop - do not leak a socket pool per outbound request.
       void agent.close().catch(() => undefined);

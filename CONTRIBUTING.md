@@ -16,6 +16,14 @@ repo's Security tab ("Report a vulnerability").
 1. Fork the repo and make a branch.
 2. `npm ci`, then run the tests of the package you changed, for example
    `npm test -w packages/cli`.
+   The desktop app in `packages/desktop` is not part of the root install, so `npm ci`
+   never downloads Electron. To work on it, install it on its own after the root
+   install: `npm ci --prefix packages/desktop` (add `ELECTRON_SKIP_BINARY_DOWNLOAD=1`
+   when you only run its tests), then `npm test` in that folder.
+   On macOS the install, and `npm start`, rename the development Electron to Harbor
+   (`scripts/dev-name.mjs` edits only `node_modules/electron`'s Info.plist), so the
+   Dock and Cmd-Tab say Harbor. If the Dock still says Electron, it is showing a
+   cached name: run `killall Dock` once.
 3. Open a pull request that says what changed and why.
 
 Every pull request is reviewed by hand and needs CI to pass. Small, focused pull

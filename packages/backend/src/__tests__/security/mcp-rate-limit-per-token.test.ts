@@ -19,6 +19,10 @@ import jwt from 'jsonwebtoken';
 import request from 'supertest';
 
 import { setupSecurityMiddleware } from '@/lib/utils/middleware';
+import { loopbackServers } from '../helpers/loopback';
+
+/** Each test's app on 127.0.0.1, closed after the test: see the helper. */
+const serve = loopbackServers();
 
 // Assembled at run time: these are test values, never real secrets.
 const JWT_TEST_SECRET = ['limiter', 'probe', 'jwt'].join('-');
@@ -58,7 +62,7 @@ async function call(
   path: string,
   headers: Record<string, string>
 ): Promise<number> {
-  const res = await request(app)
+  const res = await request(await serve(app))
     .get(path)
     .set('X-Forwarded-For', MCP_SERVER_IP)
     .set(headers);

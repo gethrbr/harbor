@@ -11,8 +11,10 @@
 // Latching before a compaction is safe because nothing reads the latch until a
 // later event. Fails silent, always exit 0.
 
+import { geminiWillCompress } from './_host.mjs';
 import {
   adoptHookInput,
+  hostIsGemini,
   readStdin,
   rearmCaptureMarker,
   updateMarkerRecall,
@@ -37,6 +39,9 @@ async function main() {
   // losing it. Latching all four would re-serve a full bundle on every session
   // open - a cost with no defect behind it.
   if (event === 'SessionStart' && input?.source !== 'compact') return;
+  // Gemini CLI fires PreCompress before every automatic check, compressing or not
+  // (`geminiWillCompress`): only a real compression is a context loss.
+  if (hostIsGemini() && !geminiWillCompress(input, typeof input?.cwd === 'string' ? input.cwd : process.cwd())) return;
 
   // `barAt: null`: the compaction took `captureBar()` too, so the Stop hook's short
   // capture line (`captureBarHeld`) waits until a prompt sends the bar again. Dropped

@@ -9,6 +9,7 @@
  *
  * This module is the one owner of the react-query hooks.
  */
+import { PopoverClose } from "@radix-ui/react-popover";
 import { Sparkles, X } from "lucide-react";
 import { Link } from "react-router";
 
@@ -16,7 +17,6 @@ import { ActionTooltip } from "@/components/ui/action-tooltip";
 import { Button } from "@/components/ui/button";
 import {
   Popover,
-  PopoverClose,
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
@@ -26,6 +26,7 @@ import {
   useUnansweredQuestions,
   type UnansweredGroup,
 } from "@/lib/api/unanswered-questions";
+import { NEW_RULE_PATH } from "@/lib/constants/routes";
 
 /**
  * How many gaps the panel lists before it stops.
@@ -43,7 +44,7 @@ const VISIBLE = 6;
  * they are there.
  */
 function writeItHref(group: UnansweredGroup): string {
-  return `/knowledge?new=rule&asked=${encodeURIComponent(group.terms.join(" "))}`;
+  return `${NEW_RULE_PATH}&asked=${encodeURIComponent(group.terms.join(" "))}`;
 }
 
 /**
@@ -123,7 +124,7 @@ export function SuggestedRules({ canDismiss }: { canDismiss: boolean }) {
                   a sentence of them. `break-words` is for one long token,
                   which has nowhere else to break. */}
                 <div className="min-w-0 flex-1">
-                  <p className="break-words font-mono text-xs text-text-primary">
+                  <p className="break-words text-sm font-medium text-text-primary">
                     {group.terms.join(" ")}
                   </p>
                   <p className="mt-0.5 text-xs tabular-nums text-text-tertiary">
@@ -152,8 +153,8 @@ export function SuggestedRules({ canDismiss }: { canDismiss: boolean }) {
                   <ActionTooltip label="Dismiss">
                     <Button
                       variant="ghost"
-                      size="icon-sm"
-                      className="shrink-0"
+                      size="icon"
+                      className="size-7 shrink-0"
                       aria-label={`Dismiss ${group.terms.join(" ")}`}
                       onClick={() => dismiss.mutate(group)}
                     >

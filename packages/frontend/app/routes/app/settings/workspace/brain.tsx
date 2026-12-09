@@ -17,12 +17,12 @@ import { WithActiveWorkspace } from "./_guard";
 import { SettingsPage } from "../_components/settings-primitives";
 
 export function meta() {
-  return [{ title: "Brain governance | Harbor" }];
+  return [{ title: "How Harbor learns | Harbor" }];
 }
 
 export default function BrainGovernancePage() {
   return (
-    <SettingsPage title="Brain governance" description={BRAIN_DESCRIPTION}>
+    <SettingsPage title="How Harbor learns" description={BRAIN_DESCRIPTION}>
       <WithActiveWorkspace>
         {(workspace) => (
           /*

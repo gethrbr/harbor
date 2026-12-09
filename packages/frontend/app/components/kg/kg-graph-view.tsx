@@ -1224,9 +1224,9 @@ export function KgGraphView({
       </div>
       <Button
         variant="ghost"
-        size="icon-sm"
+        size="icon"
         aria-label="Close"
-        className="shrink-0"
+        className="size-7 shrink-0"
         onClick={closeCard}
       >
         <X className="h-3.5 w-3.5" />

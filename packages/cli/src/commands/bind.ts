@@ -33,7 +33,13 @@ import {
 import { homeFolderLine, outsideReposOffLine, outsideReposSpace } from '../outside-repos.js';
 import { printable } from '../printable.js';
 import { noteCheckout } from '../repos.js';
-import { askToSendRules, rulesLine, sendRepoRules, type RulesImportSummary } from '../rules-send.js';
+import {
+  askToSendRules,
+  rulesLine,
+  sendRepoRules,
+  shouldSendRepoRules,
+  type RulesImportSummary,
+} from '../rules-send.js';
 import { pickSpace, type SpacePromptIo } from '../space-choice.js';
 import {
   allowlistFromBindings,
@@ -291,7 +297,7 @@ export async function runBind(opts: BindOptions): Promise<BindResult> {
   // Last, as in `init`: the slowest step, and it never fails the bind.
   const canAsk = opts.interactive ?? process.stdin.isTTY === true;
   const rulesImport =
-    opts.importRules === false || root === null
+    !shouldSendRepoRules(opts.importRules, auth.edition) || root === null
       ? null
       : await sendRepoRules({
           endpoints: opts.endpoints,

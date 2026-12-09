@@ -6,7 +6,8 @@ import {
 } from "@tanstack/react-query";
 import { toast } from "sonner";
 
-import { SENTENCE_RULE } from "@/lib/edition-copy";
+import { KM_ONE } from "@/lib/constants/km-names";
+import { GUARDRAIL_PICKUP, SENTENCE_RULE } from "@/lib/edition-copy";
 
 import { extractErrorMessage } from "./api-error";
 import api from "./axios";
@@ -41,6 +42,25 @@ export const TARGET_CLASSES = [
   "scratch",
 ] as const;
 export type TargetClass = (typeof TARGET_CLASSES)[number];
+
+/**
+ * What each bucket is, in words that finish "only when it points at …", so a
+ * rule narrowed to `source` says where rather than the bucket's name
+ * (proof, 2026-12-07: "only on source" did not say what source is).
+ */
+export const TARGET_CLASS_WORDS: Record<TargetClass, string> = {
+  source: "source folders (src/, app/, packages/)",
+  home: "your agents' home folders (~/.claude, ~/.codex)",
+  unknown: "paths it cannot work out",
+  other: "other paths",
+  build: "build output (dist/, node_modules/)",
+  scratch: "scratch folders (/tmp/)",
+};
+
+/** "source folders (src/, app/, packages/) or scratch folders (/tmp/)". */
+export function targetWords(classes: readonly TargetClass[]): string {
+  return classes.map((c) => TARGET_CLASS_WORDS[c] ?? c).join(" or ");
+}
 
 /** A matcher over a resolved SHELL call. */
 export interface CommandMatcher {
@@ -696,6 +716,16 @@ export interface CreateGuardrailInput {
 }
 
 /**
+ * A new rule from a command as a person types it (`git add -A`): the server
+ * reads it into a command matcher, as `harbor guardrails add "<command>"` does.
+ */
+export interface CreateCommandGuardrailInput {
+  title: string;
+  command: string;
+  conventionId?: string | null;
+}
+
+/**
  * What "Enforce this" drafts from one rule (`POST …/guardrails/draft`).
  *
  * The matcher has no `id`: the form names it on save with `buildMatcher`,
@@ -1036,7 +1066,7 @@ async function fetchFires(
 
 async function createGuardrail(
   workspaceId: string,
-  input: CreateGuardrailInput,
+  input: CreateGuardrailInput | CreateCommandGuardrailInput,
 ): Promise<Guardrail> {
   const res = await api.post<{ success: boolean; data: Guardrail }>(
     basePath(workspaceId),
@@ -1092,7 +1122,13 @@ async function deleteGuardrail(
  * this resource names what is wrong (a matcher the schema will not take, a
  * remedy with no command to run), and that is how a curator learns what to fix.
  */
-export function useCreateGuardrail() {
+/**
+ * `quiet`: no "Watching" toast, for a caller that moves the new rule to Block
+ * or Hold at once and lets that step's own toast say what happened.
+ */
+export function useCreateGuardrail({
+  quiet = false,
+}: { quiet?: boolean } = {}) {
   const queryClient = useQueryClient();
   const workspaceId = useWorkspaceStore((s) => s.activeWorkspace?.id) ?? "";
 
@@ -1101,6 +1137,7 @@ export function useCreateGuardrail() {
       createGuardrail(workspaceId, input),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["guardrails", workspaceId] });
+      if (quiet) return;
       toast.success(
         "Watching. It will count what it catches and refuse nothing.",
       );
@@ -1109,7 +1146,11 @@ export function useCreateGuardrail() {
       // The 409 for a duplicate `matcher.id` names the key and the rule already
       // filed under it. A flat fallback here would leave the curator with a
       // refusal and no way to tell what collided, which is the same as no check.
-      toastApiError("Couldn't create the guardrail", error, "create guardrail");
+      toastApiError(
+        `Couldn't create the ${KM_ONE.blocked}`,
+        error,
+        "create guardrail",
+      );
     },
   });
 }
@@ -1122,7 +1163,11 @@ export function useDraftGuardrail() {
     mutationFn: (conventionId: string) =>
       draftGuardrail(workspaceId, conventionId),
     onError: (error) => {
-      toastApiError("Couldn't draft a guardrail", error, "draft guardrail");
+      toastApiError(
+        `Couldn't draft a ${KM_ONE.blocked}`,
+        error,
+        "draft guardrail",
+      );
     },
   });
 }
@@ -1397,7 +1442,7 @@ export function useSetGuardrailMode(): UseMutationResult<
     onError: (error: unknown, _variables, context) => {
       if (context?.previous) queryClient.setQueryData(key, context.previous);
       toastApiError(
-        "Couldn't change the guardrail's mode",
+        `Couldn't change the ${KM_ONE.blocked}'s mode`,
         error,
         "change guardrail mode",
       );
@@ -1417,10 +1462,10 @@ export function useSetGuardrailMode(): UseMutationResult<
       const was = undo ? undefined : context?.was;
       toast.success(
         guardrail.mode === "OBSERVE"
-          ? "Back to observing. It stops refusing at each machine's next sync."
+          ? `Back to observing. Your agents stop being refused ${GUARDRAIL_PICKUP}.`
           : guardrail.mode === "HOLD"
-            ? "Now holding. From each machine's next sync, a person confirms every call."
-            : "Now blocking. Machines start refusing at their next sync.",
+            ? `Now holding. A person confirms each call, starting ${GUARDRAIL_PICKUP}.`
+            : `Now blocking. Your agents are refused ${GUARDRAIL_PICKUP}.`,
         {
           id: `guardrail-mode-${guardrailId}${undo ? "-undo" : ""}`,
           duration: 8000,
@@ -1469,12 +1514,16 @@ export function useUpdateGuardrail() {
       });
       toast.success(
         guardrail.evidence === null && guardrail.mode === "OBSERVE"
-          ? "Saved. What it catches changed, so it is back to watching only until a replay has seen the new matcher."
+          ? "Saved. You changed what it catches, so it only watches again until it has seen the new command in use."
           : "Saved.",
       );
     },
     onError: (error: unknown) => {
-      toastApiError("Couldn't save the guardrail", error, "update guardrail");
+      toastApiError(
+        `Couldn't save the ${KM_ONE.blocked}`,
+        error,
+        "update guardrail",
+      );
     },
   });
 }
@@ -1494,11 +1543,15 @@ export function useDeleteGuardrail() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["guardrails", workspaceId] });
       toast.success(
-        "Deleted. Machines stop carrying it at their next sync, and what it already caught stays in the ledger.",
+        `Deleted. Your agents stop being refused ${GUARDRAIL_PICKUP}, and what it already caught stays on record.`,
       );
     },
     onError: (error: unknown) => {
-      toastApiError("Couldn't delete the guardrail", error, "delete guardrail");
+      toastApiError(
+        `Couldn't delete the ${KM_ONE.blocked}`,
+        error,
+        "delete guardrail",
+      );
     },
   });
 }
@@ -1578,7 +1631,7 @@ export function useAddGuardrail() {
         return;
       }
       toast.success(
-        `Blocking ${command}. Each machine refuses it from its next sync.`,
+        `Blocking ${command}. Your agents are refused it ${GUARDRAIL_PICKUP}.`,
         {
           duration: 8000,
           action: {
@@ -1608,6 +1661,69 @@ export function useAddGuardrail() {
   });
 }
 
+/** Watch, Ask first or Block: the three rungs, in a person's words. */
+export const MODE_CHOICES: readonly { mode: GuardrailMode; label: string }[] = [
+  { mode: "OBSERVE", label: "Watch" },
+  { mode: "HOLD", label: "Ask first" },
+  { mode: "BLOCK", label: "Block" },
+];
+
+/**
+ * "Block it" on a rule agents ignore: the command they ran becomes a
+ * guardrail at the chosen mode, through the same create and mode calls as
+ * the Guardrails page and `harbor guardrails add "<command>" [hold|block]`.
+ * One toast says what happened, with Undo, which deletes it again.
+ */
+export function useBlockCommand() {
+  const queryClient = useQueryClient();
+  const workspaceId = useWorkspaceStore((s) => s.activeWorkspace?.id) ?? "";
+  const refresh = (): Promise<unknown> =>
+    queryClient.invalidateQueries({ queryKey: ["guardrails", workspaceId] });
+
+  return useMutation({
+    mutationFn: async ({
+      mode,
+      ...input
+    }: CreateCommandGuardrailInput & { mode: GuardrailMode }) => {
+      const made = await createGuardrail(workspaceId, input);
+      // Every new rule is born watching; one more call moves it up.
+      return mode === "OBSERVE"
+        ? made
+        : setGuardrailMode(workspaceId, made.id, mode);
+    },
+    onSuccess: async (made, { command }) => {
+      await refresh();
+      toast.success(
+        made.mode === "OBSERVE"
+          ? `Watching ${command}. It counts each run and stops nothing.`
+          : made.mode === "HOLD"
+            ? `Asking first. A person confirms each ${command}, starting ${GUARDRAIL_PICKUP}.`
+            : `Blocking ${command}. Your agents are refused it ${GUARDRAIL_PICKUP}.`,
+        {
+          duration: 8000,
+          action: {
+            label: "Undo",
+            onClick: () => {
+              deleteGuardrail(workspaceId, made.id)
+                .then(refresh)
+                .catch((error: unknown) =>
+                  toastApiError(
+                    `Couldn't undo ${command}`,
+                    error,
+                    "undo block command",
+                  ),
+                );
+            },
+          },
+        },
+      );
+    },
+    onError: (error: unknown, { command }) => {
+      toastApiError(`Couldn't block ${command}`, error, "block command");
+    },
+  });
+}
+
 /** "Not for us": not offered again, and a reason goes to Review as a rule. */
 export function useDismissSuggestion() {
   const queryClient = useQueryClient();
@@ -1631,6 +1747,85 @@ export function useDismissSuggestion() {
         "Couldn't dismiss the suggestion",
         error,
         "dismiss guardrail suggestion",
+      );
+    },
+  });
+}
+
+/** One server the approved-servers list stopped or counted, from its fires. */
+export interface OffListServer {
+  readonly name: string;
+  /** Fires that stopped a call (Block or Hold at the time). */
+  readonly stopped: number;
+  /** Fires that only counted a call (Observe at the time). */
+  readonly counted: number;
+  readonly lastAt: string;
+  /** False when the name approves nothing: an older Harbor's tool name, or a name with a part cut out. */
+  readonly approvable: boolean;
+}
+
+/**
+ * `GET`/`POST …/guardrails/approved-servers`: the list (rule B), and the
+ * servers its fires say ran without being on it. The server owns the checks
+ * (`backend/src/lib/guardrails/approved-servers.ts`), so this page and
+ * `harbor guardrails servers` refuse the same names.
+ */
+export interface ApprovedServersView {
+  /** The list's row; null before the workspace allows its first server. */
+  guardrail: Guardrail | null;
+  servers: string[];
+  offList: OffListServer[];
+}
+
+const approvedServersKey = (workspaceId: string) =>
+  ["guardrail-approved-servers", workspaceId] as const;
+
+export function useApprovedServers() {
+  const workspaceId = useWorkspaceStore((s) => s.activeWorkspace?.id) ?? "";
+
+  return useQuery({
+    queryKey: approvedServersKey(workspaceId),
+    queryFn: async () => {
+      const res = await api.get<{
+        success: boolean;
+        data: ApprovedServersView;
+      }>(`${basePath(workspaceId)}/approved-servers`);
+      return res.data.data;
+    },
+    enabled: !!workspaceId,
+  });
+}
+
+/** Allow one server, or take one off the list. */
+export function useEditApprovedServers() {
+  const queryClient = useQueryClient();
+  const workspaceId = useWorkspaceStore((s) => s.activeWorkspace?.id) ?? "";
+
+  return useMutation({
+    mutationFn: async (
+      edit: { add: string } | { remove: string },
+    ): Promise<ApprovedServersView> => {
+      const res = await api.post<{
+        success: boolean;
+        data: ApprovedServersView;
+      }>(`${basePath(workspaceId)}/approved-servers`, edit);
+      return res.data.data;
+    },
+    onSuccess: (view, edit) => {
+      queryClient.setQueryData(approvedServersKey(workspaceId), view);
+      queryClient.invalidateQueries({ queryKey: ["guardrails", workspaceId] });
+      // The first server allowed makes the list, which watches before it stops anything.
+      toast.success(
+        "add" in edit && view.servers.length === 1
+          ? "Watching. It will count what it catches and refuse nothing."
+          : "Saved.",
+      );
+    },
+    onError: (error: unknown) => {
+      toastApiError(
+        "Couldn't change the approved servers",
+        error,
+        "edit approved servers",
       );
     },
   });

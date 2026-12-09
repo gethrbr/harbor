@@ -9,6 +9,7 @@
  * API path.
  */
 import { zodResolver } from "@hookform/resolvers/zod";
+import { Loader2 } from "lucide-react";
 import { useForm } from "react-hook-form";
 import * as z from "zod";
 
@@ -31,6 +32,7 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useCreateSpace } from "@/lib/api/spaces";
 import { FACTS_NOUN } from "@/lib/edition-copy";
@@ -93,7 +95,9 @@ export function SpaceForm({
     <Form {...form}>
       <form onSubmit={form.handleSubmit(handleSubmit)} className="space-y-4">
         <div className="flex flex-col gap-3">
-          <FormLabel>Name</FormLabel>
+          {/* Names the icon and name pair, so it sits outside any one
+              FormField; stock FormLabel throws there. */}
+          <Label>Name</Label>
           <div className="flex items-start gap-2">
             <FormField
               control={form.control}
@@ -159,7 +163,8 @@ export function SpaceForm({
           >
             Cancel
           </Button>
-          <Button type="submit" variant="primary" loading={isPending}>
+          <Button type="submit" variant="default" disabled={isPending}>
+            {isPending && <Loader2 className="animate-spin" />}
             {isPending ? pendingLabel : submitLabel}
           </Button>
         </DialogFooter>

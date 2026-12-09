@@ -53,7 +53,7 @@ export function DiscardDraftDialog({
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>Keep editing</AlertDialogCancel>
-          <AlertDialogAction variant="destructive" onClick={onDiscard}>
+          <AlertDialogAction variant="secondary" onClick={onDiscard}>
             Discard
           </AlertDialogAction>
         </AlertDialogFooter>

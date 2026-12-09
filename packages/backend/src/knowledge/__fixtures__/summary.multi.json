@@ -1,0 +1,59 @@
+{
+  "takenAt": "2026-12-06T09:00:00.000Z",
+  "agents": [
+    "claude",
+    "codex",
+    "cursor",
+    "copilot"
+  ],
+  "repos": [
+    {
+      "id": "shop-web",
+      "name": "shop-web"
+    },
+    {
+      "id": "shop-api",
+      "name": "shop-api"
+    },
+    {
+      "id": "docs",
+      "name": "docs"
+    }
+  ],
+  "sessions": {
+    "count": 312,
+    "days": 30,
+    "byAgent": {
+      "claude": 188,
+      "codex": 71,
+      "cursor": 38,
+      "copilot": 15
+    },
+    "byRepo": {
+      "shop-web": { "claude": 120, "cursor": 30, "copilot": 15 },
+      "shop-api": { "claude": 60, "codex": 71 }
+    },
+    "lastAt": {
+      "shop-web": {
+        "claude": "2026-12-05T18:20:00.000Z",
+        "cursor": "2026-12-04T09:10:00.000Z",
+        "copilot": "2026-11-30T14:00:00.000Z"
+      },
+      "shop-api": { "claude": "2026-12-05T11:00:00.000Z", "codex": "2026-12-03T16:45:00.000Z" }
+    }
+  },
+  "items": 170,
+  "findingsOpen": 8,
+  "tokensPerPrompt": {
+    "claude": 7974,
+    "codex": 1800,
+    "cursor": 5974,
+    "copilot": 1600
+  },
+  "tokensAfterCut": {
+    "claude": 4751,
+    "codex": 1800,
+    "cursor": 2751,
+    "copilot": 1600
+  }
+}

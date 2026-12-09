@@ -6,7 +6,11 @@
 // lines cannot be measured from files on a laptop, so they show a dash. It also
 // says how many of the skills Harbor manages, even when that is few.
 
+import { ConsoleUsageError } from '../console-format.js';
+import { AGENT_IDS, type AgentId, type ContextPart, type KnowledgeSnapshot } from '../knowledge/contract.js';
+import { scanKnowledgeReport } from '../knowledge/scan.js';
 import { gitRoot } from '../origin.js';
+import { printable } from '../printable.js';
 import {
   measureContext,
   type BudgetLine,
@@ -169,4 +173,69 @@ export function contextToJson(result: ContextResult): unknown {
       path: skill.path,
     })),
   };
+}
+
+// ----- `harbor context --agent <id>`: the Tools page's count -----
+
+/** What one agent reads at the start of every chat in one project, as the Tools page counts it. */
+export interface AgentContextResult {
+  readonly agent: AgentId;
+  readonly repo: { readonly id: string; readonly name: string };
+  readonly parts: readonly ContextPart[];
+  /** The parts that were measured, summed. */
+  readonly tokens: number;
+}
+
+export interface AgentContextOptions {
+  readonly cwd: string;
+  readonly agent: string;
+  /** A project's name or folder; else the one this folder is in, else the first one measured. */
+  readonly project?: string;
+  /** The scan, swapped by tests. */
+  readonly scan?: () => Promise<Pick<KnowledgeSnapshot, 'repos' | 'context'>>;
+}
+
+/**
+ * The same parts the Tools page shows: the scan this Mac sends Harbor measures
+ * each agent's always-read context per project (`contextCosts`), and the page
+ * shows those numbers (`costView`). Reading the same scan here, they agree.
+ */
+export async function runAgentContext(opts: AgentContextOptions): Promise<AgentContextResult> {
+  const agent = opts.agent.toLowerCase();
+  if (!(AGENT_IDS as readonly string[]).includes(agent)) {
+    throw new ConsoleUsageError(`There is no agent "${opts.agent}". Use one of: ${AGENT_IDS.join(', ')}.`);
+  }
+  const snapshot = await (opts.scan ?? (async () => (await scanKnowledgeReport({})).snapshot))();
+  const measured = snapshot.context.filter((c) => c.agent === agent);
+  if (measured.length === 0) {
+    throw new ConsoleUsageError(`Harbor did not find ${agent} on this computer, so there is nothing it reads to count.`);
+  }
+  const here = gitRoot(opts.cwd);
+  const wanted = opts.project?.trim().toLowerCase();
+  const repo =
+    wanted !== undefined
+      ? snapshot.repos.find((r) => r.name.toLowerCase() === wanted || r.id === opts.project || r.path === opts.project)
+      : (snapshot.repos.find((r) => r.path === here) ?? snapshot.repos.find((r) => r.id === measured[0]?.repoId));
+  if (repo === undefined) {
+    throw new ConsoleUsageError(`There is no project "${opts.project ?? ''}" on this computer. harbor projects lists them.`);
+  }
+  const cost = measured.find((c) => c.repoId === repo.id);
+  if (cost === undefined) throw new ConsoleUsageError(`Harbor has no count for ${agent} in ${repo.name}.`);
+  const tokens = cost.parts.reduce((sum, part) => sum + (part.tokens ?? 0), 0);
+  return { agent: agent as AgentId, repo: { id: repo.id, name: repo.name }, parts: cost.parts, tokens };
+}
+
+export function renderAgentContext(result: AgentContextResult): string {
+  const width = Math.max(...result.parts.map((p) => p.label.length));
+  const unmeasured = result.parts.some((p) => p.tokens === null || !p.measured);
+  return [
+    `What ${result.agent} reads at the start of every chat in ${printable(result.repo.name)}, as the Tools page counts it:`,
+    '',
+    ...result.parts.map((p) => {
+      const cost = p.tokens === null ? '-'.padStart(9) : `${p.measured ? '' : '~'}${figure(p.tokens)}`.padStart(9);
+      return `    ${printable(p.label).padEnd(width)} ${cost}${p.path === null ? '' : `   ${printable(p.path)}`}`;
+    }),
+    '',
+    `${unmeasured ? 'At least ' : ''}${figure(result.tokens)} tokens every chat.`,
+  ].join('\n');
 }

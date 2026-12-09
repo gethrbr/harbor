@@ -1,0 +1,3627 @@
+{
+  "items": [
+    {
+      "id": "9ceb716afea62677fd0a794dfe64a35899beb4a7",
+      "text": "Use pnpm. Never run npm install in this repo.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 4
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Tooling",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Tooling",
+      "usedCount": null,
+      "brokenCount": 4
+    },
+    {
+      "id": "d9589c24e9b478f6f364c5144f76bac95c5bebcb",
+      "text": "Env vars live in .env.local, copied from .env.example",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 6
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Tooling",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Tooling",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "5b6256f0d2e65886f50cb54c42be05e674e91ced",
+      "text": "Money is stored in cents as integers, never floats",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 8
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Money",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Architecture",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "a77198f60c3f8b8cb45704bced41c855febf0b1d",
+      "text": "Mock the API with msw, never by stubbing fetch",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 10
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Testing",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Testing",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "37d201c1e860f082eb347568b912c8dbb52e2743",
+      "text": "Tests run on vitest: pnpm test",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 12
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Testing",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Testing",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "33bcf3cefbda6be25128ab9d0123d0906da2fccb",
+      "text": "Every bug fix ships with a test that failed before it",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 13
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Testing",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Testing",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "0edf39279ec4011fb3b095f6a1a2f404702bb4ac",
+      "text": "E2E tests live in e2e/, run with pnpm e2e",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 14
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Testing",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Testing",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "86239bcb6d78cb84fb1a4df6e9c3d1ac992669bd",
+      "text": "Format with prettier on save; do not hand-format",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 17
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Code style",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Code style",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "ea4746bb003f9a81486af8eca9bc67a5caba81b3",
+      "text": "Name files in kebab-case",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 18
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Code style",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Code style",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "e094e71af03e9b253d440cc1a938ad98ede9aa63",
+      "text": "Prefer named exports over default exports",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 19
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Code style",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Code style",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "421467a0041422d9fff472782fcae9334efb6227",
+      "text": "Prefer server components; add \"use client\" only for state",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 21
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Architecture",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Architecture",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "609a275e45f5d9393f9f141b836cebbaa98a7cf0",
+      "text": "The web app talks to the API only through lib/api.ts",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 22
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Architecture",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Architecture",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "3efb17056d5ea627f5c465e327a2c4848d8aa3c6",
+      "text": "Pages fetch in loaders, not in components",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 23
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Architecture",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Architecture",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "b1875ab5901c60c5e528ba90f8e21237f750053a",
+      "text": "Branch names start with feat/, fix/ or chore/",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 26
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Git",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Git",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "92e32b64de06d973fdc1a51b7424801746d7efcf",
+      "text": "Never push straight to main",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 27
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Git",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Git",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "e5117078e4ad481453535cd91a07c05f0f7969dc",
+      "text": "Use Redux for state; no local component state for shared data",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 30
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "State",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Architecture",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "de965143467b6b46bb0f4d134c52a1644dd3e4e0",
+      "text": "Node 20 is the supported runtime",
+      "source": {
+        "kind": "agents-md",
+        "path": "/Users/dev/code/shop-web/AGENTS.md",
+        "line": 3
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "codex",
+        "cursor",
+        "copilot"
+      ],
+      "heading": "Setup",
+      "writtenAt": "2026-03-12T09:00:00.000Z",
+      "topic": "Tooling",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "efff62c528ba6c89dfa4737f329c60e0f24f8a50",
+      "text": "Run the type check with pnpm typecheck before a commit",
+      "source": {
+        "kind": "agents-md",
+        "path": "/Users/dev/code/shop-web/AGENTS.md",
+        "line": 6
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "codex",
+        "cursor",
+        "copilot"
+      ],
+      "heading": "Checks",
+      "writtenAt": "2026-03-12T09:00:00.000Z",
+      "topic": "Testing",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "dd91a68629f56ac79c423832726d4312b207d6de",
+      "text": "Every bug fix ships with a test that failed before it",
+      "source": {
+        "kind": "agents-md",
+        "path": "/Users/dev/code/shop-web/AGENTS.md",
+        "line": 7
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "codex",
+        "cursor",
+        "copilot"
+      ],
+      "heading": "Checks",
+      "writtenAt": "2026-03-12T09:00:00.000Z",
+      "topic": "Testing",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "bd650f6191cf494e80791c6d76afd76abca90080",
+      "text": "Package manager: pnpm (not npm, not yarn)",
+      "source": {
+        "kind": "agents-md",
+        "path": "/Users/dev/code/shop-web/AGENTS.md",
+        "line": 9
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "codex",
+        "cursor",
+        "copilot"
+      ],
+      "heading": "Tooling",
+      "writtenAt": "2026-03-12T09:00:00.000Z",
+      "topic": "Tooling",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "e0c486899bf6248eb306b28714a7401c187d8bc5",
+      "text": "Always use pnpm for installs",
+      "source": {
+        "kind": "cursor-rule",
+        "path": "/Users/dev/code/shop-web/.cursor/rules/tooling.mdc",
+        "line": 2
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "cursor"
+      ],
+      "heading": "Tooling",
+      "writtenAt": "2026-09-15T12:00:00.000Z",
+      "topic": "Tooling",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "9dc7ee5e8dd39da655d0993eb0670c0ad16b2b3f",
+      "text": "Run pnpm lint before a commit",
+      "source": {
+        "kind": "cursor-rule",
+        "path": "/Users/dev/code/shop-web/.cursor/rules/tooling.mdc",
+        "line": 3
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "cursor"
+      ],
+      "heading": "Tooling",
+      "writtenAt": "2026-09-15T12:00:00.000Z",
+      "topic": "Tooling",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "540a6a94e6e4465bd55e4c04acac2118dc509d67",
+      "text": "Write TypeScript, never plain JavaScript",
+      "source": {
+        "kind": "copilot-instructions",
+        "path": "/Users/dev/code/shop-web/.github/copilot-instructions.md",
+        "line": 2
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "copilot"
+      ],
+      "heading": "Copilot instructions",
+      "writtenAt": "2026-06-02T08:30:00.000Z",
+      "topic": "Code style",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "c334febfbab80e83afe985140f56208c84604a85",
+      "text": "Run the tests with jest: npm run test",
+      "source": {
+        "kind": "copilot-instructions",
+        "path": "/Users/dev/code/shop-web/.github/copilot-instructions.md",
+        "line": 4
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "copilot"
+      ],
+      "heading": "Tests",
+      "writtenAt": "2026-06-02T08:30:00.000Z",
+      "topic": "Testing",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "205b7e6fab4cbb6082586c52f8f50ff23ffc2e06",
+      "text": "Every route validates its body with zod",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-api/CLAUDE.md",
+        "line": 3
+      },
+      "repoId": "shop-api",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Architecture",
+      "writtenAt": "2026-11-02T14:00:00.000Z",
+      "topic": "Architecture",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "337d41a04f2900ffd9997728605edeeacbcfda14",
+      "text": "Money is stored in cents as integers, never floats",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-api/CLAUDE.md",
+        "line": 4
+      },
+      "repoId": "shop-api",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Architecture",
+      "writtenAt": "2026-11-02T14:00:00.000Z",
+      "topic": "Architecture",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "ac1c6d77cf4fc8b01c76716faffd8a99dc3ac77d",
+      "text": "Never log a full card number or a Stripe secret",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-api/CLAUDE.md",
+        "line": 6
+      },
+      "repoId": "shop-api",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Safety",
+      "writtenAt": "2026-11-02T14:00:00.000Z",
+      "topic": "Safety",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "9ca8ed137db54bf9886ff41da23dabaa7444240b",
+      "text": "Write in plain words; one idea per sentence",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/docs/CLAUDE.md",
+        "line": 2
+      },
+      "repoId": "docs",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "docs",
+      "writtenAt": "2026-12-03T15:20:00.000Z",
+      "topic": "Code style",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "8e22036febe5a2eedb25aa08bbb514db126d51a0",
+      "text": "Every page starts with what the reader can do after it",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/docs/CLAUDE.md",
+        "line": 3
+      },
+      "repoId": "docs",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "docs",
+      "writtenAt": "2026-12-03T15:20:00.000Z",
+      "topic": "Code style",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "42b05d7ad047408ae7cfd6da9bd94ed754a5d231",
+      "text": "Never use the any type",
+      "source": {
+        "kind": "global-claude-md",
+        "path": "/Users/dev/.claude/CLAUDE.md",
+        "line": 2
+      },
+      "repoId": null,
+      "loadedBy": [
+        "claude"
+      ],
+      "heading": "Global rules",
+      "writtenAt": "2026-10-01T09:00:00.000Z",
+      "topic": "Code style",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "8324728e4cd57e9968c31d96b4cf44c4559e9d63",
+      "text": "Explain significant changes briefly",
+      "source": {
+        "kind": "global-claude-md",
+        "path": "/Users/dev/.claude/CLAUDE.md",
+        "line": 3
+      },
+      "repoId": null,
+      "loadedBy": [
+        "claude"
+      ],
+      "heading": "Global rules",
+      "writtenAt": "2026-10-01T09:00:00.000Z",
+      "topic": "Code style",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "3d5d5dfae2ff87078b004527091b4ee1bf8ba0b7",
+      "text": "Checkout test is flaky in parallel; run it with --runInBand",
+      "source": {
+        "kind": "claude-memory",
+        "path": "/Users/dev/.claude/projects/-Users-dev-code-shop-web/memory/flaky-checkout.md",
+        "line": 5
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude"
+      ],
+      "heading": null,
+      "writtenAt": "2026-12-02T11:00:00.000Z",
+      "topic": "Testing",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "e5fd653c424cc4ba24d5dfa5c6b42ced40606b2a",
+      "text": "Search cache is keyed by query and locale",
+      "source": {
+        "kind": "claude-memory",
+        "path": "/Users/dev/.claude/projects/-Users-dev-code-shop-web/memory/search-cache.md",
+        "line": 5
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude"
+      ],
+      "heading": null,
+      "writtenAt": "2026-12-04T10:10:00.000Z",
+      "topic": "Architecture",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "4d6f7954f3a5bb16e5c26be7d8c88c5bb4af6f53",
+      "text": "Image uploads go through lib/upload.ts",
+      "source": {
+        "kind": "claude-memory",
+        "path": "/Users/dev/.claude/projects/-Users-dev-code-shop-web/memory/upload.md",
+        "line": 5
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude"
+      ],
+      "heading": null,
+      "writtenAt": "2026-12-05T09:00:00.000Z",
+      "topic": "Architecture",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "18ea43b8a8d4689cf14acbd0448f98abc91a695c",
+      "text": "Stripe webhooks must be verified with the signing secret",
+      "source": {
+        "kind": "codex-memory",
+        "path": "/Users/dev/.codex/memories/stripe-webhooks.md",
+        "line": null
+      },
+      "repoId": "shop-api",
+      "loadedBy": [
+        "codex"
+      ],
+      "heading": null,
+      "writtenAt": "2026-11-28T17:00:00.000Z",
+      "topic": "Safety",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "6cff8f221791fd764db538a3071a8a02950dadcf",
+      "text": "release-notes: write release notes from the PRs merged since the last tag",
+      "source": {
+        "kind": "skill",
+        "path": "/Users/dev/.claude/skills/release-notes/SKILL.md",
+        "line": null
+      },
+      "repoId": null,
+      "loadedBy": [
+        "claude"
+      ],
+      "heading": null,
+      "writtenAt": "2026-10-20T08:00:00.000Z",
+      "topic": "Tooling",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "dc3fc9cbc83ba673ff00a241530caef33f99dd48",
+      "text": "Snapshot tests are not allowed",
+      "source": {
+        "kind": "harbor",
+        "path": "harbor:conv_snapshot_tests",
+        "line": null
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "codex",
+        "cursor",
+        "copilot"
+      ],
+      "heading": null,
+      "writtenAt": "2026-11-10T12:00:00.000Z",
+      "topic": "Testing",
+      "usedCount": 3,
+      "brokenCount": 0
+    },
+    {
+      "id": "31771910fa16d8d52f153f7acfca69e575294fb0",
+      "text": "The API runs on port 4100; the web app proxies /v1 to it",
+      "source": {
+        "kind": "harbor",
+        "path": "harbor:conv_api_port",
+        "line": null
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "codex",
+        "cursor",
+        "copilot"
+      ],
+      "heading": null,
+      "writtenAt": "2026-11-10T12:00:00.000Z",
+      "topic": "Architecture",
+      "usedCount": 29,
+      "brokenCount": 0
+    },
+    {
+      "id": "de89ba2aa45054efb92c1d3adf2afcc8ffda179f",
+      "text": "Redis cache for search: cache stampede on every deploy, reverted",
+      "source": {
+        "kind": "harbor",
+        "path": "harbor:dead_redis_search",
+        "line": null
+      },
+      "repoId": "shop-api",
+      "loadedBy": [
+        "claude",
+        "codex",
+        "cursor",
+        "copilot"
+      ],
+      "heading": null,
+      "writtenAt": "2026-11-10T12:00:00.000Z",
+      "topic": "Dead ends",
+      "usedCount": 1,
+      "brokenCount": 0
+    },
+    {
+      "id": "6e720b7a6eac91ddf27265cbb2d9ad4d98ec49c7",
+      "text": "Never run drizzle-kit drop on the shared database",
+      "source": {
+        "kind": "harbor",
+        "path": "harbor:guard_drizzle_drop",
+        "line": null
+      },
+      "repoId": null,
+      "loadedBy": [
+        "claude",
+        "codex",
+        "cursor",
+        "copilot"
+      ],
+      "heading": null,
+      "writtenAt": "2026-11-10T12:00:00.000Z",
+      "topic": "Safety",
+      "usedCount": 12,
+      "brokenCount": 0
+    },
+    {
+      "id": "d46469d32567805db850a749c1b0eb2f6558ec1b",
+      "text": "The storefront is built to feel calm and quick: plenty of white space, one strong call to action per screen, and product photos doing most of the work. When a design question is not covered here, look at how the product page does it and follow that, since it gets the most care and the most review. If something new is needed in more than one place, add it to the shared components with a short usage note at the top of the file, so the next person finds it before writing their own.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 33
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Style guide",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Style guide",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "433aca942ff79e6e307d6a4659a4005d5ef47427",
+      "text": "Components live in app/components, one component per file, named after the component it exports.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 35
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Style guide",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Style guide",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "28460f153858b5583bab476b4433b36bcf33d321",
+      "text": "Keep props interfaces next to the component and name them after it, like ProductCardProps.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 36
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Style guide",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Style guide",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "8cf8d2df3ca2b299e6f1d73e8a3c657ac99c7da2",
+      "text": "Use the design tokens in app/styles/tokens.css for colours and spacing instead of raw hex values or pixel numbers.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 37
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Style guide",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Style guide",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "cc5665297b7ad90f1caa6b6646a9594067ee7a70",
+      "text": "Buttons come from app/components/ui/button.tsx; add a variant there before writing a one-off button style.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 38
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Style guide",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Style guide",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "1997947b3d6a3d63518e9afd4419656beeae48b9",
+      "text": "Icons come from the shared icon set in app/components/icons, sized with the size prop rather than CSS.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 39
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Style guide",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Style guide",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "d62c83b4f4211a09c86cc3194356562246f04523",
+      "text": "Prefer composition over boolean props: a ProductCard with a footer slot reads better than six flags.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 40
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Style guide",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Style guide",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "3ea69a3af369fa0b4faeb96c66cb902d57b87352",
+      "text": "Page layouts use the Shell component so the header, cart drawer and footer stay consistent across routes.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 41
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Style guide",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Style guide",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "6832e8b572e9cd24f76ab3a5f08107f928ea3632",
+      "text": "Long lists of products use the VirtualGrid component once they pass about 60 items.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 42
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Style guide",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Style guide",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "7b8248540cf451f8a0d3bc72e941e3886279e086",
+      "text": "Format prices with formatMoney from lib/money.ts so the currency symbol and decimals match the store locale.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 43
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Style guide",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Style guide",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "70aa6d5c4e58d338e0f7897a4cfa04e736eb9029",
+      "text": "Dates shown to shoppers go through formatDate in lib/dates.ts, which knows the store time zone.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 44
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Style guide",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Style guide",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "b6fdf7d08924f0db0a88777b42120cc127f095d2",
+      "text": "Keep Tailwind class lists readable: layout first, then spacing, then colour, then state variants.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 45
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Style guide",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Style guide",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "de4e1275861cb462a42ebc1a2527d685922342c4",
+      "text": "Empty states get a short sentence and one action, using the EmptyState component in app/components/ui.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 46
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Style guide",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Style guide",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "a95e7374729252dd6d5dde1a7c3ac39b463508fc",
+      "text": "Tests are there to keep checkout and the cart safe above everything else, because a bug there costs real orders. Spend test effort where a shopper would notice a mistake, and keep the slow end-to-end tests for whole journeys rather than single buttons. A test that fails should say in its message what the shopper would have seen, so whoever reads the failure in a hurry knows how bad it is.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 49
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Testing notes",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Testing notes",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "8525d232b78d07b9d3ffc5be0f433b8491365f2e",
+      "text": "Unit tests sit next to the file they test, named like cart.test.ts beside cart.ts.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 51
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Testing notes",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Testing notes",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "b4a14781c8775b2096098840daea49a6253b154d",
+      "text": "Shared test data comes from test/factories, so a product or an order is built the same way in every test.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 52
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Testing notes",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Testing notes",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "d2f69233ccc6e37abb16c4a87e7a64edad8157b3",
+      "text": "Checkout flows have an end-to-end test per payment method; add one when a new method ships.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 53
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Testing notes",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Testing notes",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "8dc5ef9b5e4ab77fe0e45c4b497262dc095f688d",
+      "text": "Snapshot tests are only for the email templates, where the HTML output is the thing that matters.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 54
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Testing notes",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Testing notes",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "dc4c7ad63403e57feb8ed133fa320eaf27dcd339",
+      "text": "Tests that need the clock use the fake timer helper in test/clock.ts instead of waiting for real time.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 55
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Testing notes",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Testing notes",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "684576ead722a25e55f38ed11993cc1d1318391a",
+      "text": "Keep each test about one behaviour, with the name saying what the shopper would see.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 56
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Testing notes",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Testing notes",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "6f8e91c6e1b421b114edba976a2ace3faee2916e",
+      "text": "The accessibility checks run in the end-to-end suite on the home, product, cart and checkout pages.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 57
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Testing notes",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Testing notes",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "e0612731f53e16798c08d9eb4581b2949ead3096",
+      "text": "Visual review screenshots are taken at 375, 768 and 1280 pixels wide.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 58
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Testing notes",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Testing notes",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "261748d8e87966281b25c4f39ee1bc2ba7db4404",
+      "text": "When a test is flaky, open an issue with the flaky label and link the failing run before retrying it.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 59
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Testing notes",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Testing notes",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "73ba119fe48daa8023b5644eea17b5cede8962d5",
+      "text": "Seed data for local runs lives in test/seed.ts and creates two stores, forty products and three customers.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 60
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Testing notes",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Testing notes",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "fb4cb19cbf987564c9a2c495a860e75ae1201d52",
+      "text": "Deploys happen several times a day and should be boring. Most of the safety comes from small changes, flags for anything risky, and a quick look at the dashboard after each production promotion. Weekend deploys are kept to fixes, and the on-call engineer is told before anything larger goes out on a Friday afternoon.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 63
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Deploy",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Deploy",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "6760933364f798d507631bb24e8fefb7fa98775f",
+      "text": "Merges to main deploy to staging; production deploys are promoted from staging after a check.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 65
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Deploy",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Deploy",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "b7b8579ffc4614c54cf11ebfd4a3151496afb3a1",
+      "text": "Each deploy posts its version and changelog to the #shop-deploys channel.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 66
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Deploy",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Deploy",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "ef47b2ce8dffa3d5316cb4877a75b5830e9e9e79",
+      "text": "Database migrations ship in their own pull request ahead of the code that uses them.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 67
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Deploy",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Deploy",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "7e86f7ab7c1dc3ff3c34726ed2d0e03986529cd4",
+      "text": "Feature work that is not ready goes behind a flag in lib/flags.ts rather than a long-lived branch.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 68
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Deploy",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Deploy",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "764b2d62ccdd48563cdb0ad0db188035026e25c3",
+      "text": "Staging uses the test keys for the payment provider; production keys are only in the hosting secrets.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 69
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Deploy",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Deploy",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "76d3fd1b06e781cd154c94767746ce851267798d",
+      "text": "A deploy that raises the error rate on the dashboard for ten minutes is rolled back first, then investigated.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 70
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Deploy",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Deploy",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "be75b498a0d4199f004b409e4e48969403ac9e3d",
+      "text": "Static assets are served from the CDN with a hash in the file name, so they can be cached for a year.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 71
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Deploy",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Deploy",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "e39ab54cef522191fd591e30a1c397c56d54d78a",
+      "text": "The sitemap and robots file are generated at build time from the product catalogue.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 72
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Deploy",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Deploy",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "d4e801437a589efe21ac4fd0a475fa91c6a77fa5",
+      "text": "Preview deploys are created for every pull request and linked in its description.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 73
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Deploy",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Deploy",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "bdcf5c5a3c8c1dd49a54a27730c462f732737301",
+      "text": "Release notes for shoppers are written by the product team in the CMS, not in this repo.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 74
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Deploy",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Deploy",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "3e46246bba4f786fd015730ecda3968759736c30",
+      "text": "The storefront API is shared with the mobile apps, so changes to it are made with both clients in mind. Adding a field is fine at any time; renaming or removing one needs a new version or a period where both shapes are returned. The API reference in docs/api is generated from the route schemas and is the place to check what a route takes and returns.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 77
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "API notes",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "API notes",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "8a3ab087de8147ddae063773d5b58a957e31884d",
+      "text": "The storefront API lives at /api/v2; v1 routes are kept only for the old mobile app.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 79
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "API notes",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "API notes",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "4803f329fb6ff747550ea4c56260b79e720eecb3",
+      "text": "Every response is JSON with a top-level data or error key, so callers can check one field.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 80
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "API notes",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "API notes",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "2d478f355adbd16cf549e84e56bcd19cc0b3cfb6",
+      "text": "Lists are paged with a cursor and a limit of at most 100; the cursor comes back as next in the response.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 81
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "API notes",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "API notes",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "0601c7708b942135d3e0d742648771aff5763ce4",
+      "text": "Product search goes through /api/v2/search, which wraps the search service and adds store filters.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 82
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "API notes",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "API notes",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "e8c682aad99316b7eaf3770731e81ee38c88c8e6",
+      "text": "Prices from the API are integers in the smallest currency unit, matching how they are stored.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 83
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "API notes",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "API notes",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "5899804502185bd1af07aad5cd02ecaeed87b3ee",
+      "text": "Customer addresses are validated by the address service before an order can be placed.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 84
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "API notes",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "API notes",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "49d6f57d7839150d17c16eafb558601d92b11c7b",
+      "text": "The cart is stored on the server and identified by a cookie, so it survives a reload or a new tab.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 85
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "API notes",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "API notes",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "0e49703d0d1fb9f226fe883e70b84dd94c05525d",
+      "text": "Inventory counts can lag by up to a minute; the checkout re-checks stock before taking payment.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 86
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "API notes",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "API notes",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "aa811df775e80c185b4c579a2721cd2d9d4e260e",
+      "text": "Webhooks from the payment provider arrive at /api/webhooks/payments and are verified with the signing secret.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 87
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "API notes",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "API notes",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "00b6a76389b2f00c5083dcdebb641353d2ef5764",
+      "text": "Rate limits are 60 requests a minute per shopper session and 600 per server key.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 88
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "API notes",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "API notes",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "63974246ae00410e2659347e862e12f34667756a",
+      "text": "Errors include a code like CART_ITEM_GONE that the frontend maps to a message in lib/errors.ts.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 89
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "API notes",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "API notes",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "460e6b1e359eb6cc867021f33f118e786e4f68a2",
+      "text": "Admin endpoints sit under /api/admin and check the staff role on every request.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 90
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "API notes",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "API notes",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "643c33963e730f7e1afc9872a31f0b40fcc3ba5c",
+      "text": "Accessibility is part of done for every screen, not a later pass. The checks in the test suite catch the common problems, but a quick try with the keyboard and a screen reader on anything new catches the rest. When in doubt, the shared components already handle focus, labels and announcements, so using them is the easiest way to get it right.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 93
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Accessibility",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Accessibility",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "258536e0324294bcadc7eb5589599f0977b03b8a",
+      "text": "Every image of a product has alt text from the catalogue; decorative images use an empty alt.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 95
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Accessibility",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Accessibility",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "e6db95273b3828d0e57a319f0aa4fd4c1c95e695",
+      "text": "Interactive elements are reachable by keyboard and show a visible focus ring.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 96
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Accessibility",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Accessibility",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "f6bcbf0fa6600510e238b23f3867a56c347f3a89",
+      "text": "Colour contrast for text meets WCAG AA against both the light and the dark theme.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 97
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Accessibility",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Accessibility",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "d056c98dc10b51fb2ac9bc63ce74876f696bdf81",
+      "text": "Dialogs trap focus while open and give it back to the button that opened them.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 98
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Accessibility",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Accessibility",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "f51e831bacd3e57fc4c364c29451f71c0f53a50e",
+      "text": "Form fields have visible labels; placeholder text is a hint, not the label.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 99
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Accessibility",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Accessibility",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "3c7e982a488abdecaa4d532b759a201e02d522ce",
+      "text": "Motion respects the reduced motion setting by turning slides into fades.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 100
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Accessibility",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Accessibility",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "ce2b3c5d37c7ffe14b56dbc9dc36514251964f5e",
+      "text": "Error messages on forms are announced to screen readers through the live region in the form shell.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 101
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Accessibility",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Accessibility",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "66f92ea52e04118556469575d173f032555c474f",
+      "text": "Headings follow the page outline, one h1 per page and no skipped levels.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 102
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Accessibility",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Accessibility",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "5348b1ff5439fce0bd1d50f62b15c2bbed6e7611",
+      "text": "Most shoppers are on phones, often on slow connections, so the budget is set for them rather than for a laptop on office wifi. The performance dashboard shows the real numbers from shoppers by page and by device, and is the place to check before and after any change that touches loading.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 105
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Performance",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Performance",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "1d8bbd40f2694b1eced2a8686956be7e63e3485b",
+      "text": "The home page aims for a largest contentful paint under 2.5 seconds on a mid-range phone.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 107
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Performance",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Performance",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "789e45655a2a25cfde013a660025912f9ecc3ded",
+      "text": "Product images are served as AVIF or WebP through the image component, with width hints.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 108
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Performance",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Performance",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "82fcb30e0d0b7e07b6f4b89b53f1e8aa2cb414ef",
+      "text": "Third-party scripts load after the page is interactive, through the script loader in app/root.tsx.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 109
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Performance",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Performance",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "46f602b40d9ee0c97934d78dc37acec5e53cba74",
+      "text": "Route data is cached for 60 seconds at the edge for logged-out shoppers.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 110
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Performance",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Performance",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "2f6d36996fc49e37feb850f06b1e69ce8188deb9",
+      "text": "Fonts are self-hosted and preloaded, with a fallback that keeps layout shift low.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 111
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Performance",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Performance",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "9fd339f7189152c818e4a7ab0f3315b581e618af",
+      "text": "Bundle size is tracked in the pull request check; a jump over 20 kB needs a note in the description.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 112
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Performance",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Performance",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "16ee960ee574a43873b28da1e02d6ac7b323da62",
+      "text": "Heavy pages split their below-the-fold sections into lazy chunks.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 113
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Performance",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Performance",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "64fdc660d6a7006d4f267d3521e89701ddbb3e3d",
+      "text": "Search suggestions are debounced by 150 milliseconds.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 114
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Performance",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Performance",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "3123cd1f8b98331d2c99e8436d6a06c1ca968185",
+      "text": "The voice of the store is friendly and plain, close to how a helpful shop assistant would speak. Translations are done by the agency each week from the keys added since the last batch, so adding keys early in a feature gives them time to come back before release.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 117
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Copy and languages",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Copy and languages",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "d0d9d5000e0cc772fae03e819ed65e64fe75bcd0",
+      "text": "Shopper-facing text lives in locales/en.json and is looked up by key, so it can be translated.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 119
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Copy and languages",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Copy and languages",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "f3540fabbabf6e44ddb1c418bf4a1ca3f58d571d",
+      "text": "The store ships in English, German and French; new keys need all three before release.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 120
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Copy and languages",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Copy and languages",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "0856269b8fa7c3224c0e2cb950691a5fdd0f3824",
+      "text": "Write copy in short sentences and second person: you, your order, your cart.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 121
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Copy and languages",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Copy and languages",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "d438206cc1654d08d6ef6f23ed04600d607c0e71",
+      "text": "Prices, dates and numbers are formatted by locale, never by string concatenation.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 122
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Copy and languages",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Copy and languages",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "80b1d0cc3dcddb1433b80029576ba88bf8ef71fd",
+      "text": "Product names and descriptions come from the catalogue and are not edited in the app.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 123
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Copy and languages",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Copy and languages",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "732c6fb243b5406b2e622010cf4111932254da6a",
+      "text": "Legal pages are managed in the CMS by the legal team.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 124
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Copy and languages",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Copy and languages",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "05dd00135298939a5c7bda32d9193b797d740d74",
+      "text": "Button labels start with a verb: Add to cart, Check out, Save address.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 125
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Copy and languages",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Copy and languages",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "5116092697d4973b96dc972401615f2ddcf9258e",
+      "text": "Analytics answer product questions about how shoppers use the store, and the tracking plan is the list of those questions with the events that answer them. Adding an event without a question behind it makes the data harder to use, so each new event should say in the plan what it is for.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 128
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Analytics",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Analytics",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "1f856d297847481db30153b261e4fd4fde8f3133",
+      "text": "Events are sent through track() in lib/analytics.ts, which adds the store and session ids.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 130
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Analytics",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Analytics",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "cbfda2b3d67d4e8adb492215c2e711c6d1758f71",
+      "text": "Event names are snake_case nouns and verbs, like product_viewed or checkout_started.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 131
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Analytics",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Analytics",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "edfaf87edf698e46a516e15c902dc987e7d2a3ca",
+      "text": "No personal data goes into event properties; customer ids are hashed first.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 132
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Analytics",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Analytics",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "bd144ef265f7e2e82d536530fa1e90f0e7098031",
+      "text": "New events are added to the tracking plan in docs/tracking.md in the same pull request.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 133
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Analytics",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Analytics",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "b9fcd10c8ed34bec088b4829a62b83a705037adc",
+      "text": "Consent is checked before analytics load; without consent only essential cookies are set.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 134
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Analytics",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Analytics",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "8cd6a5f0e17a01713dbc24076004adc54888bdc2",
+      "text": "Experiment assignments come from the flags service and are sent once per session.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 135
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Analytics",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Analytics",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "97adc888f7b29bc295a732313e8c83126eeaba10",
+      "text": "Payments are handled by the provider as much as possible, so the store never stores card numbers and stays out of most compliance work. Anything that touches the payment flow gets a second reviewer from the payments group, and is tried on staging with the test cards listed in docs/payments before it is promoted.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 138
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Payments",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Payments",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "36f35609b662962afe0ac63ac1dac4ce6038bd3a",
+      "text": "Card payments go through the payment provider hosted fields, so card data never touches our servers.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 140
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Payments",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Payments",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "9e90f22dba0d048fe154144e9a8f53f45a842e44",
+      "text": "Wallet payments are offered when the browser supports them and the store has them switched on.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 141
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Payments",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Payments",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "544c7982a09811a731fcf69ec2a57ec8e4fec8dc",
+      "text": "Refunds are started from the admin and recorded on the order with the staff member who made them.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 142
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Payments",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Payments",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "ee1d5d6fcefb9302a1481462b708ce9a4e2b85fe",
+      "text": "Failed payments show the provider message mapped to our own wording in lib/errors.ts.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 143
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Payments",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Payments",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "e7ea0d7bb83caf8a03c6f6095bdef0b328d916e3",
+      "text": "Taxes are calculated by the tax service at checkout and stored on the order lines.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 144
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Payments",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Payments",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "4eb0c72708839175165675c8658bc9325538b30e",
+      "text": "Gift cards are a payment method of their own and can be combined with one card payment.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 145
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Payments",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Payments",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "c59c485943dad8e1c863cc68276437a7eb7002ad",
+      "text": "Currency is fixed per store; prices are not converted in the browser.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 146
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Payments",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Payments",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "ad3e352e25d5ee5b15fba8e2f9f51ff504f288ae",
+      "text": "Orders are picked and packed by the warehouse team using their own system, which reads new paid orders from our API every few minutes. Status changes come back from the warehouse and carriers through webhooks, and the order page shows the shopper the latest one with its time.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 149
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Orders and fulfilment",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Orders and fulfilment",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "475a69fefb00d5ce17cfb4b223d1b67ec5dcca43",
+      "text": "An order moves through placed, paid, packed, shipped and delivered; each change is logged with its time.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 151
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Orders and fulfilment",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Orders and fulfilment",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "2f99cce2dbfbe8617e1c1d5ec3d8e845758ada77",
+      "text": "Shipping rates come from the shipping service and are cached per cart for ten minutes.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 152
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Orders and fulfilment",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Orders and fulfilment",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "7675124e38e3542e3c167eebc0a408f5c04ad730",
+      "text": "Customers get an email at placed, shipped and delivered, using the templates in emails/.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 153
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Orders and fulfilment",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Orders and fulfilment",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "867f1caaff4d0a9d8122c1415bcace4af1169de1",
+      "text": "Returns are allowed for 30 days and start from the order page in the account area.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 154
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Orders and fulfilment",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Orders and fulfilment",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "1984894742c07cff250d70de42b797b0b28f06dd",
+      "text": "Partial shipments create one shipment record per parcel, each with its own tracking link.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 155
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Orders and fulfilment",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Orders and fulfilment",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "bc19d9e43a26c84477ef556cb8744729585bbe6e",
+      "text": "Cancelled orders release their stock reservation straight away.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 156
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Orders and fulfilment",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Orders and fulfilment",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "f68a0a17d0348ad1a116c9a6e9ecdfff1a96f53c",
+      "text": "Order numbers are short and human readable, generated by lib/order-number.ts.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 157
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Orders and fulfilment",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Orders and fulfilment",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "43931fdf7dbe251a8c484819f287004c919b4124",
+      "text": "The account area is kept small on purpose: shoppers mostly come to check an order or change an address. New account features are weighed against that, and settings that only a few shoppers need go behind a link rather than on the main page.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 160
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Account area",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Account area",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "c2d10e705eea04da945a3ebe471fa8503628d326",
+      "text": "Shoppers sign in with email and a one-time code; passwords are not offered.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 162
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Account area",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Account area",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "c8925dcd42f223f9f6ef05c42f74388ae0a93ff8",
+      "text": "The account area shows orders, addresses, saved cards and email preferences.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 163
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Account area",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Account area",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "936669459cd30264bd29b4191b52215c5d8142a8",
+      "text": "Saved cards are tokens from the payment provider; the account page shows only the last four digits.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 164
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Account area",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Account area",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "c135f9540b111833ff17ae38c5726b03b93f4342",
+      "text": "Deleting an account anonymises past orders and removes addresses and saved cards.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 165
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Account area",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Account area",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "bd89af20e640813ef801ad9e5769c37e1f3543d3",
+      "text": "Email preferences sync with the mailing service through its API, not a nightly export.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 166
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Account area",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Account area",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "d0c09ab2cbc24bdc20a17a48cdd61da8076854e5",
+      "text": "Session cookies are HTTP-only and expire after 30 days of no activity.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 167
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Account area",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Account area",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "25d2902f2af8c924eac9dc56862729b947bdc626",
+      "text": "The team is small and spread across time zones, so written context matters more than meetings. A pull request should make sense to someone reading it the next morning without asking questions, and decisions that affect more than one area get a short write-up before the work starts.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 170
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Working in this repo",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Working in this repo",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "05930cb0679ad4fa9a4542a09d1a18251ea7ee65",
+      "text": "Open a draft pull request early and mark it ready when the checks pass.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 172
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Working in this repo",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Working in this repo",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "659823c4327c0ff395c18da956fe4d88bdd1c888",
+      "text": "Pull request descriptions say what changed for the shopper and how it was checked.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 173
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Working in this repo",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Working in this repo",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "6b207bfa8d50c4715f7dfcb5b7a66244e956aa18",
+      "text": "Keep pull requests small enough to review in one sitting; split large features behind a flag.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 174
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Working in this repo",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Working in this repo",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "141d0463023e4c6bc38e9460efa4602c97e90d8c",
+      "text": "Screenshots or a short recording go in the description for any visual change.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 175
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Working in this repo",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Working in this repo",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "96f5d9f83d52cdb9e0a5f88825f24234fdeca2a2",
+      "text": "Dependencies are updated weekly by the bot; review its pull requests on Monday.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 176
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Working in this repo",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Working in this repo",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "5ef2a1f5b53bf277f10728d355d347f784d87b80",
+      "text": "Architecture decisions are written up in docs/decisions with the date and who decided.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 177
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Working in this repo",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Working in this repo",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "6dcd397eec7a9bcb3ce20b4d44920b73ca15e57c",
+      "text": "The on-call engineer for the week is listed in the team calendar.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 178
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Working in this repo",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Working in this repo",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "94bfd109fc65de7a0fefcd801d4e4c7a69dc9500",
+      "text": "Search is the main way shoppers find products, so its quality is watched closely through the search dashboard. Ranking changes are made in the search service and tried as an experiment before they are rolled out to every store.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 181
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Search",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Search",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "fd8845064859ca0871c4a7a20e1803bb826f9d06",
+      "text": "Search results rank by relevance first, then by stock, then by margin, as set in the search service config.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 183
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Search",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Search",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "f1fb606c800bedec9c95154cc23221a7356ad068",
+      "text": "Typos are handled by the search service; the app sends the query as typed.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 184
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Search",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Search",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "0f35d36b62eb1aff2373c2ad9bb316c5e43f567f",
+      "text": "Filters on the results page map one to one to catalogue attributes, listed in lib/search/filters.ts.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 185
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Search",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Search",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "b724a4008839817b8992ffa21e58a1c6549c3bd9",
+      "text": "An empty result shows popular products from the same category instead of a blank page.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 186
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Search",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Search",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "32dbf57a4687a45a29767fc6f2c617994ab25b1b",
+      "text": "Search terms with no results are logged so the merchandising team can add synonyms.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 187
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Search",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Search",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "20e2ea4f78d04552e586ef20d47e49ab2d602bae",
+      "text": "The search box keeps the last five searches in local storage for the shopper.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 188
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Search",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Search",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "3935f6d1edb771f6688007b1a7b7190d4f420888",
+      "text": "Category pages reuse the search results component with the category as a fixed filter.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 189
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Search",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Search",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "558f4a9a2a81cedccf0b5107290df8c0bbeb33ce",
+      "text": "Sorting options are relevance, newest, price low to high and price high to low.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 190
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Search",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Search",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "f908a948ffba37d64f115bea1d3f86252bc59e30",
+      "text": "The admin is used every day by the store teams, so speed and clear confirmations matter more there than visual polish. Changes to it are shown to one of the store managers before release, since they know the daily routines best.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 193
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Admin",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Admin",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "1d6624dc848d348d62207a07a8ab63e56ba86229",
+      "text": "The admin is a separate route tree under app/routes/admin and loads only for staff.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 195
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Admin",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Admin",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "bdd8b3b26ffe477a5e49e1238817fa70506f742b",
+      "text": "Staff roles are viewer, editor and owner; editors change products, owners change settings and staff.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 196
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Admin",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Admin",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "6c64e49582a523433767ec8b332ea137ca1b7a6c",
+      "text": "Bulk product edits go through a preview step that shows every change before it is saved.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 197
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Admin",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Admin",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "6b23ab65471d8b14de6f0aa3a1d6147449df33db",
+      "text": "Every admin change is written to the audit log with the staff member, the time and the old and new value.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 198
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Admin",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Admin",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "9dd00b52910c5297a9efd00b1905bee384b9b1c1",
+      "text": "Product images uploaded in the admin are resized by the image service into the standard sizes.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 199
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Admin",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Admin",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "782e40ddc7825515c08e681a3bec33efc299bde7",
+      "text": "Discount codes are created in the admin with a start date, an end date and a usage limit.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 200
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Admin",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Admin",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "58dea9572f0f263e5826b3afa91c65b04f4e7090",
+      "text": "The admin dashboard shows sales, orders and returns for the last 7 and 30 days.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 201
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Admin",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Admin",
+      "usedCount": null,
+      "brokenCount": 0
+    },
+    {
+      "id": "dd735ed93430541185ea4d1721edfa6bdb572d07",
+      "text": "Exports from the admin are CSV files sent by email once they are ready.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/Users/dev/code/shop-web/CLAUDE.md",
+        "line": 202
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Admin",
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "topic": "Admin",
+      "usedCount": null,
+      "brokenCount": 0
+    }
+  ],
+  "cost": [
+    {
+      "agent": "claude",
+      "repoId": "shop-web",
+      "parts": [
+        {
+          "label": "CLAUDE.md",
+          "path": "/Users/dev/code/shop-web/CLAUDE.md",
+          "tokens": 3974,
+          "measured": true,
+          "usedPercent": 75,
+          "findingId": "cost-claude-md"
+        },
+        {
+          "label": "Claude memory",
+          "path": "/Users/dev/.claude/projects/-Users-dev-code-shop-web/memory",
+          "tokens": 2100,
+          "measured": true,
+          "usedPercent": 48,
+          "findingId": null
+        },
+        {
+          "label": "Your global CLAUDE.md",
+          "path": "/Users/dev/.claude/CLAUDE.md",
+          "tokens": 1100,
+          "measured": true,
+          "usedPercent": 81,
+          "findingId": null
+        },
+        {
+          "label": "MCP tool lists",
+          "path": null,
+          "tokens": null,
+          "measured": false,
+          "usedPercent": null,
+          "findingId": null
+        },
+        {
+          "label": "Skills list",
+          "path": "/Users/dev/.claude/skills",
+          "tokens": 800,
+          "measured": true,
+          "usedPercent": 33,
+          "findingId": null
+        }
+      ],
+      "harbor": {
+        "averageTokens": 380,
+        "prompts": 50,
+        "promptsWithNone": 31
+      },
+      "cut": {
+        "before": 7974,
+        "after": 4751
+      }
+    },
+    {
+      "agent": "codex",
+      "repoId": "shop-web",
+      "parts": [
+        {
+          "label": "AGENTS.md",
+          "path": "/Users/dev/code/shop-web/AGENTS.md",
+          "tokens": 1200,
+          "measured": true,
+          "usedPercent": 64,
+          "findingId": "stale-node"
+        },
+        {
+          "label": "Codex memory",
+          "path": "/Users/dev/.codex/memories",
+          "tokens": 600,
+          "measured": true,
+          "usedPercent": 50,
+          "findingId": null
+        },
+        {
+          "label": "MCP tool lists",
+          "path": null,
+          "tokens": null,
+          "measured": false,
+          "usedPercent": null,
+          "findingId": null
+        }
+      ],
+      "harbor": {
+        "averageTokens": 380,
+        "prompts": 50,
+        "promptsWithNone": 31
+      },
+      "cut": {
+        "before": 1800,
+        "after": 1800
+      }
+    },
+    {
+      "agent": "cursor",
+      "repoId": "shop-web",
+      "parts": [
+        {
+          "label": "CLAUDE.md",
+          "path": "/Users/dev/code/shop-web/CLAUDE.md",
+          "tokens": 3974,
+          "measured": true,
+          "usedPercent": 75,
+          "findingId": "cost-claude-md"
+        },
+        {
+          "label": "AGENTS.md",
+          "path": "/Users/dev/code/shop-web/AGENTS.md",
+          "tokens": 1200,
+          "measured": true,
+          "usedPercent": 64,
+          "findingId": "stale-node"
+        },
+        {
+          "label": ".cursor/rules",
+          "path": "/Users/dev/code/shop-web/.cursor/rules",
+          "tokens": 800,
+          "measured": true,
+          "usedPercent": 50,
+          "findingId": "double-pnpm"
+        },
+        {
+          "label": "MCP tool lists",
+          "path": null,
+          "tokens": null,
+          "measured": false,
+          "usedPercent": null,
+          "findingId": null
+        }
+      ],
+      "harbor": {
+        "averageTokens": 380,
+        "prompts": 50,
+        "promptsWithNone": 31
+      },
+      "cut": {
+        "before": 5974,
+        "after": 2751
+      }
+    },
+    {
+      "agent": "copilot",
+      "repoId": "shop-web",
+      "parts": [
+        {
+          "label": "AGENTS.md",
+          "path": "/Users/dev/code/shop-web/AGENTS.md",
+          "tokens": 1200,
+          "measured": true,
+          "usedPercent": 64,
+          "findingId": "stale-node"
+        },
+        {
+          "label": "copilot-instructions.md",
+          "path": "/Users/dev/code/shop-web/.github/copilot-instructions.md",
+          "tokens": 400,
+          "measured": true,
+          "usedPercent": 57,
+          "findingId": "conflict-tests"
+        }
+      ],
+      "harbor": {
+        "averageTokens": 380,
+        "prompts": 50,
+        "promptsWithNone": 31
+      },
+      "cut": {
+        "before": 1600,
+        "after": 1600
+      }
+    }
+  ],
+  "map": {
+    "repoId": "shop-web",
+    "corners": [
+      {
+        "type": "agent",
+        "id": "claude",
+        "label": "Claude Code"
+      },
+      {
+        "type": "agent",
+        "id": "codex",
+        "label": "Codex"
+      },
+      {
+        "type": "agent",
+        "id": "cursor",
+        "label": "Cursor"
+      },
+      {
+        "type": "agent",
+        "id": "copilot",
+        "label": "Copilot"
+      }
+    ],
+    "topics": [
+      {
+        "name": "Testing",
+        "count": 9
+      },
+      {
+        "name": "Tooling",
+        "count": 7
+      },
+      {
+        "name": "Code style",
+        "count": 6
+      },
+      {
+        "name": "Architecture",
+        "count": 8
+      },
+      {
+        "name": "Safety",
+        "count": 1
+      },
+      {
+        "name": "Git",
+        "count": 2
+      }
+    ],
+    "coverage": [
+      {
+        "corner": "claude",
+        "topic": "Testing",
+        "count": 6
+      },
+      {
+        "corner": "claude",
+        "topic": "Tooling",
+        "count": 3
+      },
+      {
+        "corner": "claude",
+        "topic": "Code style",
+        "count": 5
+      },
+      {
+        "corner": "claude",
+        "topic": "Architecture",
+        "count": 8
+      },
+      {
+        "corner": "claude",
+        "topic": "Safety",
+        "count": 1
+      },
+      {
+        "corner": "claude",
+        "topic": "Git",
+        "count": 2
+      },
+      {
+        "corner": "codex",
+        "topic": "Testing",
+        "count": 3
+      },
+      {
+        "corner": "codex",
+        "topic": "Tooling",
+        "count": 2
+      },
+      {
+        "corner": "codex",
+        "topic": "Architecture",
+        "count": 1
+      },
+      {
+        "corner": "codex",
+        "topic": "Safety",
+        "count": 1
+      },
+      {
+        "corner": "cursor",
+        "topic": "Testing",
+        "count": 7
+      },
+      {
+        "corner": "cursor",
+        "topic": "Tooling",
+        "count": 6
+      },
+      {
+        "corner": "cursor",
+        "topic": "Code style",
+        "count": 3
+      },
+      {
+        "corner": "cursor",
+        "topic": "Architecture",
+        "count": 6
+      },
+      {
+        "corner": "cursor",
+        "topic": "Safety",
+        "count": 1
+      },
+      {
+        "corner": "cursor",
+        "topic": "Git",
+        "count": 2
+      },
+      {
+        "corner": "copilot",
+        "topic": "Testing",
+        "count": 4
+      },
+      {
+        "corner": "copilot",
+        "topic": "Tooling",
+        "count": 2
+      },
+      {
+        "corner": "copilot",
+        "topic": "Code style",
+        "count": 1
+      },
+      {
+        "corner": "copilot",
+        "topic": "Architecture",
+        "count": 1
+      },
+      {
+        "corner": "copilot",
+        "topic": "Safety",
+        "count": 1
+      }
+    ],
+    "disagreements": [
+      {
+        "topic": "Testing",
+        "corners": [
+          "claude",
+          "copilot"
+        ],
+        "findingId": "conflict-tests"
+      },
+      {
+        "topic": "Testing",
+        "corners": [
+          "cursor",
+          "copilot"
+        ],
+        "findingId": "conflict-tests"
+      }
+    ]
+  },
+  "history": [
+    {
+      "id": "h-docs-duplicate",
+      "at": "2026-12-03T15:20:00.000Z",
+      "findingId": null,
+      "summary": "Removed a duplicate line from docs/CLAUDE.md",
+      "changes": [
+        {
+          "type": "file-edit",
+          "path": "/Users/dev/code/docs/CLAUDE.md",
+          "before": "# docs\n- Write in plain words; one idea per sentence\n- Every page starts with what the reader can do after it\n- Write in plain words, one idea per sentence\n",
+          "after": "# docs\n- Write in plain words; one idea per sentence\n- Every page starts with what the reader can do after it\n"
+        }
+      ],
+      "undo": [
+        {
+          "type": "file-edit",
+          "path": "/Users/dev/code/docs/CLAUDE.md",
+          "before": "# docs\n- Write in plain words; one idea per sentence\n- Every page starts with what the reader can do after it\n",
+          "after": "# docs\n- Write in plain words; one idea per sentence\n- Every page starts with what the reader can do after it\n- Write in plain words, one idea per sentence\n"
+        }
+      ],
+      "undoneAt": null
+    },
+    {
+      "id": "h-prisma-guardrail",
+      "at": "2026-12-02T10:00:00.000Z",
+      "findingId": null,
+      "summary": "Blocked \"drizzle-kit drop\", as the rule \"Never run drizzle-kit drop\" asks",
+      "changes": [
+        {
+          "type": "guardrail",
+          "pattern": "drizzle-kit drop",
+          "message": "This wipes the dev database. Ask before you run it.",
+          "repoId": null,
+          "mode": "block"
+        }
+      ],
+      "undo": [],
+      "undoneAt": null
+    }
+  ]
+}

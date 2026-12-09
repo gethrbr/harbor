@@ -6,9 +6,18 @@ import { cn } from "../../lib/utils";
  * (`DrawingKit.tsx` `i-claude`); the mark itself is Anthropic's trademark.
  * Claude's own orange in both themes: it reads on light and dark.
  */
-export function ClaudeIcon({ className }: { className?: string }) {
+export function ClaudeIcon({
+  className,
+  size = 16,
+}: {
+  className?: string;
+  /** Pixels. Set as attributes too: inside another SVG, CSS size is ignored. */
+  size?: number;
+}) {
   return (
     <svg
+      width={size}
+      height={size}
       viewBox="0 0 24 24"
       xmlns="http://www.w3.org/2000/svg"
       aria-hidden

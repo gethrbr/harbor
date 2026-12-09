@@ -7,8 +7,10 @@
 import { listSpaces } from '../api.js';
 import {
   addRule,
+  archiveKnowledge,
   editKnowledge,
   listKnowledge,
+  rescopeKnowledge,
   setKnowledgeStatus,
   signedInSession,
   type KnowledgeRow,
@@ -17,7 +19,7 @@ import { capped, count, findById, findSpaceByName, LIST_LIMIT, oneLine, plural, 
 import type { Endpoints } from '../endpoints.js';
 import { printable } from '../printable.js';
 
-export const RULES_ACTIONS = ['list', 'search', 'add', 'edit', 'rm', 'restore'] as const;
+export const RULES_ACTIONS = ['list', 'search', 'add', 'edit', 'rm', 'restore', 'move'] as const;
 export type RulesAction = (typeof RULES_ACTIONS)[number];
 
 export interface RulesOptions {
@@ -63,6 +65,8 @@ export const RULES_USAGE = [
   'harbor rules edit <id> "<new text>"',
   'harbor rules rm <id>                 archive it; agents stop getting it',
   'harbor rules restore <id>',
+  'harbor rules move <id> [<id> ...] to <Space>|everywhere   the Spaces it reaches, as the Library\'s Change Space',
+  'Rules in your agents\' files (CLAUDE.md, AGENTS.md): harbor instructions',
 ].join('\n');
 
 export async function runRules(opts: RulesOptions): Promise<RulesResult> {
@@ -120,7 +124,9 @@ export async function runRules(opts: RulesOptions): Promise<RulesResult> {
         opts.action === 'rm' ? 'live rule' : 'archived rule',
         opts.action === 'rm' ? 'harbor rules' : 'harbor rules --archived'
       );
-      await setKnowledgeStatus(session, row, opts.action === 'rm' ? 'ARCHIVED' : 'ACTIVE');
+      // Archive through the route the page's Archive uses; restore is the status it had.
+      if (opts.action === 'rm') await archiveKnowledge(session, row);
+      else await setKnowledgeStatus(session, row, 'ACTIVE');
       return {
         ...base,
         rows: [line(row)],
@@ -128,6 +134,31 @@ export async function runRules(opts: RulesOptions): Promise<RulesResult> {
           opts.action === 'rm'
             ? `Archived ${shortId(row.id)}. Agents stop getting it. Undo: harbor rules restore ${shortId(row.id)}`
             : `Restored ${shortId(row.id)}. Agents get it again from their next session.`,
+      };
+    }
+    case 'move': {
+      const usage = 'harbor rules move <id> [<id> ...] to <Space>|everywhere';
+      const at = opts.args.lastIndexOf('to');
+      const ids = at === -1 ? [] : opts.args.slice(0, at);
+      const where = at === -1 ? '' : opts.args.slice(at + 1).join(' ').trim();
+      if (ids.length === 0 || where === '') throw new RulesUsageError(usage);
+      const live = await listKnowledge(session, 'ACTIVE');
+      const rows = [...new Map(ids.map((id) => findById(live, id, 'live rule', 'harbor rules')).map((r) => [r.id, r])).values()];
+      const everywhere = ['everywhere', 'all', 'all spaces'].includes(where.toLowerCase());
+      const space = everywhere ? null : findSpaceByName(spaces, where);
+      if (!everywhere && space === null) {
+        throw new RulesUsageError(`No Space named "${where}". Your Spaces: ${spaces.map((p) => p.name).join(', ') || '(none)'}, or everywhere`);
+      }
+      const { rescoped } = await rescopeKnowledge(session, rows, space);
+      const named = space === null ? 'every Space' : `Space "${space.name}"`;
+      const already = rows.length - rescoped;
+      return {
+        ...base,
+        rows: rows.map((r) => line({ ...r, spaceId: space?.id ?? null })),
+        done:
+          rescoped === 0
+            ? `Nothing to move: ${rows.length === 1 ? 'it already reaches' : 'they already reach'} ${named}.`
+            : `Moved ${plural(rescoped, 'rule')} to ${named}.${already > 0 ? ` ${count(already)} already there.` : ''} Agents get it there from their next session.`,
       };
     }
   }

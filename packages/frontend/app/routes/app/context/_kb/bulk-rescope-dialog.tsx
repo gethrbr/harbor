@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 
+import { Loader2 } from "lucide-react";
+
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -121,11 +123,11 @@ export function BulkRescopeDialog({
             Cancel
           </Button>
           <Button
-            variant="primary"
+            variant="default"
             onClick={handleApply}
-            disabled={!canApply}
-            loading={isPending}
+            disabled={!canApply || isPending}
           >
+            {isPending && <Loader2 className="animate-spin" />}
             Apply to {count}
           </Button>
         </DialogFooter>

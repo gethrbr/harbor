@@ -499,7 +499,10 @@ describe("the name floor is said, not silent", () => {
     expect(nameInput().getAttribute("aria-describedby")).toBe(
       "source-name-min",
     );
-    expect(submitButton().getAttribute("aria-disabled")).toBe("true");
+    expect(submitButton().hasAttribute("disabled")).toBe(true);
+    expect(
+      submitButton().closest("[data-reason]")?.getAttribute("data-reason"),
+    ).toBeTruthy();
   });
 
   it("drops the rule once the name is long enough", () => {

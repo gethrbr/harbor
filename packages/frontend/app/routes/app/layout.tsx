@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { Outlet } from "react-router";
 
 import { AccountDialog } from "@/components/account/account-dialog";
+import { SearchPalette } from "@/components/km/search-palette";
 import { AppHeaderBar } from "@/components/navigation/app-header-bar";
 import { AppSidebar } from "@/components/navigation/app-sidebar";
 import { HeaderSlotProvider } from "@/components/navigation/header-slots";
@@ -158,7 +159,10 @@ export default function AppLayout({
     <SessionGate>
       {/* First in the DOM, so it is the first thing Tab reaches. */}
       <SkipLink />
-      <SidebarProvider>
+      {/* The stage and the window are the landing page's app mock
+          (AppShot, 2026-12-07): one white bloom on the paper, and the page in a
+          16px window with a rule-2 edge. */}
+      <SidebarProvider className="km-stage">
         <AppSidebar user={userState || user} workspaces={workspaces} />
         {/* The card is a fixed frame; only its contents scroll. No
             `h-svh`/`max-h-svh` here: `SidebarInset` sizes itself with `flex-1`
@@ -169,7 +173,7 @@ export default function AppLayout({
             fallback after a navigation. */}
         <SidebarInset
           id={MAIN_CONTENT_ID}
-          className="overflow-hidden bg-background"
+          className="km-window overflow-hidden bg-background md:peer-data-[variant=inset]:rounded-[16px] md:peer-data-[variant=inset]:border-[hsl(var(--edge))]"
         >
           <>
             <div
@@ -233,6 +237,8 @@ export default function AppLayout({
       {/* The account dialog, opened by `?account=` on any page. Always
           mounted, since the URL opens it; its sections are the lazy part. */}
       <AccountDialog />
+      {/* ⌘K and the rail's Search row, on every page. */}
+      <SearchPalette />
     </SessionGate>
   );
 }
@@ -292,7 +298,7 @@ export const ErrorBoundary = ({ error }: { error: Error }) => {
           <Button onClick={handleGoHome} variant="secondary">
             {t("errorBoundary.goHome")}
           </Button>
-          <Button onClick={handleReload} variant="primary">
+          <Button onClick={handleReload} variant="default">
             {t("errorBoundary.tryAgain")}
           </Button>
         </div>

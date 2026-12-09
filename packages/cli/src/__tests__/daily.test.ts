@@ -258,11 +258,13 @@ describe('what harbor daily prints', () => {
       credential: arm('skipped', 'Not signed in.'),
       repos: [],
       report: arm('skipped', 'Not signed in.'),
+      usage: arm('skipped', 'Off. Nothing sent.'),
       release: arm('ok', 'harborloop 0.6.38 is the latest.'),
     } satisfies DailyReport);
     expect(out).toBe(
       '· sign-in     Not set up on this machine yet: run harbor local.\n' +
         '· usage note  Not signed in.\n' +
+        '· usage count Off. Nothing sent.\n' +
         '✓ new version harborloop 0.6.38 is the latest.'
     );
   });
@@ -274,8 +276,31 @@ describe('what harbor daily prints', () => {
       credential: arm('ok', 'Renewed.'),
       repos: [],
       report: arm('ok', 'Reported harborloop 0.6.38.'),
+      usage: arm('skipped', 'Off. Nothing sent.'),
       release: arm('ok', 'harborloop 0.6.38 is the latest.'),
     } satisfies DailyReport);
     expect(out.split('\n')[0]).toBe("✓ clean-up    removed an earlier version's file sync: its daily job and 2 files it wrote");
+  });
+});
+
+describe('the weekly usage count', () => {
+  it('is off by default: a signed-out machine runs it, and nothing goes to any count host', async () => {
+    const report = await run();
+
+    expect(report.usage).toEqual({ kind: 'skipped', detail: 'Off. Nothing sent.' });
+    expect(calls.filter((call) => call.url.includes('posthog'))).toEqual([]);
+  });
+
+  it('runs before the sign-in, and its failure never fails the run', async () => {
+    const { runDaily, exitCodeForDaily } = await import('../daily.js');
+    const usage = vi.fn(async () => ({ kind: 'failed' as const, message: 'offline.' }));
+
+    const report = await runDaily({ endpoints: ENDPOINTS, fetchImpl: fakeFetch, home, now: () => NOW, retire, usage });
+
+    expect(usage).toHaveBeenCalledTimes(1);
+    expect(report.credential.kind).toBe('skipped');
+    expect(report.usage.kind).toBe('failed');
+    expect(report.usage.detail).toContain('tries again next week');
+    expect(exitCodeForDaily(report)).toBe(0);
   });
 });

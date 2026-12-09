@@ -1,18 +1,22 @@
 /**
  * New guardrail, from a sentence.
  *
- * A one-line bar on the page, the draft in a side panel. The person says what
+ * A one-line bar on the page, the draft in the side pane beside the list,
+ * opened the way every pane opens (`km/side-pane.tsx`): the page renders
+ * `useIntentDrafter`'s pane inside its list's `SidePaneLayout`. The person says what
  * agents must never do; the drafter answers with guardrails that catch it,
  * they tick the ones they keep, and each is saved observing. Nothing here
  * stops a call. The sentence is also saved as a knowledge rule by default, which
  * agents read before they act. A redraft dims the list rather than emptying
  * it, and the examples are the model's, and the panel says so.
  */
-import { useId, useRef, useState } from "react";
+import { useCallback, useId, useRef, useState } from "react";
 
-import { ArrowRight, ChevronRight } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { toast } from "sonner";
 
+import { PANE_ACTION, PaneBody, PaneFooter } from "@/components/km/pane-frame";
+import { SidePane } from "@/components/km/side-pane";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -21,7 +25,6 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
-import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toastError } from "@/lib/api/error-toast";
 import {
@@ -31,22 +34,20 @@ import {
   useDraftFromIntent,
   useSaveIntentGuardrails,
 } from "@/lib/api/guardrails";
+import { KM_ONE, kmMany } from "@/lib/constants/km-names";
 import { SENTENCE_RULE } from "@/lib/edition-copy";
-import { sectionTitleClass } from "@/lib/type-roles";
 import { cn } from "@/lib/utils";
 
-import {
-  DrawerBody,
-  DrawerFooter,
-  DrawerSection,
-  KNOWLEDGE_DRAWER_PANEL,
-} from "../_kb/drawer-chrome";
+import { DrawerSection } from "../_kb/drawer-chrome";
 
 /** The server's bound (`MAX_GUARDRAIL_INTENT`). */
 const MAX_INTENT = 500;
 
 /** Under this, there is no sentence to draft from (the server's `min(8)`). */
 const MIN_INTENT = 8;
+
+/** The pane body's parts, stacked with room between them. */
+const PANE_STACK = "flex flex-col gap-5";
 
 /** Under this, there is no ask to redraft from (the server's `min(3)`). */
 const MIN_FEEDBACK = 3;
@@ -121,35 +122,33 @@ function useIntentDraft(describe: Describe): IntentDraftSession {
   return { draft, failed, drafting: drafting.isPending, drafted, run };
 }
 
+/** The bar's field and the pane it opens, shared by the page's two places. */
+export interface IntentDrafterState {
+  /** What is typed in the bar. */
+  intent: string;
+  setIntent: (intent: string) => void;
+  /** Drafts from a sentence and opens the pane on it. */
+  ask: (sentence: string) => void;
+  /** The pane, while it is open: the page puts it beside its list. */
+  pane: React.ReactElement | null;
+}
+
 /**
- * The ask on the page, drawn as the Ask page's composer.
- *
- * It has to read as "type here and Harbor answers": the question is the
- * heading, the field is the app's own field drawn large with a labelled button
- * inside it, and prompts under it ask in one click. No AI gradients.
- *
- * Drafting opens the side panel, which drafts at once from what was typed.
+ * The bar and its pane. The bar sits on top of the page and the pane opens
+ * beside the list, so the page holds them both: it renders `IntentBar` with
+ * this, and `pane` inside the list's `SidePaneLayout`.
  */
-export function IntentBar({
-  describe,
-}: {
-  /** The page's one matcher renderer, so the panel's list and the table agree. */
-  describe: Describe;
-}) {
-  const headingId = useId();
-  const hintId = useId();
-  const inputRef = useRef<HTMLInputElement>(null);
+export function useIntentDrafter(describe: Describe): IntentDrafterState {
   const [intent, setIntent] = useState("");
-  /** The sentence the open panel drafts from, and a count so each open is fresh. */
+  /** The sentence the open pane drafts from, and a count so each open is fresh. */
   const [asked, setAsked] = useState<{ sentence: string; n: number } | null>(
     null,
   );
   const [open, setOpen] = useState(false);
   const session = useIntentDraft(describe);
+  const close = useCallback((): void => setOpen(false), []);
 
-  const canDraft = intent.trim().length >= MIN_INTENT;
-
-  const ask = (sentence: string) => {
+  const ask = (sentence: string): void => {
     if (sentence.trim().length < MIN_INTENT) return;
     session.run(sentence.trim());
     setAsked((previous) => ({
@@ -159,15 +158,61 @@ export function IntentBar({
     setOpen(true);
   };
 
+  const pane =
+    open && asked ? (
+      <SidePane
+        label="Block by sentence"
+        kind="Block by sentence"
+        onClose={close}
+      >
+        <IntentDrafter
+          key={asked.n}
+          initialIntent={asked.sentence}
+          session={session}
+          describe={describe}
+          onClose={close}
+          onDone={() => {
+            setOpen(false);
+            setIntent("");
+          }}
+        />
+      </SidePane>
+    ) : null;
+
+  return { intent, setIntent, ask, pane };
+}
+
+/**
+ * The ask on the page: the first thing on it, in its own card.
+ *
+ * It has to read as "type here and Harbor answers": the question is the
+ * heading, the field is the app's own field with a labelled button inside its
+ * right end, and prompts under it ask in one click. No AI gradients.
+ *
+ * Drafting opens the side pane, which drafts at once from what was typed.
+ */
+export function IntentBar({
+  drafter,
+}: {
+  /** The page's `useIntentDrafter`: the field, and the pane it opens. */
+  drafter: IntentDrafterState;
+}): React.ReactElement {
+  const headingId = useId();
+  const hintId = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const { intent, setIntent, ask } = drafter;
+
+  const canDraft = intent.trim().length >= MIN_INTENT;
+
   return (
-    <section aria-labelledby={headingId} className="flex flex-col gap-3">
-      <div className="flex flex-col gap-1">
-        <h2 id={headingId} className={sectionTitleClass}>
+    <section aria-labelledby={headingId} className="flex flex-col gap-2">
+      <div className="flex flex-col gap-0.5">
+        <h2 id={headingId} className="text-sm font-medium text-text-primary">
           What should your agents never do?
         </h2>
-        <p id={hintId} className="text-xs text-text-tertiary">
-          Say it in plain words. Harbor drafts the guardrails that stop it, and
-          you choose which to add.
+        <p id={hintId} className="text-xs text-text-secondary">
+          Say it in plain words. Harbor drafts the {kmMany("blocked")} that stop
+          it, and you choose which to add.
         </p>
       </div>
       {/* The app's own field (`ui/input.tsx`: the `--input` edge, which every
@@ -193,69 +238,40 @@ export function IntentBar({
           aria-describedby={hintId}
           onChange={(event) => setIntent(event.target.value)}
           placeholder="Type it here, e.g. never change anything in AWS IAM"
-          className="h-12 bg-neutral-50 pl-4 pr-36 text-sm placeholder:text-text-tertiary md:text-sm"
+          className="h-8 bg-neutral-50 pl-3 pr-28 text-xs placeholder:text-text-tertiary md:text-xs"
         />
+        {/* Filled: on this card, drafting is the one thing to press. */}
         <Button
           type="submit"
-          variant="primary"
-          className="absolute right-2 top-1/2 -translate-y-1/2"
+          variant="default"
+          size="sm"
+          className="absolute right-0.5 top-1/2 h-7 -translate-y-1/2 px-2.5 text-xs"
         >
           Draft rules
-          <ArrowRight aria-hidden className="size-4" />
         </Button>
       </form>
       <div className="flex flex-wrap items-center gap-1.5">
         {STARTERS.map((starter) => (
-          <button
+          <Button
             key={starter}
             type="button"
-            className={cn(
-              "group flex h-8 items-center gap-2 rounded-lg border border-border px-3 text-left text-sm text-text-secondary",
-              "transition-[background-color,color,transform] duration-press ease-apple",
-              "hover:bg-neutral-100 hover:text-text-primary",
-              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
-              "active:scale-[0.97] motion-reduce:active:scale-100",
-            )}
+            variant="outline"
+            size="sm"
+            className="h-6 px-2 text-xs font-normal text-text-secondary hover:text-text-primary"
             onClick={() => {
               setIntent(starter);
               ask(starter);
             }}
           >
             {starter}
-            <ArrowRight
-              aria-hidden
-              className="size-3.5 text-text-tertiary transition-colors group-hover:text-text-primary"
-            />
-          </button>
+          </Button>
         ))}
       </div>
-
-      <Sheet open={open} onOpenChange={setOpen}>
-        <SheetContent
-          side="right"
-          className={KNOWLEDGE_DRAWER_PANEL}
-          aria-describedby={undefined}
-        >
-          {asked ? (
-            <IntentDrafter
-              key={asked.n}
-              initialIntent={asked.sentence}
-              session={session}
-              describe={describe}
-              onClose={() => setOpen(false)}
-              onDone={() => {
-                setOpen(false);
-                setIntent("");
-              }}
-            />
-          ) : null}
-        </SheetContent>
-      </Sheet>
     </section>
   );
 }
 
-/** The panel's contents. Exported for its tests; the page uses the sheet. */
+/** The pane's contents. Exported for its tests; the page uses `useIntentDrafter`. */
 export function IntentDrafter({
   initialIntent,
   session,
@@ -315,7 +331,7 @@ export function IntentDrafter({
       {failed ? (
         <p role="alert" className="text-xs text-text-secondary">
           The AI could not draft rules this time, so nothing changed. Try again
-          in a moment, or add a rule by hand with New guardrail.
+          in a moment, or add one by hand with New {KM_ONE.blocked}.
         </p>
       ) : null}
 
@@ -323,20 +339,22 @@ export function IntentDrafter({
     </>
   );
 
+  const lead = (
+    <>
+      <p className="text-xs leading-relaxed text-text-tertiary">
+        Say what agents must never do. AI drafts the rules that catch it, and
+        you pick the ones to keep.
+      </p>
+      {sentence}
+    </>
+  );
+
   return (
     <>
-      <header className="flex shrink-0 flex-col gap-1 px-5 pb-3 pr-14 pt-4">
-        <SheetTitle>Block by sentence</SheetTitle>
-        <p className="text-xs leading-relaxed text-text-tertiary">
-          Say what agents must never do. AI drafts the rules that catch it, and
-          you pick the ones to keep.
-        </p>
-      </header>
-
       {draft ? (
         <DraftReview
           key={JSON.stringify(draft.rules.map((rule) => rule.matcher))}
-          sentence={sentence}
+          sentence={lead}
           draft={draft}
           describe={describe}
           redrafting={drafting}
@@ -346,15 +364,23 @@ export function IntentDrafter({
         />
       ) : (
         <>
-          <DrawerBody>{sentence}</DrawerBody>
-          <DrawerFooter>
-            <Button variant="ghost" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button variant="primary" disabled>
-              Add rules
-            </Button>
-          </DrawerFooter>
+          <PaneBody className={PANE_STACK}>{lead}</PaneBody>
+          <PaneFooter
+            end={
+              <>
+                <Button
+                  variant="ghost"
+                  className={PANE_ACTION}
+                  onClick={onClose}
+                >
+                  Cancel
+                </Button>
+                <Button variant="default" className={PANE_ACTION} disabled>
+                  Add rules
+                </Button>
+              </>
+            }
+          />
         </>
       )}
     </>
@@ -444,7 +470,7 @@ function DraftReview({
 
   return (
     <>
-      <DrawerBody>
+      <PaneBody className={PANE_STACK}>
         {sentence}
 
         <div
@@ -592,21 +618,31 @@ function DraftReview({
             </p>
           </DrawerSection>
         </div>
-      </DrawerBody>
+      </PaneBody>
 
-      <DrawerFooter>
-        <Button variant="ghost" onClick={onClose} disabled={save.isPending}>
-          Cancel
-        </Button>
-        <Button
-          variant="primary"
-          onClick={submit}
-          disabled={nothingChosen || busy}
-          aria-busy={save.isPending}
-        >
-          {save.isPending ? "Adding…" : addLabel(chosen.length, saveRule)}
-        </Button>
-      </DrawerFooter>
+      <PaneFooter
+        end={
+          <>
+            <Button
+              variant="ghost"
+              className={PANE_ACTION}
+              onClick={onClose}
+              disabled={save.isPending}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="default"
+              className={PANE_ACTION}
+              onClick={submit}
+              disabled={nothingChosen || busy}
+              aria-busy={save.isPending}
+            >
+              {save.isPending ? "Adding…" : addLabel(chosen.length, saveRule)}
+            </Button>
+          </>
+        }
+      />
     </>
   );
 }

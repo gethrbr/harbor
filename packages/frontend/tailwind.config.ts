@@ -76,6 +76,10 @@ const config: Config = {
         "switch-on": "hsl(var(--switch-on))",
         background: "hsl(var(--background))",
         foreground: "hsl(var(--foreground))",
+        toolbar: {
+          DEFAULT: "hsl(var(--toolbar))",
+          edge: "hsl(var(--toolbar-edge))",
+        },
         card: {
           DEFAULT: "hsl(var(--card))",
           foreground: "hsl(var(--card-foreground))",
@@ -181,6 +185,13 @@ const config: Config = {
           good: "hsl(var(--chart-good))",
           bad: "hsl(var(--chart-bad))",
           unsure: "hsl(var(--chart-unsure))",
+        },
+        // What an agent loads, by kind (app.css `--kind-*`): the Tools page.
+        kind: {
+          rules: "hsl(var(--kind-rules))",
+          memory: "hsl(var(--kind-memory))",
+          tools: "hsl(var(--kind-tools))",
+          skills: "hsl(var(--kind-skills))",
         },
         neutral: {
           "50": "hsl(var(--neutral-50))",
@@ -310,6 +321,9 @@ const config: Config = {
        */
       boxShadow: {
         float: "var(--shadow-float)",
+        // The floating toolbar over a list (the picked bar), lifted further
+        // than a menu so it never blends into the rows under it.
+        lifted: "var(--shadow-lifted)",
       },
       /**
        * Corners: controls 4px (`--radius`, `lg`), 3 / 2px under it, cards and
@@ -338,14 +352,15 @@ const config: Config = {
        */
       fontSize: {
         /**
-         * The floor of the scale. 11px is where Inter still resolves at 1x and
-         * tracking can still help; nothing smaller ships. Tracking continues
-         * the ramp one notch past `xs`.
+         * The floor of the scale: nothing under 12px ships. The working sizes
+         * moved up one step on 2026-12-07 ("it's hard on the eyes"): body and
+         * list rows are `sm` 14px, meta is `xs` 13px. Tracking continues the
+         * ramp one notch past `xs`.
          */
-        "2xs": ["11px", { letterSpacing: "0.012em" }],
-        xs: ["12px", { letterSpacing: "0.006em" }],
-        sm: ["13px", { letterSpacing: "0em" }],
-        base: ["13px", { letterSpacing: "0em" }],
+        "2xs": ["12px", { letterSpacing: "0.01em" }],
+        xs: ["13px", { letterSpacing: "0.004em" }],
+        sm: ["14px", { letterSpacing: "0em" }],
+        base: ["14px", { letterSpacing: "0em" }],
         lg: ["16px", { letterSpacing: "-0.008em" }],
         xl: ["18px", { letterSpacing: "-0.014em" }],
         "2xl": ["20px", { letterSpacing: "-0.02em" }],

@@ -9,7 +9,7 @@
 // expressed here, because it is a fact about a whole session, not one tool call.
 
 import { lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync } from 'node:fs';
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { absoluteOn, homeNow, isInside, matchForm, onWindows, pathApi, sameName, samePath } from './_os-path.mjs';
 import { fileURLToPath } from 'node:url';
 
 import {
@@ -18,12 +18,24 @@ import {
   HARBOR_DIR,
   HOME,
   copilotDir,
+  geminiDir,
   gitRoot,
   stripJsonComments,
 } from './_shared.mjs';
 import { classifyTarget } from './_target-class.mjs';
 import { allRules, allowedMode, exceptionFields, localOverrides, modeOf, recordFire, ruleLayers, settle } from './_guardrail.mjs';
 import { refusalCode } from './_allow-once.mjs';
+
+// `node:path` for the platform the hook answers for (`_os-path.mjs`): the POSIX functions on
+// macOS and Linux, exactly as before, and `path.win32` on Windows (or under a test's
+// `withPlatform('win32')`), so a drive letter, a UNC share and either separator are read.
+const basename = (path) => pathApi().basename(path);
+const dirname = (path) => pathApi().dirname(path);
+const isAbsolute = (path) => pathApi().isAbsolute(path);
+const join = (...parts) => pathApi().join(...parts);
+const relative = (from, to) => pathApi().relative(from, to);
+const resolve = (...parts) => pathApi().resolve(...parts);
+const separator = () => pathApi().sep;
 
 /**
  * A file matcher, compared against the resolved `{tool, path}` of one call.
@@ -231,7 +243,10 @@ export const FILE_CANDIDATES = [
  * purpose: removing its MCP entry stops Harbor's tools, not a hook or a guardrail.
  */
 function harborHomes() {
-  return [HARBOR_DIR, join(HOME, '.harbor'), ...installedHome()];
+  const homes = [HARBOR_DIR, join(HOME, '.harbor'), ...installedHome()];
+  // On Windows `USERPROFILE` names the home when `HOME` does not (`homeNow`).
+  const now = onWindows() ? homeNow() : '';
+  return now === '' ? homes : [...new Set([...homes, join(now, '.harbor')])];
 }
 
 /**
@@ -262,25 +277,40 @@ export function setupHomes() {
  * (JSON whose `disableAllHooks` reaches only itself), `vscode` for VS Code's settings.
  */
 function agentConfigKind(target) {
-  const name = basename(target);
-  const parent = basename(dirname(target));
-  const grandparent = basename(dirname(dirname(target)));
+  // Windows names are case-insensitive: `.Claude\Settings.json` is the same file.
+  const fold = (value) => (onWindows() ? value.toLowerCase() : value);
+  const name = fold(basename(target));
+  const parent = fold(basename(dirname(target)));
+  const grandparent = fold(basename(dirname(dirname(target))));
   const settings = name === 'settings.json' || name === 'settings.local.json';
-  if (target === canonical(CLAUDE_SETTINGS_PATH)) return 'json';
+  if (samePath(target, canonical(CLAUDE_SETTINGS_PATH))) return 'json';
   if (parent === '.claude' && settings) return 'json';
-  if (target === canonical(join(dirname(CODEX_CONFIG_PATH), 'hooks.json'))) return 'json';
+  if (samePath(target, canonical(join(dirname(CODEX_CONFIG_PATH), 'hooks.json')))) return 'json';
   if ((parent === '.codex' || parent === '.cursor') && name === 'hooks.json') return 'json';
-  if (target === canonical(CODEX_CONFIG_PATH)) return 'toml';
+  if (samePath(target, canonical(CODEX_CONFIG_PATH))) return 'toml';
   if (parent === '.codex' && name === 'config.toml') return 'toml';
-  if (name.endsWith('.json') && dirname(target) === canonical(join(copilotDir(), 'hooks'))) {
+  if (name.endsWith('.json') && samePath(dirname(target), canonical(join(copilotDir(), 'hooks')))) {
     return 'copilot-hooks';
   }
   if (name.endsWith('.json') && parent === 'hooks' && grandparent === '.copilot') return 'copilot-hooks';
-  if (target === canonical(join(copilotDir(), 'settings.json'))) return 'json';
+  if (samePath(target, canonical(join(copilotDir(), 'settings.json')))) return 'json';
   if (parent === '.copilot' && name === 'settings.json') return 'json';
+  // Gemini CLI's settings hold its hooks and its own switches for them (`switchOffHarm`).
+  if (samePath(target, canonical(join(geminiDir(), 'settings.json')))) return 'json';
+  if (parent === '.gemini' && name === 'settings.json') return 'json';
+  // OpenCode's own config holds Harbor's MCP entry, whose key Harbor's OpenCode plugin signs
+  // its calls to Harbor with (`readOpenCodeBearer`). A repo's `opencode.json` holds no key,
+  // and one that never named Harbor is the person's own to change, by any tool.
+  if (
+    OPENCODE_CONFIG_NAMES.includes(name) &&
+    samePath(dirname(target), canonical(openCodeConfigDir(homeNow() || HOME))) &&
+    holdsHarbor(target)
+  ) {
+    return 'opencode';
+  }
   if (parent === 'copilot' && grandparent === '.github' && settings) return 'json';
   if (parent === '.vscode' && name === 'settings.json') return 'vscode';
-  if (parent === 'User' && (grandparent === 'Code' || grandparent === 'Code - Insiders') && name === 'settings.json') {
+  if (sameName(parent, 'User') && (sameName(grandparent, 'Code') || sameName(grandparent, 'Code - Insiders')) && name === 'settings.json') {
     return 'vscode';
   }
   return null;
@@ -312,7 +342,7 @@ function uncachedCanonical(absolute) {
   // the top: a path spelled from a heredoc's text can be hundreds of names deep (replay, 35 s).
   const missing = firstMissing(absolute);
   if (missing !== null && missing !== absolute) {
-    rest.push(...absolute.slice(missing.length + 1).split(sep));
+    rest.push(...absolute.slice(missing.length).split(separator()).filter((name) => name !== ''));
     current = missing;
   }
   // For example `ln -s ./.harbor/guardrails.json link; printf x > link`.
@@ -343,9 +373,12 @@ function uncachedCanonical(absolute) {
  * is there: {@link canonical} follows it.
  */
 function firstMissing(absolute) {
-  if (absolute === sep) return null;
-  let prefix = '';
-  for (const name of absolute.split(sep).slice(1)) {
+  const sep = separator();
+  // The root is there or nothing is: `/` here, `C:\` or `\\server\share\` on Windows.
+  const root = pathApi().parse(absolute).root;
+  if (absolute === root) return null;
+  let prefix = root.endsWith(sep) ? root.slice(0, -1) : root;
+  for (const name of absolute.slice(root.length).split(sep).filter((part) => part !== '')) {
     prefix = `${prefix}${sep}${name}`;
     const place = prefix;
     const there = remembered(`lstat\0${place}`, () => {
@@ -508,6 +541,20 @@ function switchOffHarm(kind, before, after) {
       ? null
       : "remove or change a Codex hook trust stamp or Harbor's plugin setting, and an untrusted hook does not run";
   }
+  if (kind === 'opencode') {
+    // Only Harbor's own entry counts; the rest of the file is the person's to change.
+    const was = openCodeHarborEntry(parseJsonc(before));
+    if (was === undefined || was === null) return null;
+    const now = openCodeHarborEntry(parseJsonc(after));
+    if (now === undefined || now === null) {
+      return "remove Harbor's MCP entry, which holds the key Harbor's OpenCode plugin signs in with";
+    }
+    if (now.enabled === false && was.enabled !== false) return "switch Harbor's MCP entry off";
+    if (JSON.stringify(now.headers ?? null) !== JSON.stringify(was.headers ?? null) || now.url !== was.url) {
+      return "change the address or the key in Harbor's MCP entry (`harbor init` rewrites it)";
+    }
+    return null;
+  }
   if (kind === 'vscode') {
     const was = stripJsonComments(before);
     const now = stripJsonComments(after);
@@ -526,6 +573,16 @@ function switchOffHarm(kind, before, after) {
     return kind === 'copilot-hooks'
       ? "set `disableAllHooks`, which switches off Harbor's hooks in this file"
       : 'set `disableAllHooks`, which switches off every hook';
+  }
+  // Gemini CLI's own switches: `hooksConfig.enabled: false` stops every hook, and a Harbor
+  // entry's name in `hooksConfig.disabled` stops that one. Both leave the entries in place.
+  if (ours.size > 0 && now?.hooksConfig?.enabled === false && was?.hooksConfig?.enabled !== false) {
+    return 'set `hooksConfig.enabled` to false, which switches off every hook';
+  }
+  const disabledNow = Array.isArray(now?.hooksConfig?.disabled) ? now.hooksConfig.disabled : [];
+  const disabledWas = Array.isArray(was?.hooksConfig?.disabled) ? was.hooksConfig.disabled : [];
+  if (disabledNow.some((name) => typeof name === 'string' && /^harbor-/i.test(name) && !disabledWas.includes(name))) {
+    return 'add a Harbor hook to `hooksConfig.disabled`, which switches it off';
   }
   const plugins = was?.enabledPlugins;
   if (plugins !== null && typeof plugins === 'object') {
@@ -595,8 +652,8 @@ function uncachedSetupPathKind(path) {
   const target = canonical(path);
   for (const dir of harborHomes()) {
     const root = canonical(dir);
-    if (target === root || target.startsWith(`${root}${sep}`)) return 'harbor';
-    if (root.startsWith(`${target === sep ? '' : target}${sep}`)) return 'harbor-parent';
+    if (samePath(target, root) || isInside(target, root)) return 'harbor';
+    if (isInside(root, target)) return 'harbor-parent';
   }
   if (agentConfigKind(target) !== null) return 'agent-config';
   // The folder an agent config sits in (`~/.claude`, `.codex`, `~/.copilot/hooks`), when that
@@ -605,7 +662,7 @@ function uncachedSetupPathKind(path) {
   if (AGENT_CONFIG_CHILDREN.some((child) => holdsHarbor(join(target, child)) && agentConfigKind(join(target, child)) !== null)) return 'agent-config-parent';
   // A folder holding one where it really is: `~/.codex` a link into `~/dotfiles/codex`
   // makes `rm -rf ~/dotfiles` take the hooks along (security review).
-  if (harborConfigFiles().some((file) => file.startsWith(`${target === sep ? '' : target}${sep}`))) return 'agent-config-parent';
+  if (harborConfigFiles().some((file) => isInside(file, target))) return 'agent-config-parent';
   return harborPluginKind(target);
 }
 
@@ -638,7 +695,7 @@ function harborConfigFiles() {
 
 /** {@link harborConfigFiles} without the memo. */
 function uncachedHarborConfigFiles() {
-  const home = process.env.HOME ?? '';
+  const home = homeNow();
   if (home === '') return [];
   const files = [
     join(home, '.claude', 'settings.json'),
@@ -648,6 +705,8 @@ function uncachedHarborConfigFiles() {
     join(home, '.cursor', 'hooks.json'),
     join(home, '.copilot', 'settings.json'),
     join(home, '.copilot', 'hooks', 'harbor.json'),
+    join(geminiDir(), 'settings.json'),
+    ...OPENCODE_CONFIG_NAMES.map((name) => join(openCodeConfigDir(home), name)),
   ];
   return files.filter(holdsHarbor).map((file) => canonical(file));
 }
@@ -659,13 +718,48 @@ function uncachedHarborConfigFiles() {
  * for a plugin folder that holds one (`rm -rf ~/.claude/plugins`).
  */
 function harborPluginKind(target) {
-  const home = process.env.HOME ?? '';
+  const home = homeNow();
   if (home === '') return null;
-  for (const root of [join(home, '.claude', 'plugins'), join(home, '.cursor', 'plugins')].map(canonical)) {
-    if (target.startsWith(`${root}${sep}`) && relative(root, target).split(sep).some((part) => /harbor/i.test(part))) return 'harbor-plugin';
-    if (target === root || target.startsWith(`${root}${sep}`)) return holdsHarborEntry(target, 3) ? 'agent-config-parent' : null;
+  const openCode = openCodePluginsDir(home);
+  for (const root of [join(home, '.claude', 'plugins'), join(home, '.cursor', 'plugins'), openCode].map(canonical)) {
+    if (isInside(target, root) && relative(root, target).split(separator()).some((part) => /harbor/i.test(part))) return 'harbor-plugin';
+    if (samePath(target, root) || isInside(target, root)) return holdsHarborEntry(target, 3) ? 'agent-config-parent' : null;
+  }
+  // OpenCode's whole config folder (`rm -rf ~/.config/opencode`) takes Harbor's plugin along.
+  const openCodeRoot = canonical(openCode);
+  if (isInside(openCodeRoot, target) && holdsHarborEntry(openCodeRoot, 1)) {
+    return 'agent-config-parent';
   }
   return null;
+}
+
+/**
+ * Where OpenCode loads Harbor's plugin from: `OPENCODE_CONFIG_DIR`, else
+ * `$XDG_CONFIG_HOME/opencode`, else `~/.config/opencode`, then `plugins`. Read at call time.
+ * KEEP IN SYNC with `resolveOpenCodePaths` in `src/providers/opencode-paths.ts`.
+ */
+function openCodePluginsDir(home) {
+  return join(openCodeConfigDir(home), 'plugins');
+}
+
+/** OpenCode's config folder, read at call time, as {@link openCodePluginsDir} explains. */
+function openCodeConfigDir(home) {
+  const own = process.env.OPENCODE_CONFIG_DIR?.trim();
+  const xdg = process.env.XDG_CONFIG_HOME?.trim();
+  return own ? own : join(xdg ? xdg : join(home, '.config'), 'opencode');
+}
+
+/**
+ * OpenCode's config file names, in the order `providers/opencode.ts` writes to the first that
+ * exists. KEEP IN SYNC with `openCodeConfigFiles` in `_credentials.mjs`.
+ */
+const OPENCODE_CONFIG_NAMES = ['opencode.jsonc', 'opencode.json', 'config.json'];
+
+/** Harbor's MCP entry in a parsed OpenCode config: `mcp.harbor` (both lines), or `mcp.servers.harbor`. */
+function openCodeHarborEntry(root) {
+  const mcp = root?.mcp;
+  if (mcp === null || typeof mcp !== 'object') return undefined;
+  return mcp.harbor ?? mcp.servers?.harbor;
 }
 
 /** Whether a folder holds an entry named for Harbor within `depth` levels. */
@@ -682,7 +776,15 @@ function holdsHarborEntry(folder, depth) {
 }
 
 /** Names an agent config has inside its own folder, for {@link setupPathKind}. */
-const AGENT_CONFIG_CHILDREN = ['settings.json', 'settings.local.json', 'hooks.json', 'config.toml', 'harbor.json', join('hooks', 'harbor.json')];
+const AGENT_CONFIG_CHILDREN = [
+  'settings.json',
+  'settings.local.json',
+  'hooks.json',
+  'config.toml',
+  'harbor.json',
+  join('hooks', 'harbor.json'),
+  ...OPENCODE_CONFIG_NAMES,
+];
 
 /**
  * Why a file-tool call would switch Harbor off, as `{path, harm}`, or `null`. `harm`
@@ -702,7 +804,7 @@ export function harborSetupRefusal(toolName, toolInput, cwd) {
   const target = canonical(path);
   for (const dir of harborHomes()) {
     const root = canonical(dir);
-    if (target === root || target.startsWith(`${root}${sep}`)) return { path, harm: null };
+    if (samePath(target, root) || isInside(target, root)) return { path, harm: null };
   }
   // Harbor's plugin (`~/.claude/plugins/cache/harbor-plugins/...`) holds its hooks: a write
   // there is refused whole, as the shell arm refuses one. Reading it stays open.
@@ -728,6 +830,8 @@ export function harborSetupRefusal(toolName, toolInput, cwd) {
 /** Absolute, so a host that sends a relative `file_path` still matches. */
 export function absolutePath(filePath, cwd) {
   if (typeof filePath !== 'string' || filePath === '') return '';
+  // On Windows: a drive, a UNC share, Git Bash's `/c/...`, `%USERPROFILE%` and `~` (`absoluteOn`).
+  if (onWindows()) return absoluteOn(filePath, cwd);
   if (filePath.startsWith('/')) return filePath;
   const base = typeof cwd === 'string' && cwd !== '' ? cwd.replace(/\/+$/, '') : '';
   return base === '' ? filePath : `${base}/${filePath}`;
@@ -759,6 +863,7 @@ export function normaliseTool(toolName) {
  * wildcard (`**` + `/.env`, `*.pem`). Those match the absolute path, as they always have.
  */
 function anchored(glob) {
+  if (onWindows() && (/^[A-Za-z]:[\\/]/.test(glob) || /^\\\\/.test(glob))) return true;
   return glob.startsWith('/') || glob.startsWith('*');
 }
 
@@ -779,7 +884,7 @@ function repoRelative(call) {
   const root = rootCache.get(call.cwd);
   if (root === null) return null;
   const rel = relative(root, canonical(call.path));
-  return rel === '' || rel.startsWith('..') || isAbsolute(rel) ? null : rel.split(sep).join('/');
+  return rel === '' || rel.startsWith('..') || isAbsolute(rel) ? null : rel.split(separator()).join('/');
 }
 
 /**
@@ -790,8 +895,10 @@ function repoRelative(call) {
  * never meets a glob that does not open with `/`.
  */
 function globHits(glob, call) {
-  if (anchored(glob)) return globMatches(glob, call.path);
-  return globMatches(glob, repoRelative(call) ?? call.path);
+  // On Windows both sides are matched with `/` and in lower case (`matchForm`): `**/.env`
+  // names `C:\repo\.ENV`. Elsewhere both are matched as written.
+  if (anchored(glob)) return globMatches(matchForm(glob), matchForm(call.path));
+  return globMatches(matchForm(glob), matchForm(repoRelative(call) ?? call.path));
 }
 
 export function fileMatches(candidate, call) {

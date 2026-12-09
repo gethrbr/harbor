@@ -453,7 +453,7 @@ export function ConflictCard({
                 the four are equal choices and all secondary. */}
           <Button
             size="sm"
-            variant={suggested === "KEEP_CHALLENGER" ? "primary" : "secondary"}
+            variant={suggested === "KEEP_CHALLENGER" ? "default" : "secondary"}
             data-suggested={suggested === "KEEP_CHALLENGER"}
             disabled={resolving}
             onClick={() => onResolve("KEEP_CHALLENGER")}
@@ -464,7 +464,7 @@ export function ConflictCard({
           </Button>
           <Button
             size="sm"
-            variant={suggested === "KEEP_INCUMBENT" ? "primary" : "secondary"}
+            variant={suggested === "KEEP_INCUMBENT" ? "default" : "secondary"}
             data-suggested={suggested === "KEEP_INCUMBENT"}
             disabled={resolving}
             onClick={() => onResolve("KEEP_INCUMBENT")}
@@ -535,7 +535,7 @@ export function ConflictCard({
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <Button
               size="sm"
-              variant="primary"
+              variant="default"
               disabled={!canSubmitMerge || drafting}
               onClick={() => onResolve("MERGE", mergeBody.trim())}
             >
@@ -687,7 +687,7 @@ function ConflictInboxRow(props: ConflictCardProps & { conflictId: string }) {
           )}
         >
           <span className="truncate">
-            {author ?? <span className="text-text-tertiary">—</span>}
+            {author ?? <span className="text-text-tertiary">Unknown</span>}
           </span>
         </span>
         <span

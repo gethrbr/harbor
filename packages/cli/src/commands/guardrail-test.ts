@@ -189,7 +189,8 @@ export async function runGuardrailTest(opts: GuardrailTestOptions): Promise<Guar
   const chosen: ActiveRules = { command: pick(active.command), file: pick(active.file), mcp: pick(active.mcp) };
   const none = chosen.command.length + chosen.file.length + chosen.mcp.length === 0;
 
-  const replay = await replayHistory(chosen, opts.days, opts.roots);
+  // Without `node:sqlite`, OpenCode is asked about this folder's project (`readOpenCodeHistory`).
+  const replay = await replayHistory(chosen, opts.days, opts.roots ?? { ...transcriptRoots(), opencodeFolders: [process.cwd()] });
   const unknownRule = wanted !== null && none ? wanted : null;
 
   let share: ShareOutcome = { kind: 'not-asked' };
@@ -233,7 +234,11 @@ const FAMILY_NOUN = { command: 'commands', file: 'file writes', mcp: 'MCP tool c
 
 export function renderGuardrailTest(result: GuardrailTestResult): string {
   const { replay } = result;
-  const read = `Read ${replay.files.claude} Claude Code, ${replay.files.codex} Codex and ${replay.files.cursor} Cursor transcript files from the last ${replay.days} days, on this machine only.`;
+  // OpenCode keeps sessions in a database, not files: said apart, and only when there are some.
+  const openCode = replay.files.opencode > 0 ? ` Also ${replay.files.opencode} OpenCode sessions.` : '';
+  // Gemini CLI is said apart too, so the line for a machine without it is unchanged.
+  const gemini = replay.files.gemini > 0 ? ` Also ${replay.files.gemini} Gemini CLI chat files.` : '';
+  const read = `Read ${replay.files.claude} Claude Code, ${replay.files.codex} Codex and ${replay.files.cursor} Cursor transcript files from the last ${replay.days} days, on this machine only.${gemini}${openCode}`;
   if (result.unknownRule !== null) {
     return `${read}\n\nThis repo carries no rule named "${result.unknownRule}". \`harbor guardrail test\` with no name tests every rule it does carry.`;
   }

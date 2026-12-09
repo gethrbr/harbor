@@ -23,7 +23,22 @@ import {
 } from './commands/bind.js';
 import { contextToJson, renderContext, runContext } from './commands/context.js';
 import { renderScan, runScan, scanToJson } from './commands/scan.js';
-import { runDoctor } from './commands/doctor.js';
+import { clearCacheLine, clearKnowledgeCache, knowledgeExitCode, renderKnowledge, runKnowledge, sendLine, type KnowledgeResult } from './commands/knowledge.js';
+import { harborPluginHistory, pluginsExitCode, renderPlugins, runPlugins, type PluginAction } from './commands/plugins.js';
+import { PROJECTS_ACTIONS, PROJECTS_USAGE, renderProjects, runProjects, type ProjectsAction } from './commands/projects.js';
+import { SKILLS_ACTIONS, SKILLS_USAGE, renderSkills, runSkills, skillsExitCode, type SkillsAction } from './commands/skills.js';
+import {
+  INSTRUCTIONS_ACTIONS,
+  INSTRUCTIONS_USAGE,
+  MEMORY_USAGE,
+  instructionsExitCode,
+  renderInstructions,
+  runInstructions,
+  type InstructionsAction,
+} from './commands/instructions.js';
+import { HISTORY_ACTIONS, HISTORY_USAGE, historyExitCode, renderHistory, runHistory, type HistoryAction } from './commands/history.js';
+import { NEEDS_ACTIONS, NEEDS_USAGE, needsExitCode, renderNeeds, runNeeds, type NeedsAction } from './commands/needs.js';
+import { doctorIssueUrl, renderDoctorText, runDoctor } from './commands/doctor.js';
 import { renderInit, renderLogout, runInit, runLogout } from './commands/init.js';
 import { openBrowser } from './auth/browser.js';
 import { loginToHarbor, runHostedInit } from './edition.js';
@@ -89,6 +104,8 @@ export const VERBS = [
   // The local app serves no page until asked: `harbor ui` is that ask (the
   // same as `open`).
   'ui',
+  // The desktop app: downloaded from this release, checked, opened. See `commands/app.ts`.
+  'app',
   // The free local edition in one command: `npx harborloop local` starts the
   // app on this machine (in Docker with `--docker`), then runs `init --local`. See
   // `commands/local.ts`.
@@ -112,6 +129,28 @@ export const VERBS = [
   // Harbor Guard Part 1: the agents on this machine and the MCP servers each can reach,
   // from their config files. Free, no sign-in, sends nothing. See `commands/scan.ts`.
   'scan',
+  // The knowledge manager's scanner: every rule, memory and skill on this Mac. See `commands/knowledge.ts`.
+  'knowledge',
+  // Claude Code plugins: list them, turn one on or off. See `commands/plugins.ts`.
+  'plugins',
+  // The app's Needs you and History pages: decide a finding, take a change back.
+  // See `commands/needs.ts` and `commands/history.ts`.
+  'needs',
+  'history',
+  // Every earlier version of an agent file Harbor changed, and putting one back.
+  // See `commands/restore.ts`.
+  'restore',
+  // The app's Skills, Instructions and Memory pages: list, read and change what
+  // agents know. See `commands/skills.ts` and `commands/instructions.ts`.
+  'skills',
+  'instructions',
+  'memory',
+  // The app's project menu and Settings' hidden projects: list the projects Harbor
+  // sees, hide one (nothing in it is deleted), bring it back. See `commands/projects.ts`.
+  'projects',
+  // The opt-in weekly anonymous usage count: on, off, and what it would send.
+  // See `src/telemetry.ts`. The app's Settings switch runs this same command.
+  'telemetry',
   'update',
   'on',
   'off',
@@ -127,6 +166,20 @@ export const VERBS = [
   'version',
 ] as const;
 type Verb = (typeof VERBS)[number];
+
+/**
+ * The app's page names, as second names for the commands that are those pages:
+ * To fix, Blocked commands and Changes (the sidebar, 2026-12-07). Read once,
+ * where the verb is read, so each runs its original exactly: same subcommands,
+ * flags, output and exit code, and the original keeps working as it did.
+ * `rules` gets none: `harbor rules` is Harbor's own rules, and the Rules page
+ * is `harbor instructions`.
+ */
+export const VERB_ALIASES: Readonly<Record<string, Verb>> = {
+  fix: 'needs',
+  blocked: 'guardrails',
+  changes: 'history',
+};
 
 interface ParsedArgs {
   readonly verb: Verb;
@@ -197,7 +250,9 @@ export function parseArgs(argv: readonly string[]): ParsedArgs {
     }
     positional.push(arg);
   }
-  const first = positional[0];
+  // `harbor fix` is `harbor needs` from here on (`VERB_ALIASES`).
+  const typed = positional[0];
+  const first = typed !== undefined && Object.hasOwn(VERB_ALIASES, typed) ? VERB_ALIASES[typed] : typed;
   // `harbor --version` is honoured only with no verb present, so `harbor doctor --json`
   // keeps its flags to itself and a future `--version` flag on a subcommand stays free.
   const rest = positional.slice(1);
@@ -251,33 +306,94 @@ export const LOCAL_USAGE = `harbor: your coding agents' memory, on this machine
                         (--local signs in to the app on this machine, no browser;
                          --server <url> when it is not at http://localhost:4100;
                          --codex/--no-codex, --cursor/--no-cursor,
-                         --copilot/--no-copilot; --no-bind leaves this repo off)
-                        (asks before sending this repo's committed CLAUDE.md and
-                         AGENTS.md to your Review page once, as proposals you
-                         approve; --import-rules sends without asking,
-                         --no-import-rules neither asks nor sends)
+                         --copilot/--no-copilot, --gemini/--no-gemini,
+                         --opencode/--no-opencode; --no-bind leaves this repo off)
+                        (with --local it copies no rules file into Harbor: the
+                         app reads them where they are; --import-rules copies
+                         this repo's committed CLAUDE.md and AGENTS.md once;
+                         elsewhere it asks first, Enter is no)
   harbor ui              the web app in your browser, signed in with a one-time link;
                         the app serves no page until you ask (harbor open is the
                         same; --no-browser prints the link instead)
+  harbor app             the Harbor desktop app: downloads it for this machine from
+                        this release, checks it, and opens it (macOS now;
+                        Windows and Linux in the next release)
   harbor doctor          is it actually working?  (--offline, --json)
   harbor status          this repo, from local files only
   harbor context         what this machine pays for on every turn, and who put it there
-                        (--verbose lists every skill, --json)
+                        (--verbose lists every skill, --json; --agent <id>
+                         [--project <name>] what one agent reads every chat,
+                         as the Tools page counts it)
   harbor scan            the coding agents on this machine and the MCP servers each
                         one can reach; sends nothing  (--json)
+  harbor knowledge       every rule, memory and skill your agents load on this machine,
+                        what they cost and which ones get broken  (--json; --send
+                        gives it to the Harbor app on this machine; --clear-cache
+                        deletes the commands it kept from past sessions;
+                        --project <name|folder> shows one project, as the app's
+                        project picker does)
+  harbor plugins         the Claude Code plugins on this machine, on or off
+                        (off <name@marketplace>; on <name@marketplace>;
+                         default <name@marketplace>; shows the change and asks;
+                         --yes writes without asking)
+  harbor needs (or harbor fix)
+                        what needs a decision, as on the app's To fix page
+                        (show <n>; fix <n> <choice> shows each file change and
+                         asks; --yes writes without asking; fix <n> <choice> 1,3
+                         for only rows 1 and 3 of the card; skip <n> takes a card
+                         off the list, skipped lists them, unskip <n> puts one
+                         back; --project <name|folder> only that project's,
+                         numbered as listed)
+  harbor history (or harbor changes)
+                        what Harbor changed, newest first, as on the app's
+                        Changes page  (undo <id>; undo --last)
+  harbor restore         the versions Harbor kept of each agent file before it
+                        changed it, and putting one back  (--file <path>;
+                         <version>; <change>; --file <path> --at <time>; shows
+                         what it will do and asks; --yes restores without asking)
+  harbor skills          every skill your agents can use, by where it applies
+                        (list <agent>; show <name>; on|off <name>;
+                         edit <name> from <SKILL.md>; new <name> from <SKILL.md>;
+                         move <name> to <place>; rm <name>; each change shows the
+                         files and asks)
+  harbor instructions    every rule in your agents' rules files, who reads each
+                        (list <agent>; list --project <name|folder>;
+                         search <words>; add "<text>" [to <file>];
+                         edit <id> "<text>"; rm <id>; move <id> to <place>;
+                         give <id> to <agent>|everyone;
+                         shared lists rules repeated across files and projects,
+                         shared fix <n> import|everywhere fixes one;
+                         who [--project <name>] which agents miss what)
+  harbor memory          the notes your agents wrote themselves (search; edit; rm;
+                         give <id> to <agent>)
+  harbor projects        the projects Harbor lists, Connected or Found  (--json)
+                        (hide <name|path> stops showing one, nothing in it is
+                         deleted, and asks; --yes hides without asking;
+                         show <name|path> brings a hidden one back)
   harbor bind [Space]    turn Harbor on in this repo, in a Space (the only one,
                         or it asks); on a bound repo, moves it to that Space
   harbor review          what waits for review, one at a time: approve, edit, dismiss
-                        (--list; approve <id> ... or approve --all; dismiss <id> ...)
+                        (--list; approve <id> ... or approve --all; dismiss <id> ...;
+                         edit <id> "<text>" approves with new words; keep [<id>] the
+                         unused rules to keep; confirm [<id>] the rules to check)
   harbor rules           what agents get: rules and memories  (--archived, --space <Space>, --all)
                         (search <words>; add "<text>" [--space <Space>];
-                         edit <id> "<text>"; rm <id> archives; restore <id>)
+                         edit <id> "<text>"; rm <id> archives; restore <id>;
+                         move <id> to <Space>|everywhere)
   harbor spaces          your Spaces, with their repos and rules
-                        (add <name>; rename <name> <new name>; rm <name>)
+                        (add <name>; rename <name> <new name>; rm <name>;
+                         show <name>; move <repo> <space>; unbind <repo>)
   harbor howtos          the how-tos agents saved  (show <id> with its versions;
                          revert <id> <version>; archive <id>)
-  harbor guardrails      what stops an agent, and how often each caught something
-                        (mode <id> observe|hold|block; rm <id>)
+  harbor guardrails (or harbor blocked)
+                        the commands your agents may not run, as on the app's
+                        Blocked commands page, and how often each was caught
+                        (mode <id> observe|hold|block; rm <id>;
+                         add "<command>" [observe|hold|block] [--because "<text>"];
+                         add from <id>; edit <id>; library; suggestions;
+                         dismiss <id>; servers [allow|remove <server> | block|observe];
+                         draft reads your rules for commands; draft "<words>";
+                         from-rule <id>; a draft is shown and asked before it is saved)
   harbor handoffs        the handoffs you left  (--to-me; withdraw <id>)
   harbor home            the Home page's numbers  (--days 7|30|90)
   harbor settings        how Harbor learns: capture mode, learning from corrections,
@@ -293,6 +409,10 @@ export const LOCAL_USAGE = `harbor: your coding agents' memory, on this machine
   harbor allow-once <code> --because "<why>"
                         let the one call a guardrail just refused run once, with
                         your reason on the rule's record
+  harbor telemetry       the weekly anonymous usage count, off unless you say yes
+                        (status shows exactly what it would send and when;
+                         on; off; HARBOR_TELEMETRY=0 or DO_NOT_TRACK=1 always
+                         turns it off)
   harbor update          bring this machine to the latest release, hooks included
                         (--check reports without installing anything)
   harbor login --local   sign in to the app on this machine again
@@ -348,10 +468,12 @@ function importRulesFlag(flags: ParsedArgs['flags']): boolean | undefined {
  */
 function nodeForApp(
   find: () => import('./commands/local.js').NodeRuntime | null
-): { nodePath: string; nodeVersion: string } {
-  if (!isCompiledBinary()) return { nodePath: process.execPath, nodeVersion: process.versions.node };
+): { nodePath: string; nodeVersion: string; nodeArch?: string } {
+  if (!isCompiledBinary()) return { nodePath: process.execPath, nodeVersion: process.versions.node, nodeArch: process.arch };
   const found = find();
-  return found ? { nodePath: found.path, nodeVersion: found.version } : { nodePath: '', nodeVersion: '' };
+  return found
+    ? { nodePath: found.path, nodeVersion: found.version, ...(found.arch ? { nodeArch: found.arch } : {}) }
+    : { nodePath: '', nodeVersion: '' };
 }
 
 /** What `commands/local.ts` runs on: this process, this terminal, this machine. */
@@ -372,11 +494,17 @@ async function localDeps(flags: ParsedArgs['flags']): Promise<import('./commands
     command: classifyInstall(process.execPath, isCompiledBinary()) === 'npx' ? `npx ${CLI_PACKAGE}` : 'harbor',
     startDetached: local.systemStartDetached(env),
     signal: local.systemSignal,
-    isRoot: process.getuid?.() === 0,
+    isRoot: process.platform === 'win32' ? local.windowsElevated() : process.getuid?.() === 0,
     // The compiled binary is not Node: the app runs on the `node` on PATH. An
     // empty path tells `harbor local` there is none.
     ...nodeForApp(() => local.pathNode(env)),
   };
+}
+
+/** The "Report it" line for a failed `harbor local`, built from this machine's facts. */
+async function localIssueLine(message: string): Promise<string> {
+  const { issueUrlFor, reportLine } = await import('./issue-link.js');
+  return reportLine(await issueUrlFor('harbor local', [{ name: 'Setup', message }], { edition: 'local' }));
 }
 
 /**
@@ -384,6 +512,31 @@ async function localDeps(flags: ParsedArgs['flags']): Promise<import('./commands
  * same `init --local` a person would type, run here in-process. It opens no
  * browser: `harbor ui` does that.
  */
+
+/**
+ * The usage-count question, once per machine, at the end of setup (`init`, which
+ * `harbor local` runs). Never on a run with no terminal, in CI or under tests, and
+ * never again once answered. Enter, Ctrl+C or a closed input is no.
+ */
+async function askUsageOnce(interactive: boolean): Promise<void> {
+  try {
+    const usage = await import('./telemetry.js');
+    const setting = await usage.readUsageSetting();
+    if (!usage.shouldAskUsage({ setting, interactive })) return;
+    const { askYes } = await import('./console-prompt.js');
+    process.stderr.write(`\n${usage.usageQuestionLead()}\n`);
+    const yes = await askYes(usage.USAGE_QUESTION);
+    await usage.setUsage(yes);
+    process.stderr.write(
+      yes
+        ? 'Thanks. To stop it any time: harbor telemetry off\n'
+        : 'Nothing will be sent. To change this: harbor telemetry on\n'
+    );
+  } catch {
+    // A question that could not be asked or saved is asked again next setup.
+  }
+}
+
 async function runLocalVerb(rest: readonly string[], flags: ParsedArgs['flags']): Promise<number> {
   const local = await import('./commands/local.js');
   const deps = await localDeps(flags);
@@ -409,12 +562,13 @@ async function runLocalVerb(rest: readonly string[], flags: ParsedArgs['flags'])
   } catch (err) {
     if (err instanceof local.LocalSetupError) {
       process.stderr.write(`harbor: ${err.message}\n`);
+      process.stderr.write(`${await localIssueLine(err.message)}\n`);
       return 1;
     }
     throw err;
   }
   deps.say('connecting your coding agents and this repo');
-  const passed = ['codex', 'cursor', 'copilot', 'import-rules']
+  const passed = ['codex', 'cursor', 'copilot', 'gemini', 'opencode', 'import-rules']
     .flatMap((name) => [flags[name] === true ? `--${name}` : null, flags[`no-${name}`] === true ? `--no-${name}` : null])
     .filter((flag): flag is string => flag !== null);
   if (flags['no-bind'] === true) passed.push('--no-bind');
@@ -424,6 +578,15 @@ async function runLocalVerb(rest: readonly string[], flags: ParsedArgs['flags'])
   deps.say('done. Start a session in your coding agent: what it learns is saved in Harbor and recalled next time.');
   deps.say(`to see your rules in the browser: ${deps.command} ui`);
   return 0;
+}
+
+/** `harbor knowledge --project <name|path>`: the scan as that one project sees it. */
+async function oneProject(result: KnowledgeResult, wanted: string, cwd: string): Promise<KnowledgeResult> {
+  const { narrowSnapshot, resolveProject } = await import('./knowledge/project-filter.js');
+  const { snapshot } = result;
+  const repoId = resolveProject(snapshot.repos, wanted, { cwd, items: snapshot.items });
+  const name = snapshot.repos.find((r) => r.id === repoId)?.name ?? repoId;
+  return { ...result, snapshot: narrowSnapshot(snapshot, repoId), project: name };
 }
 
 export async function main(argv: readonly string[]): Promise<number> {
@@ -520,12 +683,32 @@ export async function main(argv: readonly string[]): Promise<number> {
           flags['no-cursor'] === true ? false : flags.cursor === true ? true : undefined,
         copilot:
           flags['no-copilot'] === true ? false : flags.copilot === true ? true : undefined,
-        // Absent, so ask on a terminal, send nothing without one. A bound repo's
-        // committed CLAUDE.md / AGENTS.md go to review once, as proposals
-        // nobody sees live until a person approves.
+        gemini:
+          flags['no-gemini'] === true ? false : flags.gemini === true ? true : undefined,
+        opencode:
+          flags['no-opencode'] === true ? false : flags.opencode === true ? true : undefined,
+        // Absent: the local edition sends nothing and asks nothing; elsewhere
+        // it asks on a terminal (Enter is no) and sends nothing without one.
         importRules: importRulesFlag(flags),
       });
       output(json, result, renderInit(result));
+      await askUsageOnce(!json && process.stdin.isTTY === true);
+      return 0;
+    }
+
+    case 'telemetry': {
+      const { TELEMETRY_ACTIONS, TELEMETRY_USAGE, runTelemetry } = await import('./commands/telemetry.js');
+      const { renderUsageStatus, systemUsageFacts } = await import('./telemetry.js');
+      const sub = rest[0] ?? 'status';
+      if (!(TELEMETRY_ACTIONS as readonly string[]).includes(sub)) {
+        process.stderr.write(`${TELEMETRY_USAGE}\n`);
+        return 1;
+      }
+      const status = await runTelemetry({
+        action: sub as (typeof TELEMETRY_ACTIONS)[number],
+        facts: await systemUsageFacts(),
+      });
+      output(json, status, renderUsageStatus(status));
       return 0;
     }
 
@@ -574,6 +757,31 @@ export async function main(argv: readonly string[]): Promise<number> {
 
     case 'local': {
       return runLocalVerb(rest, flags);
+    }
+
+    case 'app': {
+      const app = await import('./commands/app.js');
+      const { readCliVersion } = await import('./machine.js');
+      const script = process.argv[1];
+      try {
+        const result = await app.runApp({
+          env: process.env,
+          platform: process.platform,
+          arch: process.arch,
+          version: await readCliVersion(),
+          fetchImpl: fetch,
+          run: app.systemRunToEnd(process.env),
+          launch: app.systemLaunch(process.env),
+          say: (line) => process.stderr.write(`harbor: ${line}\n`),
+          cliCommand: isCompiledBinary() || script === undefined ? [process.execPath] : [process.execPath, realpathSync(script)],
+        });
+        output(json, result, app.renderApp(result));
+        return 0;
+      } catch (err) {
+        if (!(err instanceof app.AppInstallError)) throw err;
+        process.stderr.write(`harbor: ${err.message}\n`);
+        return 1;
+      }
     }
 
     case 'logout': {
@@ -634,19 +842,26 @@ export async function main(argv: readonly string[]): Promise<number> {
 
     case 'review': {
       const sub = rest[0];
+      const named: readonly string[] = ['approve', 'dismiss', 'edit', 'keep', 'confirm'];
       const action: ReviewAction =
-        sub === 'approve' || sub === 'dismiss'
-          ? sub
+        sub !== undefined && named.includes(sub)
+          ? (sub as ReviewAction)
           : flags.list === true || json || process.stdin.isTTY !== true
             ? 'list'
             : 'walk';
-      if (sub !== undefined && action !== 'approve' && action !== 'dismiss') {
-        process.stderr.write('harbor review [--list] | approve <id> ... | approve --all | dismiss <id> ...\n');
+      if (sub !== undefined && !named.includes(sub)) {
+        process.stderr.write(
+          'harbor review [--list] | approve <id> ... | approve --all | dismiss <id> ... | edit <id> "<text>" | keep [<id>] | confirm [<id>]\n'
+        );
         return 1;
       }
       const ids = rest.slice(1);
       if ((action === 'approve' && ids.length === 0 && flags.all !== true) || (action === 'dismiss' && ids.length === 0)) {
         process.stderr.write(`harbor review ${action} <id> [<id> ...]${action === 'approve' ? '   or   --all' : ''}\n`);
+        return 1;
+      }
+      if (action === 'edit' && ids.length < 2) {
+        process.stderr.write('harbor review edit <id> "<new text>"\n');
         return 1;
       }
       const result = await runReview({ endpoints, action, ids, all: flags.all === true });
@@ -701,6 +916,7 @@ export async function main(argv: readonly string[]): Promise<number> {
         args: rest.slice(1),
         interactive: !json && process.stdin.isTTY === true,
         yes: flags.yes === true,
+        ...(typeof flags.because === 'string' ? { because: flags.because } : {}),
       });
       output(json, result, renderGuardrails(result, { all: flags.all === true }));
       return 0;
@@ -762,6 +978,7 @@ export async function main(argv: readonly string[]): Promise<number> {
         args: rest.slice(1),
         interactive: !json && process.stdin.isTTY === true,
         yes: flags.yes === true,
+        cwd,
       });
       output(json, result, renderSpaces(result));
       return 0;
@@ -786,10 +1003,11 @@ export async function main(argv: readonly string[]): Promise<number> {
         windowDays:
           typeof flags.days === 'string' ? Number.parseInt(flags.days, 10) : undefined,
       });
+      const reportUrl = await doctorIssueUrl(report.checks);
       output(
         json,
-        { checks: checksToJson(report.checks), metrics: report.metrics },
-        renderChecks(report.checks)
+        { checks: checksToJson(report.checks), metrics: report.metrics, ...(reportUrl ? { reportUrl } : {}) },
+        renderDoctorText(report.checks, reportUrl)
       );
       return exitCodeFor(report.checks);
     }
@@ -801,6 +1019,24 @@ export async function main(argv: readonly string[]): Promise<number> {
     // about the workspace's knowledge, so it raises no authorization question and
     // `surface-contract.test.ts` lists it under the config lifecycle.
     case 'context': {
+      // `--agent <id>` or `--agent=<id>`. `agent` is not a value flag for every verb, so
+      // `--agent claude` leaves `claude` as this verb's word.
+      const agentSaid = typeof flags.agent === 'string' ? flags.agent : flags.agent === true ? rest[0] : undefined;
+      if (flags.agent !== undefined) {
+        if (agentSaid === undefined) {
+          process.stderr.write('harbor context --agent <claude|codex|cursor|copilot|gemini|opencode> [--project <name>]\n');
+          return 1;
+        }
+        // The Tools page's count for one agent in one project, from the same scan it shows.
+        const { renderAgentContext, runAgentContext } = await import('./commands/context.js');
+        const one = await runAgentContext({
+          cwd,
+          agent: agentSaid,
+          ...(typeof flags.project === 'string' ? { project: flags.project } : {}),
+        });
+        output(json, one, renderAgentContext(one));
+        return 0;
+      }
       const result = await runContext({ cwd, verbose: flags.verbose === true });
       output(json, contextToJson(result), renderContext(result));
       // Always 0. There is no failing budget - a large one is a finding, not
@@ -814,6 +1050,177 @@ export async function main(argv: readonly string[]): Promise<number> {
       output(json, scanToJson(result), renderScan(result));
       // Always 0, like `context`: what is on the machine is a finding, not an error, and
       // a broken config file is a line in the output.
+      return 0;
+    }
+
+    case 'knowledge': {
+      if (flags['clear-cache'] === true) {
+        const cleared = await clearKnowledgeCache();
+        (cleared.kind === 'error' ? process.stderr : process.stdout).write(`${clearCacheLine(cleared)}\n`);
+        return cleared.kind === 'error' ? 1 : 0;
+      }
+      const result = await runKnowledge({ send: flags.send === true, claudeContext: 'probe' });
+      if (json && result.sent !== null) process.stderr.write(`${sendLine(result.sent)}\n`);
+      // `--project` narrows what is shown, never what `--send` gives the app.
+      const shown = typeof flags.project === 'string' ? await oneProject(result, flags.project, cwd) : result;
+      output(json, shown.snapshot, renderKnowledge(shown));
+      return knowledgeExitCode(shown);
+    }
+
+    case 'plugins': {
+      const sub = rest[0] ?? 'list';
+      if (sub !== 'list' && sub !== 'on' && sub !== 'off' && sub !== 'default') {
+        process.stderr.write('harbor plugins [list] | off <name@marketplace> | on <name@marketplace> | default <name@marketplace> [--yes]\n');
+        return 1;
+      }
+      const action: PluginAction = sub;
+      if (action !== 'list' && (rest.length !== 2 || rest[1] === undefined)) {
+        process.stderr.write(`harbor plugins ${action} <name@marketplace> [--yes]\n`);
+        return 1;
+      }
+      const result = await runPlugins({
+        action,
+        plugin: rest[1],
+        history: harborPluginHistory(endpoints),
+        yes: flags.yes === true,
+        // `--json` is a script reading the answer: it is never asked a question.
+        interactive: !json && process.stdin.isTTY === true,
+      });
+      output(json, result, renderPlugins(result));
+      return pluginsExitCode(result);
+    }
+
+    case 'needs': {
+      const sub = rest[0] ?? 'list';
+      if (!(NEEDS_ACTIONS as readonly string[]).includes(sub)) {
+        process.stderr.write(`${NEEDS_USAGE}\n`);
+        return 1;
+      }
+      const result = await runNeeds({
+        endpoints,
+        action: sub as NeedsAction,
+        args: rest.slice(1),
+        // `--json` is a script reading the answer: it is never asked a question.
+        interactive: !json && process.stdin.isTTY === true,
+        yes: flags.yes === true,
+        ...(typeof flags.project === 'string' ? { project: flags.project, cwd } : {}),
+      });
+      output(json, result, renderNeeds(result));
+      return needsExitCode(result);
+    }
+
+    case 'history': {
+      const sub = rest[0] ?? 'list';
+      if (!(HISTORY_ACTIONS as readonly string[]).includes(sub)) {
+        process.stderr.write(`${HISTORY_USAGE}\n`);
+        return 1;
+      }
+      const result = await runHistory({
+        endpoints,
+        action: sub as HistoryAction,
+        args: rest.slice(1),
+        last: flags.last === true,
+        interactive: !json && process.stdin.isTTY === true,
+        yes: flags.yes === true,
+      });
+      output(json, result, renderHistory(result, { all: flags.all === true }));
+      return historyExitCode(result);
+    }
+
+    case 'restore': {
+      const { renderRestore, restoreExitCode, runRestore, systemRestoreDeps } = await import('./commands/restore.js');
+      const result = await runRestore({
+        args: rest,
+        file: flags.file,
+        at: flags.at,
+        all: flags.all === true,
+        yes: flags.yes === true,
+        // `--json` is a script reading the answer: it is never asked a question.
+        interactive: !json && process.stdin.isTTY === true,
+        cwd,
+        deps: systemRestoreDeps(endpoints),
+      });
+      output(json, result, renderRestore(result, { all: flags.all === true }));
+      return restoreExitCode(result);
+    }
+
+    case 'skills': {
+      const sub = rest[0] ?? 'list';
+      if (!(SKILLS_ACTIONS as readonly string[]).includes(sub)) {
+        process.stderr.write(`${SKILLS_USAGE}\n`);
+        return 1;
+      }
+      const result = await runSkills({
+        endpoints,
+        action: sub as SkillsAction,
+        args: rest.slice(1),
+        // `--json` is a script reading the answer: it is never asked a question.
+        interactive: !json && process.stdin.isTTY === true,
+        yes: flags.yes === true,
+        all: flags.all === true,
+        ...(typeof flags.project === 'string' ? { project: flags.project } : {}),
+      });
+      output(json, result, renderSkills(result));
+      return skillsExitCode(result);
+    }
+
+    case 'instructions':
+    case 'memory': {
+      const sub = rest[0] ?? 'list';
+      if (verb === 'instructions' && (sub === 'shared' || sub === 'who')) {
+        const { renderShared, renderWho, runShared, runWho } = await import('./commands/instructions-shared.js');
+        if (sub === 'who') {
+          const who = await runWho({
+            endpoints,
+            all: flags.all === true,
+            ...(typeof flags.project === 'string' ? { project: flags.project } : {}),
+          });
+          output(json, who, renderWho(who, (await import('node:os')).homedir()));
+          return 0;
+        }
+        const shared = await runShared({
+          endpoints,
+          args: rest.slice(1),
+          interactive: !json && process.stdin.isTTY === true,
+          yes: flags.yes === true,
+        });
+        output(json, shared, renderShared(shared));
+        return shared.action === 'shared-fix' && shared.outcome === 'failed' ? 1 : 0;
+      }
+      if (!(INSTRUCTIONS_ACTIONS as readonly string[]).includes(sub) || (verb === 'memory' && (sub === 'add' || sub === 'move'))) {
+        process.stderr.write(`${verb === 'memory' ? MEMORY_USAGE : INSTRUCTIONS_USAGE}\n`);
+        return 1;
+      }
+      const result = await runInstructions({
+        endpoints,
+        kind: verb,
+        action: sub as InstructionsAction,
+        args: rest.slice(1),
+        // `--json` is a script reading the answer: it is never asked a question.
+        interactive: !json && process.stdin.isTTY === true,
+        yes: flags.yes === true,
+        all: flags.all === true,
+        ...(typeof flags.project === 'string' ? { project: flags.project } : {}),
+      });
+      output(json, result, renderInstructions(result));
+      return instructionsExitCode(result);
+    }
+
+    case 'projects': {
+      const sub = rest[0] ?? 'list';
+      if (!(PROJECTS_ACTIONS as readonly string[]).includes(sub)) {
+        process.stderr.write(`${PROJECTS_USAGE}\n`);
+        return 1;
+      }
+      const result = await runProjects({
+        action: sub as ProjectsAction,
+        args: rest.slice(1),
+        cwd,
+        yes: flags.yes === true,
+        // `--json` is a script reading the answer: it is never asked a question.
+        interactive: !json && process.stdin.isTTY === true,
+      });
+      output(json, result, renderProjects(result));
       return 0;
     }
 

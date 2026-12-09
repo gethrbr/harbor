@@ -171,7 +171,11 @@ describe("Write a rule: the minimum is said", () => {
 
     expect(screen.getByText("At least 5 characters")).toBeInTheDocument();
     expect(body()).toHaveAttribute("aria-describedby", "rule-body-min");
-    expect(createButton()).toHaveAttribute("aria-disabled", "true");
+    expect(createButton()).toBeDisabled();
+    expect(createButton().closest("[data-reason]")).toHaveAttribute(
+      "data-reason",
+      "At least 5 characters",
+    );
 
     fireEvent.click(createButton());
     expect(createMutate).not.toHaveBeenCalled();

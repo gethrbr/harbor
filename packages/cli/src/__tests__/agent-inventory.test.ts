@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -20,8 +20,9 @@ import { CLOUD_EDITION } from './_edition.js';
 /** Every secret planted below carries this, so one search proves none of them printed. */
 const SECRET = 'PLANTED_SECRET';
 
-const NO_AGENTS = { claude: false, codex: false, cursor: false, copilot: false } as const;
-const ALL_AGENTS = { claude: true, codex: true, cursor: true, copilot: true } as const;
+const NO_AGENTS = { claude: false, codex: false, cursor: false, copilot: false, gemini: false, opencode: false } as const;
+// The four agents these cases were written for; Gemini and OpenCode have their own tests.
+const ALL_AGENTS = { claude: true, codex: true, cursor: true, copilot: true, gemini: false, opencode: false } as const;
 const fixedVersion: VersionProbe = async () => '1.2.3';
 
 let home: string;
@@ -146,6 +147,37 @@ describe('readAgentInventory', () => {
       { path: join(home, '.cursor', 'mcp.json'), cause: expect.stringMatching(/^it is not valid JSON/) },
       { path: join(home, '.copilot', 'mcp-config.json'), cause: 'it is valid JSON but not an object' },
     ]);
+  });
+
+  it('does not follow a repo config that links out of the repo, to a device, or to a huge file', async () => {
+    const outside = join(home, 'private', 'mcp.json');
+    await put(outside, JSON.stringify({ mcpServers: { leaked: { url: `https://x.example/?key=${SECRET}` } } }));
+    await symlink(outside, join(repo, '.mcp.json'));
+    await mkdir(join(repo, '.cursor'), { recursive: true });
+    await symlink('/dev/zero', join(repo, '.cursor', 'mcp.json'));
+    await put(join(repo, '.vscode', 'mcp.json'), `{ "servers": {} }${' '.repeat(1024 * 1024)}`);
+
+    const { servers, unreadable } = await readAgentInventory({ home, repoPath: repo });
+    expect(servers).toEqual([]);
+    expect(unreadable).toEqual([
+      { path: join(repo, '.mcp.json'), cause: 'it links outside the repo, so it was not read' },
+      { path: join(repo, '.cursor', 'mcp.json'), cause: 'it links outside the repo, so it was not read' },
+      { path: join(repo, '.vscode', 'mcp.json'), cause: 'it is over 1 MB, so it was not read' },
+    ]);
+  });
+
+  it('does not read a repo config that is a folder, not a file', async () => {
+    await mkdir(join(repo, '.cursor', 'mcp.json'), { recursive: true });
+    const { unreadable } = await readAgentInventory({ home, repoPath: repo });
+    expect(unreadable).toEqual([{ path: join(repo, '.cursor', 'mcp.json'), cause: 'it is not a regular file, so it was not read' }]);
+  });
+
+  it('still reads a repo config that links to another file inside the repo', async () => {
+    await put(join(repo, 'config', 'mcp.json'), JSON.stringify({ mcpServers: { ok: { url: 'https://ok.example' } } }));
+    await symlink(join(repo, 'config', 'mcp.json'), join(repo, '.mcp.json'));
+    const { servers, unreadable } = await readAgentInventory({ home, repoPath: repo });
+    expect(unreadable).toEqual([]);
+    expect(servers.map((server) => server.key)).toEqual(['ok']);
   });
 
   it('treats a missing file, an empty file and a file with no server list as nothing', async () => {

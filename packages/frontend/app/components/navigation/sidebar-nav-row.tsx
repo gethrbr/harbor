@@ -24,9 +24,12 @@ export function SidebarNavRow({
   to,
   onClick,
   trailing,
+  hint,
   className,
 }: {
   label: string;
+  /** What the page holds, in one line, on hover: "Notes your agents saved on their own". */
+  hint?: string;
   icon: React.ComponentType<{ className?: string }>;
   isActive: boolean;
   /** The destination. With it the row is a link; without it, a button. */
@@ -61,24 +64,33 @@ export function SidebarNavRow({
         (reduced ? (
           // Reduced motion asks for a non-vestibular equivalent, not a dead
           // interface: the selection still reads, it just stops travelling.
-          <span className="absolute inset-0 rounded-lg bg-sidebar-accent dark:bg-[hsl(var(--sidebar-accent)/0.35)]" />
+          <span className="absolute inset-0 rounded-[7px] bg-sidebar-accent" />
         ) : (
           <motion.span
             layoutId="sidebar-active-row"
-            className="absolute inset-0 rounded-lg bg-sidebar-accent dark:bg-[hsl(var(--sidebar-accent)/0.35)]"
+            className="absolute inset-0 rounded-[7px] bg-sidebar-accent"
             transition={SPRING_FAST}
           />
         ))}
       {/* `relative` so the content stacks above the pill - the pill is painted
           first and would otherwise cover its own label. */}
-      <div className="relative flex w-full items-center gap-2">
-        {/* No colour on the icon: the fill alone says which row is active. */}
-        <Icon
+      {/* The landing mock's rail row (AppShot): 15px icon in the muted grey,
+          13px words in ink-2, 10px apart; the selected row turns both ink. */}
+      <div className="relative flex w-full items-center gap-2.5">
+        <span
           className={cn(
-            "!h-3.5 !w-3.5 transition-colors duration-fast ease-apple",
+            "flex shrink-0 text-text-tertiary transition-colors duration-fast ease-apple [&_svg]:!size-[15px] [&_svg]:[stroke-width:1.75]",
+            isActive && "text-sidebar-accent-foreground",
           )}
-        />
-        <span className={cn("text-sm", isActive && "font-medium")}>
+        >
+          <Icon className="!size-[15px] shrink-0" />
+        </span>
+        <span
+          className={cn(
+            "min-w-0 truncate text-[13px] font-normal",
+            isActive && "text-sidebar-accent-foreground",
+          )}
+        >
           {label}
         </span>
         {trailing}
@@ -87,7 +99,7 @@ export function SidebarNavRow({
   );
 
   const buttonClassName = cn(
-    "relative text-sidebar-text-not-active",
+    "relative h-[30px] rounded-[7px] px-2 text-sidebar-text-not-active",
     "data-[active=true]:bg-transparent dark:data-[active=true]:bg-transparent",
     className,
   );
@@ -101,6 +113,7 @@ export function SidebarNavRow({
       >
         <a
           href={href}
+          title={hint}
           onClick={handleLinkClick}
           aria-current={isActive ? "page" : undefined}
         >

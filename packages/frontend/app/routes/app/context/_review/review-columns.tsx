@@ -22,11 +22,11 @@ export const REVIEW_ROW_GRID =
 /** A cell only the wide layout has room for. */
 export const REVIEW_WIDE_CELL = "max-lg:hidden";
 
-/** Every cell is at least the 28px band the row's controls set, centred in it. */
+/** Every cell is at least the 28px band the row's controls set, centred in it; with the padding a row is 36px. */
 export const REVIEW_CELL = "flex min-h-7 min-w-0 items-center";
 
 /** The row's padding; the head carries the same so each label sits over its cell. */
-export const REVIEW_ROW_PADDING = "py-2 pl-4 pr-3";
+export const REVIEW_ROW_PADDING = "py-1 px-3";
 
 /**
  * The head of the queue, in the place and style of `/knowledge`'s table head:
@@ -48,9 +48,8 @@ export function ReviewColumnHeads({
     <div
       className={cn(
         REVIEW_ROW_GRID,
-        "sticky top-[calc(var(--app-header-h)+var(--chrome-h,0px))] z-10 items-center bg-card pb-2 pl-4 pr-3 pt-2.5",
+        "sticky top-[calc(var(--app-header-h)+var(--chrome-h,0px))] z-10 h-8 items-center bg-background px-3",
         "text-xs font-medium text-text-tertiary",
-        "shadow-[inset_0_-1px_0_hsl(var(--border)/0.6)]",
       )}
     >
       <div className="flex size-4 items-center">{selectAll}</div>

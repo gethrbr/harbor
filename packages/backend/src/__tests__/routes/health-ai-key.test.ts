@@ -10,6 +10,10 @@ import request from 'supertest';
 import { isProviderAvailable } from '@harbor/ai';
 
 import healthRouter from '@/routes/health';
+import { loopbackServers } from '../helpers/loopback';
+
+/** Each test's app on 127.0.0.1, closed after the test: see the helper. */
+const serve = loopbackServers();
 
 const app = express().use('/health', healthRouter);
 const keyed = isProviderAvailable as jest.Mock;
@@ -31,7 +35,7 @@ describe('GET /health', () => {
     async (expected, impl) => {
       process.env.HARBOR_EDITION = 'local';
       keyed.mockImplementation(impl);
-      const res = await request(app).get('/health');
+      const res = await request(await serve(app)).get('/health');
       expect(res.body).toMatchObject({ status: 'healthy', aiKey: expected });
     }
   );
@@ -41,7 +45,7 @@ describe('GET /health', () => {
     async (expected: boolean) => {
       process.env.HARBOR_EDITION = 'local';
       keyed.mockImplementation((): boolean => expected);
-      const res = await request(app).get('/health');
+      const res = await request(await serve(app)).get('/health');
       expect(res.body.guardrailDrafts).toBe(expected);
     }
   );

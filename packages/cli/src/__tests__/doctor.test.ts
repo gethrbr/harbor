@@ -1919,6 +1919,8 @@ describe('the Receipt line, per agent', () => {
     codex: false,
     cursor: false,
     copilot: false,
+    gemini: false,
+    opencode: false,
     ...agents,
   });
 

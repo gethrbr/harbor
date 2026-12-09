@@ -8,7 +8,7 @@
  * Only finishing or a dismissal latches it, per workspace
  * (`completedIn`, `dismissedIn`).
  */
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -251,8 +251,13 @@ export function useGettingStarted(
   const queryClient = useQueryClient();
   const readOnly = !!options.readOnly;
 
-  const preference: GettingStartedPreference =
-    user?.preferences?.gettingStarted ?? {};
+  // Kept stable: a fresh `{}` on every render would re-run the effect below
+  // each time while the user has no preference yet.
+  const stored = user?.preferences?.gettingStarted;
+  const preference = useMemo<GettingStartedPreference>(
+    () => stored ?? {},
+    [stored],
+  );
   const latched =
     !!preference.completedIn?.[workspaceId] ||
     !!preference.dismissedIn?.[workspaceId];

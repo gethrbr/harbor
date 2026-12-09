@@ -10,11 +10,25 @@
 // lets a person hear in time to rotate the secret. Never throws.
 
 import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
 
 import { absolutePath, armedReadRules, fileMatches } from './_file-guardrail.mjs';
 import { shellReadPaths, toolReadPaths } from './_action-command.mjs';
 import { HOME } from './_shared.mjs';
+import { homeNow, isAbsolutePath, matchForm, onWindows, pathApi } from './_os-path.mjs';
+
+// `node:path` for the platform the hook answers for (`_os-path.mjs`).
+const dirname = (path) => pathApi().dirname(path);
+const join = (...parts) => pathApi().join(...parts);
+const resolve = (...parts) => pathApi().resolve(...parts);
+
+/** The home, read at call time on Windows (`USERPROFILE`), the import-time one elsewhere. */
+const home = () => (onWindows() ? homeNow() || HOME : HOME);
+
+/** One file however it is spelled: on Windows the separator and the case do not matter. */
+const fileKey = (path) => matchForm(resolve(path));
+
+/** A `.env` file's name at the end of a path, with either separator on Windows. */
+const dotenvName = () => (onWindows() ? /(?:^|[\\/])\.env[^\\/]*$/ : /(?:^|\/)\.env[^/]*$/);
 
 /** A guarded file larger than this is not read: a secrets file is small. */
 const SECRET_FILE_MAX_BYTES = 64 * 1024;
@@ -61,15 +75,16 @@ function namesIn(dir) {
 function candidateFiles(cwd) {
   const out = new Set();
   const root = repoRoot(cwd);
-  for (const dir of new Set([cwd, root].filter((d) => typeof d === 'string' && d.startsWith('/')))) {
+  for (const dir of new Set([cwd, root].filter((d) => isAbsolutePath(d)))) {
     for (const name of namesIn(dir)) {
       if (name.startsWith('.env') || name.endsWith('.pem')) out.add(join(dir, name));
     }
   }
-  if (typeof HOME === 'string' && HOME !== '') {
-    for (const rel of HOME_FILES) out.add(join(HOME, rel));
-    for (const name of namesIn(join(HOME, '.ssh'))) {
-      if (name.startsWith('id_') && !name.endsWith('.pub')) out.add(join(HOME, '.ssh', name));
+  const homeDir = home();
+  if (typeof homeDir === 'string' && homeDir !== '') {
+    for (const rel of HOME_FILES) out.add(join(homeDir, rel));
+    for (const name of namesIn(join(homeDir, '.ssh'))) {
+      if (name.startsWith('id_') && !name.endsWith('.pub')) out.add(join(homeDir, '.ssh', name));
     }
   }
   return [...out];
@@ -147,7 +162,7 @@ function filesRulesSaw(toolName, toolInput, cwd, rules) {
   const seen = new Set();
   for (const path of paths) {
     const call = { tool: 'Read', path: absolutePath(path, cwd), cwd };
-    if (rules.some((rule) => fileMatches(rule, call))) seen.add(resolve(call.path));
+    if (rules.some((rule) => fileMatches(rule, call))) seen.add(fileKey(call.path));
   }
   return seen;
 }
@@ -162,7 +177,7 @@ function filesRulesSaw(toolName, toolInput, cwd, rules) {
 export function leakedSecrets({ toolName, toolInput, toolResponse, cwd, originUrl }) {
   try {
     if (toolName !== 'Bash' && toolName !== 'Read' && toolName !== 'Grep') return [];
-    if (typeof cwd !== 'string' || !cwd.startsWith('/')) return [];
+    if (!isAbsolutePath(cwd)) return [];
     const rules = armedReadRules(originUrl);
     if (rules.length === 0) return [];
     const output = outputText(toolResponse);
@@ -171,12 +186,12 @@ export function leakedSecrets({ toolName, toolInput, toolResponse, cwd, originUr
 
     const leaks = [];
     for (const path of candidateFiles(cwd)) {
-      if (excused.has(resolve(path))) continue;
+      if (excused.has(fileKey(path))) continue;
       const rule = rules.find((r) => fileMatches(r, { tool: 'Read', path, cwd }));
       if (rule === undefined) continue;
       const text = smallFileText(path);
       if (text === null) continue;
-      const isDotenv = /(?:^|\/)\.env[^/]*$/.test(path);
+      const isDotenv = dotenvName().test(path);
       if (secretValues(text, isDotenv).some((value) => output.includes(value))) leaks.push({ rule, path });
     }
     return leaks;

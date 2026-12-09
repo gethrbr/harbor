@@ -162,7 +162,7 @@ function HeldHowToRow({
         onExtend();
       }}
       className={cn(
-        "group hover:bg-neutral-100",
+        "group rounded-lg transition-colors duration-fast hover:bg-accent",
         selected && "bg-selected-row hover:bg-selected-row",
       )}
     >
@@ -182,8 +182,10 @@ function HeldHowToRow({
           to={howToPath(edit.howToId)}
           className={cn(REVIEW_CELL, "gap-1.5 text-sm leading-5")}
         >
-          <span className="shrink-0 text-text-primary">{edit.title}</span>
-          <span className="truncate text-text-secondary">
+          <span className="shrink-0 font-medium text-text-primary">
+            {edit.title}
+          </span>
+          <span className="truncate text-xs text-text-tertiary">
             Version {edit.version} waits because {heldBecause(edit.heldReason)}.
           </span>
         </Link>
@@ -194,18 +196,18 @@ function HeldHowToRow({
           className={cn(
             REVIEW_CELL,
             REVIEW_WIDE_CELL,
-            "text-sm text-text-secondary",
+            "text-xs text-text-tertiary",
           )}
         >
           <span className="truncate">
-            {from ?? <span className="text-text-tertiary">—</span>}
+            {from ?? <span className="text-text-tertiary">Unknown</span>}
           </span>
         </span>
         <div
           className={cn(
             REVIEW_CELL,
             REVIEW_WIDE_CELL,
-            "text-sm text-text-secondary",
+            "text-xs text-text-tertiary",
           )}
         >
           {/* No Workspace entry: a how-to always lives in a Space. */}
@@ -229,7 +231,7 @@ function HeldHowToRow({
           className={cn(
             REVIEW_CELL,
             REVIEW_WIDE_CELL,
-            "justify-end text-sm tabular-nums text-text-tertiary",
+            "justify-end text-xs tabular-nums text-text-tertiary",
           )}
           title={new Date(edit.createdAt).toLocaleString()}
         >
@@ -241,8 +243,9 @@ function HeldHowToRow({
           <div className="flex items-center gap-1 transition-opacity group-[:not(:hover):not(:focus-within)]:opacity-60">
             <ActionTooltip label="Approve">
               <Button
-                variant="success-ghost"
-                size="icon-sm"
+                variant="ghost"
+                size="icon"
+                className="size-7 text-status-success hover:text-status-success"
                 aria-label={`Approve version ${edit.version} of ${edit.title}`}
                 disabled={deciding}
                 onClick={onApprove}
@@ -254,8 +257,9 @@ function HeldHowToRow({
               <ActionTooltip label="Decline">
                 <PopoverTrigger asChild>
                   <Button
-                    variant="destructive-ghost"
-                    size="icon-sm"
+                    variant="ghost"
+                    size="icon"
+                    className="size-7"
                     aria-label={`Decline version ${edit.version} of ${edit.title}`}
                     disabled={deciding}
                   >
@@ -279,7 +283,7 @@ function HeldHowToRow({
                     Cancel
                   </Button>
                   <Button
-                    variant="destructive"
+                    variant="default"
                     size="sm"
                     onClick={() => {
                       onDecline();

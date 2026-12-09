@@ -70,3 +70,30 @@ export async function askYesByDefault(
     prompt = 'Please type y or n (Enter is yes). [Y/n] ';
   }
 }
+
+/** What a `[y/N]` answer says: y or yes is yes; Enter, n or no is no; anything else is not an answer. */
+export function readNoByDefault(answer: string): boolean | null {
+  const said = answer.trim();
+  if (/^(y|yes)$/i.test(said)) return true;
+  if (/^(n|no)?$/i.test(said)) return false;
+  return null;
+}
+
+/**
+ * Asks a `[y/N]` question until the answer is a yes or a no. Enter is no, for a
+ * step nobody should take by pressing Enter through an install. A stray key is
+ * asked again, never read as either. `null` when nobody answered: the input closed.
+ */
+export async function askNoByDefault(
+  ask: (prompt: string) => Promise<string | null>,
+  question: string
+): Promise<boolean | null> {
+  let prompt = question;
+  for (;;) {
+    const answer = await ask(prompt);
+    if (answer === null) return null;
+    const yes = readNoByDefault(answer);
+    if (yes !== null) return yes;
+    prompt = 'Please type y or n (Enter is no). [y/N] ';
+  }
+}

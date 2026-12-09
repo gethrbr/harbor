@@ -2,7 +2,7 @@
 // Cursor, Copilot and Devin payloads, tool names and file paths.
 // Node built-ins only, like every hook module, and nothing here may throw to the hook.
 
-import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import { HARBOR_DIR, HARBOR_HOME_IS_OWN, HOME, readJsonFile } from './_home.mjs';
 import { resolve as resolveCommand } from './_resolve-command.mjs';
@@ -32,9 +32,110 @@ import { COPILOT_TOOL_NAMES } from './_transcript.mjs';
  */
 let agentHint = null;
 
-/** `'cursor' | 'copilot' | null`: what `adoptHookInput` last learned. */
+/** `'cursor' | 'copilot' | 'gemini' | 'opencode' | null`: what `adoptHookInput` last learned. */
 export function hookAgent() {
   return agentHint;
+}
+
+/**
+ * Whether this hook process was spawned by Harbor's own Gemini CLI entry. The entries
+ * `providers/gemini.ts` writes into `~/.gemini/settings.json` carry
+ * `env: {HARBOR_HOST_AGENT: "gemini"}`, which Gemini hands to the process (hookRunner
+ * spreads `hookConfig.env` last). Read at call time, for the tests.
+ */
+export function hostIsGemini() {
+  return process.env[COPILOT_HOST_ENV] === 'gemini';
+}
+
+/**
+ * Gemini CLI's folder: `$GEMINI_CLI_HOME/.gemini`, else `~/.gemini`. Gemini resolves its home
+ * the same way and the hook inherits its environment. Read at call time, for the tests.
+ * KEEP IN SYNC with `resolveGeminiPaths` in `src/providers/gemini-paths.ts`.
+ */
+export function geminiDir() {
+  const fromEnv = process.env.GEMINI_CLI_HOME;
+  return join(typeof fromEnv === 'string' && fromEnv.trim() !== '' ? fromEnv : HOME, '.gemini');
+}
+
+/** Gemini CLI's own numbers (core `tokenLimits.ts`, `chatCompressionService.ts`, v0.72). */
+const GEMINI_DEFAULT_COMPRESSION_THRESHOLD = 0.5;
+const GEMINI_TOKEN_LIMIT = 1048576;
+const GEMMA_TOKEN_LIMIT = 256000;
+/** How much of the chat file's end is read for the last answer's token count. */
+const GEMINI_TRANSCRIPT_TAIL_BYTES = 256 * 1024;
+
+/** A Gemini settings file's `model.compressionThreshold`, or undefined. */
+function geminiThresholdIn(path) {
+  try {
+    const value = JSON.parse(readFileSync(path, 'utf8'))?.model?.compressionThreshold;
+    return typeof value === 'number' && value > 0 ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The last model answer's prompt size and model, read off the end of Gemini's chat file. */
+function geminiLastPromptTokens(transcriptPath) {
+  if (typeof transcriptPath !== 'string' || transcriptPath === '') return null;
+  let fd;
+  try {
+    const size = statSync(transcriptPath).size;
+    const length = Math.min(size, GEMINI_TRANSCRIPT_TAIL_BYTES);
+    const buffer = Buffer.alloc(length);
+    fd = openSync(transcriptPath, 'r');
+    readSync(fd, buffer, 0, length, size - length);
+    const lines = buffer.toString('utf8').split('\n');
+    for (let at = lines.length - 1; at >= 0; at -= 1) {
+      let row;
+      try {
+        row = JSON.parse(lines[at]);
+      } catch {
+        continue;
+      }
+      const input = row?.tokens?.input;
+      if (row?.type === 'gemini' && typeof input === 'number') {
+        return { tokens: input, model: typeof row.model === 'string' ? row.model : '' };
+      }
+    }
+    // No answer yet (a session's first check): Gemini has no count either and estimates
+    // the chat's size, about four characters a token, so the file's size stands in.
+    return { tokens: Math.ceil(size / 4), model: '' };
+  } catch {
+    return null;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
+/**
+ * Whether Gemini CLI's `PreCompress` is a compression or only a check. Gemini fires it
+ * before EVERY automatic check, on every turn, and most checks end in no compression
+ * (`ChatCompressionService.compress` returns NOOP under the threshold). Latching on each
+ * one re-served the whole bundle on every prompt and told the agent its context was
+ * compacted when it was not. So an automatic check counts only when the last prompt was
+ * over Gemini's own line: `model.compressionThreshold` (the repo's settings, then the
+ * person's, then 0.5) times the model's window. A manual `/compress` always compresses.
+ * Anything unreadable counts: a bundle served twice is cheaper than one lost.
+ */
+export function geminiWillCompress(input, cwd, dir = geminiDir()) {
+  if (input?.trigger !== 'auto') return true;
+  const last = geminiLastPromptTokens(input?.transcript_path);
+  if (last === null) return true;
+  const threshold =
+    (typeof cwd === 'string' && cwd !== '' ? geminiThresholdIn(join(cwd, '.gemini', 'settings.json')) : undefined) ??
+    geminiThresholdIn(join(dir, 'settings.json')) ??
+    GEMINI_DEFAULT_COMPRESSION_THRESHOLD;
+  const limit = /gemma/i.test(last.model) ? GEMMA_TOKEN_LIMIT : GEMINI_TOKEN_LIMIT;
+  return last.tokens >= threshold * limit;
+}
+
+/**
+ * Whether this hook process was spawned by Harbor's OpenCode plugin, which sets
+ * `HARBOR_HOST_AGENT=opencode` on every script it runs and hands it a payload already in
+ * Claude Code's shape.
+ */
+export function hostIsOpenCode() {
+  return process.env[COPILOT_HOST_ENV] === 'opencode';
 }
 
 /**
@@ -107,6 +208,8 @@ let adoptedTranscriptPath = '';
 export function hostAgentName() {
   if (agentHint === 'cursor') return 'cursor';
   if (agentHint === 'copilot') return 'copilot';
+  if (agentHint === 'gemini') return 'gemini';
+  if (agentHint === 'opencode') return 'opencode';
   const path = adoptedTranscriptPath;
   if (/[\\/]sessions[\\/](?:.+[\\/])?rollout-[^\\/]*\.jsonl$/.test(path)) return 'codex';
   if (/[\\/]projects[\\/][^\\/]+[\\/][0-9a-f-]{36}\.jsonl$/i.test(path)) return 'claude';
@@ -154,7 +257,15 @@ export function adoptHookInput(input) {
       ? 'cursor'
       : copilot
         ? 'copilot'
-        : null;
+        : hostIsGemini()
+          ? 'gemini'
+          : hostIsOpenCode()
+            ? 'opencode'
+            : null;
+  if (agentHint === 'gemini') {
+    adoptGeminiInput(input);
+    speakGemini();
+  }
   adoptedCwd = hookCwd(input);
   let event = canonicalEvent(input?.hook_event_name);
   let sessionId = stringField(input?.session_id);
@@ -232,6 +343,140 @@ export function adoptHookInput(input) {
     // Code fires no prompt event for a subagent; Copilot does, and the prompt hook needs
     // to tell that apart from the person's next turn.
     agentId,
+  };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Gemini CLI. Its payload carries Claude Code's field names (`session_id`, `cwd`,
+// `transcript_path`, `prompt`, `tool_name`, `tool_input`, `stop_hook_active`) under its own
+// event and tool names, and it reads a different answer: a top-level `decision` and
+// `reason`, never `hookSpecificOutput.permissionDecision`. Both are translated here, once,
+// so no hook script needs a Gemini branch. Read off Gemini CLI's hook runner (v0.40 to 0.72).
+
+/** Gemini's events in Claude's spelling. `SessionStart` and `SessionEnd` are already the same. */
+export const GEMINI_EVENTS = {
+  BeforeAgent: 'UserPromptSubmit',
+  AfterAgent: 'Stop',
+  BeforeTool: 'PreToolUse',
+  AfterTool: 'PostToolUse',
+  PreCompress: 'PreCompact',
+};
+
+/** Claude's events back in Gemini's spelling, for `hookSpecificOutput.hookEventName`. */
+const GEMINI_EVENT_OF = Object.fromEntries(Object.entries(GEMINI_EVENTS).map(([gemini, claude]) => [claude, gemini]));
+
+/**
+ * Gemini's built-in tools that have a Claude name (`packages/core/src/tools/tool-names.ts`).
+ * `search_file_content` is the older name of `grep_search`. Anything else keeps its own
+ * name and matches no arm, which is the safe direction for a tool Harbor cannot read.
+ */
+export const GEMINI_TOOL_NAMES = {
+  run_shell_command: 'Bash',
+  write_file: 'Write',
+  replace: 'Edit',
+  read_file: 'Read',
+  grep_search: 'Grep',
+  search_file_content: 'Grep',
+  glob: 'Glob',
+};
+
+/**
+ * An MCP tool in Claude's spelling, `mcp__<server>__<tool>`. Gemini names it
+ * `mcp_<server>_<tool>` and sends the two halves apart in `mcp_context`, which is the only
+ * safe split: server names carry underscores. With no `mcp_context` the split is at the first
+ * underscore after the prefix, and a server with an underscore in its name splits wrong, so its
+ * rule does not match (fails open, as Copilot's hyphen split does).
+ */
+function geminiMcpName(input) {
+  const server = stringField(input?.mcp_context?.server_name);
+  const tool = stringField(input?.mcp_context?.tool_name);
+  if (server !== '' && tool !== '') return `mcp__${server}__${tool}`;
+  const raw = stringField(input?.tool_name);
+  const match = /^mcp_([^_]+)_(.+)$/.exec(raw);
+  return match ? `mcp__${match[1]}__${match[2]}` : '';
+}
+
+/**
+ * A Gemini file tool's input in Claude's keys. `read_file` once said `absolute_path`, and
+ * newer versions take a path relative to the project, so the path is made absolute against
+ * the payload's `cwd`: every guardrail and rule lookup compares absolute paths.
+ */
+function geminiToolInputAsClaude(tool, raw, cwd) {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return raw;
+  if (tool !== 'Read' && tool !== 'Write' && tool !== 'Edit') return raw;
+  const path = stringField(raw.file_path) || stringField(raw.absolute_path) || stringField(raw.path);
+  if (path === '') return raw;
+  return { ...raw, file_path: cwd !== '' && !isAbsolute(path) ? resolve(cwd, path) : path };
+}
+
+/** Rewrite a Gemini payload into Claude Code's, in place. Exported for the tests. */
+export function adoptGeminiInput(input) {
+  if (input === null || typeof input !== 'object') return;
+  const event = stringField(input.hook_event_name);
+  if (Object.hasOwn(GEMINI_EVENTS, event)) input.hook_event_name = GEMINI_EVENTS[event];
+  const tool = stringField(input.tool_name);
+  if (tool !== '') {
+    const mcp = tool.startsWith('mcp_') ? geminiMcpName(input) : '';
+    input.tool_name = mcp !== '' ? mcp : Object.hasOwn(GEMINI_TOOL_NAMES, tool) ? GEMINI_TOOL_NAMES[tool] : tool;
+    input.tool_input = geminiToolInputAsClaude(input.tool_name, input.tool_input, stringField(input.cwd));
+  }
+  // `AfterAgent` hands over the turn's answer, which Claude's `Stop` calls this.
+  if (typeof input.prompt_response === 'string' && typeof input.last_assistant_message !== 'string') {
+    input.last_assistant_message = input.prompt_response;
+  }
+}
+
+/**
+ * One Claude-shaped hook answer in Gemini's shape. Exported for the tests.
+ *
+ * `permissionDecision` becomes the top-level `decision`: Gemini blocks on `deny` (or
+ * `block`) and asks the person on `ask`, and reads nothing inside `hookSpecificOutput` but
+ * `additionalContext`. `allow` is dropped: in Gemini it would skip the person's own
+ * confirmation, which Claude's never does. A top-level `block` (Claude's `Stop`) is already
+ * Gemini's: on `AfterAgent` it runs one more turn with the reason as the prompt.
+ */
+export function asGeminiOutput(out) {
+  if (out === null || typeof out !== 'object' || Array.isArray(out)) return out;
+  const specific = out.hookSpecificOutput;
+  if (specific === null || typeof specific !== 'object' || Array.isArray(specific)) return out;
+  const { hookEventName, permissionDecision, permissionDecisionReason, ...rest } = specific;
+  const result = { ...out };
+  if (permissionDecision === 'deny' || permissionDecision === 'ask') {
+    result.decision = permissionDecision;
+    result.reason = stringField(permissionDecisionReason) || stringField(out.reason);
+  }
+  if (Object.keys(rest).length === 0) {
+    delete result.hookSpecificOutput;
+  } else {
+    const named = typeof hookEventName === 'string' ? GEMINI_EVENT_OF[hookEventName] ?? hookEventName : undefined;
+    result.hookSpecificOutput = named === undefined ? rest : { hookEventName: named, ...rest };
+  }
+  return result;
+}
+
+let speakingGemini = false;
+
+/**
+ * Translate every answer this process writes into Gemini's shape (`asGeminiOutput`).
+ *
+ * At the one seam every hook writes through, stdout, rather than at each of the dozen
+ * places an answer is built: one missed site would be a guardrail Gemini silently ignores,
+ * since a `permissionDecision` it does not read lets the tool run. Only a write that is one
+ * JSON object is touched; anything else goes out as it came.
+ */
+function speakGemini() {
+  if (speakingGemini) return;
+  speakingGemini = true;
+  const write = process.stdout.write.bind(process.stdout);
+  process.stdout.write = (chunk, ...rest) => {
+    if (typeof chunk === 'string' && chunk.trimStart().startsWith('{')) {
+      try {
+        return write(JSON.stringify(asGeminiOutput(JSON.parse(chunk))), ...rest);
+      } catch {
+        // Not one JSON value: it goes out unchanged.
+      }
+    }
+    return write(chunk, ...rest);
   };
 }
 

@@ -182,7 +182,7 @@ describe("StaleQueuesSection", () => {
     expect(screen.queryByText("Cannot be judged yet")).not.toBeInTheDocument();
     const prunableLane = screen
       .getByText("Nobody uses this")
-      .closest("div") as HTMLElement;
+      .closest("section") as HTMLElement;
     expect(prunableLane).toHaveTextContent("Written before the instrument");
   });
 

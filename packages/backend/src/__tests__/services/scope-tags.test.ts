@@ -157,10 +157,7 @@ describe('evaluateScopeTags: the read half', () => {
     it.each([['scope:tenant:acme'], ['scope:'], ['scope:project:']])(
       'drops %s and hands the tag back for logging',
       (tag) => {
-        const decision = evaluateScopeTags([tag], {
-          spaceId: ENGINEERING,
-          userId: ALICE,
-        });
+        const decision = evaluateScopeTags([tag], { spaceId: ENGINEERING });
         expect(decision.allowed).toBe(false);
         expect(decision.unrecognizedTag).toBe(tag);
       }

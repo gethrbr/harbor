@@ -467,7 +467,7 @@ export function registerRecordLearning(
                 text: data.alreadyKept
                   ? "Already kept as the user's private preference; nothing new saved."
                   : inEditionWords(
-                      "Kept as the user's private preference: not reviewed and not shared. It comes back at the start of their own sessions. Tell the user in one line what you saved, and that they can remove it on the Knowledge page of the Harbor web app, under Your preferences.",
+                      "Kept as the user's private preference: not reviewed and not shared. It comes back at the start of their own sessions. Tell the user in one line what you saved, and that they can remove it in the Harbor web app, in Harbor's rules under Your preferences.",
                     ),
               },
             ],
@@ -537,7 +537,7 @@ export function registerRecordLearning(
                 type: 'text' as const,
                 text:
                   `Recorded as #${ref} (${kindLabel}): live now, and it REPLACED the rule it collided with, ${why}.${expires}${advisory} ` +
-                  `${inEditionWords('Tell the user in one line which rule replaced which. Sessions that were served the old rule are told on their next prompt. To undo, restore the old rule from its receipt on the /knowledge page.')}\n` +
+                  `${inEditionWords('Tell the user in one line which rule replaced which. Sessions that were served the old rule are told on their next prompt. To undo, restore the old rule from its receipt in Harbor\'s rules (/library).')}\n` +
                   `Replaced rule: "${quoteIncumbent(replaced.incumbentBody)}"` +
                   (replaced.keptBody
                     ? `\nWhat the old rule said that the new one does not is kept as its own rule${replaced.keptLive ? ', live' : ', waiting for review'}: "${quoteIncumbent(replaced.keptBody)}"`
@@ -565,7 +565,7 @@ export function registerRecordLearning(
                 text: `Recorded as #${ref} (${kindLabel}): ${where}.${expires}${advisory}${unmatched} No approval needed. ${
                   canRevoke
                     ? `If the user disagrees, call harbor_revoke_learning with id "${ref}": it is removed when you can publish knowledge here, otherwise the reply says where to retire it.`
-                    : 'To take it back, a person archives it on the Knowledge page of the Harbor web app.'
+                    : 'To take it back, a person archives it in the Harbor web app, in Harbor\'s rules.'
                 }`,
               },
             ],

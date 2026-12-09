@@ -1,0 +1,5 @@
+{
+  // The published build: the tests are left out, so building needs no test runner's types.
+  "extends": "./tsconfig.json",
+  "exclude": ["node_modules", "dist", "src/**/__tests__/**", "src/**/*.test.ts"]
+}

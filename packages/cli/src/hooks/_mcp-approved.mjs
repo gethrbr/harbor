@@ -13,10 +13,14 @@
 // or no HOME to read fails open. `HOME` and `CODEX_HOME` are read per call, not at import.
 
 import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
 
 import { UNREADABLE_URL, entryIdentity, isOpaqueIdentity, jsonEntryFields, parseCodexEntries, remoteIdentity } from './_mcp-identity.mjs';
 import { PROD_MCP_URL, copilotMcpConfigPath, hostAgentName, hostIsCopilot, savedMcpUrl, stripJsonComments } from './_shared.mjs';
+import { homeNow, isAbsolutePath, onWindows, pathApi, samePath } from './_os-path.mjs';
+
+// `node:path` for the platform the hook answers for (`_os-path.mjs`).
+const dirname = (path) => pathApi().dirname(path);
+const join = (...parts) => pathApi().join(...parts);
 
 /**
  * Harbor's own MCP host(s), always approved: the rule must never cut off Harbor itself.
@@ -59,13 +63,30 @@ function entryIn(root, field, key) {
 /** `cwd` and each folder above it, nearest first. */
 function ancestors(cwd) {
   const out = [];
-  let dir = typeof cwd === 'string' && cwd.startsWith('/') ? cwd.replace(/\/+$/, '') || '/' : null;
+  let dir = null;
+  if (isAbsolutePath(cwd)) {
+    // On Windows `C:\repo\` is `C:\repo`, and a bare root keeps its separator (`C:\`).
+    const root = pathApi().parse(cwd).root;
+    dir = onWindows() ? (cwd.length > root.length ? cwd.replace(/[\\/]+$/, '') : cwd) : cwd.replace(/\/+$/, '') || '/';
+  }
   while (dir !== null) {
     out.push(dir);
     const up = dirname(dir);
     dir = up === dir ? null : up;
   }
   return out;
+}
+
+/**
+ * `~/.claude.json`'s project for a folder. Claude Code on Windows keys a project by its path
+ * with `/` separators (`C:/Users/x/repo`), and a drive letter's case can differ, so there
+ * any spelling of the same folder counts. Elsewhere the key is the path as written.
+ */
+function projectFor(projects, dir) {
+  if (Object.prototype.hasOwnProperty.call(projects, dir)) return projects[dir];
+  if (!onWindows()) return undefined;
+  const found = Object.keys(projects).find((name) => samePath(name, dir));
+  return found === undefined ? undefined : projects[found];
 }
 
 /**
@@ -79,7 +100,7 @@ function claudeEntry(key, home, cwd) {
   const projects = claudeJson?.projects;
   if (projects !== null && typeof projects === 'object') {
     for (const dir of dirs) {
-      const local = entryIn(projects[dir], 'mcpServers', key);
+      const local = entryIn(projectFor(projects, dir), 'mcpServers', key);
       if (local !== undefined) return local;
     }
   }
@@ -130,7 +151,7 @@ export function cursorServerIdentity(input, cwd) {
   if (typeof url === 'string' && url.trim() !== '') return remoteIdentity(url.trim()) ?? UNREADABLE_URL;
   const command = typeof input?.command === 'string' ? input.command : '';
   if (command.trim() === '') return null;
-  const home = process.env.HOME ?? '';
+  const home = homeNow();
   const files = [...ancestors(cwd).map((dir) => join(dir, '.cursor', 'mcp.json')), ...(home === '' ? [] : [join(home, '.cursor', 'mcp.json')])];
   const found = new Set();
   for (const file of files) {
@@ -164,7 +185,7 @@ export function cursorServerIdentity(input, cwd) {
 
 /** What the server under this key is, or `null` when no config this host reads names it. */
 function lookUpIdentity(key, cwd) {
-  const home = process.env.HOME ?? '';
+  const home = homeNow();
   if (home === '') return null;
   const host = hostIsCopilot() ? 'copilot' : hostAgentName();
   // Each lookup answers the entry's `{ url, command, args }`, or `undefined`.
@@ -205,12 +226,12 @@ export function keyIdentity(key) {
  * is, or its key (`keyIdentity`) when no config names it. `null` only with no HOME to read.
  */
 export function serverIdentity(key, cwd) {
-  const cacheKey = `${process.env.HOME ?? ''}\u0000${process.env.CODEX_HOME ?? ''}\u0000${cwd ?? ''}\u0000${key}`;
+  const cacheKey = `${homeNow()}\u0000${process.env.CODEX_HOME ?? ''}\u0000${cwd ?? ''}\u0000${key}`;
   if (identityCache.has(cacheKey)) return identityCache.get(cacheKey);
   let identity = null;
   try {
     identity = lookUpIdentity(key, cwd);
-    if (identity === null && (process.env.HOME ?? '') !== '') identity = keyIdentity(key);
+    if (identity === null && homeNow() !== '') identity = keyIdentity(key);
   } catch {
     identity = null;
   }

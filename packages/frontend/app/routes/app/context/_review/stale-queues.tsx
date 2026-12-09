@@ -11,7 +11,6 @@ import { useState } from "react";
 import { EyeOff, HelpCircle } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { sectionTitleClass } from "@/lib/type-roles";
 import { cn } from "@/lib/utils";
 
 import {
@@ -32,6 +31,11 @@ import {
   useRetireQueueRow,
   type ContextQueueRow,
 } from "../../../../lib/api/context-queues";
+import {
+  GroupHeader,
+  ROW_CLASS,
+  ROW_TITLE_CLASS,
+} from "../_components/harbor-page";
 
 /**
  * How many rows a lane shows before it asks.
@@ -68,15 +72,15 @@ function QueueRow({
   const isBusy = actions.busyId === row.id;
 
   return (
-    <li className="flex items-start justify-between gap-3 border-b border-border py-2 last:border-0">
-      <div className="min-w-0">
-        <p className="truncate text-sm text-text-primary">{row.title}</p>
-        <p className="mt-0.5 text-xs text-text-tertiary">
-          {KIND_LABELS[row.kind]} · {row.scopeLevel} · {ownerLabel(row)} ·{" "}
-          {row.evidence}
-        </p>
-      </div>
-      <div className="flex shrink-0 items-center gap-2">
+    // One 36px line: the rule, then its meta in 12px tertiary, then the age
+    // and the verbs on the right.
+    <li className={ROW_CLASS}>
+      <p className={ROW_TITLE_CLASS}>{row.title}</p>
+      <p className="min-w-0 flex-1 truncate text-xs text-text-tertiary">
+        {KIND_LABELS[row.kind]} · {row.scopeLevel} · {ownerLabel(row)} ·{" "}
+        {row.evidence}
+      </p>
+      <div className="flex shrink-0 items-center gap-1">
         <span
           className="whitespace-nowrap text-xs text-text-tertiary"
           title={
@@ -91,8 +95,11 @@ function QueueRow({
         {verbs.map((verb) => (
           <Button
             key={verb}
+            // Archiving stops agents getting it: the red ghost before any
+            // confirm. Keep and Confirm are neutral.
             variant="ghost"
             size="sm"
+            className={cn("h-7 px-2 text-xs")}
             disabled={isBusy}
             onClick={() => actions.run(row, verb)}
             // The title is per VERB, not per lane. It was per lane while each
@@ -136,36 +143,39 @@ function Lane({
   const shown = expanded ? rows : rows.slice(0, LANE_PREVIEW);
 
   return (
-    // `rounded-2xl` matches the queue's own surface just below, and `bg-card`
-    // makes it a card rather than an outline on the canvas.
-    <div className="rounded-2xl border border-border bg-card p-4">
-      <h3 className="flex items-center gap-1.5 text-sm font-medium text-text-primary">
-        {icon}
-        {title}
-        <span className="ml-1 text-xs font-normal text-text-tertiary">
-          {rows.length}
-        </span>
-      </h3>
+    // A muted group header, not a card (KM_LOOK_SPEC.md).
+    <section aria-label={title} className="flex flex-col gap-0.5">
+      <GroupHeader
+        as="h3"
+        label={
+          <span className="flex items-center gap-1.5">
+            {icon}
+            {title}
+          </span>
+        }
+        count={rows.length}
+      />
       {/* The lane's claim, stated. A queue whose premise is unwritten is a list. */}
-      <p className="mt-0.5 text-xs text-text-tertiary">{claim}</p>
+      <p className="px-3 pt-1 text-xs text-text-tertiary">{claim}</p>
       {/* The window sits here, not over both lanes: it only bounds a negative
           claim ("nobody served this"), which lives in this lane. */}
-      {window && <p className="mt-1 text-xs text-text-tertiary">{window}</p>}
-      <ul className="mt-2">
+      {window && <p className="px-3 text-xs text-text-tertiary">{window}</p>}
+      <ul className="mt-1">
         {shown.map((row) => (
           <QueueRow key={row.id} row={row} actions={actions} />
         ))}
       </ul>
       {rows.length > LANE_PREVIEW && (
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          size="sm"
           onClick={() => setExpanded((prev) => !prev)}
-          className="mt-2 text-xs text-text-tertiary underline-offset-2 transition-colors hover:text-text-primary hover:underline"
+          className="h-7 w-fit px-3 text-xs text-text-tertiary"
         >
           {expanded ? "Show fewer" : `Show all ${rows.length}`}
-        </button>
+        </Button>
       )}
-    </div>
+    </section>
   );
 }
 
@@ -232,13 +242,13 @@ export function StaleQueuesSection() {
   if (total === 0) return null;
 
   return (
-    // No `mb-6`. `ContextPage` owns the gap between its children, and the
+    // No `mb-6`. `HarborPage` owns the gap between its children, and the
     // pinned chrome below adds its own top padding - the margin was a third
     // opinion about the same seam.
-    <section>
-      <h2 className={cn("mb-2", sectionTitleClass)}>
+    <section className="flex flex-col gap-2">
+      <h2 className="px-3 text-sm font-medium text-text-secondary">
         Rules time has caught up with
-        <span className="ml-2 font-sans text-xs font-normal text-text-tertiary">
+        <span className="ml-2 text-xs font-normal text-text-tertiary">
           {total} to look at
         </span>
       </h2>
@@ -259,15 +269,18 @@ export function StaleQueuesSection() {
           keeping this empty, the break must be visible. These rows are never
           presented as prunable. */}
       {unmeasured.length > 0 && (
-        <div className="mt-3 rounded-2xl border border-border bg-card p-4">
-          <h3 className="flex items-center gap-1.5 text-sm font-medium text-text-primary">
-            <HelpCircle className="h-3.5 w-3.5" aria-hidden />
-            Cannot be judged yet
-            <span className="ml-1 text-xs font-normal text-text-tertiary">
-              {unmeasured.length}
-            </span>
-          </h3>
-          <p className="mt-0.5 text-xs text-text-tertiary">
+        <div className="flex flex-col gap-0.5">
+          <GroupHeader
+            as="h3"
+            label={
+              <span className="flex items-center gap-1.5">
+                <HelpCircle className="h-3.5 w-3.5" aria-hidden />
+                Cannot be judged yet
+              </span>
+            }
+            count={unmeasured.length}
+          />
+          <p className="px-3 pt-1 text-xs text-text-tertiary">
             These are here because we cannot say whether anybody used them, not
             because nobody did.
           </p>
@@ -275,13 +288,13 @@ export function StaleQueuesSection() {
               the pruning lane is not drawn, so this sentence is the only
               explanation. A lane holding rows carries its own window. */}
           {data.instrument.since === null && (
-            <p className="mt-1 text-xs text-text-tertiary">
+            <p className="px-3 text-xs text-text-tertiary">
               {instrumentSentence(null)}
             </p>
           )}
           {/* No verbs here: `retire` is not allowed on a row nothing was
               measuring, and `confirm` would not move it. */}
-          <ul className="mt-2">
+          <ul className="mt-1">
             {unmeasured.map((row) => (
               <QueueRow
                 key={row.id}

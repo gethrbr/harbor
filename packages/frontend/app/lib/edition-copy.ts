@@ -7,12 +7,21 @@ export const AGENT_HINT_HOME = "in Harbor";
 
 export const NEWCOMER = "a newcomer";
 
+/**
+ * When a guardrail change reaches the agents. Each agent's hook re-reads the
+ * guardrails from the local app in the background at most every 30 seconds
+ * as it runs commands (`GUARDRAIL_REFRESH_INTERVAL_MS` in the CLI's
+ * `hooks/_guardrail-refresh.mjs`), so "each machine's next sync" was a cloud
+ * word for what is, on one Mac, about half a minute.
+ */
+export const GUARDRAIL_PICKUP = "within about 30 seconds";
+
 export const CORRECTOR = "someone";
 export const CORRECTOR_POSSESSIVE = "their";
 export const POLICY_READERS_NOTE = "";
 export const CONVENTION_KIND_HINT = "Rules about how the work is done.";
 export const BRAIN_DESCRIPTION =
-  "How new knowledge gets into your brain, who approves it, and how much of it an agent gets per lookup.";
+  "Whether a rule an agent learns is saved right away or waits for you, when unused rules are archived, and how much an agent gets each time it looks something up.";
 
 export const OUTSIDE_REPOS_OFF =
   "Off: Harbor sends nothing from these folders. Agents there get no rules and save nothing.";

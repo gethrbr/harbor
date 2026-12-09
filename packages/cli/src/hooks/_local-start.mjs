@@ -31,12 +31,19 @@ export function localStartFile(dir = HARBOR_DIR) {
  * under this Harbor home, and its command an absolute path. Anything else
  * starts nothing.
  */
-export function readLocalStart(dir = HARBOR_DIR) {
+export function readLocalStart(dir = HARBOR_DIR, platform = process.platform) {
   try {
     const file = localStartFile(dir);
     const info = statSync(file);
-    if (!info.isFile() || (info.mode & 0o022) !== 0) return null;
-    if (typeof process.getuid === 'function' && info.uid !== process.getuid()) return null;
+    if (!info.isFile()) return null;
+    // Windows has no POSIX mode bits or uid: Node reports every writable file
+    // as 0o666 and uid 0, so these checks would refuse every file and hooks
+    // could never start the app. There the file sits in the user's own
+    // profile, which only that user (and administrators) can write.
+    if (platform !== 'win32') {
+      if ((info.mode & 0o022) !== 0) return null;
+      if (typeof process.getuid === 'function' && info.uid !== process.getuid()) return null;
+    }
     const start = JSON.parse(readFileSync(file, 'utf8'));
     if (start === null || typeof start !== 'object') return null;
     const { command, args, logFile } = start;

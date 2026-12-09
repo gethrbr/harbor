@@ -187,7 +187,7 @@ function prefixCandidates(): CatalogCandidate[] {
  * A matcher for a deny entry no built-in covers, in the shape the hook compares:
  * the program, its leading words, and its flags.
  */
-function matcherFor(call: ResolvedCall): DeniedMatcher | null {
+export function matcherFor(call: Pick<ResolvedCall, 'program' | 'argv'>): DeniedMatcher | null {
   if (!/^[\w.@+-]{1,80}$/.test(call.program)) return null;
   const argv: string[] = [];
   const flags: string[] = [];

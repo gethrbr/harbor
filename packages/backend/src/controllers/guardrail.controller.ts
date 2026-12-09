@@ -7,7 +7,17 @@ import {
 import { Response } from 'express';
 
 import { visibleSpaceIds } from '@/lib/authz/knowledge-scope';
+import {
+  APPROVED_LIST_TITLE,
+  approvedServerError,
+  FIRES_READ,
+  isApprovedList,
+  MCP_APPROVED_ID,
+  offListServers,
+  type OffListServer,
+} from '@/lib/guardrails/approved-servers';
 import { libraryEntries } from '@/lib/guardrails/catalog';
+import { commandMatcher } from '@/lib/guardrails/command-matcher';
 import type { RepoGuardrailFacts } from '@/lib/guardrails/suggestions';
 import { AuthRequest } from '@/lib/types/auth';
 import { logError } from '@/lib/utils/promise-safety';
@@ -16,7 +26,9 @@ import {
   type DraftGuardrailIntentInput,
 } from '@/lib/validations/guardrail.validation';
 import { asyncHandler } from '@/middleware/async-handler';
+import { AppError } from '@/middleware/error-handler';
 import type {
+  GuardrailService,
   IncomingDispute,
   IncomingDryRun,
   IncomingFire,
@@ -134,9 +146,11 @@ export const createGuardrail = asyncHandler(
   async (req: AuthRequest, res: Response) => {
     try {
       const { workspaceId } = req.params;
-      const body = req.body as {
+      const { command, matcher, ...body } = req.body as {
         title: string;
-        matcher: Prisma.InputJsonObject;
+        matcher?: Prisma.InputJsonObject;
+        /** A typed command in place of `matcher`: `git push --force`. */
+        command?: string;
         origin: GuardrailOrigin;
         scopeLevel?: ContextScopeLevel;
         spaceId?: string | null;
@@ -147,7 +161,13 @@ export const createGuardrail = asyncHandler(
 
       const guardrail = await serviceRegistry
         .getGuardrailService()
-        .create(workspaceId, req.user!.id, body);
+        .create(workspaceId, req.user!.id, {
+          ...body,
+          matcher:
+            command === undefined
+              ? (matcher as Prisma.InputJsonObject)
+              : commandMatcher(command),
+        });
 
       res.status(201).json({ success: true, data: guardrail });
     } catch (error) {
@@ -377,16 +397,31 @@ export const updateGuardrail = asyncHandler(
   async (req: AuthRequest, res: Response) => {
     try {
       const { workspaceId, guardrailId } = req.params;
-      const body = req.body as {
+      const { command, ...body } = req.body as {
         title?: string;
         matcher?: Prisma.InputJsonObject;
+        /** A typed command in place of `matcher`; the rule keeps its own id. */
+        command?: string;
         remedy?: Prisma.InputJsonObject | null;
         conventionId?: string | null;
       };
+      const guardrails = serviceRegistry.getGuardrailService();
+      if (command !== undefined) {
+        const existing = await guardrails.getById(guardrailId, workspaceId);
+        const key = (existing.matcher as { id?: unknown } | null)?.id;
+        if (isApprovedList(existing.matcher)) {
+          throw new AppError(
+            'This is the approved MCP servers list. Allow or remove a server instead of typing a command.',
+            400
+          );
+        }
+        body.matcher = commandMatcher(
+          command,
+          typeof key === 'string' ? key : undefined
+        );
+      }
 
-      const guardrail = await serviceRegistry
-        .getGuardrailService()
-        .update(guardrailId, workspaceId, body);
+      const guardrail = await guardrails.update(guardrailId, workspaceId, body);
 
       res.json({ success: true, data: guardrail });
     } catch (error) {
@@ -548,6 +583,121 @@ export const saveRepoFacts = asyncHandler(
       logError(
         error,
         `GuardrailController.saveRepoFacts - workspaceId: ${req.params.workspaceId}`
+      );
+      throw error;
+    }
+  }
+);
+
+type GuardrailRow = Awaited<ReturnType<GuardrailService['list']>>[number];
+
+/** What both approved-servers routes answer. */
+interface ApprovedServersView {
+  /** The list's row; null before the workspace allows its first server. */
+  guardrail: GuardrailRow | null;
+  servers: string[];
+  offList: OffListServer[];
+}
+
+/** The workspace's approved-servers list, and what its fires say ran without being on it. */
+async function approvedServersView(
+  workspaceId: string,
+  readableSpaceIds: string[]
+): Promise<ApprovedServersView> {
+  const guardrails = serviceRegistry.getGuardrailService();
+  const rows = await guardrails.list(workspaceId, { readableSpaceIds });
+  const guardrail = rows.find((row) => isApprovedList(row.matcher)) ?? null;
+  if (!guardrail || !isApprovedList(guardrail.matcher)) {
+    return { guardrail: null, servers: [], offList: [] };
+  }
+  const servers = guardrail.matcher.mcpApproved;
+  const fires = await guardrails.listFires(workspaceId, {
+    candidateKey: guardrail.matcher.id,
+    limit: FIRES_READ,
+    readableSpaceIds,
+  });
+  return { guardrail, servers, offList: offListServers(fires, servers) };
+}
+
+/** The approved MCP servers list, with the servers its fires say ran off it. */
+export const getApprovedServers = asyncHandler(
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const { workspaceId } = req.params;
+      const readableSpaceIds = await visibleSpaceIds(req.user!.id, workspaceId);
+      res.json({
+        success: true,
+        data: await approvedServersView(workspaceId, readableSpaceIds),
+      });
+    } catch (error) {
+      logError(
+        error,
+        `GuardrailController.getApprovedServers - workspaceId: ${req.params.workspaceId}`
+      );
+      throw error;
+    }
+  }
+);
+
+/**
+ * Allow one server, or take one off the list. The first server allowed makes
+ * the list, in Observe like every new rule; the page's switch and
+ * `harbor guardrails servers block` move it up through the mode route.
+ */
+export const editApprovedServers = asyncHandler(
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const { workspaceId } = req.params;
+      const userId = req.user!.id;
+      const { add, remove } = req.body as { add?: string; remove?: string };
+      const readableSpaceIds = await visibleSpaceIds(userId, workspaceId);
+      const { guardrail, servers } = await approvedServersView(
+        workspaceId,
+        readableSpaceIds
+      );
+
+      let next: string[];
+      if (add !== undefined) {
+        const refused = approvedServerError(add, servers);
+        if (refused !== null) throw new AppError(refused, 400);
+        next = [...servers, add];
+      } else {
+        const gone = servers.filter(
+          (entry) => entry.toLowerCase() !== (remove ?? '').toLowerCase()
+        );
+        if (gone.length === servers.length) {
+          throw new AppError(
+            `${remove ?? ''} is not on the approved servers list.`,
+            404
+          );
+        }
+        next = gone;
+      }
+
+      const guardrails = serviceRegistry.getGuardrailService();
+      const key =
+        guardrail && isApprovedList(guardrail.matcher)
+          ? guardrail.matcher.id
+          : MCP_APPROVED_ID;
+      const matcher = { id: key, mcpApproved: next };
+      if (guardrail) {
+        await guardrails.update(guardrail.id, workspaceId, { matcher });
+      } else {
+        await guardrails.create(workspaceId, userId, {
+          title: APPROVED_LIST_TITLE,
+          matcher,
+          origin: GuardrailOrigin.AUTHORED,
+        });
+      }
+
+      res.json({
+        success: true,
+        data: await approvedServersView(workspaceId, readableSpaceIds),
+      });
+    } catch (error) {
+      logError(
+        error,
+        `GuardrailController.editApprovedServers - workspaceId: ${req.params.workspaceId}`
       );
       throw error;
     }

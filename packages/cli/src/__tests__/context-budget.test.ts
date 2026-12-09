@@ -18,7 +18,7 @@ import { MANIFEST_FILE } from '../documents/manifest.js';
 let home: string;
 
 /** Only Claude, so the fixture is not at the mercy of what the laptop has. */
-const CLAUDE_ONLY = { claude: true, codex: false, cursor: false, copilot: false } as const;
+const CLAUDE_ONLY = { claude: true, codex: false, cursor: false, copilot: false, gemini: false, opencode: false } as const;
 
 beforeEach(async () => {
   home = await mkdtemp(join(tmpdir(), 'harbor-context-'));
@@ -318,7 +318,7 @@ describe('collapseCopies', () => {
     const budget = await measureContext({
       home,
       repoPath: null,
-      agents: { claude: true, codex: false, cursor: true, copilot: false },
+      agents: { claude: true, codex: false, cursor: true, copilot: false, gemini: false, opencode: false },
     });
 
     expect(budget.skills).toHaveLength(1);

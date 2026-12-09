@@ -18,6 +18,7 @@ import * as claude from './providers/claude.js';
 import * as codex from './providers/codex.js';
 import * as copilot from './providers/copilot.js';
 import * as cursor from './providers/cursor.js';
+import * as gemini from './providers/gemini.js';
 import type { AgentId } from './providers/detect.js';
 import { AGENT_LABEL } from './providers/surfaces.js';
 
@@ -140,6 +141,10 @@ async function installedKeys(home?: string): Promise<{ agent: AgentId; key: stri
     {
       agent: 'copilot',
       key: copilot.readInstalledToken(await read(copilot.readCopilotMcpConfig(home))),
+    },
+    {
+      agent: 'gemini',
+      key: gemini.readInstalledToken(await read(gemini.readGeminiSettings(home))),
     },
   ];
   return keys.flatMap(({ agent, key }) => (key ? [{ agent, key }] : []));

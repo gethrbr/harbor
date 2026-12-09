@@ -93,7 +93,8 @@ export function ListPagination({
           <div className="flex items-center gap-1">
             <Button
               variant="ghost"
-              size="icon-sm"
+              size="icon"
+              className="size-7"
               aria-label="Previous page"
               disabled={busy || page.page <= 1}
               onClick={() => onPageChange(page.page - 1)}
@@ -105,7 +106,8 @@ export function ListPagination({
             </span>
             <Button
               variant="ghost"
-              size="icon-sm"
+              size="icon"
+              className="size-7"
               aria-label="Next page"
               disabled={busy || page.page >= page.pageCount}
               onClick={() => onPageChange(page.page + 1)}

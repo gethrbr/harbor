@@ -10,7 +10,7 @@
  */
 import { useState } from "react";
 
-import { Trash2 } from "lucide-react";
+import { Loader2, Trash2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -25,6 +25,7 @@ import {
   type PersonalPreference,
 } from "@/lib/api/personal-preferences";
 import { PREFERENCES_UNSEEN } from "@/lib/edition-copy";
+import { cn } from "@/lib/utils";
 
 function PreferenceRow({ preference }: { preference: PersonalPreference }) {
   const [confirming, setConfirming] = useState(false);
@@ -60,21 +61,22 @@ function PreferenceRow({ preference }: { preference: PersonalPreference }) {
           </Button>
           <Button
             size="sm"
-            variant="destructive"
+            variant="default"
             onClick={onDelete}
-            loading={remove.isPending}
+            disabled={remove.isPending}
           >
+            {remove.isPending && <Loader2 className="animate-spin" />}
             Delete
           </Button>
         </span>
       ) : (
         <Button
           variant="ghost"
-          size="icon-sm"
+          size="icon"
           aria-label={`Delete preference: ${preference.content}`}
           onClick={() => setConfirming(true)}
           // Centred on the first line of a preference that wraps.
-          className="-my-1 shrink-0"
+          className={cn("size-7", "-my-1 shrink-0")}
         >
           <Trash2 aria-hidden />
         </Button>

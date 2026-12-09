@@ -1,4 +1,5 @@
 import type { Request } from 'express';
+import { ipKeyGenerator } from 'express-rate-limit';
 import jwt from 'jsonwebtoken';
 
 import { timingSafeEqualStr } from './constant-time-compare';
@@ -55,8 +56,10 @@ function mcpTokenBucket(req: Request): string | null {
  * from the MCP server's own address. So every tenant's agents shared one
  * 1000-per-15-minute bucket, and one busy tenant answered everyone else 429.
  * A proxied call is now counted against the MCP token it was made with; every
- * other request keeps the IP key it always had.
+ * other request keeps the IP key it always had. An IPv6 address is keyed by
+ * its /56 network (`ipKeyGenerator`), because one IPv6 caller holds a whole
+ * block and could take a fresh bucket per address otherwise.
  */
 export function generalLimiterKey(req: Request): string {
-  return mcpTokenBucket(req) ?? req.ip ?? '';
+  return mcpTokenBucket(req) ?? ipKeyGenerator(req.ip ?? '');
 }

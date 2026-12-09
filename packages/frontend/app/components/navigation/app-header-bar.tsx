@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 import { useBreadcrumbStore } from "@/stores/breadcrumb";
 
 import { useHeaderSlotRefs } from "./header-slots";
+import { placeAt, type PlaceAt } from "./places";
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -31,8 +32,11 @@ import { SidebarTrigger, useSidebarOptional } from "../ui/sidebar";
  * because `SidebarRail` is `hidden md:flex`.
  */
 export function AppHeaderBar(): React.ReactElement {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const trail = resolveTrail(pathname);
+  // A page of a place with tabs (Needs you, Knowledge): the bar names the
+  // place and shows its tabs, the same on every one of its pages.
+  const place = placeAt(pathname, search);
   // Only read by crumbs the trail marked `dynamic` (a connector, a repo) -
   // everything else is named by the table, so this can never rename a page.
   const pageLabel = useBreadcrumbStore((state) => state.pageLabel);
@@ -63,8 +67,10 @@ export function AppHeaderBar(): React.ReactElement {
   // here. A page with no large title at all (`/ask`, a canvas) keeps the full
   // trail - there is nothing to hand off to.
   const suppressTail = hasLargeTitle && largeTitleVisible;
-  const ancestors = trail.slice(0, -1);
-  const tail = suppressTail ? null : trail[trail.length - 1];
+  const ancestors = place ? [] : trail.slice(0, -1);
+  // A sidebar page opens the same way on every page: its name (Rules, Notes,
+  // To fix, Changes) in one compact line, the page's action on the right.
+  const tail = place || suppressTail ? null : trail[trail.length - 1];
 
   return (
     <>
@@ -81,7 +87,17 @@ export function AppHeaderBar(): React.ReactElement {
           "-mt-px",
         )}
       >
-        <BreadcrumbList className="h-[--app-header-h] w-full flex-nowrap items-center justify-between gap-2 px-4 lg:px-8">
+        {/* The landing mock's title bar (AppShot `as__bar`): 48px, a rule
+            under it, 24px in from the window's edge. */}
+        <BreadcrumbList
+          className={cn(
+            "w-full flex-nowrap justify-between gap-2 border-b border-border px-6",
+            // A page's head: its name large enough to read as the title, one
+            // line under it, and its actions centred on the right, all on
+            // the page's 32px gutter.
+            "h-[--app-header-h] items-center",
+          )}
+        >
           <div className="flex min-w-0 flex-1 items-center overflow-hidden">
             {railOutOfView && <SidebarTrigger className="-ml-1.5 shrink-0" />}
             {ancestors.map((crumb, index) => (
@@ -94,7 +110,7 @@ export function AppHeaderBar(): React.ReactElement {
                     <BreadcrumbLink asChild>
                       <Link
                         to={crumb.to}
-                        className="truncate text-sm text-muted-foreground transition-colors hover:text-foreground"
+                        className="truncate text-[13px] text-muted-foreground transition-colors hover:text-foreground"
                       >
                         {labelFor(crumb)}
                       </Link>
@@ -102,7 +118,7 @@ export function AppHeaderBar(): React.ReactElement {
                   ) : (
                     // A sidebar heading - "Connections", "Workspace". No page
                     // sits behind it, so it is text, not a dead link.
-                    <span className="truncate text-sm text-muted-foreground">
+                    <span className="truncate text-[13px] text-muted-foreground">
                       {labelFor(crumb)}
                     </span>
                   )}
@@ -126,13 +142,14 @@ export function AppHeaderBar(): React.ReactElement {
                     <BreadcrumbSeparator className="mx-1 shrink-0 text-muted-foreground/60" />
                   )}
                   <BreadcrumbItem className="min-w-0 overflow-hidden">
-                    <BreadcrumbPage className="truncate text-sm text-foreground">
+                    <BreadcrumbPage className="truncate text-[13px] font-semibold text-text-primary">
                       {labelFor(tail)}
                     </BreadcrumbPage>
                   </BreadcrumbItem>
                 </motion.span>
               )}
             </AnimatePresence>
+            {place && <PlaceTitle place={place} />}
             {/* Page-supplied content that continues the trail - `/ask`'s
                 conversation switcher. `min-w-0` so a long conversation title
                 truncates instead of shoving the actions off the row. */}
@@ -149,5 +166,16 @@ export function AppHeaderBar(): React.ReactElement {
         </BreadcrumbList>
       </Breadcrumb>
     </>
+  );
+}
+
+/** The open page's name: one compact line in the bar, nothing under it. */
+function PlaceTitle({ place }: { place: PlaceAt }): React.ReactElement {
+  return (
+    <BreadcrumbItem className="min-w-0">
+      <BreadcrumbPage className="truncate text-lg font-semibold leading-6 text-text-primary">
+        {place.tab.label}
+      </BreadcrumbPage>
+    </BreadcrumbItem>
   );
 }

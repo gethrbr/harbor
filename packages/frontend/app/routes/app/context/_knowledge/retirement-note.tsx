@@ -11,6 +11,7 @@
 import { AlertTriangle, Undo2 } from "lucide-react";
 import { Link } from "react-router";
 
+import { rulePath } from "@/lib/constants/routes";
 import { ARCHIVED_BY_PERSON } from "@/lib/edition-copy";
 
 import type { AtomRetirement } from "../../../../lib/api/retirements";
@@ -119,15 +120,13 @@ export function RetirementNote({
         {commitRef ? (
           <>
             {", "}
-            <code className="font-mono text-[11px]">
-              {commitRef.slice(0, 7)}
-            </code>
+            <code className="font-mono text-2xs">{commitRef.slice(0, 7)}</code>
           </>
         ) : null}
         {")"}
         {replacedBy ? (
           <Link
-            to={`/knowledge?edit=${encodeURIComponent(replacedBy)}`}
+            to={rulePath(replacedBy)}
             data-row-action
             className="ml-1.5 font-medium text-text-secondary underline-offset-2 hover:underline"
           >

@@ -76,6 +76,19 @@ export const COPILOT_FEATURE_BY_EVENT: Readonly<Record<string, readonly string[]
 };
 
 /**
+ * Gemini CLI's map, in its own event names (`providers/gemini.ts`). `PreCompress` sets
+ * the latch the next prompt's recall reads, as Copilot's `PreCompact` does.
+ */
+export const GEMINI_FEATURE_BY_EVENT: Readonly<Record<string, readonly string[]>> = {
+  BeforeAgent: ['recall'],
+  AfterAgent: ['capture', 'the served and cited counts'],
+  SessionEnd: ['the end-of-session report'],
+  PreCompress: ['recall after a compaction'],
+  BeforeTool: ['guardrails'],
+  AfterTool: ['tool context'],
+};
+
+/**
  * Why an agent cannot show the person the line its prompt hook writes (the receipt),
  * or `null` when it shows it.
  *
@@ -93,6 +106,10 @@ export const RECEIPT_GAP: Readonly<Record<AgentId, string | null>> = {
   cursor: 'its session-start hook discards the message',
   // Its hooks reference documents no channel to the person on any event.
   copilot: 'its hooks have no way to show the person a line',
+  // `systemMessage` on BeforeAgent is shown to the person (Gemini hooks reference).
+  gemini: null,
+  // A plugin speaks to the model and the event bus only; no hook output reaches the person.
+  opencode: 'its plugins have no way to show the person a line',
 };
 
 /** `['a','b','c']` → `"a, b and c"`. */

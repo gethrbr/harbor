@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { Archive, ChevronRight } from "lucide-react";
+import { Archive, ChevronRight, Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
 
@@ -11,6 +11,7 @@ import {
   minLengthMessage,
 } from "@/components/shared/min-length-hint";
 import { StatRow } from "@/components/shared/stat-row";
+import { WhyDisabled } from "@/components/shared/why-disabled";
 import { Button } from "@/components/ui/button";
 import {
   Collapsible,
@@ -99,6 +100,13 @@ const STATUSES: ConventionStatus[] = ["ACTIVE", "DRAFT", "ARCHIVED"];
 const CONVENTION_BODY_MAX = LEARNING_BODY_MAX_LENGTH;
 /** The shortest body Save takes, said under the field while it is unmet. */
 const RULE_BODY_MIN = 5;
+
+/**
+ * Whether the drawer shows a rule's owner. Ownership names which teammate
+ * stewards a rule; this edition has one person, so it is off and the code
+ * stays for the team edition.
+ */
+const SHOWS_OWNER = false;
 
 /** `YYYY-MM-DD` of a stored end date, or "" for a rule that never expires. */
 function expiresOnOf(convention: Convention | null): string {
@@ -368,13 +376,12 @@ export function RuleDetailDrawer({
           <div className="flex flex-col gap-1.5">
             {/* The question this rule is being written to answer, above the
                 field and outside it so it is unmistakably the search rather
-                than a draft. `font-mono` says so: it is the face the table on
-                `/review` sets these words in. */}
+                than a draft. Plain type: a search is words, not a command. */}
             {!isEdit && !readOnly && askedAbout && (
               // A block, with the search on its own line first at reading size
               // and the instruction as its caption.
-              <div className="mb-1.5 rounded-lg border border-border bg-neutral-100/40 px-3 py-2">
-                <p className="font-mono text-sm text-text-primary">
+              <div className="mb-1.5 rounded-lg border border-border bg-muted px-3 py-2">
+                <p className="text-sm font-medium text-text-primary">
                   {askedAbout}
                 </p>
                 <p className="mt-1 text-xs text-text-tertiary">
@@ -384,7 +391,7 @@ export function RuleDetailDrawer({
               </div>
             )}
             {!isEdit && !readOnly && !askedAbout && aboutCommand && (
-              <div className="mb-1.5 rounded-lg border border-border bg-neutral-100/40 px-3 py-2">
+              <div className="mb-1.5 rounded-lg border border-border bg-muted px-3 py-2">
                 <p className="font-mono text-sm text-text-primary">
                   {aboutCommand}
                 </p>
@@ -595,7 +602,9 @@ export function RuleDetailDrawer({
               </DrawerFieldRow>
             )}
 
-            {isEdit && (
+            {/* A rule's owner is a team's steward; the local edition has one
+                person, so the row is not drawn (`SHOWS_OWNER`). */}
+            {isEdit && SHOWS_OWNER && (
               <DrawerFieldRow label="Owner">
                 {readOnly ? (
                   // "Unowned", not a blank: no steward is a fact worth reading,
@@ -648,7 +657,7 @@ export function RuleDetailDrawer({
                       // different denominators.
                       value:
                         usage.citableServed === 0
-                          ? "—"
+                          ? "None"
                           : `${usage.cited.toLocaleString()} of ${usage.citableServed.toLocaleString()}`,
                       // The dash gets a reason, so "no serve could be cited" is
                       // not mistaken for a broken query.
@@ -662,7 +671,7 @@ export function RuleDetailDrawer({
                       label: "Last used",
                       value:
                         usage.citableServed === 0
-                          ? "—"
+                          ? "None"
                           : formatLastUsed(usage.lastUsedAt),
                       // "citation", not "serve": `lastUsedAt` is `MAX(occurredAt)`
                       // over cited serves (`atom-usage.service.ts`), so it is the
@@ -773,9 +782,11 @@ export function RuleDetailDrawer({
                 <Button
                   variant="ghost"
                   onClick={handleArchive}
-                  disabled={saving}
-                  loading={archiveMutation.isPending}
+                  disabled={saving || archiveMutation.isPending}
                 >
+                  {archiveMutation.isPending && (
+                    <Loader2 className="animate-spin" />
+                  )}
                   <Archive />
                   {t("conventions.archive")}
                 </Button>
@@ -790,17 +801,18 @@ export function RuleDetailDrawer({
                 >
                   Cancel
                 </Button>
-                <Button
-                  variant="primary"
-                  onClick={handleSave}
-                  disabled={!canSave}
-                  disabledReason={
-                    isShort ? minLengthMessage(RULE_BODY_MIN) : undefined
-                  }
-                  loading={saving}
+                <WhyDisabled
+                  reason={isShort ? minLengthMessage(RULE_BODY_MIN) : undefined}
                 >
-                  {isEdit ? "Save changes" : "Create rule"}
-                </Button>
+                  <Button
+                    variant="default"
+                    onClick={handleSave}
+                    disabled={!canSave || saving}
+                  >
+                    {saving && <Loader2 className="animate-spin" />}
+                    {isEdit ? "Save changes" : "Create rule"}
+                  </Button>
+                </WhyDisabled>
               </div>
             </>
           )}

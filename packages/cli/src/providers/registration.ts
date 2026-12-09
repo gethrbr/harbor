@@ -15,6 +15,8 @@ import * as codex from './codex.js';
 import * as copilot from './copilot.js';
 import * as cursor from './cursor.js';
 import type { AgentId } from './detect.js';
+import * as gemini from './gemini.js';
+import * as opencode from './opencode.js';
 
 /** Where one agent registers Harbor, and how to tell from the text. */
 interface AgentRegistration {
@@ -62,6 +64,20 @@ const REGISTRATIONS: Record<AgentId, AgentRegistration> = {
     readMcp: copilot.readCopilotMcpConfig,
     mcpInstalled: copilot.hasMcpServer,
   },
+  // One file holds both: hooks and the MCP entry are in `~/.gemini/settings.json`.
+  gemini: {
+    readHooks: gemini.readGeminiSettings,
+    hooksInstalled: gemini.hasHooks,
+    readMcp: gemini.readGeminiSettings,
+    mcpInstalled: gemini.hasMcpServer,
+  },
+  // OpenCode's hooks are Harbor's plugin file, its MCP entry is in `opencode.json(c)`.
+  opencode: {
+    readHooks: opencode.readOpenCodePlugin,
+    hooksInstalled: opencode.pluginInstalled,
+    readMcp: opencode.readOpenCodeConfig,
+    mcpInstalled: opencode.hasMcpServer,
+  },
 };
 
 /** Every row, with its agent, minus the ones `except` names. */
@@ -95,4 +111,14 @@ export async function anyMcpServerRegistered(
   const others = rows(except);
   const texts = await Promise.all(others.map((row) => row.readMcp(home)));
   return others.some((row, i) => row.mcpInstalled(texts[i] ?? ''));
+}
+
+/**
+ * The agents whose own config carries Harbor's hooks: what "connected" means. The usage
+ * count sends these ids (`telemetry.ts`).
+ */
+export async function hookedAgents(home?: string): Promise<AgentId[]> {
+  const agents = Object.keys(REGISTRATIONS) as AgentId[];
+  const texts = await Promise.all(agents.map((agent) => REGISTRATIONS[agent].readHooks(home)));
+  return agents.filter((agent, i) => REGISTRATIONS[agent].hooksInstalled(texts[i] ?? ''));
 }

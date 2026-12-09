@@ -10,6 +10,7 @@ import { useId } from "react";
 import { Link as LinkIcon, MoreHorizontal, RefreshCw } from "lucide-react";
 import { Link } from "react-router";
 
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -43,11 +44,17 @@ import { formatAge } from "./usage-cells";
  * dot would be green on every row: a colour that varies with nothing. A row
  * says something only when it is not live.
  */
-const STATUS_BADGE: Partial<Record<KnowledgeRow["status"], string>> = {
-  DRAFT:
-    "border-[hsl(var(--certainty-yellow-text))]/40 text-[hsl(var(--certainty-yellow-text))]",
-  ARCHIVED: "border-border text-text-tertiary",
-};
+interface StatusBadgeStyle {
+  variant: "outline" | "secondary";
+  className?: string;
+}
+
+const STATUS_BADGE: Partial<Record<KnowledgeRow["status"], StatusBadgeStyle>> =
+  {
+    // A draft is waiting on someone (amber); an archived row is neutral.
+    DRAFT: { variant: "outline", className: "text-status-warning" },
+    ARCHIVED: { variant: "secondary" },
+  };
 
 /**
  * The Space column hides below `md`, like the usage columns (`USAGE_COLUMN`),
@@ -99,7 +106,7 @@ function labelFor(title: string): string {
  */
 function SpaceCell({ space }: { space: SpaceLabel }) {
   const label = (
-    <span className="flex items-baseline gap-1 text-sm text-text-secondary">
+    <span className="flex items-baseline gap-1 text-xs text-text-tertiary">
       {/* Only the NAME truncates. `+2` is `shrink-0` on purpose: it is the half
           of this cell that cannot be inferred, so a narrow column eats the name
           before it eats the count. */}
@@ -132,9 +139,7 @@ function SpaceCell({ space }: { space: SpaceLabel }) {
           {label}
         </TooltipTrigger>
         <TooltipContent side="top" sideOffset={6} className="max-w-56 text-xs">
-          <p className="mb-1 text-[11px] uppercase tracking-wide text-text-tertiary">
-            Filed in
-          </p>
+          <p className="mb-1 text-xs text-text-tertiary">Filed in</p>
           <ul className="flex flex-col gap-0.5">
             {space.names.map((name) => (
               <li key={name}>{name}</li>
@@ -144,7 +149,7 @@ function SpaceCell({ space }: { space: SpaceLabel }) {
               arrive anonymous. It is counted rather than dropped - see
               `spaceLabel`. */}
           {space.unnamed > 0 && (
-            <p className="mt-1 text-[11px] text-text-tertiary">
+            <p className="mt-1 text-2xs text-text-tertiary">
               and {space.unnamed} more{" "}
               {space.unnamed === 1 ? "Space" : "Spaces"} you cannot see
             </p>
@@ -249,15 +254,9 @@ export function KnowledgeListRow({
   return (
     <tr
       className={cn(
-        "group",
-        // Inset separators: the border sits on the cells and is dropped from
-        // the first one, so the hairline starts at the content and the gutter
-        // breathes. `border-collapse` (Tailwind preflight) keeps them from
-        // doubling up.
-        "[&>td]:border-b [&>td]:border-border/60 [&>td:first-child]:border-b-0",
-        // Not `last:[&>td]:border-b-0`, which Tailwind reads as `> td:last-child`
-        // and would drop the rule from the last cell of every row.
-        "[&:last-child>td]:border-b-0",
+        // A 36px one-line row, no separators: hover and selection are the
+        // only fills (KM_LOOK_SPEC.md). The end cells carry the 8px corner.
+        "group h-9 [&>td:first-child]:rounded-l-lg [&>td:last-child]:rounded-r-lg",
         // 100ms, not the default 150: this is the *release* half of the press.
         // Anything slower and the fill is still catching up when the drawer
         // opens over it.
@@ -269,14 +268,14 @@ export function KnowledgeListRow({
             "cursor-pointer",
             // `neutral-100` at full opacity: it is the app's hover fill, and a
             // fainter one is invisible, so the table would read as static text.
-            "hover:bg-neutral-100",
+            "hover:bg-accent",
             // A second, deeper step on the press (Apple's guidance: respond on
             // pointer-down, never on release). Hover alone means the row looks
             // identical the whole way through a click, so the ~200ms before the
             // drawer mounts reads as the click not having landed. `active:`
             // fires on pointer-down, so the acknowledgement is immediate and
             // the drawer arriving is confirmation rather than first news.
-            "active:bg-neutral-150",
+            "active:bg-neutral-200",
           ),
         // A ticked row says so, with the `selected-row` token. Ordered after
         // the hover rules so a selected row still lightens under the cursor.
@@ -347,7 +346,7 @@ export function KnowledgeListRow({
           cell's minimum width is its content's, so an unbroken line would
           claim its full length and shove every column off the card. Capped at
           zero, the cell takes exactly the width the `<colgroup>` leaves it. */}
-      <td className="max-w-0 py-3 pr-6 align-middle">
+      <td className="max-w-0 py-0 pr-6 align-middle">
         <div className="min-w-0">
           {/* One line. Titles are whole rule bodies, and clamping them to two
               lines beside one-line cells makes uneven rows. Every row is the
@@ -364,7 +363,7 @@ export function KnowledgeListRow({
                 to={href}
                 data-row-action
                 aria-label={labelFor(row.title)}
-                className="flex min-w-0 rounded-sm text-left text-sm leading-5 text-text-primary outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                className="flex min-w-0 rounded-sm text-left text-sm font-medium leading-5 text-text-primary outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               >
                 <span className="truncate">{row.title}</span>
               </Link>
@@ -374,24 +373,22 @@ export function KnowledgeListRow({
                 data-row-action
                 onClick={onOpen}
                 aria-label={labelFor(row.title)}
-                className="flex min-w-0 rounded-sm text-left text-sm leading-5 text-text-primary outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                className="flex min-w-0 rounded-sm text-left text-sm font-medium leading-5 text-text-primary outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               >
                 <span className="truncate">{row.title}</span>
               </button>
             ) : (
-              <p className="min-w-0 truncate text-sm leading-5 text-text-primary">
+              <p className="min-w-0 truncate text-sm font-medium leading-5 text-text-primary">
                 {row.title}
               </p>
             )}
             {STATUS_BADGE[row.status] && (
-              <span
-                className={cn(
-                  "shrink-0 rounded border px-1.5 py-0.5 text-2xs leading-none",
-                  STATUS_BADGE[row.status],
-                )}
+              <Badge
+                variant={STATUS_BADGE[row.status]?.variant}
+                className={cn("shrink-0", STATUS_BADGE[row.status]?.className)}
               >
                 {row.status === "DRAFT" ? "Draft" : "Archived"}
-              </span>
+              </Badge>
             )}
             {row.entity.type === "source" && (
               <SourceState source={row.entity.data} busy={isBusy ?? false} />
@@ -412,7 +409,7 @@ export function KnowledgeListRow({
           exception, and it reads from its title down. */}
       {/* `leading-none`: the 20px badge is the cell's only line, and on the
           table's 20px line its baseline pushed the row a pixel past 44. */}
-      <td className="py-3 pr-4 align-middle leading-none">
+      <td className="py-0 pr-4 align-middle leading-none">
         {/* Kind is the one column whose value changes on every row and the
             first thing anyone filters by, so it earns colour (see
             `kind-visuals.ts`). Below `md` the glyph alone, so the sentence
@@ -427,7 +424,7 @@ export function KnowledgeListRow({
 
       {/* The wording is `spaceLabel`'s and the reveal is `SpaceCell`'s; the
           `<td>` is spacing. */}
-      <td className={cn(SPACE_COLUMN, "py-3 pr-4 align-middle")}>
+      <td className={cn(SPACE_COLUMN, "py-0 pr-4 align-middle")}>
         <SpaceCell space={space} />
       </td>
 
@@ -437,7 +434,7 @@ export function KnowledgeListRow({
       <td
         className={cn(
           ADDED_COLUMN,
-          "py-3 pr-4 text-right align-middle text-sm tabular-nums text-text-tertiary",
+          "py-0 pr-4 text-right align-middle text-xs tabular-nums text-text-tertiary",
         )}
       >
         <time
@@ -458,10 +455,13 @@ export function KnowledgeListRow({
             <DropdownMenuTrigger asChild>
               <Button
                 variant="ghost"
-                size="icon-sm"
+                size="icon"
                 data-row-action
                 // Always drawn, quiet at rest: lighten a control, never hide it.
-                className="opacity-60 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
+                className={cn(
+                  "size-7",
+                  "opacity-60 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100",
+                )}
                 onClick={(e) => e.stopPropagation()}
                 aria-label={`Actions for ${labelFor(row.title)}`}
               >
@@ -473,9 +473,7 @@ export function KnowledgeListRow({
                 <DropdownMenuItem
                   key={action.label}
                   disabled={action.disabled}
-                  className={
-                    action.destructive ? "text-destructive" : undefined
-                  }
+                  className={undefined}
                   onClick={action.onSelect}
                 >
                   {action.label}

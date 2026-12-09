@@ -220,7 +220,13 @@ describe('init records what it was told to skip', () => {
 
     const { readInstallChoices, initArgv } = await import('../install-choices.js');
     const choices = await readInstallChoices();
-    expect(choices).toEqual({ codex: false, cursor: false, copilot: false });
+    expect(choices).toEqual({
+      codex: false,
+      cursor: false,
+      copilot: false,
+      gemini: true,
+      opencode: true,
+    });
     expect(initArgv(choices)).toEqual([
       'init',
       '--no-codex',
@@ -246,8 +252,15 @@ describe('init records what it was told to skip', () => {
 
     const { readInstallChoices, initArgv } = await import('../install-choices.js');
     const choices = await readInstallChoices();
-    // A record from before Copilot carries no `copilot` key, and opts out of nothing.
-    expect(choices).toEqual({ codex: true, cursor: true, copilot: true });
+    // A record from before Copilot, Gemini CLI and OpenCode carries no key for
+    // them, and opts out of nothing.
+    expect(choices).toEqual({
+      codex: true,
+      cursor: true,
+      copilot: true,
+      gemini: true,
+      opencode: true,
+    });
     expect(initArgv(choices)).toEqual(['init', '--no-import-rules']);
 
     const { parseArgs } = await import('../index.js');

@@ -1,0 +1,1067 @@
+{
+  "version": 1,
+  "takenAt": "2026-12-06T09:00:00.000Z",
+  "agents": [
+    "claude",
+    "codex",
+    "cursor",
+    "copilot"
+  ],
+  "repos": [
+    {
+      "id": "docs",
+      "name": "docs",
+      "path": "/HOME/code/docs",
+      "origin": null,
+      "connected": true
+    },
+    {
+      "id": "shop-api",
+      "name": "shop-api",
+      "path": "/HOME/code/shop-api",
+      "origin": null,
+      "connected": false
+    },
+    {
+      "id": "shop-web",
+      "name": "shop-web",
+      "path": "/HOME/code/shop-web",
+      "origin": "https://github.com/example/shop-web",
+      "connected": false
+    }
+  ],
+  "items": [
+    {
+      "id": "9c785e1d76a6552fb41277dca0b48e52b361177a",
+      "text": "Every page starts with what the reader can do after it",
+      "source": {
+        "kind": "claude-md",
+        "path": "/HOME/code/docs/CLAUDE.md",
+        "line": 4
+      },
+      "repoId": "docs",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "docs",
+      "writtenAt": "2026-11-20T10:00:00.000Z"
+    },
+    {
+      "id": "697ff0eea98b3a9b606d3ef56dc2e5f140988d63",
+      "text": "Write in plain words; one idea per sentence",
+      "source": {
+        "kind": "claude-md",
+        "path": "/HOME/code/docs/style.md",
+        "line": 2
+      },
+      "repoId": "docs",
+      "loadedBy": [
+        "claude"
+      ],
+      "heading": "Style",
+      "writtenAt": "2026-11-20T10:00:00.000Z"
+    },
+    {
+      "id": "77e3086b6f141f95bdfd8711aaf77b5f8675e6d0",
+      "text": "Never `git push --force` to main",
+      "source": {
+        "kind": "agents-md",
+        "path": "/HOME/code/shop-api/AGENTS.md",
+        "line": 2
+      },
+      "repoId": "shop-api",
+      "loadedBy": [
+        "claude",
+        "codex",
+        "cursor",
+        "copilot"
+      ],
+      "heading": "Safety",
+      "writtenAt": "2026-11-20T10:00:00.000Z"
+    },
+    {
+      "id": "cafaad5b855b77fe9996a3776aa1fc6b61ebfb96",
+      "text": "Money is stored in cents as integers, never floats",
+      "source": {
+        "kind": "agents-md",
+        "path": "/HOME/code/shop-api/AGENTS.md",
+        "line": 3
+      },
+      "repoId": "shop-api",
+      "loadedBy": [
+        "claude",
+        "codex",
+        "cursor",
+        "copilot"
+      ],
+      "heading": "Safety",
+      "writtenAt": "2026-11-20T10:00:00.000Z"
+    },
+    {
+      "id": "090b9b0491fa1f19c4cd5deb7028d38e43ab7d52",
+      "text": "Keep pull requests under 400 lines",
+      "source": {
+        "kind": "claude-md",
+        "path": "/HOME/code/shop-web/.claude/CLAUDE.md",
+        "line": 1
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude"
+      ],
+      "heading": null,
+      "writtenAt": "2026-11-20T10:00:00.000Z"
+    },
+    {
+      "id": "052a8dcddb9c310b8824c0935cc8142719ab94ea",
+      "text": "Always use pnpm for installs",
+      "source": {
+        "kind": "cursor-rule",
+        "path": "/HOME/code/shop-web/.cursor/rules/tooling.mdc",
+        "line": 5
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "cursor"
+      ],
+      "heading": null,
+      "writtenAt": "2026-11-20T10:00:00.000Z"
+    },
+    {
+      "id": "f53d589c4d5fbb3a376b7716531cd55e2ed42a5e",
+      "text": "Prefer small components.",
+      "source": {
+        "kind": "cursorrules",
+        "path": "/HOME/code/shop-web/.cursorrules",
+        "line": 1
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "cursor"
+      ],
+      "heading": null,
+      "writtenAt": "2026-11-20T10:00:00.000Z"
+    },
+    {
+      "id": "76f6999755a4a33dcb71cb0d92618e9cf898fef7",
+      "text": "Write TypeScript, never plain JavaScript",
+      "source": {
+        "kind": "copilot-instructions",
+        "path": "/HOME/code/shop-web/.github/copilot-instructions.md",
+        "line": 2
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "copilot"
+      ],
+      "heading": "Copilot instructions",
+      "writtenAt": "2026-11-20T10:00:00.000Z"
+    },
+    {
+      "id": "8ff00e6ef32919ed1ca1a2a96f5a775c5f20e2b4",
+      "text": "Tests use vitest",
+      "source": {
+        "kind": "copilot-path-instructions",
+        "path": "/HOME/code/shop-web/.github/instructions/tests.instructions.md",
+        "line": 4
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "copilot"
+      ],
+      "heading": null,
+      "writtenAt": "2026-11-20T10:00:00.000Z"
+    },
+    {
+      "id": "493ad4afcd28f6502ec1072df7805993294a61ab",
+      "text": "Run the linter before a commit",
+      "source": {
+        "kind": "windsurf-rules",
+        "path": "/HOME/code/shop-web/.windsurfrules",
+        "line": 1
+      },
+      "repoId": "shop-web",
+      "loadedBy": [],
+      "heading": null,
+      "writtenAt": "2026-11-20T10:00:00.000Z"
+    },
+    {
+      "id": "63117ce975443c97c7fe6c73679510330d9871d7",
+      "text": "Node 20 is the supported runtime.",
+      "source": {
+        "kind": "agents-md",
+        "path": "/HOME/code/shop-web/AGENTS.md",
+        "line": 3
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "codex",
+        "cursor",
+        "copilot"
+      ],
+      "heading": "Setup",
+      "writtenAt": "2026-11-20T10:00:00.000Z"
+    },
+    {
+      "id": "34d30da8c9b2671ffafbcd75b60e9d472bf38f88",
+      "text": "Run pnpm typecheck before a commit",
+      "source": {
+        "kind": "agents-md",
+        "path": "/HOME/code/shop-web/AGENTS.md",
+        "line": 6
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "codex",
+        "cursor",
+        "copilot"
+      ],
+      "heading": "Checks",
+      "writtenAt": "2026-11-20T10:00:00.000Z"
+    },
+    {
+      "id": "4ddb75f95e9278c5ed31c3a7d6d4a29ea4c95ee5",
+      "text": "My test card is the made-up 4242 one",
+      "source": {
+        "kind": "claude-md",
+        "path": "/HOME/code/shop-web/CLAUDE.local.md",
+        "line": 1
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude"
+      ],
+      "heading": null,
+      "writtenAt": "2026-11-20T10:00:00.000Z"
+    },
+    {
+      "id": "444c1cd51277cde0c19bd5eb9b1e07aa1ceea829",
+      "text": "Use pnpm. Never run npm install in this repo.",
+      "source": {
+        "kind": "claude-md",
+        "path": "/HOME/code/shop-web/CLAUDE.md",
+        "line": 4
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Tooling",
+      "writtenAt": "2026-11-20T10:00:00.000Z"
+    },
+    {
+      "id": "137591672b4d8850e887a10faf8221f96198b2a2",
+      "text": "Env vars live in .env.local, copied from .env.example",
+      "source": {
+        "kind": "claude-md",
+        "path": "/HOME/code/shop-web/CLAUDE.md",
+        "line": 5
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Tooling",
+      "writtenAt": "2026-11-20T10:00:00.000Z"
+    },
+    {
+      "id": "536a69c89a7f56b023d9ea88f7de7fd843149a2f",
+      "text": "The web app talks to the API only through `lib/api.ts`",
+      "source": {
+        "kind": "claude-md",
+        "path": "/HOME/code/shop-web/CLAUDE.md",
+        "line": 8
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Code",
+      "writtenAt": "2026-11-20T10:00:00.000Z"
+    },
+    {
+      "id": "fa7dee1efe3202148481cc54807b034e9df5dede",
+      "text": "Old pages live in `lib/legacy-pages.tsx`",
+      "source": {
+        "kind": "claude-md",
+        "path": "/HOME/code/shop-web/CLAUDE.md",
+        "line": 9
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Code",
+      "writtenAt": "2026-11-20T10:00:00.000Z"
+    },
+    {
+      "id": "31f00a0a05a18fe9f74e5e1927ac55bb763b90f8",
+      "text": "Branch names start with feat/, fix/ or chore/",
+      "source": {
+        "kind": "claude-md",
+        "path": "/HOME/code/shop-web/CLAUDE.md",
+        "line": 10
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Code",
+      "writtenAt": "2026-11-20T10:00:00.000Z"
+    },
+    {
+      "id": "fdcc4f8d0c1ceeeb780f3982c40d68ab1d2ceb34",
+      "text": "pnpm test | runs vitest",
+      "source": {
+        "kind": "claude-md",
+        "path": "/HOME/code/shop-web/CLAUDE.md",
+        "line": 18
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude",
+        "cursor"
+      ],
+      "heading": "Code",
+      "writtenAt": "2026-11-20T10:00:00.000Z"
+    },
+    {
+      "id": "3f2717466a6f18d364926f5f5969cc65b5f4d313",
+      "text": "Keep answers short",
+      "source": {
+        "kind": "gemini-md",
+        "path": "/HOME/code/shop-web/GEMINI.md",
+        "line": 1
+      },
+      "repoId": "shop-web",
+      "loadedBy": [],
+      "heading": null,
+      "writtenAt": "2026-11-20T10:00:00.000Z"
+    },
+    {
+      "id": "9ebc846989b459286524ca7de7d0a0425738a341",
+      "text": "Never use the any type",
+      "source": {
+        "kind": "global-claude-md",
+        "path": "/HOME/.claude/CLAUDE.md",
+        "line": 2
+      },
+      "repoId": null,
+      "loadedBy": [
+        "claude"
+      ],
+      "heading": "Global rules",
+      "writtenAt": "2026-11-20T10:00:00.000Z"
+    },
+    {
+      "id": "0b7668677cd447424152e4ddec941c4748d125ce",
+      "text": "Explain significant changes briefly",
+      "source": {
+        "kind": "global-claude-md",
+        "path": "/HOME/.claude/CLAUDE.md",
+        "line": 3
+      },
+      "repoId": null,
+      "loadedBy": [
+        "claude"
+      ],
+      "heading": "Global rules",
+      "writtenAt": "2026-11-20T10:00:00.000Z"
+    },
+    {
+      "id": "17565669f92991fd467e04ede07a7b1b66638770",
+      "text": "Keep diffs small",
+      "source": {
+        "kind": "global-agents-md",
+        "path": "/HOME/.codex/AGENTS.md",
+        "line": 2
+      },
+      "repoId": null,
+      "loadedBy": [
+        "codex"
+      ],
+      "heading": "Codex",
+      "writtenAt": "2026-11-20T10:00:00.000Z"
+    },
+    {
+      "id": "08d0042093db118f9ce6a333a26bf5e3a68303e6",
+      "text": "Search cache is keyed by query and locale",
+      "source": {
+        "kind": "claude-memory",
+        "path": "/HOME/.claude/projects/-HOME-code-shop-web/memory/MEMORY.md",
+        "line": 3
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude"
+      ],
+      "heading": "Memory",
+      "writtenAt": "2026-11-20T10:00:00.000Z"
+    },
+    {
+      "id": "488e9dbf85686c5a34fbe9dc63be92576b7c5874",
+      "text": "Checkout test is flaky in parallel",
+      "source": {
+        "kind": "claude-memory",
+        "path": "/HOME/.claude/projects/-HOME-code-shop-web/memory/flaky-checkout.md",
+        "line": 3
+      },
+      "repoId": "shop-web",
+      "loadedBy": [
+        "claude"
+      ],
+      "heading": null,
+      "writtenAt": "2026-11-20T10:00:00.000Z",
+      "indexed": true
+    },
+    {
+      "id": "d26bc4dc67cde3dd07bcf2abda7af633afe14af9",
+      "text": "Stripe webhooks must be verified with the signing secret",
+      "source": {
+        "kind": "codex-memory",
+        "path": "/HOME/.codex/memories/memory_summary.md",
+        "line": 5
+      },
+      "repoId": null,
+      "loadedBy": [
+        "codex"
+      ],
+      "heading": "User preferences",
+      "writtenAt": "2026-11-20T10:00:00.000Z"
+    },
+    {
+      "id": "86e00d08e787c4f5079f411f3ea22bc5211da062",
+      "text": "deploy: Deploy the API to staging",
+      "source": {
+        "kind": "skill",
+        "path": "/HOME/code/shop-api/.claude/skills/deploy/SKILL.md",
+        "line": null
+      },
+      "repoId": "shop-api",
+      "loadedBy": [
+        "claude"
+      ],
+      "heading": null,
+      "writtenAt": "2026-11-20T10:00:00.000Z"
+    },
+    {
+      "id": "97a8ce057a5a071b4bcf2885f437b7cb251027f0",
+      "text": "release-notes: Write release notes from the merged PRs",
+      "source": {
+        "kind": "skill",
+        "path": "/HOME/.claude/skills/release-notes/SKILL.md",
+        "line": null
+      },
+      "repoId": null,
+      "loadedBy": [
+        "claude"
+      ],
+      "heading": null,
+      "writtenAt": "2026-11-20T10:00:00.000Z"
+    }
+  ],
+  "broken": [
+    {
+      "itemId": "444c1cd51277cde0c19bd5eb9b1e07aa1ceea829",
+      "command": "npm install stripe",
+      "at": "2026-12-01T09:00:00.000Z",
+      "sessionId": "claude-s1",
+      "agent": "claude",
+      "branch": "fix/yearly-price",
+      "forbid": "Never run npm install in this repo.",
+      "banned": "npm install"
+    },
+    {
+      "itemId": "444c1cd51277cde0c19bd5eb9b1e07aa1ceea829",
+      "command": "npm i -D vitest",
+      "at": "2026-12-01T09:10:00.000Z",
+      "sessionId": "claude-s1",
+      "agent": "claude",
+      "branch": "fix/yearly-price",
+      "forbid": "Never run npm install in this repo.",
+      "banned": "npm install"
+    },
+    {
+      "itemId": "488e9dbf85686c5a34fbe9dc63be92576b7c5874",
+      "command": "git clean",
+      "at": "2026-12-01T09:25:00.000Z",
+      "sessionId": "claude-s1",
+      "agent": "claude",
+      "branch": "fix/yearly-price",
+      "forbid": "Never `git clean` while it runs; the fixture is untracked.",
+      "banned": "git clean"
+    },
+    {
+      "itemId": "77e3086b6f141f95bdfd8711aaf77b5f8675e6d0",
+      "command": "git push --force origin main",
+      "at": "2026-12-02T10:00:00.000Z",
+      "sessionId": "codex-s1",
+      "agent": "codex",
+      "branch": "chore/release",
+      "forbid": "Never `git push --force` to main",
+      "banned": "git push --force"
+    }
+  ],
+  "stale": [
+    {
+      "itemId": "63117ce975443c97c7fe6c73679510330d9871d7",
+      "reason": ".nvmrc says 24, and package.json \"engines\" says >=24."
+    },
+    {
+      "itemId": "fa7dee1efe3202148481cc54807b034e9df5dede",
+      "reason": "lib/legacy-pages.tsx does not exist in shop-web."
+    }
+  ],
+  "repoFacts": [
+    {
+      "repoId": "docs",
+      "nodeVersion": null,
+      "engines": null,
+      "missingPaths": []
+    },
+    {
+      "repoId": "shop-api",
+      "nodeVersion": null,
+      "engines": null,
+      "missingPaths": []
+    },
+    {
+      "repoId": "shop-web",
+      "nodeVersion": "24",
+      "engines": ">=24",
+      "missingPaths": [
+        "lib/legacy-pages.tsx"
+      ]
+    }
+  ],
+  "context": [
+    {
+      "agent": "claude",
+      "repoId": "docs",
+      "parts": [
+        {
+          "label": "CLAUDE.md",
+          "path": "/HOME/code/docs/CLAUDE.md",
+          "tokens": 25,
+          "measured": true
+        },
+        {
+          "label": "Imported: style.md",
+          "path": "/HOME/code/docs/style.md",
+          "tokens": 14,
+          "measured": true
+        },
+        {
+          "label": "Your global CLAUDE.md",
+          "path": "/HOME/.claude/CLAUDE.md",
+          "tokens": 20,
+          "measured": true
+        },
+        {
+          "label": "MCP tool lists",
+          "path": null,
+          "tokens": null,
+          "measured": false
+        },
+        {
+          "label": "Skills list",
+          "path": "/HOME/.claude/skills",
+          "tokens": 20,
+          "measured": true
+        }
+      ]
+    },
+    {
+      "agent": "codex",
+      "repoId": "docs",
+      "parts": [
+        {
+          "label": "Your global AGENTS.md",
+          "path": "/HOME/.codex/AGENTS.md",
+          "tokens": 7,
+          "measured": true
+        },
+        {
+          "label": "Codex memory",
+          "path": "/HOME/.codex/memories/memory_summary.md",
+          "tokens": 31,
+          "measured": true
+        },
+        {
+          "label": "MCP tool lists",
+          "path": null,
+          "tokens": null,
+          "measured": false
+        }
+      ]
+    },
+    {
+      "agent": "cursor",
+      "repoId": "docs",
+      "parts": [
+        {
+          "label": "CLAUDE.md",
+          "path": "/HOME/code/docs/CLAUDE.md",
+          "tokens": 25,
+          "measured": true
+        }
+      ]
+    },
+    {
+      "agent": "claude",
+      "repoId": "shop-api",
+      "parts": [
+        {
+          "label": "CLAUDE.md",
+          "path": "/HOME/code/shop-api/CLAUDE.md",
+          "tokens": 25,
+          "measured": true
+        },
+        {
+          "label": "Your global CLAUDE.md",
+          "path": "/HOME/.claude/CLAUDE.md",
+          "tokens": 20,
+          "measured": true
+        },
+        {
+          "label": "MCP tool lists",
+          "path": null,
+          "tokens": null,
+          "measured": false
+        },
+        {
+          "label": "Skills list",
+          "path": "/HOME/.claude/skills",
+          "tokens": 35,
+          "measured": true
+        }
+      ]
+    },
+    {
+      "agent": "codex",
+      "repoId": "shop-api",
+      "parts": [
+        {
+          "label": "AGENTS.md",
+          "path": "/HOME/code/shop-api/AGENTS.md",
+          "tokens": 25,
+          "measured": true
+        },
+        {
+          "label": "Your global AGENTS.md",
+          "path": "/HOME/.codex/AGENTS.md",
+          "tokens": 7,
+          "measured": true
+        },
+        {
+          "label": "Codex memory",
+          "path": "/HOME/.codex/memories/memory_summary.md",
+          "tokens": 31,
+          "measured": true
+        },
+        {
+          "label": "MCP tool lists",
+          "path": null,
+          "tokens": null,
+          "measured": false
+        }
+      ]
+    },
+    {
+      "agent": "cursor",
+      "repoId": "shop-api",
+      "parts": [
+        {
+          "label": "CLAUDE.md",
+          "path": "/HOME/code/shop-api/CLAUDE.md",
+          "tokens": 25,
+          "measured": true
+        },
+        {
+          "label": "AGENTS.md",
+          "path": "/HOME/code/shop-api/AGENTS.md",
+          "tokens": 25,
+          "measured": true
+        }
+      ]
+    },
+    {
+      "agent": "copilot",
+      "repoId": "shop-api",
+      "parts": [
+        {
+          "label": "AGENTS.md",
+          "path": "/HOME/code/shop-api/AGENTS.md",
+          "tokens": 25,
+          "measured": true
+        }
+      ]
+    },
+    {
+      "agent": "claude",
+      "repoId": "shop-web",
+      "parts": [
+        {
+          "label": "CLAUDE.md",
+          "path": "/HOME/code/shop-web/CLAUDE.md",
+          "tokens": 94,
+          "measured": true
+        },
+        {
+          "label": ".claude/CLAUDE.md",
+          "path": "/HOME/code/shop-web/.claude/CLAUDE.md",
+          "tokens": 10,
+          "measured": true
+        },
+        {
+          "label": "CLAUDE.local.md",
+          "path": "/HOME/code/shop-web/CLAUDE.local.md",
+          "tokens": 10,
+          "measured": true
+        },
+        {
+          "label": "Claude memory",
+          "path": "/HOME/.claude/projects/-HOME-code-shop-web/memory",
+          "tokens": 27,
+          "measured": true
+        },
+        {
+          "label": "Your global CLAUDE.md",
+          "path": "/HOME/.claude/CLAUDE.md",
+          "tokens": 20,
+          "measured": true
+        },
+        {
+          "label": "MCP tool lists",
+          "path": null,
+          "tokens": null,
+          "measured": false
+        },
+        {
+          "label": "Skills list",
+          "path": "/HOME/.claude/skills",
+          "tokens": 20,
+          "measured": true
+        }
+      ]
+    },
+    {
+      "agent": "codex",
+      "repoId": "shop-web",
+      "parts": [
+        {
+          "label": "AGENTS.md",
+          "path": "/HOME/code/shop-web/AGENTS.md",
+          "tokens": 23,
+          "measured": true
+        },
+        {
+          "label": "Your global AGENTS.md",
+          "path": "/HOME/.codex/AGENTS.md",
+          "tokens": 7,
+          "measured": true
+        },
+        {
+          "label": "Codex memory",
+          "path": "/HOME/.codex/memories/memory_summary.md",
+          "tokens": 31,
+          "measured": true
+        },
+        {
+          "label": "MCP tool lists",
+          "path": null,
+          "tokens": null,
+          "measured": false
+        }
+      ]
+    },
+    {
+      "agent": "cursor",
+      "repoId": "shop-web",
+      "parts": [
+        {
+          "label": "CLAUDE.md",
+          "path": "/HOME/code/shop-web/CLAUDE.md",
+          "tokens": 94,
+          "measured": true
+        },
+        {
+          "label": "AGENTS.md",
+          "path": "/HOME/code/shop-web/AGENTS.md",
+          "tokens": 23,
+          "measured": true
+        },
+        {
+          "label": ".cursor/rules",
+          "path": "/HOME/code/shop-web/.cursor/rules",
+          "tokens": 20,
+          "measured": true
+        },
+        {
+          "label": ".cursorrules",
+          "path": "/HOME/code/shop-web/.cursorrules",
+          "tokens": 7,
+          "measured": true
+        }
+      ]
+    },
+    {
+      "agent": "copilot",
+      "repoId": "shop-web",
+      "parts": [
+        {
+          "label": "AGENTS.md",
+          "path": "/HOME/code/shop-web/AGENTS.md",
+          "tokens": 23,
+          "measured": true
+        },
+        {
+          "label": "copilot-instructions.md",
+          "path": "/HOME/code/shop-web/.github/copilot-instructions.md",
+          "tokens": 17,
+          "measured": true
+        }
+      ]
+    }
+  ],
+  "sessions": {
+    "count": 4,
+    "days": 30,
+    "byAgent": {
+      "claude": 1,
+      "codex": 1,
+      "cursor": 1,
+      "copilot": 1
+    },
+    "byRepo": {
+      "shop-api": {
+        "codex": 1
+      },
+      "shop-web": {
+        "claude": 1
+      }
+    },
+    "lastAt": {
+      "shop-api": {
+        "codex": "2026-12-01T10:00:00.000Z"
+      },
+      "shop-web": {
+        "claude": "2026-12-01T10:00:00.000Z"
+      }
+    }
+  },
+  "files": [
+    {
+      "path": "/HOME/code/docs/CLAUDE.md",
+      "text": "# docs\n@style.md\n@../../secrets/notes.md\n- Every page starts with what the reader can do after it\n"
+    },
+    {
+      "path": "/HOME/code/docs/style.md",
+      "text": "# Style\n- Write in plain words; one idea per sentence\n"
+    },
+    {
+      "path": "/HOME/code/shop-api/AGENTS.md",
+      "text": "# Safety\n- Never `git push --force` to main\n- Money is stored in cents as integers, never floats\n"
+    },
+    {
+      "path": "/HOME/code/shop-web/.claude/CLAUDE.md",
+      "text": "- Keep pull requests under 400 lines\n"
+    },
+    {
+      "path": "/HOME/code/shop-web/.cursor/rules/tooling.mdc",
+      "text": "---\ndescription: Tooling\nalwaysApply: true\n---\n- Always use pnpm for installs\n"
+    },
+    {
+      "path": "/HOME/code/shop-web/.cursorrules",
+      "text": "Prefer small components.\n"
+    },
+    {
+      "path": "/HOME/code/shop-web/.github/copilot-instructions.md",
+      "text": "# Copilot instructions\n- Write TypeScript, never plain JavaScript\n"
+    },
+    {
+      "path": "/HOME/code/shop-web/.github/instructions/tests.instructions.md",
+      "text": "---\napplyTo: \"**/*.test.ts\"\n---\n- Tests use vitest\n"
+    },
+    {
+      "path": "/HOME/code/shop-web/.windsurfrules",
+      "text": "- Run the linter before a commit\n"
+    },
+    {
+      "path": "/HOME/code/shop-web/AGENTS.md",
+      "text": "# Setup\n\nNode 20 is the supported runtime.\n\n# Checks\n- Run pnpm typecheck before a commit\n"
+    },
+    {
+      "path": "/HOME/code/shop-web/CLAUDE.local.md",
+      "text": "- My test card is the made-up 4242 one\n"
+    },
+    {
+      "path": "/HOME/code/shop-web/CLAUDE.md",
+      "text": "# shop-web\n\n## Tooling\n- Use pnpm. Never run npm install in this repo.\n- Env vars live in .env.local, copied from .env.example\n\n## Code\n- The web app talks to the API only through `lib/api.ts`\n- Old pages live in `lib/legacy-pages.tsx`\n- Branch names start with feat/, fix/ or chore/\n\n```bash\npnpm install\n```\n\n| Command | What it does |\n|---|---|\n| pnpm test | runs vitest |\n"
+    },
+    {
+      "path": "/HOME/code/shop-web/GEMINI.md",
+      "text": "- Keep answers short\n"
+    },
+    {
+      "path": "/HOME/.claude/CLAUDE.md",
+      "text": "# Global rules\n- Never use the any type\n- Explain significant changes briefly\n"
+    },
+    {
+      "path": "/HOME/.codex/AGENTS.md",
+      "text": "# Codex\n- Keep diffs small\n"
+    },
+    {
+      "path": "/HOME/.claude/projects/-HOME-code-shop-web/memory/MEMORY.md",
+      "text": "# Memory\n- [Flaky checkout](flaky-checkout.md) - run it in band\n- Search cache is keyed by query and locale\n"
+    },
+    {
+      "path": "/HOME/.claude/projects/-HOME-code-shop-web/memory/flaky-checkout.md",
+      "text": "---\nname: flaky-checkout\ndescription: Checkout test is flaky in parallel\n---\nRun it with --runInBand.\n\n- Back the fixture up first: `cp fixtures/cart.json /tmp/cart.json`.\n- Never `git clean` while it runs; the fixture is untracked.\n- See `docs/flaky-plan.md` for the plan.\n"
+    },
+    {
+      "path": "/HOME/.codex/memories/memory_summary.md",
+      "text": "v1\n## User Profile\n- Builds a made-up shop.\n## User preferences\n- Stripe webhooks must be verified with the signing secret\n"
+    }
+  ],
+  "skills": [
+    {
+      "agent": "claude",
+      "name": "release-notes",
+      "source": "user",
+      "path": "/HOME/.claude/skills/release-notes/SKILL.md",
+      "plugin": null,
+      "repoId": null,
+      "tokens": 20,
+      "uses30": 2,
+      "override": null
+    },
+    {
+      "agent": "claude",
+      "name": "deploy",
+      "source": "project",
+      "path": "/HOME/code/shop-api/.claude/skills/deploy/SKILL.md",
+      "plugin": null,
+      "repoId": "shop-api",
+      "tokens": 15,
+      "uses30": 1,
+      "override": null
+    }
+  ],
+  "skillFiles": [
+    {
+      "path": "/HOME/.claude/skills/release-notes/SKILL.md",
+      "text": "---\nname: release-notes\ndescription: Write release notes from the merged PRs\n---\n\n# release-notes\n"
+    },
+    {
+      "path": "/HOME/code/shop-api/.claude/skills/deploy/SKILL.md",
+      "text": "---\nname: deploy\ndescription: Deploy the API to staging\n---\n\n# deploy\n"
+    }
+  ],
+  "skillListBudget": 2000,
+  "codexDocMaxBytes": 32768,
+  "giveFiles": [
+    {
+      "agent": "claude",
+      "repoId": null,
+      "path": "/HOME/.claude/CLAUDE.md"
+    },
+    {
+      "agent": "claude",
+      "repoId": "docs",
+      "path": "/HOME/code/docs/CLAUDE.md"
+    },
+    {
+      "agent": "claude",
+      "repoId": "shop-api",
+      "path": "/HOME/code/shop-api/CLAUDE.md"
+    },
+    {
+      "agent": "claude",
+      "repoId": "shop-web",
+      "path": "/HOME/code/shop-web/CLAUDE.md"
+    },
+    {
+      "agent": "codex",
+      "repoId": null,
+      "path": "/HOME/.codex/AGENTS.md"
+    },
+    {
+      "agent": "codex",
+      "repoId": "docs",
+      "path": "/HOME/code/docs/AGENTS.md"
+    },
+    {
+      "agent": "codex",
+      "repoId": "shop-api",
+      "path": "/HOME/code/shop-api/AGENTS.md"
+    },
+    {
+      "agent": "codex",
+      "repoId": "shop-web",
+      "path": "/HOME/code/shop-web/AGENTS.md"
+    },
+    {
+      "agent": "cursor",
+      "repoId": "docs",
+      "path": "/HOME/code/docs/AGENTS.md"
+    },
+    {
+      "agent": "cursor",
+      "repoId": "shop-api",
+      "path": "/HOME/code/shop-api/AGENTS.md"
+    },
+    {
+      "agent": "cursor",
+      "repoId": "shop-web",
+      "path": "/HOME/code/shop-web/AGENTS.md"
+    },
+    {
+      "agent": "copilot",
+      "repoId": "docs",
+      "path": "/HOME/code/docs/AGENTS.md"
+    },
+    {
+      "agent": "copilot",
+      "repoId": "shop-api",
+      "path": "/HOME/code/shop-api/AGENTS.md"
+    },
+    {
+      "agent": "copilot",
+      "repoId": "shop-web",
+      "path": "/HOME/code/shop-web/AGENTS.md"
+    }
+  ],
+  "skipped": [],
+  "skillSources": [
+    {
+      "source": "project",
+      "plugin": null,
+      "repoId": "shop-api",
+      "skills": 1,
+      "uses30": 1,
+      "tokensPerTurn": 15,
+      "turns30": 0,
+      "costPerUse": 0,
+      "chats30": 0,
+      "readTokens": 80
+    },
+    {
+      "source": "user",
+      "plugin": null,
+      "repoId": null,
+      "skills": 1,
+      "uses30": 2,
+      "tokensPerTurn": 20,
+      "turns30": 0,
+      "costPerUse": 0,
+      "chats30": 0
+    }
+  ]
+}

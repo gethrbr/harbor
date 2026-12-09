@@ -5,8 +5,8 @@
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PROD_API_URL, PROD_MCP_URL } from './_edition.mjs';
-import { CLAUDE_MCP_CONFIG_PATH, CLAUDE_SETTINGS_PATH, CODEX_CONFIG_PATH, CURSOR_MCP_PATH, HARBOR_DIR, HARBOR_HOME_IS_OWN, HARBOR_MCP_KEY, LAST_GOOD_SYNCED_ORIGINS_PATH, ORIGINS_REFRESH_INTERVAL_MS, ORIGINS_REFRESH_STAMP_PATH, SYNCED_ORIGINS_PATH, isOurCodexHeadersTable, readJsonFile } from './_home.mjs';
-import { copilotDir, hookAgent } from './_host.mjs';
+import { CLAUDE_MCP_CONFIG_PATH, CLAUDE_SETTINGS_PATH, CODEX_CONFIG_PATH, CURSOR_MCP_PATH, HARBOR_DIR, HARBOR_HOME_IS_OWN, HARBOR_MCP_KEY, HOME, LAST_GOOD_SYNCED_ORIGINS_PATH, ORIGINS_REFRESH_INTERVAL_MS, ORIGINS_REFRESH_STAMP_PATH, SYNCED_ORIGINS_PATH, isOurCodexHeadersTable, readJsonFile } from './_home.mjs';
+import { copilotDir, geminiDir, hookAgent } from './_host.mjs';
 import { authApiIsTrusted, getJsonRaw } from './_http.mjs';
 import { tryLock, writeAtomicSync } from './_lock.mjs';
 import { OUTSIDE_REPOS_ORIGIN, normalizeOriginUrl } from './_origin.mjs';
@@ -104,6 +104,16 @@ export function readActiveCredential() {
     const hinted = asBearer(readCopilotAuthHeader());
     if (hinted !== null) return { agent: 'copilot', header: hinted };
   }
+    // And for Gemini CLI, on the variable Harbor's own Gemini entries set (`hostIsGemini`).
+  if (hookAgent() === 'gemini') {
+    const hinted = asBearer(readGeminiAuthHeader());
+    if (hinted !== null) return { agent: 'gemini', header: hinted };
+  }
+    // And for OpenCode, on the variable Harbor's own plugin sets (`hostIsOpenCode`).
+  if (hookAgent() === 'opencode') {
+    const hinted = asBearer(readOpenCodeAuthHeader());
+    if (hinted !== null) return { agent: 'opencode', header: hinted };
+  }
   const claude = asBearer(readClaudeAuthHeader());
   if (claude !== null) return { agent: 'claude', header: claude };
   const codex = asBearer(readCodexAuthHeader());
@@ -114,6 +124,10 @@ export function readActiveCredential() {
   // machine (no other config at all) still finds a bearer.
   const copilot = asBearer(readCopilotAuthHeader());
   if (copilot !== null) return { agent: 'copilot', header: copilot };
+  const gemini = asBearer(readGeminiAuthHeader());
+  if (gemini !== null) return { agent: 'gemini', header: gemini };
+  const opencode = asBearer(readOpenCodeAuthHeader());
+  if (opencode !== null) return { agent: 'opencode', header: opencode };
   return { agent: null, header: null };
 }
 
@@ -201,7 +215,82 @@ export function copilotMcpConfigPath() {
  * must not read here as "no credential", recall silently dead.
  */
 function readCopilotAuthHeader() {
-  const path = copilotMcpConfigPath();
+  return readMcpServersBearer(copilotMcpConfigPath());
+}
+
+/**
+ * Gemini CLI's `settings.json`, which holds its hooks and its MCP entry, under
+ * `GEMINI_CLI_HOME` when it is set (`geminiDir`). KEEP IN SYNC with `resolveGeminiPaths`
+ * in `src/providers/gemini-paths.ts`.
+ */
+export function geminiSettingsPath() {
+  return join(geminiDir(), 'settings.json');
+}
+
+/**
+ * OpenCode's config files, in the order `providers/opencode.ts` writes to the first
+ * that exists: `OPENCODE_CONFIG_DIR`, else `$XDG_CONFIG_HOME/opencode`, else
+ * `~/.config/opencode`, on every OS. Read at call time. KEEP IN SYNC with
+ * `resolveOpenCodePaths` in `src/providers/opencode-paths.ts`.
+ */
+export function openCodeConfigFiles() {
+  const own = process.env.OPENCODE_CONFIG_DIR?.trim();
+  const xdg = process.env.XDG_CONFIG_HOME?.trim();
+  const dir = own ? own : join(xdg ? xdg : join(HOME, '.config'), 'opencode');
+  return ['opencode.jsonc', 'opencode.json', 'config.json'].map((name) => join(dir, name));
+}
+
+/** JSONC as JSON: comments stripped, then trailing commas, strings left alone. */
+function jsoncAsJson(raw) {
+  const text = stripJsonComments(raw);
+  let out = '';
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (ch === '"') {
+      const start = i;
+      i += 1;
+      while (i < text.length && text[i] !== '"') i += text[i] === '\\' ? 2 : 1;
+      out += text.slice(start, i + 1);
+      continue;
+    }
+    if (ch === ',' && /^\s*[}\]]/.test(text.slice(i + 1))) continue;
+    out += ch;
+  }
+  return out;
+}
+
+/**
+ * The OpenCode config file holding Harbor's bearer and the header itself, or null.
+ * The entry is `mcp.harbor` (what Harbor writes), else 2.x's `mcp.servers.harbor`.
+ */
+export function readOpenCodeBearer() {
+  for (const path of openCodeConfigFiles()) {
+    let root;
+    try {
+      if (!existsSync(path)) continue;
+      root = JSON.parse(jsoncAsJson(readFileSync(path, 'utf8')));
+    } catch {
+      continue;
+    }
+    const mcp = root?.mcp;
+    const entry = mcp?.[HARBOR_MCP_KEY] ?? mcp?.servers?.[HARBOR_MCP_KEY];
+    const header = entry?.headers?.Authorization;
+    if (typeof header === 'string' && header.trim() !== '') return { path, header };
+  }
+  return null;
+}
+
+function readOpenCodeAuthHeader() {
+  return readOpenCodeBearer()?.header ?? null;
+}
+
+/** The bearer `providers/gemini.ts` writes, in the same place Copilot's sits. */
+function readGeminiAuthHeader() {
+  return readMcpServersBearer(geminiSettingsPath());
+}
+
+/** `mcpServers.harbor.headers.Authorization` in a JSON file that may carry comments, or null. */
+function readMcpServersBearer(path) {
   let raw;
   try {
     if (!existsSync(path)) return null;
@@ -427,13 +516,17 @@ export function resolveMintProvider(
   hasClaude = readClaudeAuthHeader() !== null,
   hasCodex = readCodexAuthHeader() !== null,
   hasCursor = readCursorAuthHeader() !== null,
-  hasCopilot = readCopilotAuthHeader() !== null
+  hasCopilot = readCopilotAuthHeader() !== null,
+  hasGemini = readGeminiAuthHeader() !== null,
+  hasOpenCode = readOpenCodeAuthHeader() !== null
 ) {
   if (hasClaude) return 'claude_code';
   if (hasCodex) return 'codex';
   if (hasCursor) return 'cursor';
-  // Last, the place `readActiveCredential` gives it in the plain order.
+  // Last, the place `readActiveCredential` gives each in the plain order.
   if (hasCopilot) return 'copilot';
+  if (hasGemini) return 'gemini_cli';
+  if (hasOpenCode) return 'opencode';
   // No config is readable (hand-edited, or mid-write). `claude_code` is
   // what `init` configures, so it is the honest guess rather than `other`.
   return 'claude_code';

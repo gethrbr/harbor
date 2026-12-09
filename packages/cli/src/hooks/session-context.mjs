@@ -99,6 +99,7 @@ import {
 } from './_subagent.mjs';
 import { reportCorrection } from './_correction.mjs';
 import { cursorDropsNotes, planRuleNote } from './_spoken-rule.mjs';
+import { takeDeferredCaptureAsk } from './_deferred-capture.mjs';
 import { upgradeNotice } from './_upgrade.mjs';
 import { startDaily } from './_daily.mjs';
 import { LOCAL_STARTING_NOTICE, startLocalApp } from './_local-start.mjs';
@@ -1091,7 +1092,7 @@ async function main() {
         }),
     // What waits in Review, on the local app, where nothing else tells the person.
     // Only where the person sees the notice (Claude Code and Codex).
-    receiptCapable(agent) ? reviewWaitingNotice({ apiBase, authHeader, firstTurn: !marker }) : null,
+    receiptCapable(agent) ? reviewWaitingNotice({ apiBase, firstTurn: !marker }) : null,
   ]);
 
   // The failure nobody was told about: a `request-failed` read was silent, the hook
@@ -1163,6 +1164,9 @@ async function main() {
   // newly live rules, the "live now" lines, then the rule note (about this
   // message, so after what Harbor knows) and the bar.
   const ruleNote = rulePlan?.text ?? null;
+  // The capture ask the last turn's end could not make quietly (Gemini CLI,
+  // `_deferred-capture.mjs`): the agent records first, then answers this message.
+  const deferredCapture = prompt !== '' ? takeDeferredCaptureAsk(sessionId) : null;
   const parts = [
     handoff?.context ?? null,
     replacedRulesBlock(replaced),
@@ -1170,6 +1174,7 @@ async function main() {
     newRulesBlock(newRules, originUrl),
     liveNowBlock(others, Date.now(), originUrl),
     ruleNote,
+    deferredCapture,
     sendBar ? captureBar() : null,
   ].filter((part) => typeof part === 'string' && part.length > 0);
   // No rule list goes under the prompt: the end of the turn lists the rules the

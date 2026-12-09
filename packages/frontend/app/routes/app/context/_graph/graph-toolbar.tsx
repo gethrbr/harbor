@@ -1,13 +1,11 @@
 /**
- * The lens controls for `/graph`: a pill that floats over the canvas.
- *
- * Centred, not cornered: the canvas already owns its corners (search at
- * top-left, the panel toggle at top-right, zoom at bottom-left). Counts are
- * not shown here; the info panel owns scale, so one quantity has one reading.
+ * The lens controls for `/graph`: a 44px view bar between the header and the
+ * canvas, in the knowledge manager's look (kind tabs on the left, the Space
+ * menu on the right). Counts are not shown here; the info panel owns scale,
+ * so one quantity has one reading.
  */
 import { ChevronDown } from "lucide-react";
 
-import { SegmentedGroup } from "@/components/shared/segmented-group";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -16,6 +14,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { spacesShown } from "@/lib/spaces-shown";
 
 import { KIND_FILTERS, type KindKey } from "./graph-filters";
 
@@ -53,57 +53,59 @@ export function GraphToolbar({
   const selectedSpace = spaces.find((p) => p.id === selectedSpaceId);
 
   return (
-    // The app's `.glass` class, so the pill matches the zoom, search and
-    // Insights pills beside it. A long Space name can make it wider than a
-    // phone, so it scrolls inside itself rather than pushing the page sideways.
-    <div className="glass hide-scrollbar flex max-w-full items-center gap-1 overflow-x-auto rounded-2xl p-1 [&>*]:shrink-0">
+    <div className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-4">
       {/* No colour lens: the graph is always coloured by cluster and the kind
           legend lives in the panel. */}
-      <SegmentedGroup
-        options={KIND_FILTERS.map((f) => ({ key: f.key, label: f.label }))}
-        active={kind}
-        onSelect={(key) => onKindChange(key as KindKey)}
-        bare
-      />
-      <Divider />
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="sm">
-            {selectedSpace ? selectedSpace.name : "All Spaces"}
-            <ChevronDown className="!size-3 text-text-tertiary" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="center" className="w-[220px]">
-          <DropdownMenuItem
-            onClick={() => onSpaceChange(null)}
-            className={!selectedSpaceId ? "bg-accent" : ""}
-          >
-            Whole workspace
-          </DropdownMenuItem>
-          {spaces.length > 0 && <DropdownMenuSeparator />}
-          {spaces.map((space) => (
-            <DropdownMenuItem
-              key={space.id}
-              disabled={!space.hasManifest}
-              onClick={
-                space.hasManifest ? () => onSpaceChange(space.id) : undefined
-              }
-              className={selectedSpaceId === space.id ? "bg-accent" : ""}
+      <Tabs value={kind} onValueChange={(key) => onKindChange(key as KindKey)}>
+        <TabsList aria-label="Show" className="h-8">
+          {KIND_FILTERS.map((filter) => (
+            <TabsTrigger
+              key={filter.key}
+              value={filter.key}
+              className="h-[26px] px-2.5 text-xs text-text-tertiary"
             >
-              <span className="min-w-0 flex-1 truncate">{space.name}</span>
-              <span className="shrink-0 text-2xs text-text-tertiary">
-                {space.hasManifest
-                  ? space.atomCount?.toLocaleString()
-                  : "No graph yet"}
-              </span>
-            </DropdownMenuItem>
+              {filter.label}
+            </TabsTrigger>
           ))}
-        </DropdownMenuContent>
-      </DropdownMenu>
+        </TabsList>
+      </Tabs>
+      {/* With one Space there is nothing to pick between (`spaces-shown.ts`). */}
+      {spacesShown(spaces) && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="sm" className="ml-auto text-xs">
+              {selectedSpace ? selectedSpace.name : "All Spaces"}
+              <ChevronDown className="!size-3 text-text-tertiary" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-[220px]">
+            <DropdownMenuItem
+              onClick={() => onSpaceChange(null)}
+              className={!selectedSpaceId ? "bg-accent" : ""}
+            >
+              Whole workspace
+            </DropdownMenuItem>
+            {spaces.length > 0 && <DropdownMenuSeparator />}
+            {spaces.map((space) => (
+              <DropdownMenuItem
+                key={space.id}
+                disabled={!space.hasManifest}
+                onClick={
+                  space.hasManifest ? () => onSpaceChange(space.id) : undefined
+                }
+                className={selectedSpaceId === space.id ? "bg-accent" : ""}
+              >
+                <span className="min-w-0 flex-1 truncate">{space.name}</span>
+                <span className="shrink-0 text-xs text-text-tertiary">
+                  {space.hasManifest
+                    ? space.atomCount?.toLocaleString()
+                    : "No graph yet"}
+                </span>
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
     </div>
   );
-}
-
-function Divider(): React.ReactElement {
-  return <span className="mx-0.5 h-4 w-px shrink-0 bg-border/70" />;
 }

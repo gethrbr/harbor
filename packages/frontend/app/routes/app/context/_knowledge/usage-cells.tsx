@@ -30,7 +30,7 @@ export function formatLastUsed(iso: string | null): string {
 /** How long ago, compact: `40m`, `5h`, `12d`. The Added column reads it too. */
 export function formatAge(iso: string): string {
   const then = new Date(iso).getTime();
-  if (Number.isNaN(then)) return "—";
+  if (Number.isNaN(then)) return "Unknown";
 
   const minutes = Math.max(0, Math.round((Date.now() - then) / 60_000));
   if (minutes < 60) return `${minutes}m`;
@@ -91,7 +91,7 @@ export function UsageCells({ usage }: { usage: RowUsage }) {
       <UsageCell muted={citable === 0 || usage.cited === 0}>
         {citable === 0 ? (
           <span title="None of these could be cited. Those sessions reported nothing back.">
-            —
+            None
           </span>
         ) : (
           `${usage.cited.toLocaleString()} of ${citable.toLocaleString()}`
@@ -101,7 +101,7 @@ export function UsageCells({ usage }: { usage: RowUsage }) {
           serve went to a non-reporting session, "never" would be a claim about
           agents nobody asked. */}
       <UsageCell muted>
-        {citable === 0 ? "—" : formatLastUsed(usage.lastUsedAt)}
+        {citable === 0 ? "None" : formatLastUsed(usage.lastUsedAt)}
       </UsageCell>
     </>
   );
@@ -123,8 +123,8 @@ function UnmeasuredCell({ reason }: { reason: string }) {
           {/* `-mr-1.5` cancels the right padding so the dash still lands on
               the column's right edge - a hover zone must not cost alignment
               with the numbers this column holds on other rows. */}
-          <span className="-mr-1.5 inline-block cursor-help px-1.5 text-text-tertiary/50">
-            —
+          <span className="-mr-1.5 inline-block cursor-help whitespace-nowrap px-1.5 text-text-tertiary/50">
+            Not tracked
           </span>
         </TooltipTrigger>
         <TooltipContent className="max-w-[260px]">{reason}</TooltipContent>
@@ -156,7 +156,7 @@ function UsageCell({
     <td
       className={cn(
         USAGE_COLUMN,
-        "py-3 pr-4 text-right align-middle text-sm tabular-nums",
+        "py-0 pr-4 text-right align-middle text-xs tabular-nums",
         muted ? "text-text-tertiary" : "text-text-secondary",
       )}
     >

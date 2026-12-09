@@ -1,5 +1,7 @@
 import { useId } from "react";
 
+import { Loader2 } from "lucide-react";
+
 import { AppPageTitle } from "@/components/navigation/app-page-title";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -21,9 +23,9 @@ export function SettingsPage({
       className={cn(
         // Left-aligned, with `AppHeaderBar`'s own gutter (`px-4 lg:px-8`), so
         // the toolbar, the `<h1>` and the body share one left edge. Width and
-        // gaps come from `lib/page-layout.ts`. No top gutter (the bar is the
-        // clearance); the bottom is generous scroll runway.
-        "flex flex-col px-4 pb-10 lg:px-8 lg:pb-12",
+        // gaps come from `lib/page-layout.ts`. A top gutter, so the title
+        // does not sit on the bar's edge; the bottom is generous scroll runway.
+        "flex flex-col px-4 pb-10 pt-6 lg:px-8 lg:pb-12",
         pageWidthClass.form,
         pageRhythm.header,
       )}
@@ -195,12 +197,12 @@ export function SettingsSaveRow({
       {/* Primary: each page carries one of these, and it is what the page is for. */}
       <Button
         type={type}
-        variant="primary"
+        variant="default"
         size="sm"
-        disabled={!dirty}
-        loading={pending}
+        disabled={!dirty || pending}
         onClick={onSave}
       >
+        {pending && <Loader2 className="animate-spin" />}
         Save
       </Button>
     </div>

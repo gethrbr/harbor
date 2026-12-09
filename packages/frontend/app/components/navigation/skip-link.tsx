@@ -22,7 +22,7 @@ export function SkipLink(): React.ReactElement {
         event.preventDefault();
         focusWithoutTabStop(main);
       }}
-      className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[100] focus:inline-flex focus:h-8 focus:items-center focus:whitespace-nowrap focus:rounded-full focus:bg-card focus:px-3.5 focus:font-display focus:text-[13.5px] focus:font-medium focus:text-text-primary focus:shadow-[inset_0_0_0_1px_hsl(var(--button-edge))] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[100] focus:inline-flex focus:h-8 focus:items-center focus:whitespace-nowrap focus:rounded-full focus:bg-card focus:px-3.5 focus:font-display focus:text-sm focus:font-medium focus:text-text-primary focus:shadow-[inset_0_0_0_1px_hsl(var(--button-edge))] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
     >
       Skip to content
     </a>

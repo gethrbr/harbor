@@ -114,6 +114,9 @@ beforeEach(async () => {
   vi.stubEnv('HARBOR_HOME', join(home, '.harbor'));
   vi.stubEnv('CODEX_HOME', join(home, '.codex'));
   vi.stubEnv('COPILOT_HOME', join(home, '.copilot'));
+  // OpenCode's folder follows these; pinned so a machine that sets them is never reached.
+  vi.stubEnv('XDG_CONFIG_HOME', join(home, '.config'));
+  vi.stubEnv('OPENCODE_CONFIG_DIR', '');
   vi.stubEnv('PATH', '');
 
   vi.resetModules();
@@ -123,6 +126,36 @@ afterEach(async () => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   await rm(home, { recursive: true, force: true });
+});
+
+describe('harbor uninstall, OpenCode', () => {
+  it("deletes Harbor's plugin and its MCP entry, and leaves the person's own config", async () => {
+    const opencode = await import('../providers/opencode.js');
+    const dir = join(home, '.config', 'opencode');
+    await mkdir(dir, { recursive: true });
+    const own = '{\n  // mine\n  "theme": "dark"\n}\n';
+    await writeFile(join(dir, 'opencode.jsonc'), own);
+    const bin = join(home, '.harbor', 'bin');
+    const paths = {
+      contextHookPath: join(bin, 'session-context.mjs'),
+      reportHookPath: join(bin, 'session-report.mjs'),
+      captureHookPath: join(bin, 'session-capture.mjs'),
+      toolContextHookPath: join(bin, 'session-toolcontext.mjs'),
+      compactHookPath: join(bin, 'session-compact.mjs'),
+    };
+    await opencode.installMcpServer({ mcpUrl: 'https://mcp/', token: 'oc-jwt' });
+    await opencode.installPlugin(paths);
+    await writeFile(join(dir, 'plugins', 'mine.js'), 'export default {};\n');
+
+    const { runUninstall } = await import('../commands/uninstall.js');
+    const result = await runUninstall();
+
+    const row = result.agents.find((agent) => agent.agent === 'opencode');
+    expect(row).toMatchObject({ hooks: 'removed', mcp: 'removed', error: null });
+    expect(await exists(join(dir, 'plugins', 'harbor.js'))).toBe(false);
+    expect(await exists(join(dir, 'plugins', 'mine.js'))).toBe(true);
+    expect(await readFile(join(dir, 'opencode.jsonc'), 'utf8')).toBe(own);
+  });
 });
 
 describe('harbor uninstall', () => {

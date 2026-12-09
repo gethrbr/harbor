@@ -66,7 +66,7 @@ describe("one <main> per page", () => {
 
   it("the shell renders the skip link before the sidebar, and moves focus on navigation", () => {
     const skipLink = SHELL.indexOf("<SkipLink />");
-    const sidebar = SHELL.indexOf("<SidebarProvider>");
+    const sidebar = SHELL.indexOf("<SidebarProvider");
 
     expect(skipLink).toBeGreaterThan(-1);
     expect(skipLink).toBeLessThan(sidebar);

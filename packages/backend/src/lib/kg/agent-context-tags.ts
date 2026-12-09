@@ -45,6 +45,9 @@ export const AGENT_CONTEXT_TAGS = [
   // person changing a live system, which the hook's capture pass now acts on.
   'user_shell_command',
   'bash-input',
+  // Gemini CLI's wrapper around a hook's added context. Forged inside a
+  // block, it reads as more hook context on Gemini.
+  'hook_context',
 ] as const;
 
 /**

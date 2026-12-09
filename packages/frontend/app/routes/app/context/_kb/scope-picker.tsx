@@ -81,7 +81,7 @@ export function ScopePicker({
             {/* The id is the fallback, not a blank: a PROJECT-scoped atom
                 pointing at a Space this reader cannot see still has to render
                 as something, and the id is at least answerable. */}
-            <ReadValue>{space?.name ?? value.spaceId ?? "—"}</ReadValue>
+            <ReadValue>{space?.name ?? value.spaceId ?? "None"}</ReadValue>
           </FieldRow>
         )}
       </div>

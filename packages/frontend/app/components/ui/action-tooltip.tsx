@@ -3,10 +3,10 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "./tooltip";
 
 /**
  * The keyboard key that drives an action, rendered inside its tooltip. The
- * tooltip is already the box, so the key is type only (`<Kbd variant="bare">`).
+ * stock `Kbd` restyles itself inside tooltip content.
  */
 export function ShortcutHint({ children }: { children: React.ReactNode }) {
-  return <Kbd variant="bare">{children}</Kbd>;
+  return <Kbd>{children}</Kbd>;
 }
 
 /**

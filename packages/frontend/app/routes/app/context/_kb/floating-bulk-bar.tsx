@@ -143,8 +143,8 @@ export function FloatingBulkBar({
 }
 
 // Labeled action button for the bulk bar. When `disabled` it uses aria-disabled
-// and a no-op click so the `tooltip` still explains why. `destructive` colours
-// the glyph, not the label. It forwards its ref and extra DOM props so it can
+// and a no-op click so the `tooltip` still explains why. `destructive` is kept
+// for callers but draws nothing red (no red controls, 2026-12-07). It forwards its ref and extra DOM props so it can
 // be a Radix `asChild` trigger; `{...rest}` is spread before `onClick`.
 export const BulkBarButton = forwardRef<
   HTMLButtonElement,
@@ -157,7 +157,15 @@ export const BulkBarButton = forwardRef<
     tooltip?: string;
   }
 >(function BulkBarButton(
-  { icon: Icon, label, onClick, disabled, destructive, tooltip, ...rest },
+  {
+    icon: Icon,
+    label,
+    onClick,
+    disabled,
+    destructive: _destructive,
+    tooltip,
+    ...rest
+  },
   ref,
 ) {
   const button = (
@@ -182,10 +190,7 @@ export const BulkBarButton = forwardRef<
         disabled && "opacity-40 cursor-not-allowed",
       )}
     >
-      <Icon
-        className={cn("size-4", destructive && "text-destructive")}
-        strokeWidth={2}
-      />
+      <Icon className="size-4" strokeWidth={2} />
       {label}
     </button>
   );

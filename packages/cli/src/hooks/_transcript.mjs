@@ -7,7 +7,7 @@ import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { isHostLine, typedText } from './_capture-hints.mjs';
 import { normalizeEntry } from './_citations.mjs';
-import { copilotToolInputAsClaude, stringField } from './_host.mjs';
+import { GEMINI_TOOL_NAMES, copilotToolInputAsClaude, stringField } from './_host.mjs';
 import { GENERATED_PATH_SEGMENTS, entryWithinWindow, sessionEditedRepoFiles, sessionRanWritingCommand, transcriptEntries } from './_session-work.mjs';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -29,6 +29,8 @@ import { GENERATED_PATH_SEGMENTS, entryWithinWindow, sessionEditedRepoFiles, ses
  */
 export const COPILOT_TOOL_NAMES = {
   bash: 'Bash',
+  // The CLI's shell tool on Windows, in place of `bash`.
+  powershell: 'Bash',
   view: 'Read',
   create: 'Write',
   edit: 'Edit',
@@ -163,13 +165,112 @@ export function copilotRecordAsClaude(record) {
 }
 
 /**
- * One transcript line, parsed, in Claude Code's record shape when it was Copilot's.
- * `null` for a Copilot record no reader here asks about. Throws on a line that is not
- * JSON, exactly as `JSON.parse` does, so every caller keeps its own skip.
+ * One transcript line, parsed, in Claude Code's record shape when it was Copilot's or
+ * Gemini's. `null` for a record of theirs no reader here asks about. Throws on a line that
+ * is not JSON, exactly as `JSON.parse` does, so every caller keeps its own skip.
  */
 export function parseTranscriptLine(line) {
   const entry = JSON.parse(line);
-  return isCopilotRecord(entry) ? copilotRecordAsClaude(entry) : entry;
+  if (isCopilotRecord(entry)) return copilotRecordAsClaude(entry);
+  if (isGeminiRecord(entry)) return geminiRecordAsClaude(entry);
+  return entry;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Gemini CLI's transcript (`~/.gemini/tmp/<project>/chats/session-*.jsonl`, the payload's
+// `transcript_path`). A metadata line first, then one line per message, `{id, timestamp,
+// type: "user" | "gemini" | "info" | "error" | "warning", content, toolCalls?}`, plus
+// `{$set}` and `{$rewindTo}` lines. A message is written again, whole and under the same
+// `id`, each time Gemini adds to it (tool calls, token counts), so a reader here can see one
+// assistant turn more than once; every reader here asks "did it happen", which a repeat
+// does not change. Read off `ChatRecordingService` (v0.40 to 0.72).
+
+const GEMINI_MESSAGE_TYPES = new Set(['user', 'gemini', 'info', 'error', 'warning']);
+
+/** A Gemini message line: an `id`, one of its types, and none of Claude's or Copilot's keys. */
+function isGeminiRecord(entry) {
+  return (
+    entry !== null &&
+    typeof entry === 'object' &&
+    typeof entry.id === 'string' &&
+    typeof entry.type === 'string' &&
+    GEMINI_MESSAGE_TYPES.has(entry.type) &&
+    entry.message === undefined &&
+    entry.uuid === undefined &&
+    entry.data === undefined
+  );
+}
+
+/** Gemini's `content`, a string or a list of parts, as the text in it. */
+function geminiText(content) {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return '';
+  return content
+    .map((part) => (typeof part === 'string' ? part : stringField(part?.text)))
+    .filter((text) => text !== '')
+    .join('\n');
+}
+
+/**
+ * One Gemini message as the Claude Code record that says the same thing, or `null` for one
+ * no reader here asks about (`info`, `error`, `warning`). Exported for the tests.
+ */
+export function geminiRecordAsClaude(record) {
+  if (!isGeminiRecord(record)) return null;
+  const base = typeof record.timestamp === 'string' ? { timestamp: record.timestamp } : {};
+  if (record.type === 'user') {
+    const text = geminiText(record.content);
+    return text === '' ? null : { ...base, type: 'user', message: { role: 'user', content: text } };
+  }
+  if (record.type !== 'gemini') return null;
+  const blocks = [];
+  const text = geminiText(record.content);
+  if (text !== '') blocks.push({ type: 'text', text });
+  for (const call of Array.isArray(record.toolCalls) ? record.toolCalls : []) {
+    const raw = stringField(call?.name);
+    if (raw === '' || typeof call?.id !== 'string') continue;
+    const name = Object.hasOwn(GEMINI_TOOL_NAMES, raw) ? GEMINI_TOOL_NAMES[raw] : raw;
+    const args = call.args !== null && typeof call.args === 'object' ? call.args : {};
+    const path = stringField(args.file_path) || stringField(args.absolute_path);
+    blocks.push({ type: 'tool_use', id: call.id, name, input: path === '' ? args : { ...args, file_path: path } });
+    const result = geminiToolResult(call);
+    if (result !== null) blocks.push(result);
+  }
+  return blocks.length === 0 ? null : { ...base, type: 'assistant', message: { role: 'assistant', content: blocks } };
+}
+
+/** The states Gemini leaves a tool call in once it is over (`CoreToolCallStatus`). */
+const GEMINI_CALL_DONE = new Set(['success', 'error', 'cancelled']);
+
+/**
+ * A finished Gemini tool call's result, as Claude's `tool_result` for it, or null while it
+ * is still running. Gemini keeps the result on the call itself, in the same message
+ * (`result: [{ functionResponse: { response: { output } | { error } } }]`), so the block
+ * rides in that message too: every reader here pairs a result with its call by id, not by
+ * which message holds it. Without it a `harbor_record_learning` call never came back, and
+ * every Gemini capture pass read as rejected and was asked again.
+ *
+ * @param {{ id: string, status?: unknown, result?: unknown }} call
+ * @returns {{ type: 'tool_result', tool_use_id: string, content: string, is_error?: true } | null}
+ */
+function geminiToolResult(call) {
+  if (typeof call.status !== 'string' || !GEMINI_CALL_DONE.has(call.status)) return null;
+  const parts = Array.isArray(call.result) ? call.result : [];
+  const texts = [];
+  let errored = call.status !== 'success';
+  for (const part of parts) {
+    const response = part?.functionResponse?.response;
+    if (response === null || typeof response !== 'object') continue;
+    const output = stringField(response.output);
+    if (output !== '') texts.push(output);
+    const error = typeof response.error === 'string' ? response.error : stringField(response.error?.message);
+    if (error !== '') {
+      texts.push(error);
+      errored = true;
+    }
+  }
+  const block = { type: 'tool_result', tool_use_id: call.id, content: texts.join('\n') };
+  return errored ? { ...block, is_error: true } : block;
 }
 
 /**

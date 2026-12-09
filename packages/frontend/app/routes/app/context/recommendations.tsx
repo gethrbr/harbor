@@ -9,7 +9,6 @@ import { FilterPill } from "@/components/shared/filter-pill";
 import { LoadError } from "@/components/shared/load-error";
 import { StickyChrome } from "@/components/shared/sticky-chrome";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Kbd } from "@/components/ui/kbd";
 import { SelectItem } from "@/components/ui/select";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useRangeSelect } from "@/hooks/use-range-select";
@@ -41,7 +40,6 @@ import {
   useBulkDismissRecommendations,
   useRecommendations,
 } from "@/lib/api/recommendations";
-import { useCommandStore } from "@/stores/command";
 import { useTriageDeferredStore } from "@/stores/triage-deferred";
 import { useWorkspaceStore } from "@/stores/workspaces";
 
@@ -49,7 +47,7 @@ import {
   ConflictInboxRows,
   useRoutedConflictCount,
 } from "./_components/conflict-card";
-import { ContextPage } from "./_components/context-primitives";
+import { HarborPage } from "./_components/harbor-page";
 import { KbEmptyState } from "./_kb/empty-state";
 import { BulkBarButton, FloatingBulkBar } from "./_kb/floating-bulk-bar";
 import { LibraryToolbar } from "./_kb/library-toolbar";
@@ -108,7 +106,7 @@ export {
 } from "./_review/review-items";
 
 export function meta() {
-  return [{ title: "Review | Harbor" }];
+  return [{ title: "Learned from your sessions | Harbor" }];
 }
 
 export default function RecommendationsRoute() {
@@ -135,7 +133,6 @@ function RecommendationsPage() {
   const canActOn = (_item: InboxItem): boolean => isPendingQueue;
 
   // The caption's "Shortcuts" link opens the `?` sheet.
-  const openShortcuts = useCommandStore((state) => state.openShortcuts);
 
   /**
    * The lens is the URL. `?kind=`, `?source=`, `?sort=`
@@ -1142,7 +1139,7 @@ function RecommendationsPage() {
   }, []);
 
   return (
-    <ContextPage
+    <HarborPage
       // Part E moved Review off the settings shell (`max-w-4xl` centred) - a
       // reading column for a form, not a work surface for a queue. Slice 5 then
       // made that the DEFAULT for every context page, so the opt-out is gone.
@@ -1151,9 +1148,9 @@ function RecommendationsPage() {
       // The pinned chrome below carries its own vertical padding, so the shell's
       // default gap is overridden to avoid a void between the controls and the
       // first row. Same value as `/knowledge`.
-      className="gap-3 md:gap-4"
+      className="gap-3"
     >
-      {/* The queue is ONE child of `ContextPage`. Its shell puts a gap
+      {/* The queue is ONE child of `HarborPage`. Its shell puts a gap
           between children, and it was spending it twice over between a search
           box, its chips and the rows they filter. Wrapping the toolbar, the
           counters and the list in one block lets them keep a `gap-2` of their
@@ -1358,20 +1355,6 @@ function RecommendationsPage() {
                       Clear filters
                     </button>
                   )}
-
-                  {/* The keys exist whether or not this line renders. This is one
-                      link to the `?` sheet, where the legend lives. */}
-                  {/* `pr-2.5`: the sort menu above ends its text 10px inside its
-                      box (the pill's padding) and these end flush, so this insets
-                      the right edge to the sort's text. */}
-                  <button
-                    type="button"
-                    onClick={openShortcuts}
-                    className="ml-auto hidden items-center gap-1.5 pr-2.5 text-xs text-text-tertiary transition-colors hover:text-text-primary sm:flex"
-                  >
-                    Shortcuts
-                    <Kbd>?</Kbd>
-                  </button>
                 </div>
               )
             }
@@ -1404,12 +1387,8 @@ function RecommendationsPage() {
           conflictCount === 0 &&
           heldHowToCount === 0 && (
             <>
-              {/* `rounded-2xl`, matching the glass panel above and the list
-                below: surfaces that sit next to each other on the
-                floating-chrome layer share a radius, or they read as two
-                components that happen to be adjacent. */}
               {sourceId ? (
-                <div className="rounded-2xl border border-border bg-card p-8 text-center">
+                <div className="px-3 py-16 text-center">
                   <p className="text-sm text-text-tertiary">
                     {t("recommendations.emptySource")}
                   </p>
@@ -1418,7 +1397,7 @@ function RecommendationsPage() {
                 (activeRows.length > 0 ||
                   conflictTotal > 0 ||
                   heldHowToTotal > 0) ? (
-                <div className="rounded-2xl border border-border bg-card p-8 text-center">
+                <div className="px-3 py-16 text-center">
                   <p className="text-sm text-text-tertiary">
                     {t("recommendations.emptyFiltered")}
                   </p>
@@ -1442,14 +1421,12 @@ function RecommendationsPage() {
           conflictCount > 0 ||
           heldHowToCount > 0) && (
           <TooltipProvider delayDuration={400}>
-            {/* `rounded-2xl` - the list is the surface the glass panel floats
-                above, and the design system pairs them at the same radius. */}
-            {/* A card holding a column head and the list, as `/knowledge` holds
-                its table. `overflow-clip`, not `hidden`, because `hidden` makes a
-                scroll container and the sticky head would pin inside the card
-                instead of under the page's floating controls. */}
+            {/* The column head and the list on the page itself, no card
+                (KM_LOOK_SPEC.md). `overflow-clip`, not `hidden`, because
+                `hidden` makes a scroll container and the sticky head would pin
+                inside it instead of under the page's floating controls. */}
             <div
-              className="overflow-clip rounded-2xl border border-border bg-card"
+              className="overflow-clip"
               style={
                 { "--chrome-h": `${chromeHeight}px` } as React.CSSProperties
               }
@@ -1478,7 +1455,7 @@ function RecommendationsPage() {
                   )
                 }
               />
-              <ul className="divide-y divide-border/60">
+              <ul className="flex flex-col">
                 {/* Routed contradictions the ladder could not auto-resolve, as
                   the first rows of the queue. Same list and divider rhythm; they
                   expand in place to both rules in full, because nobody should
@@ -1601,6 +1578,6 @@ function RecommendationsPage() {
           The IDEA survives the deletion - *which Spaces have no Space-level
           rules* is a measurement, and Insights is the measurement screen - but
           a served route with no reader does not. */}
-    </ContextPage>
+    </HarborPage>
   );
 }

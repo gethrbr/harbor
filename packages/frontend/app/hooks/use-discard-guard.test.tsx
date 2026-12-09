@@ -76,7 +76,10 @@ const type = (value: string) =>
  */
 const clickOverlay = async () => {
   await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
-  const overlay = document.querySelector(".scrim");
+  // Stock shadcn's overlay: the full-screen dimmer under the dialog.
+  const overlay = document.querySelector(
+    '[data-state="open"][class*="bg-black"]',
+  );
   if (!overlay) throw new Error("no overlay rendered");
   fireEvent.pointerDown(overlay);
 };

@@ -91,7 +91,7 @@ export function RetireDialog({
             Cancel
           </Button>
           {/* Not red: an archive comes back from its toast's Undo. */}
-          <Button variant="primary" onClick={onConfirm} disabled={isPending}>
+          <Button variant="default" onClick={onConfirm} disabled={isPending}>
             Archive
           </Button>
         </DialogFooter>

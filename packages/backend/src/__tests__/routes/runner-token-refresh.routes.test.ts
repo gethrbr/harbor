@@ -28,6 +28,10 @@ jest.mock('@/middleware/security', () => ({
 import { prisma } from '@/lib/utils/db';
 import { runnerAuthMiddleware } from '@/middleware/runner-auth.middleware';
 import runnerTokenRouter from '@/routes/runner-token.routes';
+import { loopbackServers } from '../helpers/loopback';
+
+/** Each test's app on 127.0.0.1, closed after the test: see the helper. */
+const serve = loopbackServers();
 
 type MockedPrisma = typeof prisma & {
   user: { findUnique: jest.Mock; updateMany: jest.Mock };
@@ -98,7 +102,7 @@ describe('POST /auth/runner-token/refresh', () => {
     const authTime = Math.floor(Date.now() / 1000) - SEVEN_DAYS_S; // 7d into a 90d window
     const token = mintRunnerToken({ jti: 'old-jti', auth_time: authTime });
 
-    const res = await request(app)
+    const res = await request(await serve(app))
       .post('/auth/runner-token/refresh')
       .set('Authorization', `Bearer ${token}`);
 
@@ -118,7 +122,7 @@ describe('POST /auth/runner-token/refresh', () => {
   it('falls back to iat as the anchor for legacy tokens without auth_time', async () => {
     const token = mintRunnerToken({ jti: 'old-jti' }); // no auth_time
 
-    const res = await request(app)
+    const res = await request(await serve(app))
       .post('/auth/runner-token/refresh')
       .set('Authorization', `Bearer ${token}`);
 
@@ -132,7 +136,7 @@ describe('POST /auth/runner-token/refresh', () => {
   });
 
   it('mints a child with no key binding', async () => {
-    const res = await request(app)
+    const res = await request(await serve(app))
       .post('/auth/runner-token/refresh')
       .set('Authorization', `Bearer ${mintRunnerToken()}`);
 
@@ -148,7 +152,7 @@ describe('POST /auth/runner-token/refresh', () => {
     const authTime = Math.floor(Date.now() / 1000) - (NINETY_DAYS_S + 60);
     const token = mintRunnerToken({ auth_time: authTime });
 
-    const res = await request(app)
+    const res = await request(await serve(app))
       .post('/auth/runner-token/refresh')
       .set('Authorization', `Bearer ${token}`);
 
@@ -157,7 +161,9 @@ describe('POST /auth/runner-token/refresh', () => {
   });
 
   it('rejects a request with no Bearer token (middleware)', async () => {
-    const res = await request(app).post('/auth/runner-token/refresh');
+    const res = await request(await serve(app)).post(
+      '/auth/runner-token/refresh'
+    );
     expect(res.status).toBe(401);
   });
 
@@ -173,7 +179,7 @@ describe('POST /auth/runner-token/refresh', () => {
     });
     const token = mintRunnerToken({}, {});
 
-    const res = await request(app)
+    const res = await request(await serve(app))
       .post('/auth/runner-token/refresh')
       .set('Authorization', `Bearer ${token}`);
 
@@ -185,7 +191,7 @@ describe('POST /auth/runner-token/refresh', () => {
     mockedPrisma.user.findUnique.mockResolvedValue({ isBlocked: true });
     const token = mintRunnerToken();
 
-    const res = await request(app)
+    const res = await request(await serve(app))
       .post('/auth/runner-token/refresh')
       .set('Authorization', `Bearer ${token}`);
 
@@ -201,7 +207,7 @@ describe('POST /auth/runner-token/refresh', () => {
       }
     );
 
-    const res = await request(app)
+    const res = await request(await serve(app))
       .post('/auth/runner-token/refresh')
       .set('Authorization', `Bearer ${token}`);
 
@@ -221,7 +227,7 @@ describe('POST /auth/runner-token/refresh', () => {
   it("writes the old jti's revocation in the mint's transaction, effective 30 s later", async () => {
     const timers = jest.spyOn(global, 'setTimeout');
     const before = Date.now();
-    const res = await request(app)
+    const res = await request(await serve(app))
       .post('/auth/runner-token/refresh')
       .set('Authorization', `Bearer ${mintRunnerToken()}`);
 
@@ -247,7 +253,7 @@ describe('POST /auth/runner-token/refresh', () => {
     mockedPrisma.revokedRunnerToken.upsert.mockRejectedValue(
       new Error('db down')
     );
-    const res = await request(app)
+    const res = await request(await serve(app))
       .post('/auth/runner-token/refresh')
       .set('Authorization', `Bearer ${mintRunnerToken()}`);
 
@@ -367,13 +373,13 @@ describe('#162: renewing a consumed token ends that sign-in alone', () => {
   // Return type left to inference: `request.Response` does not resolve under
   // this tsconfig, and a bare `Response` is the DOM's.
   async function refresh(token: string) {
-    return request(app)
+    return request(await serve(app))
       .post('/auth/runner-token/refresh')
       .set('Authorization', `Bearer ${token}`);
   }
 
   async function works(token: string): Promise<boolean> {
-    const res = await request(app)
+    const res = await request(await serve(app))
       .get('/runner/probe')
       .set('Authorization', `Bearer ${token}`);
     return res.status === 200;
@@ -581,7 +587,7 @@ describe('#162: renewing a consumed token ends that sign-in alone', () => {
 describe('#163: the legacy session-to-runner mint is gone', () => {
   it('POST /auth/runner-token answers 404', async () => {
     const app = buildApp();
-    const res = await request(app)
+    const res = await request(await serve(app))
       .post('/auth/runner-token')
       .set('Authorization', 'Bearer cloud-session-jwt');
     expect(res.status).toBe(404);

@@ -399,7 +399,9 @@ describe('KnowledgeGraphService: kg_atoms shadow-write', () => {
         workspaceId: 'ws1',
         spaceId: 'proj1',
         prevAtoms: [],
-        nextAtoms: [mk({ type: 'doc', id: 'ka_doc1', docId: 'doc1' })],
+        nextAtoms: [
+          mk({ type: 'run-outcome', id: 'ka_doc1', agentRunId: 'doc1' }),
+        ],
       });
 
       expect(fake.upserts).toHaveLength(1);
@@ -407,7 +409,7 @@ describe('KnowledgeGraphService: kg_atoms shadow-write', () => {
         workspaceId: 'ws1',
         id: 'ka_doc1',
       });
-      expect(fake.upserts[0].create.type).toBe('doc');
+      expect(fake.upserts[0].create.type).toBe('run-outcome');
       expect(fake.upserts[0].create.spaceId).toBe('proj1');
       expect(fake.updateManys).toHaveLength(0);
       expect(fake.getTransactionCalls()).toBe(1);
@@ -422,10 +424,20 @@ describe('KnowledgeGraphService: kg_atoms shadow-write', () => {
         workspaceId: 'ws1',
         spaceId: 'proj1',
         prevAtoms: [
-          mk({ type: 'doc', id: 'ka_doc1', docId: 'doc1', body: 'old' }),
+          mk({
+            type: 'run-outcome',
+            id: 'ka_doc1',
+            agentRunId: 'doc1',
+            body: 'old',
+          }),
         ],
         nextAtoms: [
-          mk({ type: 'doc', id: 'ka_doc1', docId: 'doc1', body: 'new' }),
+          mk({
+            type: 'run-outcome',
+            id: 'ka_doc1',
+            agentRunId: 'doc1',
+            body: 'new',
+          }),
         ],
       });
 
@@ -438,7 +450,11 @@ describe('KnowledgeGraphService: kg_atoms shadow-write', () => {
       const fake = makeFakePrisma();
       withPrisma(kg, fake);
 
-      const atom = mk({ type: 'doc', id: 'ka_doc1', docId: 'doc1' });
+      const atom = mk({
+        type: 'run-outcome',
+        id: 'ka_doc1',
+        agentRunId: 'doc1',
+      });
       await callPersist(kg, {
         workspaceId: 'ws1',
         spaceId: 'proj1',
@@ -503,7 +519,9 @@ describe('KnowledgeGraphService: kg_atoms shadow-write', () => {
       await callPersist(kg, {
         workspaceId: 'ws1',
         spaceId: 'proj1',
-        prevAtoms: [mk({ type: 'doc', id: 'ka_gone', docId: 'doc_gone' })],
+        prevAtoms: [
+          mk({ type: 'run-outcome', id: 'ka_gone', agentRunId: 'doc_gone' }),
+        ],
         nextAtoms: [],
       });
 
@@ -537,8 +555,12 @@ describe('KnowledgeGraphService: kg_atoms shadow-write', () => {
       await callPersist(kg, {
         workspaceId: 'ws1',
         spaceId: 'proj1',
-        prevAtoms: [mk({ type: 'doc', id: 'ka_gone', docId: 'doc_gone' })],
-        nextAtoms: [mk({ type: 'doc', id: 'ka_tx', docId: 'doc_tx' })],
+        prevAtoms: [
+          mk({ type: 'run-outcome', id: 'ka_gone', agentRunId: 'doc_gone' }),
+        ],
+        nextAtoms: [
+          mk({ type: 'run-outcome', id: 'ka_tx', agentRunId: 'doc_tx' }),
+        ],
         tx,
       });
 
@@ -784,7 +806,12 @@ describe('KnowledgeGraphService: kg_atoms shadow-write', () => {
             },
           ],
         }),
-        mk({ type: 'doc', id: 'ka_doc', spaceId: 'p1', docId: 'd1' }),
+        mk({
+          type: 'run-outcome',
+          id: 'ka_doc',
+          spaceId: 'p1',
+          agentRunId: 'd1',
+        }),
         mk({
           type: 'run-outcome',
           id: 'ka_ro',
@@ -816,16 +843,16 @@ describe('KnowledgeGraphService: kg_atoms shadow-write', () => {
       setPrisma(kg, store.prisma);
 
       const a = mk({
-        type: 'doc',
+        type: 'run-outcome',
         id: 'ka_keep',
         spaceId: 'p1',
-        docId: 'd1',
+        agentRunId: 'd1',
       });
       const b = mk({
-        type: 'doc',
+        type: 'run-outcome',
         id: 'ka_drop',
         spaceId: 'p1',
-        docId: 'd2',
+        agentRunId: 'd2',
       });
       await seed(kg, 'p1', [a, b]); // both live
       await seed(kg, 'p1', [a], [a, b]); // b dropped → revoked (reverted=true)
@@ -846,7 +873,12 @@ describe('KnowledgeGraphService: kg_atoms shadow-write', () => {
         mk({ type: 'convention', id: 'ka_conv', conventionId: 'c1' }),
       ]);
       await seed(kg, 'p1', [
-        mk({ type: 'doc', id: 'ka_doc', spaceId: 'p1', docId: 'd1' }),
+        mk({
+          type: 'run-outcome',
+          id: 'ka_doc',
+          spaceId: 'p1',
+          agentRunId: 'd1',
+        }),
       ]);
 
       const ws = await callLoad(kg, { workspaceId: 'ws1', spaceId: null });
@@ -863,17 +895,17 @@ describe('KnowledgeGraphService: kg_atoms shadow-write', () => {
       // Seeded in REVERSE creation order; the loader must sort them ascending.
       await seed(kg, 'p1', [
         mk({
-          type: 'doc',
+          type: 'run-outcome',
           id: 'ka_late',
           spaceId: 'p1',
-          docId: 'd_late',
+          agentRunId: 'd_late',
           created: '2026-03-01T00:00:00.000Z',
         }),
         mk({
-          type: 'doc',
+          type: 'run-outcome',
           id: 'ka_early',
           spaceId: 'p1',
-          docId: 'd_early',
+          agentRunId: 'd_early',
           created: '2026-01-01T00:00:00.000Z',
         }),
       ]);
@@ -920,10 +952,10 @@ describe('KnowledgeGraphService: kg_atoms shadow-write', () => {
       setPrisma(kg, store.prisma);
 
       const atom = mk({
-        type: 'doc',
+        type: 'run-outcome',
         id: 'ka_pg',
         spaceId: 'p1',
-        docId: 'd1',
+        agentRunId: 'd1',
       });
       await callMutateManifest(kg, {
         workspaceId: 'ws1',
@@ -964,9 +996,11 @@ describe('KnowledgeGraphService: kg_atoms shadow-write', () => {
         workspaceId: 'ws1',
         spaceId: null,
       });
-      expect(loaded?.atoms.some((a) => a.conventionId === 'conv_pg')).toBe(
-        true
-      );
+      expect(
+        loaded?.atoms.some(
+          (a) => a.type === 'convention' && a.conventionId === 'conv_pg'
+        )
+      ).toBe(true);
       expect(conditionalWrites).toHaveLength(0);
       expect(store.lockKeys).toContain('ws1:_workspace');
     });
@@ -1033,7 +1067,12 @@ describe('KnowledgeGraphService: kg_atoms shadow-write', () => {
             updatedAt: ISO,
             atoms: [
               ...(prev?.atoms ?? []),
-              mk({ type: 'doc', id: 'ka_dr', spaceId: 'p1', docId: 'd1' }),
+              mk({
+                type: 'run-outcome',
+                id: 'ka_dr',
+                spaceId: 'p1',
+                agentRunId: 'd1',
+              }),
             ],
           },
           atomWrites: [{ key: 's3/ka_dr', body: '# doc' }],

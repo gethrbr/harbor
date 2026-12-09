@@ -77,7 +77,7 @@ const HOOK_SUBAGENT_TIMEOUT_S = 3;
  * Devin's names: an edit or a read brings the rules for that file, and a search
  * brings the rules for its term.
  */
-const TOOLCONTEXT_EDIT_MATCHER = 'Write|Edit|Read|Bash|Grep';
+const TOOLCONTEXT_EDIT_MATCHER = 'Write|Edit|Read|Bash|powershell|Grep';
 /**
  * The PreToolUse arm: the shell, the file tools, and every MCP tool.
  *
@@ -88,10 +88,11 @@ const TOOLCONTEXT_EDIT_MATCHER = 'Write|Edit|Read|Bash|Grep';
  *
  * `write_bash` and `write_powershell` type into a running shell. They have no
  * Claude name, so they arrive as themselves; the hooks read them as `Bash`
- * (`copilotShellInputAsClaude` in `hooks/_shared.mjs`).
+ * (`copilotShellInputAsClaude` in `hooks/_shared.mjs`). `powershell` is the CLI's shell
+ * tool on Windows, in place of `bash`, and is read as `Bash` too (`COPILOT_TOOL_NAMES`).
  */
 const TOOLCONTEXT_PRE_MATCHER =
-  'Bash|Write|Edit|MultiEdit|NotebookEdit|write_bash|write_powershell|[^-]+-.+';
+  'Bash|Write|Edit|MultiEdit|NotebookEdit|powershell|write_bash|write_powershell|[^-]+-.+';
 
 /**
  * Copilot's event keys, in Claude's spelling (fact 1 in the header).

@@ -1,13 +1,18 @@
 import { useCallback } from "react";
 
-import { useSearchParams } from "react-router";
+import { Sparkles } from "lucide-react";
+import { Link, useSearchParams } from "react-router";
 
-import { LoadError } from "@/components/shared/load-error";
+import { useSummary } from "@/components/km/api";
+import { HarbourMark, KM_WARM } from "@/components/km/parts";
+import { KM_PATHS } from "@/components/km/paths";
 import { SegmentedGroup } from "@/components/shared/segmented-group";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useContextInboxState } from "@/lib/api/context-inbox-count";
 import { type Impact, useImpact } from "@/lib/api/impact";
 import { FIRST_RUN_PATH } from "@/lib/constants/routes";
+import { cn } from "@/lib/utils";
 
 import { ContextPage } from "./_components/context-primitives";
 import {
@@ -251,14 +256,56 @@ function ImpactBody({
   );
 }
 
+/**
+ * Home when Harbor's own numbers cannot be read (a new install, or the app
+ * still starting): what it found on this Mac, and where to go next.
+ */
+function ImpactFallback(): React.ReactElement {
+  const summary = useSummary();
+  const data = summary.data;
+  const line = data
+    ? `Harbor knows ${data.items} rules from your AI helpers${
+        data.findingsOpen > 0
+          ? `, and ${data.findingsOpen} ${data.findingsOpen === 1 ? "thing needs" : "things need"} you.`
+          : ". Nothing needs you."
+      }`
+    : "Harbor fills this in as your AI helpers use what it knows.";
+  return (
+    <div className="flex flex-col items-center gap-4 rounded-lg border border-border px-6 py-10 text-center">
+      <span
+        className={cn(
+          "flex size-11 items-center justify-center rounded-full border",
+          KM_WARM,
+        )}
+      >
+        <HarbourMark className="size-5" />
+      </span>
+      <p className="max-w-md text-sm text-text-secondary">{line}</p>
+      <div className="flex items-center gap-2">
+        {data && data.findingsOpen > 0 && (
+          <Button asChild variant="default" size="sm">
+            <Link to={KM_PATHS.needs}>See what needs you</Link>
+          </Button>
+        )}
+        <Button
+          asChild
+          variant={data && data.findingsOpen > 0 ? "ghost" : "default"}
+          size="sm"
+        >
+          <Link to={KM_PATHS.instructions}>See what your AI knows</Link>
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function ImpactOverview({
   pendingReview,
 }: {
   pendingReview: number | null;
 }): React.ReactElement {
   const [windowDays, setWindow] = useImpactWindow();
-  const { data, isLoading, isError, refetch, isFetching } =
-    useImpact(windowDays);
+  const { data, isLoading, isError } = useImpact(windowDays);
 
   const picker = (
     <SegmentedGroup
@@ -272,13 +319,9 @@ function ImpactOverview({
   if (isLoading) {
     body = <ImpactSkeleton />;
   } else if (isError || !data) {
-    body = (
-      <LoadError
-        what="what Harbor did for you"
-        onRetry={() => refetch()}
-        retrying={isFetching}
-      />
-    );
+    // Calm, never an error box: Home is a summary, and what Harbor knows is
+    // one click away. The numbers come back by themselves on the next visit.
+    body = <ImpactFallback />;
   } else {
     body = (
       <ImpactBody
@@ -305,6 +348,14 @@ export default function HomeRoute(): React.ReactElement {
     <ContextPage
       title="Home"
       description="What Harbor remembered for you, and where it came back."
+      actions={
+        <Button asChild variant="ghost" size="sm">
+          <Link to={KM_PATHS.firstOpen}>
+            <Sparkles />
+            See the first look again
+          </Link>
+        </Button>
+      }
     >
       <div className="flex flex-col gap-10">
         <ImpactOverview pendingReview={pendingReview} />

@@ -100,7 +100,7 @@ export function MultiScopePicker({
                 with an empty target list is a real stored state (the legacy
                 mirror-`spaceId` rows the drawer falls back for), and a blank
                 cell there reads as a failed lookup rather than as "none". */}
-            <ReadValue>{names.length ? names.join(", ") : "—"}</ReadValue>
+            <ReadValue>{names.length ? names.join(", ") : "None"}</ReadValue>
           </FieldRow>
         )}
       </div>

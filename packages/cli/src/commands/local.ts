@@ -13,7 +13,7 @@
 
 import { execFileSync, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { accessSync, closeSync, constants as fsConstants, openSync, statSync } from 'node:fs';
+import { accessSync, closeSync, constants as fsConstants, existsSync, openSync, statSync } from 'node:fs';
 import { chmod, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir, uptime } from 'node:os';
 import { delimiter, isAbsolute, join, resolve } from 'node:path';
@@ -85,8 +85,21 @@ export interface LocalDeps {
   /** The Node running this CLI; the native app runs on the same one. */
   readonly nodePath: string;
   readonly nodeVersion: string;
-  /** Running as root (uid 0). The app's Postgres refuses root, so the native app cannot start. */
+  /** That Node's `process.arch`, when known. */
+  readonly nodeArch?: string;
+  /**
+   * Running as root (uid 0), or on Windows in an elevated (Administrator)
+   * shell. The app's Postgres refuses both, so the native app cannot start.
+   */
   readonly isRoot?: boolean;
+  /** This machine's platform; `process.platform` when not given (tests pass it). */
+  readonly platform?: NodeJS.Platform;
+  /** Whether a file exists; `fs.existsSync` when not given (tests pass it). */
+  readonly fileExists?: (file: string) => boolean;
+}
+
+function platformOf(deps: LocalDeps): NodeJS.Platform {
+  return deps.platform ?? process.platform;
 }
 
 /** What one `harbor local` was asked for on its command line. */
@@ -192,7 +205,8 @@ volumes:
 /** Parse `NAME=value` lines; comments and blanks skipped, never evaluated. */
 export function parseEnvFile(text: string): Map<string, string> {
   const values = new Map<string, string>();
-  for (const line of text.split('\n')) {
+  // `\r?\n`: a file saved on Windows (Notepad) must not leave a `\r` on every secret.
+  for (const line of text.split(/\r?\n/)) {
     const match = /^([A-Z0-9_]+)=(.*)$/.exec(line);
     if (match?.[1] !== undefined) values.set(match[1], match[2] ?? '');
   }
@@ -401,13 +415,54 @@ async function runningPid(deps: LocalDeps, pidFile: string): Promise<number | nu
   return deps.signal(pid, 0) ? pid : null;
 }
 
-async function stopPid(deps: LocalDeps, pid: number): Promise<void> {
-  deps.signal(pid, 'SIGTERM');
-  for (let waited = 0; waited < 60; waited += 1) {
-    if (!deps.signal(pid, 0)) return;
+/** Polls `pid` every half second, up to `tries` times. True once it is gone. */
+async function waitGone(deps: LocalDeps, pid: number, tries: number): Promise<boolean> {
+  for (let waited = 0; waited < tries; waited += 1) {
+    if (!deps.signal(pid, 0)) return true;
     await deps.sleep(500);
   }
+  return !deps.signal(pid, 0);
+}
+
+/**
+ * The file the launcher watches for: once it appears, the launcher stops its
+ * children (the backend, the MCP server, Postgres) and exits. On Windows a
+ * signal cannot do this: Node turns SIGTERM into an outright kill, so the
+ * launcher's own handlers never run and its children are left holding the port.
+ */
+export function stopRequestFile(stateDir: string): string {
+  return join(stateDir, 'server.stop');
+}
+
+async function stopPid(deps: LocalDeps, pid: number): Promise<void> {
+  if (platformOf(deps) === 'win32') {
+    await stopOnWindows(deps, pid);
+    return;
+  }
+  deps.signal(pid, 'SIGTERM');
+  if (await waitGone(deps, pid, 60)) return;
   throw new LocalSetupError(`Harbor (pid ${pid}) did not stop in 30 seconds. Stop that process, then run this again.`);
+}
+
+/**
+ * Ask the launcher to stop through its stop file, and give it 20 seconds. A
+ * launcher that does not answer (one from before the stop file, or one that
+ * hangs) is ended with its whole process tree: `taskkill /T /F`.
+ */
+async function stopOnWindows(deps: LocalDeps, pid: number): Promise<void> {
+  const request = stopRequestFile(nativePaths().state);
+  await writePrivate(request, `${pid}\n`);
+  try {
+    if (await waitGone(deps, pid, 40)) return;
+    const killed = await deps.run('taskkill', ['/PID', String(pid), '/T', '/F'], false);
+    if (killed.code === 0 && (await waitGone(deps, pid, 20))) return;
+    throw new LocalSetupError(
+      `Harbor (pid ${pid}) did not stop, and taskkill could not end it (exit ${killed.code}). ` +
+        `End it in Task Manager (the node.exe processes under it, and postgres.exe), then run this again.`
+    );
+  } finally {
+    await rm(request, { force: true });
+  }
 }
 
 async function installedVersion(pkg: string): Promise<string | null> {
@@ -421,9 +476,13 @@ async function installedVersion(pkg: string): Promise<string | null> {
  * npm, run by this Node where it can be found beside it (always on Windows,
  * where `npm` is a .cmd that cannot be spawned without a shell), else from PATH.
  */
-function npmCommand(deps: LocalDeps): { command: string; prefix: string[] } {
-  if (process.platform === 'win32') {
-    return { command: deps.nodePath, prefix: [join(deps.nodePath, '..', 'node_modules', 'npm', 'bin', 'npm-cli.js')] };
+export function npmCommand(deps: LocalDeps): { command: string; prefix: string[] } {
+  if (platformOf(deps) === 'win32') {
+    const cli = join(deps.nodePath, '..', 'node_modules', 'npm', 'bin', 'npm-cli.js');
+    // Some Node managers keep npm elsewhere; then `npm.cmd`, which `run`
+    // starts through cmd.exe (a .cmd cannot be spawned without a shell).
+    if ((deps.fileExists ?? existsSync)(cli)) return { command: deps.nodePath, prefix: [cli] };
+    return { command: 'npm.cmd', prefix: [] };
   }
   return { command: 'npm', prefix: [] };
 }
@@ -433,6 +492,8 @@ function npmCommand(deps: LocalDeps): { command: string; prefix: string[] } {
 export interface NodeRuntime {
   readonly path: string;
   readonly version: string;
+  /** `process.arch` of that Node, when it said. */
+  readonly arch?: string;
 }
 
 /**
@@ -461,14 +522,15 @@ export function pathNode(env: NodeJS.ProcessEnv): NodeRuntime | null {
     });
   if (found === undefined) return null;
   try {
-    const out = execFileSync(found, ['-p', 'process.execPath + "\\n" + process.versions.node'], {
+    const out = execFileSync(found, ['-p', 'process.execPath + "\\n" + process.versions.node + "\\n" + process.arch'], {
       env,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
       timeout: 10_000,
     });
-    const [path, version] = out.trim().split('\n');
-    return path && version ? { path, version } : null;
+    const [path, version, arch] = out.trim().split(/\r?\n/);
+    if (!path || !version) return null;
+    return arch ? { path, version, arch } : { path, version };
   } catch {
     return null;
   }
@@ -485,12 +547,22 @@ async function rotateLog(logFile: string): Promise<void> {
 async function runNativeUp(deps: LocalDeps, options: LocalOptions): Promise<void> {
   if (deps.isRoot === true) {
     throw new LocalSetupError(
-      "Harbor's database (Postgres) does not run as the root user, so the app cannot start. Run harbor local as your normal user, or run harbor local --docker to run the app in Docker instead."
+      platformOf(deps) === 'win32'
+        ? "Harbor's database (Postgres) does not run as an administrator, and this terminal was opened with \"Run as administrator\", so the app cannot start. Open a normal terminal (not as administrator) and run harbor local again, or run harbor local --docker to run the app in Docker instead."
+        : "Harbor's database (Postgres) does not run as the root user, so the app cannot start. Run harbor local as your normal user, or run harbor local --docker to run the app in Docker instead."
     );
   }
   if (deps.nodePath === '') {
     throw new LocalSetupError(
       `Harbor's app runs on Node ${SERVER_MIN_NODE} or newer, and no \`node\` was found on your PATH. Install the current Node (nodejs.org) and run this again, or run harbor local --docker to run the app in Docker instead.`
+    );
+  }
+  // Postgres comes from npm (embedded-postgres), which has no Windows Arm
+  // build; on Windows on Arm the x64 Node, which Windows runs on Arm, installs
+  // the x64 one.
+  if (platformOf(deps) === 'win32' && deps.nodeArch === 'arm64') {
+    throw new LocalSetupError(
+      "Harbor's database (Postgres) has no build for Windows on Arm, and this Node is the Arm build. Install the x64 Node for Windows (nodejs.org, \"Windows Installer (.msi) x64\"; Windows runs it on Arm), then run harbor local again."
     );
   }
   if (!nodeAtLeast(deps.nodeVersion, SERVER_MIN_NODE)) {
@@ -529,6 +601,12 @@ async function runNativeUp(deps: LocalDeps, options: LocalOptions): Promise<void
   await writePrivate(installSecretFile(), `${secret}\n`);
 
   const given = options.serverPackage ?? null;
+  // A package file that is not there must not cost the person their running app: check it before the stop.
+  if (given !== null && /\.tgz$|^[./~]/.test(given) && !(await exists(given))) {
+    throw new LocalSetupError(
+      `${displayPath(given)} is not there, so Harbor did not stop or change the app. Check the path to the server package and run this again.`
+    );
+  }
   const installed = await installedVersion(where.pkg);
   const prepared = (await readText(join(where.pkg, '.prepared')))?.trim() ?? null;
   const install = given !== null || installed !== deps.version;
@@ -717,9 +795,16 @@ export function composeEnv(env: NodeJS.ProcessEnv, version: string): NodeJS.Proc
 export function systemRun(env: NodeJS.ProcessEnv): LocalDeps['run'] {
   return (command, args, show) =>
     new Promise((resolveRun, rejectRun) => {
-      const child = spawn(command, [...args], {
+      // A Windows `.cmd` (npm.cmd) runs only through cmd.exe, which splits on
+      // spaces: each argument is quoted. Our own args only (a package path or
+      // spec), never text from elsewhere.
+      const shell = process.platform === 'win32' && /\.cmd$/i.test(command);
+      const argv = shell ? args.map((arg) => `"${arg.replace(/"/g, '')}"`) : [...args];
+      const child = spawn(command, argv, {
         env,
         stdio: show ? ['ignore', 'inherit', 'inherit'] : ['ignore', 'pipe', 'ignore'],
+        shell,
+        windowsHide: true,
       });
       let stdout = '';
       child.stdout?.on('data', (chunk: Buffer) => {
@@ -743,6 +828,24 @@ export function systemStartDetached(env: NodeJS.ProcessEnv): LocalDeps['startDet
       closeSync(fd);
     }
   };
+}
+
+/**
+ * Whether this Windows shell is elevated ("Run as administrator"). `net
+ * session` lists sessions only for an administrator and fails for everyone
+ * else, so its exit code says which. False when it cannot be asked.
+ */
+export function windowsElevated(
+  runQuiet: (command: string, args: readonly string[]) => void = (command, args) => {
+    execFileSync(command, [...args], { stdio: 'ignore', windowsHide: true, timeout: 10_000 });
+  }
+): boolean {
+  try {
+    runQuiet('net', ['session']);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function systemSignal(pid: number, signal: NodeJS.Signals | 0): boolean {

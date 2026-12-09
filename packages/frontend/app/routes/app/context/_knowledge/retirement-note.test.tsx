@@ -66,12 +66,12 @@ describe("RetirementNote", () => {
       signalRef: "cmwinner0rule1",
     });
 
-    it("links to the winning rule on the knowledge page", () => {
+    it("links to the winning rule in Harbor's rules", () => {
       render(<RetirementNote receipt={superseded} />);
       const link = screen.getByRole("link", {
         name: "Open the rule that replaced it",
       });
-      expect(link.getAttribute("href")).toBe("/knowledge?edit=cmwinner0rule1");
+      expect(link.getAttribute("href")).toBe("/library?edit=cmwinner0rule1");
       // A row id is not a commit: no sha chip made from it.
       expect(screen.queryByText("cmwinne")).toBeNull();
     });

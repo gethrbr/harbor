@@ -49,7 +49,15 @@ interface SpaceOption {
   icon: string | null;
 }
 
-export function OutsideReposSection(): React.ReactElement {
+export function OutsideReposSection({
+  inPane = false,
+}: {
+  /**
+   * Drawn in the Spaces page's side pane: the pane's head names it, so the
+   * section draws no title, line or card of its own.
+   */
+  inPane?: boolean;
+} = {}): React.ReactElement {
   const { data: setting, isError, refetch, isFetching } = useOutsideRepos();
   // The TREE's Spaces, as the list below this section reads them: someone with manage rights
   // is not always in every Space, and the store lists only those.
@@ -72,7 +80,12 @@ export function OutsideReposSection(): React.ReactElement {
 
   if (!setting) {
     return isError ? (
-      <SettingsSection id={SECTION_ID} title={TITLE} description={DESCRIPTION}>
+      <SettingsSection
+        id={SECTION_ID}
+        title={inPane ? undefined : TITLE}
+        description={inPane ? undefined : DESCRIPTION}
+        bare={inPane}
+      >
         <LoadError
           bare
           what="where work outside a repo goes"
@@ -111,7 +124,12 @@ export function OutsideReposSection(): React.ReactElement {
   };
 
   return (
-    <SettingsSection id={SECTION_ID} title={TITLE} description={DESCRIPTION}>
+    <SettingsSection
+      id={SECTION_ID}
+      title={inPane ? undefined : TITLE}
+      description={inPane ? undefined : DESCRIPTION}
+      bare={inPane}
+    >
       <SettingsRow
         label="Goes to"
         control={(field) => (

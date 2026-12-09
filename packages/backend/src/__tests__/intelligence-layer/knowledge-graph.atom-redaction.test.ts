@@ -131,7 +131,7 @@ describe('KnowledgeGraphService.redactAtomSecrets', () => {
 
     // Structure → untouched
     expect(out.id).toBe('ka_work_1');
-    expect(out.agentRunId).toBe('run_1');
+    expect(out.type === 'run-outcome' && out.agentRunId).toBe('run_1');
     expect(out.tags).toEqual(['auth', 'token']);
     expect(out.edges).toEqual([
       {

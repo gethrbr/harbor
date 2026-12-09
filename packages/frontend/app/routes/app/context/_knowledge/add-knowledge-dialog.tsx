@@ -7,7 +7,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { FileText, Link as LinkIcon, Upload, X } from "lucide-react";
+import { FileText, Link as LinkIcon, Loader2, Upload, X } from "lucide-react";
 import { useDropzone } from "react-dropzone";
 import { useTranslation } from "react-i18next";
 
@@ -18,6 +18,7 @@ import {
   minLengthReason,
 } from "@/components/shared/min-length-hint";
 import { UploadProgress } from "@/components/shared/upload-progress";
+import { WhyDisabled } from "@/components/shared/why-disabled";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -329,8 +330,8 @@ export function AddKnowledgeDialog({
                   </div>
                   <Button
                     variant="ghost"
-                    size="icon-sm"
-                    className="shrink-0"
+                    size="icon"
+                    className="size-7 shrink-0"
                     onClick={() => setFile(null)}
                     // Pulling the file out from under its own upload would
                     // leave the bar below measuring nothing.
@@ -439,15 +440,16 @@ export function AddKnowledgeDialog({
           <Button variant="secondary" onClick={guard.requestClose}>
             Cancel
           </Button>
-          <Button
-            variant="primary"
-            onClick={handleSubmit}
-            disabled={!isValid}
-            disabledReason={blockedBy}
-            loading={isPending}
-          >
-            {submitLabel}
-          </Button>
+          <WhyDisabled reason={blockedBy ?? undefined}>
+            <Button
+              variant="default"
+              onClick={handleSubmit}
+              disabled={!isValid || isPending}
+            >
+              {isPending && <Loader2 className="animate-spin" />}
+              {submitLabel}
+            </Button>
+          </WhyDisabled>
         </DialogFooter>
         <DiscardDraftDialog {...guard.confirmProps} />
       </DialogContent>

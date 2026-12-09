@@ -1,5 +1,7 @@
 import { toast } from "sonner";
 
+import { plainIpcText } from "@/lib/desktop-ipc";
+
 import { describeApiError } from "./error-message";
 
 /**
@@ -13,7 +15,12 @@ export const ERROR_TOAST_MS = 8000;
  * file, a check that failed on this side).
  */
 export function toastError(title: string, description?: string): void {
-  toast.error(title, { description, duration: ERROR_TOAST_MS });
+  // Never Electron's raw IPC line: a call the app cannot answer says to restart it.
+  toast.error(title, {
+    description:
+      description === undefined ? undefined : plainIpcText(description),
+    duration: ERROR_TOAST_MS,
+  });
 }
 
 /**

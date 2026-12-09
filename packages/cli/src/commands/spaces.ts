@@ -1,5 +1,6 @@
-// `harbor spaces`: the Spaces settings page in the terminal. List, add, rename
-// and delete.
+// `harbor spaces`: the app's Spaces page in the terminal. List, add, rename
+// and delete Spaces; show a Space's repos, move a repo to another Space, and
+// take one out of its Space.
 //
 // Deleting a Space deletes the rules and memories filed in it (the
 // schema cascades them), so `rm` says so and asks for the Space's name typed
@@ -7,14 +8,17 @@
 
 import { createInterface } from 'node:readline/promises';
 
-import { createSpace, listSpaces, listRepoBindings, type Space } from '../api.js';
+import { createSpace, listSpaces, listRepoBindings, updateRepoBinding, type Space } from '../api.js';
 import { deleteSpace, listKnowledge, renameSpace, signedInSession } from '../console-api.js';
 import { findSpaceByName, plural } from '../console-format.js';
 import type { Endpoints } from '../endpoints.js';
+import { repoOrigin } from '../origin.js';
 import { printable } from '../printable.js';
+import { readRepoRegistry } from '../repos.js';
 import type { SpacePromptIo } from '../space-choice.js';
+import { findSpaceRepo, spaceRepos, type SpaceRepo } from '../space-repos.js';
 
-export const SPACES_ACTIONS = ['list', 'add', 'rename', 'rm'] as const;
+export const SPACES_ACTIONS = ['list', 'add', 'rename', 'rm', 'show', 'move', 'unbind'] as const;
 export type SpacesAction = (typeof SPACES_ACTIONS)[number];
 
 export interface SpacesOptions {
@@ -25,6 +29,8 @@ export interface SpacesOptions {
   /** `rm --yes`: delete with no question, for a script. */
   readonly yes: boolean;
   readonly io?: SpacePromptIo;
+  /** Where `.` and a relative path in `move` and `unbind` start from. */
+  readonly cwd?: string;
 }
 
 export interface SpaceLine {
@@ -34,10 +40,19 @@ export interface SpaceLine {
   readonly rules: number;
 }
 
+/** One repo of a Space, as `harbor spaces show` lists it. */
+export interface SpaceRepoLine {
+  readonly name: string;
+  readonly path: string | null;
+  readonly originUrl: string;
+}
+
 export interface SpacesResult {
   readonly action: SpacesAction;
   readonly spaces: readonly SpaceLine[];
   readonly done: string | null;
+  /** `show`: the Space's repos. Absent from the other actions. */
+  readonly repos?: readonly SpaceRepoLine[];
 }
 
 export class SpacesUsageError extends Error {
@@ -52,6 +67,10 @@ export const SPACES_USAGE = [
   'harbor spaces add <name>',
   'harbor spaces rename <name> <new name>',
   'harbor spaces rm <name>              deletes it and the rules filed in it',
+  'harbor spaces show <name>            the repos in it, with their folders',
+  'harbor spaces move <repo> <space>    moves a bound repo to another Space',
+  'harbor spaces unbind <repo>          takes a repo out of its Space; Harbor stays on there',
+  '  <repo> is its folder (. for the one you are in), its folder name, or its remote',
 ].join('\n');
 
 export async function runSpaces(opts: SpacesOptions): Promise<SpacesResult> {
@@ -105,6 +124,45 @@ export async function runSpaces(opts: SpacesOptions): Promise<SpacesResult> {
       await renameSpace(session, space, name);
       return { action: 'rename', spaces: [], done: `Renamed Space "${space.name}" to "${name}".` };
     }
+    case 'show': {
+      const space = named(opts.args.join(' ').trim() || undefined, 'harbor spaces show <name>');
+      const repos = await boundRepos(session.apiUrl, session.token, session.workspaceId);
+      return {
+        action: 'show',
+        spaces: [],
+        done: null,
+        repos: repos
+          .filter((r) => r.spaceId === space.id)
+          .map((r) => ({ name: r.name, path: r.path, originUrl: r.originUrl })),
+      };
+    }
+    case 'move': {
+      const [repoName, ...rest] = opts.args;
+      const usage = 'harbor spaces move <repo> <space>';
+      if (!repoName || rest.join(' ').trim() === '') throw new SpacesUsageError(usage);
+      const space = named(rest.join(' ').trim(), usage);
+      const repo = await pickRepo(session.apiUrl, session.token, session.workspaceId, repoName, opts.cwd);
+      if (repo.spaceId === space.id) {
+        return { action: 'move', spaces: [], done: `${repo.name} is already in Space "${space.name}".` };
+      }
+      await updateRepoBinding(session.apiUrl, session.token, session.workspaceId, repo.bindingId, { spaceId: space.id });
+      return { action: 'move', spaces: [], done: `Moved ${repo.name} to Space "${space.name}".` };
+    }
+    case 'unbind': {
+      const wanted = opts.args.join(' ').trim();
+      if (wanted === '') throw new SpacesUsageError('harbor spaces unbind <repo>');
+      const repo = await pickRepo(session.apiUrl, session.token, session.workspaceId, wanted, opts.cwd);
+      if (repo.spaceId === null) {
+        return { action: 'unbind', spaces: [], done: `${repo.name} is in no Space already.` };
+      }
+      const from = spaces.find((p) => p.id === repo.spaceId)?.name ?? null;
+      await updateRepoBinding(session.apiUrl, session.token, session.workspaceId, repo.bindingId, { spaceId: null });
+      return {
+        action: 'unbind',
+        spaces: [],
+        done: `Took ${repo.name} out of ${from === null ? 'its Space' : `Space "${from}"`}. Harbor stays on there; it reads knowledge for all Spaces.`,
+      };
+    }
     case 'rm': {
       const space = named(opts.args.join(' ').trim() || undefined, 'harbor spaces rm <name>');
       if (!opts.yes) {
@@ -124,6 +182,31 @@ export async function runSpaces(opts: SpacesOptions): Promise<SpacesResult> {
         done: `Deleted Space "${space.name}". Its repos are still on, in no Space now.`,
       };
     }
+  }
+}
+
+/** The workspace's bound repos, with their folders on this machine. */
+async function boundRepos(apiUrl: string, token: string, workspaceId: string): Promise<SpaceRepo[]> {
+  const [bindings, registry] = await Promise.all([
+    listRepoBindings(apiUrl, token, workspaceId),
+    readRepoRegistry(),
+  ]);
+  return spaceRepos(bindings, registry);
+}
+
+/** The bound repo a person named, or a usage error that says which names there are. */
+async function pickRepo(
+  apiUrl: string,
+  token: string,
+  workspaceId: string,
+  wanted: string,
+  cwd: string = process.cwd()
+): Promise<SpaceRepo> {
+  const repos = await boundRepos(apiUrl, token, workspaceId);
+  try {
+    return findSpaceRepo(repos, wanted, cwd, repoOrigin);
+  } catch (err) {
+    throw new SpacesUsageError(err instanceof Error ? err.message : String(err));
   }
 }
 
@@ -156,6 +239,14 @@ async function confirmDelete(
 export function renderSpaces(result: SpacesResult): string {
   // A Space's name was typed by a person, off the server, so every sentence is printed clean.
   if (result.done !== null) return printable(result.done);
+  if (result.repos !== undefined) {
+    if (result.repos.length === 0) return 'No repos in this Space. Move one in: harbor spaces move <repo> <space>';
+    const names = result.repos.map((r) => printable(r.name));
+    const width = Math.max(...names.map((n) => n.length));
+    return result.repos
+      .map((r, i) => `  ${names[i]!.padEnd(width)}  ${printable(r.path ?? r.originUrl)}`)
+      .join('\n');
+  }
   if (result.spaces.length === 0) return 'No Spaces yet. Make one: harbor spaces add <name>';
   const names = result.spaces.map((s) => printable(s.name));
   const width = Math.max(...names.map((n) => n.length));

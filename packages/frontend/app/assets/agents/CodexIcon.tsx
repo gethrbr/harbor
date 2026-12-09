@@ -6,9 +6,18 @@ import { cn } from "../../lib/utils";
  * (`DrawingKit.tsx` `i-openai`); the mark itself is OpenAI's trademark.
  * Ink on light, white on Night, as `GitHubIcon` is.
  */
-export function CodexIcon({ className }: { className?: string }) {
+export function CodexIcon({
+  className,
+  size = 16,
+}: {
+  className?: string;
+  /** Pixels. Set as attributes too: inside another SVG, CSS size is ignored. */
+  size?: number;
+}) {
   return (
     <svg
+      width={size}
+      height={size}
       viewBox="0 0 24 24"
       xmlns="http://www.w3.org/2000/svg"
       aria-hidden

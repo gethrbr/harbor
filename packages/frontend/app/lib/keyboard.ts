@@ -32,12 +32,13 @@ export const isPlainKeyContext = (event: KeyboardEvent): boolean =>
 /**
  * True while a modal dialog or a picker popover is on screen. Page keys
  * must not move focus behind an open drawer or steal `J`/`K` from a
- * Command list.
+ * Command list. A peek (`data-peek`, the rule Sheet in Knowledge) does not
+ * count: it shows the list's current row, so `J`/`K` keep moving through it.
  */
 export const isOverlayOpen = (): boolean => {
   if (typeof document === "undefined") return false;
   return !!document.querySelector(
-    '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"], [data-radix-popper-content-wrapper]',
+    '[role="dialog"][data-state="open"]:not([data-peek]), [role="alertdialog"][data-state="open"], [data-radix-popper-content-wrapper]',
   );
 };
 

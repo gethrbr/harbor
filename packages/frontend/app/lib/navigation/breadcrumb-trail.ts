@@ -11,6 +11,7 @@
  * A pure function over a pathname, with no React and no router.
  */
 
+import { KM_NAMES } from "../constants/km-names";
 import { HOW_TOS_LIST_PATH } from "../constants/routes";
 
 export interface Crumb {
@@ -38,14 +39,37 @@ const STATIC_TRAILS: Readonly<Record<string, readonly Crumb[]>> = {
   // The three verbs + the two queues - top-level sidebar rows, so the trail is
   // the page and nothing above it.
   "/home": [{ label: "Home" }],
-  "/review": [{ label: "Review" }],
-  "/knowledge": [{ label: "Knowledge" }],
-  // Its own row in `nav-main.tsx`'s BrainNav, so its own trail.
-  "/graph": [{ label: "Graph" }],
-  "/guardrails": [{ label: "Guardrails" }],
+  "/review": [{ label: "Learned from your sessions" }],
+  // The sidebar's rows (KNOWLEDGE_UX_REDESIGN_PLAN, R1).
+  "/knowledge": [{ label: KM_NAMES.knowledge }],
+  "/fix": [{ label: KM_NAMES.toFix }],
+  "/blocked": [{ label: KM_NAMES.blocked }],
+  "/coverage": [{ label: KM_NAMES.coverage }],
+  "/changes": [{ label: KM_NAMES.history }],
+  "/library": [{ label: "Harbor's rules" }],
+  "/library/graph": [
+    { label: "Harbor's rules", to: "/library" },
+    { label: "Graph" },
+  ],
+  // The knowledge manager's screens, each its own sidebar row.
+  "/first-open": [{ label: KM_NAMES.firstOpen }],
+  // Its modules, named as the sidebar's rows (`components/km/km-nav.tsx`).
+  "/overview": [{ label: KM_NAMES.overview }],
+  "/instructions": [{ label: KM_NAMES.instructions }],
+  "/memory": [{ label: KM_NAMES.memory }],
+  "/skills": [{ label: KM_NAMES.skills }],
+  "/tools": [{ label: KM_NAMES.tools }],
+  "/projects": [{ label: "Projects" }],
+  "/agents": [{ label: "Agents" }],
+  "/machines": [{ label: "Machines" }],
+  "/cost": [{ label: KM_NAMES.tools }],
+  "/map": [{ label: "Map" }],
+  "/history": [{ label: KM_NAMES.history }],
+  // Its own row in the sidebar, after Memory.
+  "/graph": [{ label: KM_NAMES.graph }],
+  "/guardrails": [{ label: KM_NAMES.blocked }],
   // Its own row under the Agents heading.
-  "/handoffs": [{ label: "Handoffs" }],
-  "/start": [{ label: "Get started" }],
+  "/handoffs": [{ label: KM_NAMES.handoffs }],
 
   // Settings - `settings-sidebar.tsx`'s three groups. "Settings" links, the
   // group headings do not.
@@ -57,15 +81,10 @@ const STATIC_TRAILS: Readonly<Record<string, readonly Crumb[]>> = {
     { label: "Workspace" },
     { label: "General" },
   ],
-  "/settings/workspace/spaces": [
-    SETTINGS,
-    { label: "Workspace" },
-    { label: "Spaces" },
-  ],
   "/settings/workspace/brain": [
     SETTINGS,
     { label: "Workspace" },
-    { label: "Brain governance" },
+    { label: "How Harbor learns" },
   ],
 };
 
@@ -92,10 +111,20 @@ export interface EditionBreadcrumbs {
 
 const DYNAMIC_PARENTS: EditionBreadcrumbs["dynamic"] = {
   // `/knowledge/how-tos/:howToId`: an id in the URL, the how-to's title on
-  // the page. The how-tos are a kind in the Knowledge list,
-  // not a page of their own, so the crumb is Knowledge narrowed to them.
+  // the page. The how-tos are a kind in Harbor's rules,
+  // not a page of their own, so the crumb is that list narrowed to them.
   "/knowledge/how-tos": {
-    trail: [{ label: "Knowledge", to: HOW_TOS_LIST_PATH }],
+    trail: [{ label: "Harbor's rules", to: HOW_TOS_LIST_PATH }],
+    namedByPage: true,
+  },
+  // `/projects/:repoId` and `/agents/:agentId`: the page publishes the
+  // project's name or the agent's ("Claude Code"), never the id.
+  "/projects": {
+    trail: [{ label: "Projects", to: "/projects" }],
+    namedByPage: true,
+  },
+  "/agents": {
+    trail: [{ label: "Agents", to: "/agents" }],
     namedByPage: true,
   },
 };

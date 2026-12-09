@@ -4,7 +4,24 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { IntentBar } from "./intent-drafter";
+import type { GuardrailMatcher } from "@/lib/api/guardrails";
+
+import { IntentBar, useIntentDrafter } from "./intent-drafter";
+
+/** The page's two places: the bar, and the pane it opens beside the list. */
+function BarWithPane({
+  describe,
+}: {
+  describe: (matcher: GuardrailMatcher) => string;
+}): React.ReactElement {
+  const drafter = useIntentDrafter(describe);
+  return (
+    <>
+      <IntentBar drafter={drafter} />
+      {drafter.pane}
+    </>
+  );
+}
 
 const post = vi.fn();
 
@@ -44,7 +61,7 @@ describe("IntentBar under StrictMode", () => {
     render(
       <StrictMode>
         <QueryClientProvider client={new QueryClient()}>
-          <IntentBar
+          <BarWithPane
             describe={(matcher) =>
               "program" in matcher
                 ? [matcher.program, ...(matcher.argv ?? [])].join(" ")

@@ -13,7 +13,7 @@ export interface LocalStart {
 
 export function localStartFile(dir?: string): string;
 /** The start file `harbor local` wrote, or null when there is none or it is not ours. */
-export function readLocalStart(dir?: string): LocalStart | null;
+export function readLocalStart(dir?: string, platform?: NodeJS.Platform): LocalStart | null;
 
 export interface StartLocalAppOptions {
   dir?: string;

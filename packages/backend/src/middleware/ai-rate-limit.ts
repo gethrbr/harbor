@@ -1,8 +1,17 @@
 import type { Request, Response } from 'express';
-import rateLimit from 'express-rate-limit';
+import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 
 import { prisma } from '@/lib/utils/db';
 import { logSecurityEvent } from '@/services/security-logger.service';
+
+/**
+ * The caller's address as a limiter key. An IPv6 address counts by its /56
+ * network, since one IPv6 caller holds a whole block and would otherwise get
+ * a fresh limit per address.
+ */
+function ipKey(req: Request): string {
+  return req.ip ? ipKeyGenerator(req.ip) : 'anonymous';
+}
 
 /**
  * Rate limiter for AI agent message endpoints.
@@ -14,7 +23,7 @@ export const aiMessageRateLimiter = rateLimit({
   keyGenerator: (req: Request) => {
     // Use authenticated user ID, falling back to IP
     const authReq = req as Request & { auth?: { userId?: string } };
-    return authReq.auth?.userId || req.ip || 'anonymous';
+    return authReq.auth?.userId || ipKey(req);
   },
   message: {
     status: 'error',
@@ -56,7 +65,7 @@ export const approvalRateLimiter = rateLimit({
   max: 60, // 60 approvals per minute (bulk operations)
   keyGenerator: (req: Request) => {
     const authReq = req as Request & { auth?: { userId?: string } };
-    return authReq.auth?.userId || req.ip || 'anonymous';
+    return authReq.auth?.userId || ipKey(req);
   },
   message: {
     status: 'error',
@@ -98,7 +107,7 @@ export const approvalRateLimiter = rateLimit({
  */
 const keyByUser = (req: Request): string => {
   const authReq = req as Request & { user?: { id?: string } };
-  return authReq.user?.id || req.ip || 'anonymous';
+  return authReq.user?.id || ipKey(req);
 };
 
 export const rulesImportRateLimiter = rateLimit({

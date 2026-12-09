@@ -64,10 +64,10 @@ export function suggestVerb(typed: string, verbs: readonly string[]): string | n
  * read another way (`--debug` off argv, and the binary's own entry flags).
  */
 export const KNOWN_FLAGS: readonly string[] = [
-  'all', 'archived', 'because', 'capture', 'check', 'cloud', 'codex', 'copilot', 'cursor', 'cwd', 'days',
-  'debug', 'docker', 'global', 'harbor-daily', 'harbor-guardrail-refresh', 'headless', 'help', 'import-rules',
-  'json', 'list', 'local', 'no-bind', 'no-browser', 'no-codex', 'no-copilot', 'no-cursor',
-  'no-import-rules', 'offline', 'plugin', 'project', 'receipt', 'repo', 'server',
+  'agent', 'all', 'archived', 'at', 'because', 'capture', 'check', 'clear-cache', 'cloud', 'codex', 'copilot', 'cursor', 'cwd', 'days', 'gemini', 'opencode',
+  'debug', 'docker', 'file', 'global', 'harbor-daily', 'harbor-guardrail-refresh', 'headless', 'help', 'import-rules',
+  'json', 'last', 'list', 'local', 'no-bind', 'no-browser', 'no-codex', 'no-copilot', 'no-cursor', 'no-gemini', 'no-opencode',
+  'no-import-rules', 'offline', 'plugin', 'project', 'receipt', 'repo', 'send', 'server',
   'server-package', 'share', 'space', 'to-me', 'verbose', 'version', 'workspace', 'yes',
 ];
 

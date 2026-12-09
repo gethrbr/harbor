@@ -146,6 +146,36 @@ describe("theme contract", () => {
   it.each([
     ["light", light],
     ["dark", dark],
+  ])("the red fill's label clears AA in %s", (mode, block) => {
+    // The stock shadcn destructive Button and Badge paint this pair.
+    expect(
+      contrast(
+        need(block, "--destructive-foreground", mode),
+        need(block, "--destructive", mode),
+      ),
+    ).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("Night text is soft but never faint", () => {
+    // Pure white on the near-black window (18.5:1) glared, and #959597 grey
+    // (6.2:1) read faint at 12-13px: the "hard on the eyes" report of
+    // 2026-12-07. Primary stays an off-white, the greys stay readable.
+    const bg = need(dark, "--background", "dark");
+    const popover = need(dark, "--popover", "dark");
+    const primary = contrast(need(dark, "--foreground", "dark"), bg);
+    expect(primary).toBeGreaterThanOrEqual(13);
+    expect(primary).toBeLessThanOrEqual(15);
+    for (const name of ["--muted-foreground", "--neutral-600"]) {
+      expect(
+        contrast(need(dark, name, "dark"), popover),
+        `${name} on the popover`,
+      ).toBeGreaterThanOrEqual(7);
+    }
+  });
+
+  it.each([
+    ["light", light],
+    ["dark", dark],
   ])("--sun stays clear of the amber warning band in %s", (mode, block) => {
     // The whole reason sun can coexist with the warning tokens. If a future
     // author "harmonises" sun toward amber, these two signals collapse into
@@ -206,6 +236,9 @@ describe("theme contract", () => {
           `${name} (${mode}) chroma ${chroma.toFixed(4)}: re-saturating the ` +
             `grounds toward the book is the change that was already rejected`,
         ).toBeLessThan(ceiling);
+        // Night copies Linear's measured grounds, and Linear's #1B1B1B is
+        // flat neutral, so the floor holds only for light (see below).
+        if (mode === "dark") continue;
         expect(
           chroma,
           `${name} (${mode}) chroma ${chroma.toFixed(4)} is flat neutral`,
@@ -214,17 +247,19 @@ describe("theme contract", () => {
     }
   });
 
-  it("every ground is the same temperature", () => {
+  // Light only. Night's grounds are Linear's own values, read off linear.app
+  // (docs: KM_LOOK_SPEC), and Linear mixes hues at near-black: a green-tinted
+  // window (#121312), a neutral #1B1B1B and a blue-tinted rail (#08080A). At
+  // those lightnesses the hue cannot be seen, so the check would only fight
+  // the copied tokens.
+  it("every light ground is the same temperature", () => {
     const GROUNDS = [
       "--background",
       "--muted",
       "--sidebar-background",
       "--canvas-field",
     ];
-    for (const [mode, block] of [
-      ["light", light],
-      ["dark", dark],
-    ] as const) {
+    for (const [mode, block] of [["light", light]] as const) {
       const base = okHue(need(block, "--background", mode));
       for (const name of GROUNDS) {
         const hue = okHue(need(block, name, mode));

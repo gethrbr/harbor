@@ -73,6 +73,9 @@ beforeEach(async () => {
   vi.stubEnv('HOME', home);
   vi.stubEnv('USERPROFILE', home);
   vi.stubEnv('HARBOR_HOME', join(home, '.harbor'));
+  // Only the system folders, so init never finds an agent installed on this
+  // machine (a real `gemini` in /opt/homebrew/bin would be wired too).
+  if (process.platform !== 'win32') vi.stubEnv('PATH', '/usr/bin:/bin');
   execFileSync('git', ['init', '-q'], { cwd });
   execFileSync('git', ['remote', 'add', 'origin', ORIGIN], { cwd });
   await mkdir(join(home, '.harbor'), { recursive: true });
@@ -132,7 +135,10 @@ beforeEach(() => {
   confirm.mockResolvedValue(true);
 });
 
-describe('init sends the repo rules to review', () => {
+// The question flow is the cloud's: this build's `init` always signs in to the
+// local app, which copies no rules file unless told to (`the local edition`
+// below). `bind.test.ts` still covers the shared send path.
+describe.runIf(CLOUD_EDITION)('init sends the repo rules to review', () => {
   it('asks first, then sends the committed CLAUDE.md and says where they wait', async () => {
     await commit('CLAUDE.md', '# Rules\n\n- Use pnpm.\n');
 
@@ -359,6 +365,61 @@ describe('init sends the repo rules to review', () => {
   });
 });
 
+describe('the local edition', () => {
+  /** Signs this machine in to the local app, as `harbor local` does. */
+  const signInLocally = async (): Promise<void> => {
+    await writeFile(
+      join(home, '.harbor', 'auth.json'),
+      JSON.stringify({
+        runnerToken: 'runner-jwt',
+        workspaceId: 'ws_acme',
+        workspaceName: 'Acme',
+        apiUrl: ENDPOINTS.apiUrl,
+        signedInAt: '2026-09-30T10:00:00.000Z',
+        edition: 'local',
+      }),
+      { mode: 0o600 }
+    );
+  };
+
+  it('neither asks nor copies the repo rules into Harbor: the app reads the files in place', async () => {
+    await signInLocally();
+    await commit('CLAUDE.md', '# Rules\n\n- Use pnpm.\n');
+
+    const { result, out } = await run();
+
+    expect(confirm).not.toHaveBeenCalled();
+    expect(seam.importRepoRules).not.toHaveBeenCalled();
+    expect(result.rulesImport).toBeNull();
+    expect(out).not.toContain('rules from CLAUDE.md');
+  });
+
+  it('still copies them on an explicit --import-rules, without asking', async () => {
+    await signInLocally();
+    await commit('CLAUDE.md', '# Rules\n\n- Use pnpm.\n');
+
+    const { result } = await run(true);
+
+    expect(confirm).not.toHaveBeenCalled();
+    expect(seam.importRepoRules).toHaveBeenCalledTimes(1);
+    expect(result.rulesImport).toMatchObject({ files: ['CLAUDE.md'] });
+  });
+});
+
+describe('shouldSendRepoRules', () => {
+  it.each([
+    [false, undefined, false],
+    [false, 'local', false],
+    [true, 'local', true],
+    [undefined, 'local', false],
+    [true, undefined, true],
+    [undefined, undefined, true],
+  ] as const)('importRules %s on edition %s sends: %s', async (importRules, edition, expected) => {
+    const { shouldSendRepoRules } = await import('../rules-send.js');
+    expect(shouldSendRepoRules(importRules, edition)).toBe(expected);
+  });
+});
+
 describe('the rules line', () => {
   const base = {
     files: ['CLAUDE.md', 'AGENTS.md'],
@@ -448,11 +509,11 @@ describe('the question', () => {
     expect(printed).toContain('This repo commits CLAUDE.md and packages/web/CLAUDE.md.');
     expect(printed).toContain('Add their rules to Harbor, so your agents get them in every');
     expect(printed).toContain('You can edit or remove any of them later.');
-    expect(printed).toContain('[Y/n]');
+    expect(printed).toContain('[y/N]');
   });
 
   it.each([
-    ['', true],
+    ['', false],
     ['y', true],
     ['Yes', true],
     ['n', false],
@@ -461,7 +522,7 @@ describe('the question', () => {
     expect((await ask(typed)).answer).toBe(expected);
   });
 
-  it.each(['later', 'ʋ', 'ט'])('asks again after %j, never reads it as a no', async (stray) => {
+  it.each(['later', 'ʋ', 'ט'])('asks again after %j, never reads it as an answer', async (stray) => {
     const { askToSendRules } = await import('../commands/init.js');
     const input = new PassThrough();
     const output = new PassThrough();
@@ -472,9 +533,9 @@ describe('the question', () => {
     const answer = askToSendRules(['CLAUDE.md'], { input, output, terminal: false });
     input.write(`${stray}\n`);
     await new Promise((resolve) => setImmediate(resolve));
-    input.write('\n');
+    input.write('y\n');
     expect(await answer).toBe(true);
-    expect(printed).toContain('Please type y or n (Enter is yes).');
+    expect(printed).toContain('Please type y or n (Enter is no).');
   });
 
   it('is a no when stdin closes without an answer', async () => {

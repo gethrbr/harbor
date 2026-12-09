@@ -1,21 +1,16 @@
+"use client";
+
 import * as React from "react";
 
 import * as PopoverPrimitive from "@radix-ui/react-popover";
 
-import { OVERLAY_MOTION } from "../../lib/motion";
-import { cn } from "../../lib/utils";
+import { cn } from "@/lib/utils";
 
 const Popover = PopoverPrimitive.Root;
 
 const PopoverTrigger = PopoverPrimitive.Trigger;
 
 const PopoverAnchor = PopoverPrimitive.Anchor;
-
-// Dismiss from INSIDE the panel, for a control that also does something else
-// on the way out: a link that navigates, a button that opens a dialog over
-// this page. Left open, such a panel is still there behind the thing it
-// opened, and the reader dismisses it a second time for one action.
-const PopoverClose = PopoverPrimitive.Close;
 
 const PopoverContent = React.forwardRef<
   React.ElementRef<typeof PopoverPrimitive.Content>,
@@ -27,15 +22,7 @@ const PopoverContent = React.forwardRef<
       align={align}
       sideOffset={sideOffset}
       className={cn(
-        // One unprefixed `max-w`, so a caller's `max-w-*` replaces it. A
-        // `md:max-w-none` here once survived the merge beside MetricInfo's
-        // `max-w-[280px]` and laid a definition out as one line across the
-        // whole screen on a wide viewport.
-        "z-50 w-72 max-w-[calc(100vw-2rem)] rounded-lg border bg-popover p-4 text-popover-foreground shadow-float outline-none",
-        // It grows out of the control you clicked, not out of its own centre.
-        // See `OVERLAY_MOTION` for why the var name is written out literally.
-        "origin-[var(--radix-popover-content-transform-origin)]",
-        OVERLAY_MOTION,
+        "z-50 w-72 rounded-md border bg-popover p-4 text-popover-foreground shadow-md outline-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 origin-[--radix-popover-content-transform-origin]",
         className,
       )}
       {...props}
@@ -44,4 +31,4 @@ const PopoverContent = React.forwardRef<
 ));
 PopoverContent.displayName = PopoverPrimitive.Content.displayName;
 
-export { Popover, PopoverTrigger, PopoverContent, PopoverAnchor, PopoverClose };
+export { Popover, PopoverTrigger, PopoverContent, PopoverAnchor };

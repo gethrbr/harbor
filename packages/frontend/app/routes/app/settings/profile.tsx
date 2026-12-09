@@ -2,7 +2,7 @@
  * `/settings/profile`: a redirect to the Account dialog's Profile section.
  *
  * The body lives in `components/account/profile-settings.tsx`. The address
- * stays alive because /start links to it.
+ * stays alive for old links to it.
  */
 import { Navigate } from "react-router";
 

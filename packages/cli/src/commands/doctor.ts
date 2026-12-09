@@ -41,6 +41,7 @@ import { GUARDRAIL_RULES_PATH, GUARDRAIL_SYNCED_PATH, allRules, effectiveCandida
 import { OLD_CURSOR_NOTICE, cursorDropsNotes } from '../../hooks/_spoken-rule.mjs';
 import { RECALL_REFUSED_FIX } from '../edition-words.js';
 import { isLocalEndpoint, type Endpoints } from '../endpoints.js';
+import { issueUrlFor, reportLine, type FailedCheck } from '../issue-link.js';
 import { localAppAnswers } from '../local-app-ready.js';
 import { CLI_PACKAGE } from '../cli-package.js';
 import { refreshCliRelease } from '../cli-release.js';
@@ -61,10 +62,13 @@ import { askCodexHookTrust, type CodexProbeHost } from '../providers/codex-trust
 import * as copilot from '../providers/copilot.js';
 import * as cursor from '../providers/cursor.js';
 import { detectAgents, type AgentId, type AgentPresence } from '../providers/detect.js';
+import * as gemini from '../providers/gemini.js';
+import * as opencode from '../providers/opencode.js';
 import {
   CODEX_FEATURE_BY_EVENT,
   COPILOT_FEATURE_BY_EVENT,
   CURSOR_FEATURE_BY_EVENT,
+  GEMINI_FEATURE_BY_EVENT,
   RECEIPT_GAP,
   describePartialHooks,
   joinWords,
@@ -72,7 +76,7 @@ import {
 import { detectOtherAgents, otherAgentChecks } from '../providers/other-agents.js';
 import { anyMcpServerRegistered } from '../providers/registration.js';
 import { AGENT_LABEL } from '../providers/surfaces.js';
-import { NOT_SET_UP_FIX, ratio, relativeTime, type Check } from '../render.js';
+import { NOT_SET_UP_FIX, ratio, relativeTime, renderChecks, type Check } from '../render.js';
 import {
   readSyncedConfigWithHealth,
   resolveArms,
@@ -155,6 +159,46 @@ export async function localAiKeyCheck(
   return detail === null ? null : { label: 'AI key', state: 'ok', detail };
 }
 
+/** The checks that failed, named as a bug report names them. */
+export function failedChecks(checks: readonly Check[]): FailedCheck[] {
+  return checks.filter((c) => c.state === 'fail').map((c) => ({ name: c.label, message: c.detail }));
+}
+
+/** The line doctor leads with on a machine where Harbor was never set up. */
+export const NOT_SET_UP_LEAD =
+  'Harbor is not set up on this machine yet, so the checks below fail. Run harbor local to set it up.';
+
+/**
+ * Whether Harbor was never set up here: no credential at all. Then every
+ * failure below is the missing setup, not a bug, so doctor says so first and
+ * offers no bug report (a new user read the "Report it" link as Harbor being
+ * broken, 2026-12-09).
+ */
+export function notSetUp(checks: readonly Check[]): boolean {
+  return checks.some((c) => c.label === 'Signed in' && c.state === 'fail' && c.fix === NOT_SET_UP_FIX);
+}
+
+/**
+ * The "Report it" link for a doctor run, or null when nothing failed or
+ * Harbor is not set up yet. `home` is a test seam: agents are looked for under it.
+ */
+export async function doctorIssueUrl(checks: readonly Check[], home?: string): Promise<string | null> {
+  if (notSetUp(checks)) return null;
+  const failures = failedChecks(checks);
+  if (failures.length === 0) return null;
+  return issueUrlFor('harbor doctor', failures, home === undefined ? {} : { home });
+}
+
+/**
+ * `harbor doctor`'s text: the checks, then one "Report it" line when any
+ * failed. On a machine not set up yet it leads with how to set it up.
+ */
+export function renderDoctorText(checks: readonly Check[], issueUrl: string | null): string {
+  const text = renderChecks(checks);
+  const lead = notSetUp(checks) ? `${NOT_SET_UP_LEAD}\n\n` : '';
+  return issueUrl === null ? `${lead}${text}` : `${lead}${text}\n\n${reportLine(issueUrl)}`;
+}
+
 export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
   const checks: Check[] = [];
 
@@ -225,6 +269,9 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
     copilotMcpConfig,
     copilotHooksJson,
     vscodeHooksOff,
+    geminiSettings,
+    openCodeConfig,
+    openCodePlugin,
   ] = await Promise.all([
     claude.readClaudeSettings(),
     claude.readClaudeMcpConfig(),
@@ -236,6 +283,9 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
     copilot.readCopilotMcpConfig(),
     copilot.readCopilotHooksJson(),
     copilot.vscodeHooksTurnedOff(opts.home ?? homedir()),
+    gemini.readGeminiSettings(opts.home),
+    opencode.readOpenCodeConfig(opts.home).catch(() => ''),
+    opencode.readOpenCodePlugin(opts.home).catch(() => ''),
   ]);
 
   // The installed bearer, read from the same place the hooks read it, not our
@@ -247,7 +297,9 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
     claude.readInstalledToken(claudeMcpConfig) ??
     codex.readInstalledToken(codexConfig) ??
     cursor.readInstalledToken(cursorMcpJson) ??
-    copilot.readInstalledToken(copilotMcpConfig);
+    copilot.readInstalledToken(copilotMcpConfig) ??
+    gemini.readInstalledToken(geminiSettings) ??
+    opencode.readInstalledToken(openCodeConfig);
   if (!installedToken) {
     // Name every file the hook would have looked in, and only those. Listing a
     // config for an agent the user does not run sends them to a file they should
@@ -257,6 +309,8 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
       ...(present.codex ? ['~/.codex/config.toml'] : []),
       ...(present.cursor ? ['~/.cursor/mcp.json'] : []),
       ...(present.copilot ? ['~/.copilot/mcp-config.json'] : []),
+      ...(present.gemini ? ['~/.gemini/settings.json'] : []),
+      ...(present.opencode ? ['~/.config/opencode/opencode.json'] : []),
     ];
     checks.push({
       label: 'Token',
@@ -380,6 +434,8 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
     opts.home ?? homedir()
   );
   appendCopilotChecks(agentChecks, present, copilotMcpConfig, copilotHooksJson, vscodeHooksOff);
+  appendGeminiChecks(agentChecks, present, geminiSettings);
+  appendOpenCodeChecks(agentChecks, present, openCodeConfig, openCodePlugin);
   // Neither agent said anything: nothing detected, nothing configured.
   // `selectAgents` falls back to Claude in exactly this case, so the report does
   // too - a `doctor` that prints no agent line at all would go green on a
@@ -1342,6 +1398,147 @@ function appendCopilotChecks(
       fix: 'set "chat.useHooks": true in VS Code\'s settings',
     });
   }
+}
+
+/**
+ * Gemini CLI: Copilot's ladder, plus the two switches in Gemini's own settings that turn
+ * the hooks off while every file still reads as installed (`gemini.hooksSwitchedOff`).
+ */
+function appendGeminiChecks(checks: Check[], present: AgentPresence, settings: string): void {
+  const label = 'Gemini CLI';
+  const hasMcp = gemini.hasMcpServer(settings);
+  const hooks = gemini.readInstalledHooks(settings);
+  if (!present.gemini && !hasMcp && !hooks.installed) return;
+  if (!hasMcp && !hooks.installed) {
+    checks.push({
+      label,
+      state: 'warn',
+      detail: 'installed on this machine, but not configured: its sessions get nothing',
+      fix: 'harbor init',
+    });
+    return;
+  }
+  if (!hooks.installed) {
+    checks.push({
+      label,
+      state: 'fail',
+      detail: 'MCP tools are configured, but no hooks: nothing runs on a session',
+      fix: 'harbor init',
+    });
+    return;
+  }
+  if (!hasMcp) {
+    checks.push({
+      label,
+      state: 'fail',
+      detail: 'hooks are registered, but there is no MCP bearer for them to use',
+      fix: 'harbor init',
+    });
+    return;
+  }
+  const off = gemini.hooksSwitchedOff(settings);
+  if (off !== null) {
+    checks.push({
+      label,
+      state: 'fail',
+      detail: `${off}: Harbor's recall, guardrails and capture do not run`,
+      fix: 'turn hooks back on in ~/.gemini/settings.json (hooksConfig)',
+    });
+    return;
+  }
+  const stale = hooks.commands.filter((c) => !c.startsWith(hooksBinDir()));
+  if (stale.length > 0) {
+    checks.push(staleHooksCheck(stale[0]!.replace(/[\\/][^\\/]+$/, ''), label));
+    return;
+  }
+  const missing = gemini.MANAGED_HOOK_EVENTS.filter((event) => !hooks.events.includes(event));
+  if (missing.length > 0) {
+    checks.push({
+      label,
+      state: 'warn',
+      detail: describePartialHooks(
+        hooks.events.length,
+        gemini.MANAGED_HOOK_EVENTS.length,
+        missing,
+        GEMINI_FEATURE_BY_EVENT
+      ),
+      fix: 'harbor init  (rewrites the hooks in settings.json)',
+    });
+    return;
+  }
+  checks.push({
+    label,
+    state: 'ok',
+    detail: `${hooks.commands.length} hooks installed, recall on every prompt, guardrails and capture`,
+  });
+}
+
+/**
+ * OpenCode: Harbor's plugin file (`plugins/harbor.js`) stands in for hooks. The ladder is
+ * Gemini's, plus a `harbor.js` that is not Harbor's (init refuses to overwrite it) and a
+ * plugin pointing at hook scripts that are not where this install keeps them.
+ */
+function appendOpenCodeChecks(checks: Check[], present: AgentPresence, config: string, pluginText: string): void {
+  const label = 'OpenCode';
+  const hasMcp = opencode.hasMcpServer(config);
+  const plugin = opencode.readInstalledPlugin(pluginText);
+  if (!present.opencode && !hasMcp && !plugin.installed && !plugin.foreign) return;
+  if (plugin.foreign) {
+    checks.push({
+      label,
+      state: 'fail',
+      detail: "plugins/harbor.js is a file that is not Harbor's, so Harbor's plugin cannot be written",
+      fix: 'rename that file, then run harbor init',
+    });
+    return;
+  }
+  if (!hasMcp && !plugin.installed) {
+    checks.push({
+      label,
+      state: 'warn',
+      detail: 'installed on this machine, but not configured: its sessions get nothing',
+      fix: 'harbor init',
+    });
+    return;
+  }
+  if (!plugin.installed) {
+    checks.push({
+      label,
+      state: 'fail',
+      detail: "MCP tools are configured, but Harbor's plugin is missing: nothing runs on a session",
+      fix: 'harbor init',
+    });
+    return;
+  }
+  if (!hasMcp) {
+    checks.push({
+      label,
+      state: 'fail',
+      detail: 'the plugin is installed, but there is no MCP bearer for it to use',
+      fix: 'harbor init',
+    });
+    return;
+  }
+  if (opencode.mcpServerDisabled(config)) {
+    checks.push({
+      label,
+      state: 'fail',
+      detail: 'the Harbor MCP entry is switched off ("enabled": false)',
+      fix: 'set "enabled": true on mcp.harbor in opencode.json, or run harbor init',
+    });
+    return;
+  }
+  const scripts = plugin.config === null ? [] : Object.values(plugin.config.hooks);
+  const stale = scripts.filter((script) => !script.startsWith(hooksBinDir()));
+  if (stale.length > 0) {
+    checks.push(staleHooksCheck(stale[0]!.replace(/[\\/][^\\/]+$/, ''), label));
+    return;
+  }
+  checks.push({
+    label,
+    state: 'ok',
+    detail: 'plugin installed, recall on every prompt, guardrails and capture',
+  });
 }
 
 /**

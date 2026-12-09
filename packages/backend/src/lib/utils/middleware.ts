@@ -10,8 +10,11 @@ import jwt from 'jsonwebtoken';
 
 import {
   entryLimitApplies,
+  isBodyTooLargeError,
   isJsonLimitError,
-  refuseOversizedJson,
+  jsonLimitsFor,
+  refuseJsonOver,
+  tooBigMessage,
 } from './json-entry-limit';
 import logger from './logger';
 import { generalLimiterKey } from './rate-limit-key';
@@ -53,6 +56,10 @@ const hasRunnerBearer = (req: Request): boolean => {
     return false;
   }
 };
+
+/** True when Express resolved the caller to this machine's loopback address. */
+export const isLoopbackCaller = (ip: string | undefined): boolean =>
+  ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
 
 /**
  * Sets up all security-related middleware
@@ -97,21 +104,17 @@ export const setupSecurityMiddleware = (app: Express): void => {
     cors(corsConfig)(req, res, next);
   });
 
-  // Tiered rate limiting
-  // Apply general rate limiting to all API routes.
-  // In non-production, skip for localhost so the e2e suite (which fans out
-  // many parallel FE requests on each navigation) doesn't trip 429s and
-  // crash a page's first load mid-run.
-  const isProd = process.env.NODE_ENV === 'production';
+  // General rate limiting on every API route, for callers that are not this
+  // Mac. A loopback caller is skipped in every mode: the local edition (the
+  // only edition, `config/env.ts`) answers loopback alone, and there every
+  // caller is the person's own app, agent hooks and MCP server sharing
+  // 127.0.0.1. One shared bucket of 1000 per 15 minutes ran out in normal use
+  // and the app showed "Request failed with status code 429" (2026-12-07).
   const generalLimiter = rateLimit({
     ...securityConfig.rateLimiter.general,
     // Per MCP token on `/v1/mcp-proxy/*`, per IP everywhere else.
     keyGenerator: generalLimiterKey,
-    skip: (req: Request): boolean => {
-      if (isProd) return false;
-      const ip = req.ip ?? '';
-      return ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
-    },
+    skip: (req: Request): boolean => isLoopbackCaller(req.ip),
   });
   app.use('/v1', generalLimiter);
 
@@ -151,15 +154,22 @@ export const setupBodyParsing = (app: Express): void => {
       // Skip body parsing for multipart requests, let multer handle it
       return next();
     }
+    // One route takes a bigger body (`ROUTE_JSON_LIMITS`), still counted.
+    const limits = jsonLimitsFor(req.method, req.path);
     const verify = entryLimitApplies(req.method, req.path)
-      ? refuseOversizedJson
+      ? refuseJsonOver(limits.entries)
       : undefined;
     // Parse JSON for all other requests (including those with undefined content-type)
-    express.json({ limit: '5mb', verify })(req, res, (err?: unknown) => {
+    express.json({ limit: limits.bytes, verify })(req, res, (err?: unknown) => {
       // As an AppError, so the error handler answers 413 / 415 in the usual
       // shape and does not report a client's oversized body as a 500.
       if (isJsonLimitError(err)) {
         return next(new AppError(err.message, err.status));
+      }
+      if (isBodyTooLargeError(err)) {
+        return next(
+          new AppError(tooBigMessage(req.method, req.path, err.length), 413)
+        );
       }
       next(err);
     });
