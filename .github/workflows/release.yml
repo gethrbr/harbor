@@ -604,7 +604,9 @@ jobs:
   image:
     needs: publish
     # Only a published release writes. A dispatch never does, even on a v* tag.
-    if: github.event_name == 'release' && startsWith(github.ref, 'refs/tags/v')
+    if: >-
+      !cancelled() && github.event_name == 'release' && startsWith(github.ref, 'refs/tags/v')
+      && needs.publish.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
@@ -646,7 +648,13 @@ jobs:
   publish:
     needs: [build, publish-server, publish-desktop]
     # Only a published release writes. A dispatch never does, even on a v* tag.
-    if: github.event_name == 'release' && startsWith(github.ref, 'refs/tags/v')
+    # The results are named: without a status check, GitHub skips this job when any
+    # job above it was skipped, and desktop-linux and desktop-windows are skipped
+    # whenever DESKTOP_PLATFORMS leaves them out.
+    if: >-
+      !cancelled() && github.event_name == 'release' && startsWith(github.ref, 'refs/tags/v')
+      && needs.build.result == 'success' && needs.publish-server.result == 'success'
+      && needs.publish-desktop.result == 'success'
     environment: npm-release
     runs-on: ubuntu-latest
     timeout-minutes: 40
