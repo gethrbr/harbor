@@ -308,10 +308,10 @@ export const LOCAL_USAGE = `harbor: your coding agents' memory, on this machine
                          --codex/--no-codex, --cursor/--no-cursor,
                          --copilot/--no-copilot, --gemini/--no-gemini,
                          --opencode/--no-opencode; --no-bind leaves this repo off)
-                        (asks before sending this repo's committed CLAUDE.md and
-                         AGENTS.md to your Review page once, as proposals you
-                         approve; --import-rules sends without asking,
-                         --no-import-rules neither asks nor sends)
+                        (with --local it copies no rules file into Harbor: the
+                         app reads them where they are; --import-rules copies
+                         this repo's committed CLAUDE.md and AGENTS.md once;
+                         elsewhere it asks first, Enter is no)
   harbor ui              the web app in your browser, signed in with a one-time link;
                         the app serves no page until you ask (harbor open is the
                         same; --no-browser prints the link instead)
@@ -687,9 +687,8 @@ export async function main(argv: readonly string[]): Promise<number> {
           flags['no-gemini'] === true ? false : flags.gemini === true ? true : undefined,
         opencode:
           flags['no-opencode'] === true ? false : flags.opencode === true ? true : undefined,
-        // Absent, so ask on a terminal, send nothing without one. A bound repo's
-        // committed CLAUDE.md / AGENTS.md go to review once, as proposals
-        // nobody sees live until a person approves.
+        // Absent: the local edition sends nothing and asks nothing; elsewhere
+        // it asks on a terminal (Enter is no) and sends nothing without one.
         importRules: importRulesFlag(flags),
       });
       output(json, result, renderInit(result));

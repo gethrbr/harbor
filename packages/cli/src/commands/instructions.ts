@@ -202,7 +202,7 @@ function inKind(item: KnowledgeItemView, kind: KnowledgeKind): boolean {
 }
 
 /**
- * A row on this list, as the page's tabs split them (Roei, 2026-12-08): `list harbor`
+ * A row on this list, as the page's tabs split them (decided 2026-12-08): `list harbor`
  * is Learnings, what Harbor alone keeps; the rest are Rules files, a rule written in a
  * file even when Harbor also keeps the same words.
  */

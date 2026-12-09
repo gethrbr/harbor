@@ -381,6 +381,30 @@ describe('harbor bind sends the repo rules to review, as init does', () => {
     expect(seam.importRepoRules.mock.calls[0]![3]).toBe('rb_1');
   });
 
+  it('on the local edition neither asks nor sends unless --import-rules says so', async () => {
+    await writeFile(
+      join(home, '.harbor', 'auth.json'),
+      JSON.stringify({
+        runnerToken: 'runner-jwt',
+        workspaceId: 'ws_acme',
+        workspaceName: 'Acme',
+        apiUrl: ENDPOINTS.apiUrl,
+        signedInAt: '2026-10-18T10:00:00.000Z',
+        edition: 'local',
+      }),
+      { mode: 0o600 }
+    );
+    await commit('CLAUDE.md', '# Rules\n\n- Use pnpm.\n');
+    bindings([binding(GENERAL)], [binding(GENERAL)]);
+    const confirm = vi.fn(async () => true);
+
+    const { result } = await bind({ confirmRulesImport: confirm });
+
+    expect(confirm).not.toHaveBeenCalled();
+    expect(seam.importRepoRules).not.toHaveBeenCalled();
+    expect(result.rulesImport).toBeNull();
+  });
+
   it('sends without asking on --import-rules', async () => {
     await commit('CLAUDE.md', '# Rules\n\n- Use pnpm.\n');
     bindings([binding(GENERAL)], [binding(GENERAL)]);

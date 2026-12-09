@@ -66,6 +66,7 @@ import {
   joinNames,
   rulesLine,
   sendRepoRules,
+  shouldSendRepoRules,
   type RulesImportSummary,
 } from '../rules-send.js';
 import { renderRevocations, revokeOnServer, type Revocation } from '../revoke.js';
@@ -94,7 +95,9 @@ export interface InitOptions {
    *   - `true`, `--import-rules`: send without asking (a script's way to say yes);
    *   - `false`, `--no-import-rules`: send nothing and ask nothing. `harbor
    *     update` always passes it (`install-choices.ts`);
-   *   - absent: ask on a terminal, and send nothing when there is none to ask on.
+   *   - absent: on the local edition send nothing and ask nothing (the app
+   *     reads rules files in place); elsewhere ask on a terminal, Enter is no,
+   *     and send nothing when there is none to ask on.
    *
    * Never sent unasked: a first `harbor update` must not upload a repo's rules
    * file without a question.
@@ -550,7 +553,10 @@ export async function runInit(opts: InitOptions): Promise<InitResult> {
    * answers) and the only one whose failure changes nothing on this machine.
    */
   const rulesImport =
-    opts.importRules === false || bound === null || bound.id === '' || repoRoot === null
+    !shouldSendRepoRules(opts.importRules, opts.local === true || auth.edition === 'local' ? 'local' : undefined) ||
+    bound === null ||
+    bound.id === '' ||
+    repoRoot === null
       ? null
       : await sendRepoRules({
           endpoints,

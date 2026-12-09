@@ -19,6 +19,7 @@ import { Readable } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { isLoopbackUrl } from '../endpoints.js';
+import { LAUNCH_ENV } from '../launch-env.js';
 import { harborDir } from '../paths.js';
 
 /** Where releases live. `HARBOR_APP_RELEASE_URL` replaces it (a test server, a mirror). */
@@ -31,7 +32,7 @@ export const CHECKSUMS_FILE = 'SHA256SUMS.txt';
 const MAX_DOWNLOAD_BYTES = 600 * 1024 * 1024;
 
 /** Environment the app passes on to the CLI it runs, when this run had it set. */
-const PASSED_ENV = ['HARBOR_HOME', 'HARBOR_LOCAL_PORT', 'HARBOR_LOCAL_HOME', 'PATH'] as const;
+const PASSED_ENV = LAUNCH_ENV;
 
 export class AppInstallError extends Error {
   constructor(message: string) {
@@ -86,7 +87,7 @@ export function appDir(): string {
 
 /**
  * The systems whose app the GitHub release carries. macOS ships first; the
- * Windows and Linux builds join in the next release (Roei, 2026-12-09), and
+ * Windows and Linux builds join in the next release (decided 2026-12-09), and
  * adding them here is the switch. Their asset and install code below stays
  * tested so that switch is all the follow-up release needs.
  */

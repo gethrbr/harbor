@@ -7,7 +7,7 @@ import { createInterface } from 'node:readline/promises';
 
 import { importRepoRules, type RepoBinding } from './api.js';
 import type { Endpoints } from './endpoints.js';
-import { askYesByDefault } from './console-prompt.js';
+import { askNoByDefault } from './console-prompt.js';
 import { findRulesFiles, MAX_RULES_FILES, OVER_CAP, SENT_BEFORE } from './rules-import.js';
 import type { SpacePromptIo } from './space-choice.js';
 
@@ -65,17 +65,16 @@ export interface RulesImportSummary {
 }
 
 /**
- * The question before any rules file leaves the machine. Enter is yes: the
- * question names the files and what happens to them, so the person answering
- * it has been told. Ctrl+C and a closed stdin are no, because nothing is sent
- * unless someone said yes.
+ * The question before any rules file leaves the machine. Enter is no (decided
+ * 2026-12-09): people press Enter to get through an install, and a yes copies
+ * every section of the file into Harbor as live rules. Ctrl+C and a closed
+ * stdin are no too, because nothing is sent unless someone typed yes.
  */
-/** The question before a repo's rules files are sent. */
 function sendRulesQuestion(files: readonly string[]): string {
   return (
     `This repo commits ${joinNames(files)}.\n` +
     `Add ${files.length === 1 ? 'its' : 'their'} rules to Harbor, so your agents get them in every\n` +
-    'session? You can edit or remove any of them later. [Y/n] '
+    'session? You can edit or remove any of them later. [y/N] '
   );
 }
 
@@ -87,7 +86,7 @@ export async function askToSendRules(
   try {
     rl.once('SIGINT', () => rl.close());
     const closed = new Promise<null>((resolve) => rl.once('close', () => resolve(null)));
-    const yes = await askYesByDefault(
+    const yes = await askNoByDefault(
       (prompt) => Promise.race([rl.question(prompt), closed]),
       sendRulesQuestion(files)
     );
@@ -99,6 +98,25 @@ export async function askToSendRules(
   } finally {
     rl.close();
   }
+}
+
+/**
+ * Whether `init` or `bind` should send this repo's rules files at all.
+ *
+ * - `--no-import-rules` (`false`): never.
+ * - The local edition: only on `--import-rules` (`true`), never asked
+ *   (decided 2026-12-09). The app reads every rules file where it is, so a
+ *   copy in Harbor only repeats the file, shows as rules nobody wrote, and is
+ *   then reported as written twice against its own file.
+ * - Anywhere else: as before, `true` sends unasked and absent asks.
+ */
+export function shouldSendRepoRules(
+  importRules: boolean | undefined,
+  edition: 'local' | undefined
+): boolean {
+  if (importRules === false) return false;
+  if (edition === 'local') return importRules === true;
+  return true;
 }
 
 /**

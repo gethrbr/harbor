@@ -93,7 +93,7 @@ describe('file-create', () => {
     expect(existsSync(join(repo, 'NOTES.md'))).toBe(false);
   });
 
-  // Roei, 2026-12-08: Give writes the rule into a file the agent reads, made when missing.
+  // Decided 2026-12-08: Give writes the rule into a file the agent reads, made when missing.
   it("makes a GEMINI.md at a repo's top, edits it untracked, and undo puts each step back", async () => {
     const path = join(repo, 'GEMINI.md');
     const made = create(path, '- Write tests first.\n');

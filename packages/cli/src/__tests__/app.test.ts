@@ -332,7 +332,7 @@ describe('opening the app on macOS and Linux', () => {
   });
 });
 
-// macOS ships first; Windows and Linux join in the next release (Roei, 2026-12-09).
+// macOS ships first; Windows and Linux join in the next release (decided 2026-12-09).
 describe('the systems this release carries', () => {
   it('ships the macOS app only, for now', () => {
     expect([...APP_RELEASED_PLATFORMS]).toEqual(['darwin']);

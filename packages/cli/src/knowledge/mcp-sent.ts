@@ -48,7 +48,8 @@ export function mcpServerOf(name: string): string | null {
   if (!name.startsWith('mcp__')) return null;
   const rest = name.slice('mcp__'.length);
   const split = rest.indexOf('__');
-  if (split <= 0 || split === rest.length - 2) return null;
+  // No `__` (-1), an empty server name (0), or nothing after the separator: not an MCP tool.
+  if (split <= 0 || rest.slice(split + 2).length === 0) return null;
   return rest.slice(0, split);
 }
 

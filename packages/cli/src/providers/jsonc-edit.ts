@@ -317,7 +317,7 @@ function plainJson(text: string): string {
       const end = text.indexOf('*/', i + 2);
       out += text.slice(i, end + 2).replace(/[^\n]/g, ' ');
       i = end + 2;
-    } else if (ch === ',' && /^(?:\s|\/\/[^\n]*|\/\*[\s\S]*?\*\/)*[}\]]/.test(text.slice(i + 1))) {
+    } else if (ch === ',' && closesNext(text, i + 1)) {
       // A trailing comma: JSONC allows it, JSON.parse does not.
       i += 1;
     } else {
@@ -326,4 +326,30 @@ function plainJson(text: string): string {
     }
   }
   return out;
+}
+
+/**
+ * True when the next thing after `from`, past whitespace and comments, closes an object or
+ * array. A plain scan, linear in the text it skips: a regex here was open to catastrophic
+ * backtracking on many unclosed `/*` (CodeQL js/redos).
+ */
+function closesNext(text: string, from: number): boolean {
+  let at = from;
+  while (at < text.length) {
+    const ch = text[at]!;
+    if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r') {
+      at += 1;
+    } else if (ch === '/' && text[at + 1] === '/') {
+      const end = text.indexOf('\n', at + 2);
+      if (end === -1) return false;
+      at = end + 1;
+    } else if (ch === '/' && text[at + 1] === '*') {
+      const end = text.indexOf('*/', at + 2);
+      if (end === -1) return false;
+      at = end + 2;
+    } else {
+      return ch === '}' || ch === ']';
+    }
+  }
+  return false;
 }
