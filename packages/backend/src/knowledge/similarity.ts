@@ -82,6 +82,8 @@ export function similarPairs(
   items: readonly KnowledgeItem[],
   vectors: number[][] | null
 ): SimilarPair[] {
+  // A JSON body can carry an object where text belongs; a loop must never run to its `length`.
+  if (!Array.isArray(items)) return [];
   const vecs =
     vectors && vectors.length === items.length
       ? vectors.map((v) => Float32Array.from(v))

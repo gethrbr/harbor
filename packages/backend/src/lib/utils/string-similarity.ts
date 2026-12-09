@@ -43,6 +43,9 @@ export function withoutSharedTopic(
  * long texts used to allocate m x n cells and could exhaust the server's memory.
  */
 function levenshteinDistance(a: string, b: string): number {
+  // A JSON body can carry an object where text belongs; a loop must never run to its `length`.
+  if (typeof a !== 'string' || typeof b !== 'string')
+    throw new TypeError('edit distance compares text');
   const n = b.length;
   let previous = new Uint32Array(n + 1);
   let current = new Uint32Array(n + 1);
@@ -105,6 +108,9 @@ interface LexicalCandidate {
 }
 
 export function lexicalCandidate(text: string): LexicalCandidate {
+  // A JSON body can carry an object where text belongs; a loop must never run to its `length`.
+  if (typeof text !== 'string')
+    throw new TypeError('a lexical candidate is built from text');
   const counts = new Int32Array(CHAR_BUCKETS);
   for (let i = 0; i < text.length; i++) {
     const code = text.charCodeAt(i);

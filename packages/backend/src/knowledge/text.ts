@@ -142,6 +142,8 @@ export function editLines(
   text: string,
   edits: readonly LineEdit[]
 ): string | null {
+  // A JSON body can carry an object where text belongs; a loop must never run to its `length`.
+  if (typeof text !== 'string' || !Array.isArray(edits)) return null;
   const lines = text.split('\n');
   const byFirst = new Map<number, { edit: LineEdit; last: number }>();
   const taken = new Set<number>();

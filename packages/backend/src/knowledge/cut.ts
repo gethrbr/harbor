@@ -115,6 +115,9 @@ function ruleText(heading: string, unit: Unit): string {
 }
 
 export function cutRulesFile(text: string): CutResult {
+  // A JSON body can carry an object where text belongs; a loop must never run to its `length`.
+  if (typeof text !== 'string')
+    throw new TypeError('a rules file is cut from text');
   const lines = text.split('\n');
   const out: string[] = [];
   const moved: string[] = [];
