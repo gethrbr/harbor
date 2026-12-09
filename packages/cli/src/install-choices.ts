@@ -33,6 +33,10 @@ export interface InstallChoices {
    * key, and an absent key opts out of nothing.
    */
   readonly copilot?: boolean;
+  /** `--no-gemini` was given. Optional for the reason `copilot` is. */
+  readonly gemini?: boolean;
+  /** `--no-opencode` was given. Optional for the reason `copilot` is. */
+  readonly opencode?: boolean;
 }
 
 export const NO_OPT_OUTS: InstallChoices = {
@@ -64,6 +68,8 @@ export async function readInstallChoices(): Promise<InstallChoices> {
       codex: readFlag(obj, 'codex'),
       cursor: readFlag(obj, 'cursor'),
       copilot: readFlag(obj, 'copilot'),
+      gemini: readFlag(obj, 'gemini'),
+      opencode: readFlag(obj, 'opencode'),
     };
   } catch {
     return NO_OPT_OUTS;
@@ -83,6 +89,8 @@ export async function writeInstallChoices(choices: InstallChoices): Promise<void
   if (!choices.codex) body.codex = false;
   if (!choices.cursor) body.cursor = false;
   if (choices.copilot === false) body.copilot = false;
+  if (choices.gemini === false) body.gemini = false;
+  if (choices.opencode === false) body.opencode = false;
   try {
     await ensureConfigDir(harborDir());
     await writeFileAtomic(installChoicesFile(), `${JSON.stringify(body, null, 2)}\n`);
@@ -104,6 +112,8 @@ export function initArgv(choices: InstallChoices): readonly string[] {
   if (!choices.codex) argv.push('--no-codex');
   if (!choices.cursor) argv.push('--no-cursor');
   if (choices.copilot === false) argv.push('--no-copilot');
+  if (choices.gemini === false) argv.push('--no-gemini');
+  if (choices.opencode === false) argv.push('--no-opencode');
   argv.push('--no-import-rules');
   return argv;
 }

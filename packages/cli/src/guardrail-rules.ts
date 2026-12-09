@@ -40,6 +40,8 @@ export interface MachineRule {
 export interface ResolvedCall {
   readonly program: string;
   readonly argv: readonly string[];
+  /** How the call was reached: `direct`, or a launcher such as `pnpm exec` or `yarn bin`. */
+  readonly via?: string;
 }
 
 interface GuardrailModule {

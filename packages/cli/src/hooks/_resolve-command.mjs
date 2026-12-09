@@ -13,6 +13,8 @@
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 
+import { absoluteOn, onWindows } from './_os-path.mjs';
+
 const LAUNCHERS = new Set(['npm', 'pnpm', 'yarn', 'bun']);
 const RUN_VERBS = new Set(['run', 'run-script', 'exec', 'dlx', 'x']);
 /**
@@ -68,14 +70,30 @@ const DURATION = /^[0-9]+(?:\.[0-9]+)?[smhd]?$/;
  * Lexical, and deliberately not more: whether some `grep` on `PATH` is the same binary as
  * `/usr/bin/grep` is a filesystem question with a race in it.
  */
-export function basename(token) {
+export function basename(token, windows = onWindows()) {
   if (typeof token !== 'string') return token;
+  if (windows) return windowsBasename(token);
   const cut = token.lastIndexOf('/');
   if (cut === -1) return token;
   const tail = token.slice(cut + 1);
   // A token ending in `/` has no name after the slash. Returning '' would make every
   // such token compare equal to every other one, which is worse than leaving it alone.
   return tail === '' ? token : tail;
+}
+
+/**
+ * {@link basename} as Windows reads a program: either separator cuts
+ * (`C:\Program Files\Git\cmd\git.exe`), the launch suffix is not part of the name
+ * (`git.exe`, `npx.cmd`, `deploy.bat`), and case does not matter (`GIT push` runs git).
+ */
+const WINDOWS_LAUNCH_SUFFIX = /\.(?:exe|cmd|bat|com)$/i;
+
+function windowsBasename(token) {
+  const cut = Math.max(token.lastIndexOf('/'), token.lastIndexOf('\\'));
+  const tail = cut === -1 ? token : token.slice(cut + 1);
+  if (tail === '') return token;
+  const name = tail.replace(WINDOWS_LAUNCH_SUFFIX, '');
+  return (name === '' ? tail : name).toLowerCase();
 }
 
 /**
@@ -402,14 +420,26 @@ function segments(cmd) {
   return out.map((s) => s.trim()).filter(Boolean);
 }
 
-/** Split one segment into argv, respecting and then stripping quotes. */
-function tokenize(seg) {
+/**
+ * Split one segment into argv, respecting and then stripping quotes.
+ *
+ * `windows` reads it as PowerShell and cmd.exe do, where `\` is a path separator, not an
+ * escape: `C:\tools\git.exe` stays whole. Only `\"` still escapes the quote (agents write it
+ * that way inside `-Command "..."`), and `\` before a blank or a line end is the bash escape
+ * a Git Bash command may carry.
+ */
+function tokenize(seg, windows = false) {
   const argv = [];
   let cur = '';
   let quote = null;
   let started = false;
   for (let i = 0; i < seg.length; i++) {
     const c = seg[i];
+    if (windows && c === '\\' && !/["\s]/.test(seg[i + 1] ?? '')) {
+      cur += c;
+      started = true;
+      continue;
+    }
     if (quote) {
       if (c === '\\' && quote === '"') { cur += seg[++i] ?? ''; continue; }
       if (c === quote) { quote = null; continue; }
@@ -600,8 +630,8 @@ function stripVersionSpec(token) {
   return at > 0 ? token.slice(0, at) : token;
 }
 
-function resolved(token, argv, via) {
-  return { program: basename(token), rawProgram: token, argv, via };
+function resolved(token, argv, via, windows = onWindows()) {
+  return { program: basename(token, windows || onWindows()), rawProgram: token, argv, via };
 }
 
 /** A token quoted so `tokenize` reads it back as the one token it was. */
@@ -641,7 +671,7 @@ function newBudget() {
 }
 
 /** A script's calls, from the memo when it was read at this depth or above. */
-function scriptCalls(pkg, name, args, depth, seen, budget) {
+function scriptCalls(pkg, name, args, depth, seen, budget, windows = false) {
   const body = withArgs(pkg.scripts[name], args);
   const memoKey = `${pkg.dir}\0${body}`;
   const known = budget.memo.get(memoKey);
@@ -656,30 +686,61 @@ function scriptCalls(pkg, name, args, depth, seen, budget) {
   if (budget.reads <= 0 && seen.size > 1 && budget.opened.has(opened)) return [];
   budget.opened.add(opened);
   budget.reads -= 1;
-  const calls = resolveOrThrow(body, pkg.dir, depth + 1, seen, budget);
+  const calls = resolveOrThrow(body, pkg.dir, depth + 1, seen, budget, windows);
   budget.memo.set(memoKey, { depth, calls });
   return calls;
 }
 
-function resolveOrThrow(cmd, cwd, depth = 0, seen = new Set(), budget = newBudget()) {
+function resolveOrThrow(cmd, cwd, depth = 0, seen = new Set(), budget = newBudget(), windows = false) {
   if (depth > 6) return [{ program: '<recursion-limit>', rawProgram: '<recursion-limit>', argv: [], via: 'depth' }];
   const results = [];
   let cur = cwd;
 
-  for (const seg of segments(stripHeredocs(cmd))) {
-    const argv = stripPrefixes(stripRedirections(tokenize(seg)));
+  for (const seg of segments(stripHeredocs(windows ? withoutPowerShellEscapes(cmd) : cmd))) {
+    const argv = stripPrefixes(stripRedirections(tokenize(seg, windows)));
     if (!argv.length) continue;
     const [token, ...rest] = argv;
     if (RESERVED_SEGMENT.has(token)) continue;
     // Routing below asks which program this is, and `npm` and `/usr/local/bin/npm` must
     // get the same answer (`/bin/bash -c "..."` has to pass the `SHELLS` test).
-    const program = basename(token);
+    const program = basename(token, windows || onWindows());
 
     // `cd x && ...` moves the cwd every later segment resolves against
-    if (program === 'cd') {
-      const target = rest.find((a) => !a.startsWith('-'));
-      if (target) cur = target.startsWith('/') ? target : join(cur, target);
-      results.push(resolved(token, rest, 'direct'));
+    if (program === 'cd' || (windows && WINDOWS_CD.has(program))) {
+      // cmd's `cd /d D:\x` changes the drive too; `/d` is a switch, not the place.
+      const target = rest.find((a) => !a.startsWith('-') && !(windows && /^\/d$/i.test(a)));
+      if (target) {
+        if (onWindows()) cur = absoluteOn(target, cur);
+        else cur = target.startsWith('/') ? target : join(cur, target);
+      }
+      results.push(resolved(token, rest, 'direct', windows));
+      continue;
+    }
+
+    /**
+     * PowerShell and cmd.exe hide a command line in an argument, as `bash -c` does:
+     * `powershell -Command "..."`, `pwsh -c '...'`, `powershell -EncodedCommand <base64>`,
+     * `cmd /c "..."`. The line is read the Windows way, on any platform (`pwsh` runs on macOS
+     * and Linux too).
+     */
+    const hidden = windowsShellLine(program, rest);
+    if (hidden !== null) {
+      for (const r of resolveOrThrow(hidden, cur, depth + 1, seen, budget, true)) {
+        results.push({ ...r, via: r.via === 'direct' ? `${program} -c` : `${r.via} <- ${program} -c` });
+      }
+      continue;
+    }
+
+    /**
+     * PowerShell's and cmd.exe's ways to delete, in the spelling the rules are written in:
+     * `Remove-Item -Recurse -Force x`, `rm -r -fo x`, `rd /s /q x`, `del /s /q x` are `rm -r -f x`.
+     * Read only as Windows commands: `rmdir /s` under bash names a folder called `/s`. A typed
+     * `rm` is replaced, so a rule on it cannot fire twice; any other name is kept as typed too.
+     */
+    const deletion = windows || onWindows() ? windowsDeletion(program, rest) : null;
+    if (deletion !== null) {
+      if (program !== 'rm') results.push(resolved(token, rest, 'direct', windows));
+      results.push({ program: 'rm', rawProgram: token, argv: deletion, via: 'direct' });
       continue;
     }
 
@@ -688,8 +749,21 @@ function resolveOrThrow(cmd, cwd, depth = 0, seen = new Set(), budget = newBudge
      * command line and run, so it is resolved like `bash -c`.
      */
     if (program === 'eval' && rest.length > 0) {
-      for (const r of resolveOrThrow(rest.join(' '), cur, depth + 1, seen, budget)) {
+      for (const r of resolveOrThrow(rest.join(' '), cur, depth + 1, seen, budget, windows)) {
         results.push({ ...r, via: r.via === 'direct' ? 'eval' : `${r.via} <- eval` });
+      }
+      continue;
+    }
+
+    /**
+     * PowerShell's own eval: `iex 'git push --force'`, `Invoke-Expression -Command "..."`.
+     * Its string is a command line, read the PowerShell way, so it is resolved like `eval`;
+     * left as typed, the program would be `iex` and a rule on the inner command never fires.
+     */
+    const invoked = windows || onWindows() ? invokeExpressionLine(program, rest) : null;
+    if (invoked !== null) {
+      for (const r of resolveOrThrow(invoked, cur, depth + 1, seen, budget, true)) {
+        results.push({ ...r, via: r.via === 'direct' ? program : `${r.via} <- ${program}` });
       }
       continue;
     }
@@ -710,7 +784,7 @@ function resolveOrThrow(cmd, cwd, depth = 0, seen = new Set(), budget = newBudge
      * call alone names no paths (xargs feeds them on stdin). Both readings are kept.
      */
     if (program === 'xargs' && rest.length > 0) {
-      results.push(resolved(token, rest, 'direct'));
+      results.push(resolved(token, rest, 'direct', windows));
       let x = 0;
       while (x < rest.length && rest[x].startsWith('-')) {
         const tok = rest[x];
@@ -720,7 +794,7 @@ function resolveOrThrow(cmd, cwd, depth = 0, seen = new Set(), budget = newBudge
         x += !attached && !tok.includes('=') && XARGS_VALUE_FLAGS.has(tok) && x + 1 < rest.length ? 2 : 1;
       }
       const [inner, ...innerRest] = rest.slice(x);
-      if (inner) results.push(resolved(inner, innerRest, 'xargs'));
+      if (inner) results.push(resolved(inner, innerRest, 'xargs', windows));
       continue;
     }
 
@@ -747,7 +821,7 @@ function resolveOrThrow(cmd, cwd, depth = 0, seen = new Set(), budget = newBudge
       while (i < rest.length && rest[i].startsWith('-')) {
         const [flag, inlineVal] = rest[i].includes('=') ? rest[i].split(/=(.*)/) : [rest[i], null];
         const val = inlineVal ?? rest[i + 1];
-        if (DIR_FLAGS.has(flag) && val) runCwd = val.startsWith('/') ? val : join(cur, val);
+        if (DIR_FLAGS.has(flag) && val) runCwd = onWindows() ? absoluteOn(val, cur) : val.startsWith('/') ? val : join(cur, val);
         else if (PKG_FLAGS.has(flag) && val) runCwd = dirForPackageName(val, cur) || runCwd;
         // `pnpm --package <name> dlx <bin>` names the package, not the bin. Long form only:
         // npm's top-level `-p` is `--parseable`, which takes no value.
@@ -777,9 +851,9 @@ function resolveOrThrow(cmd, cwd, depth = 0, seen = new Set(), budget = newBudge
           j += bin && PACKAGE_FLAGS.has(flag) ? 2 : 1;
         }
         if (line !== null) {
-          results.push(resolved(token, rest, 'direct'));
+          results.push(resolved(token, rest, 'direct', windows));
           const label = `${program} ${verb} -c`;
-          for (const r of resolveOrThrow(line, runCwd, depth + 1, seen, budget)) {
+          for (const r of resolveOrThrow(line, runCwd, depth + 1, seen, budget, windows)) {
             results.push({ ...r, via: r.via === 'direct' ? label : `${r.via} <- ${label}` });
           }
           continue;
@@ -802,7 +876,7 @@ function resolveOrThrow(cmd, cwd, depth = 0, seen = new Set(), budget = newBudge
          * or `a -> b -> a`, still finds its own key on the path and stops.
          */
         const key = `${runCwd}::${name}`;
-        if (seen.has(key)) { results.push(resolved(token, typed, 'cycle')); continue; }
+        if (seen.has(key)) { results.push(resolved(token, typed, 'cycle', windows)); continue; }
         const chain = pkgChain(runCwd);
         const pkg = chain.find((p) => p.scripts[name] !== undefined);
         if (pkg) {
@@ -812,13 +886,13 @@ function resolveOrThrow(cmd, cwd, depth = 0, seen = new Set(), budget = newBudge
            * the arguments appended the way npm, yarn and pnpm append them before handing the
            * line to a shell.
            */
-          results.push(resolved(token, typed, 'direct'));
+          results.push(resolved(token, typed, 'direct', windows));
           const label = `${program} run ${name} (${pkg.path})`;
-          for (const r of scriptCalls(pkg, name, rest.slice(nameAt + 1), depth, new Set([...seen, key]), budget)) {
+          for (const r of scriptCalls(pkg, name, rest.slice(nameAt + 1), depth, new Set([...seen, key]), budget, windows)) {
             results.push({ ...r, via: r.via === 'direct' ? label : `${r.via} <- ${label}` });
           }
         } else {
-          results.push(resolved(token, typed, 'unresolved-script'));
+          results.push(resolved(token, typed, 'unresolved-script', windows));
           /**
            * A name that is not a package script is a binary the launcher runs, so
            * `pnpm prisma migrate reset` reaches the same rule `npx prisma migrate reset` does.
@@ -830,14 +904,14 @@ function resolveOrThrow(cmd, cwd, depth = 0, seen = new Set(), budget = newBudge
            */
           const asBinary = verb !== null ? BIN_VERBS.has(verb) : program !== 'npm';
           if (asBinary && nameAt >= 0) {
-            results.push(resolved(stripVersionSpec(name), rest.slice(nameAt + 1), `${program} ${verb ?? 'bin'}`));
+            results.push(resolved(stripVersionSpec(name), rest.slice(nameAt + 1), `${program} ${verb ?? 'bin'}`, windows));
           }
         }
         continue;
       }
     }
 
-    results.push(resolved(token, rest, 'direct'));
+    results.push(resolved(token, rest, 'direct', windows));
   }
 
   /**
@@ -846,7 +920,7 @@ function resolveOrThrow(cmd, cwd, depth = 0, seen = new Set(), budget = newBudge
    * twice. Resolved against the entry cwd, not one a `cd` in a prior segment moved to.
    */
   for (const body of substitutions(stripHeredocs(cmd))) {
-    for (const r of resolveOrThrow(body, cwd, depth + 1, seen, budget)) {
+    for (const r of resolveOrThrow(body, cwd, depth + 1, seen, budget, windows)) {
       results.push({ ...r, via: r.via === 'direct' ? 'substitution' : `${r.via} <- substitution` });
     }
   }
@@ -968,8 +1042,213 @@ export function shellAssignments(cmd) {
 export function resolve(cmd, cwd) {
   try {
     if (typeof cmd !== 'string' || cmd === '') return [];
-    return resolveOrThrow(cmd, typeof cwd === 'string' && cwd !== '' ? cwd : '/');
+    const base = typeof cwd === 'string' && cwd !== '' ? cwd : '/';
+    if (!onWindows()) return resolveOrThrow(cmd, base);
+    // On Windows the agent's shell may be PowerShell or cmd.exe (Codex, Copilot, Gemini CLI,
+    // Cursor) or Git Bash (Claude Code), and the command does not say which. Both readings
+    // count; a call both find is kept once (`mergedReadings`).
+    return mergedReadings(resolveOrThrow(cmd, base, 0, new Set(), newBudget(), true), resolveOrThrow(cmd, base));
   } catch {
     return [];
   }
+}
+
+/**
+ * The Windows reading's calls, then each call only the bash reading found. A call is the same
+ * in both when its program and argv are, backslashes aside: bash reads `C:\x` as `C:x`.
+ * Counted, not a set: `rm -rf x && rm -rf x` runs twice in either reading.
+ */
+function mergedReadings(windowsCalls, bashCalls) {
+  const key = (call) => [call.program, ...call.argv].map((part) => String(part).replace(/\\/g, '')).join('\0');
+  const counts = new Map();
+  for (const call of windowsCalls) counts.set(key(call), (counts.get(key(call)) ?? 0) + 1);
+  const out = [...windowsCalls];
+  for (const call of bashCalls) {
+    const left = counts.get(key(call)) ?? 0;
+    if (left > 0) counts.set(key(call), left - 1);
+    else out.push(call);
+  }
+  return out;
+}
+
+/** PowerShell's and cmd.exe's ways to change folder, read as `cd`. */
+const WINDOWS_CD = new Set(['set-location', 'sl', 'chdir', 'pushd', 'push-location']);
+
+/**
+ * PowerShell's backtick escapes, in the form the reader knows: a backtick before a line end
+ * continues the line, `` `" `` is an escaped quote, and any other escaped character is
+ * itself. Inside single quotes a backtick is literal text and is kept.
+ */
+function withoutPowerShellEscapes(cmd) {
+  if (!cmd.includes('`')) return cmd;
+  let out = '';
+  let single = false;
+  for (let i = 0; i < cmd.length; i += 1) {
+    const c = cmd[i];
+    if (c === "'") single = !single;
+    if (c !== '`' || single) {
+      out += c;
+      continue;
+    }
+    const next = cmd[i + 1] ?? '';
+    if (next === '\r' && cmd[i + 2] === '\n') {
+      out += ' ';
+      i += 2;
+    } else if (next === '\n') {
+      out += ' ';
+      i += 1;
+    } else if (next === '"') {
+      out += '\\"';
+      i += 1;
+    } else if (next === ' ' || next === '\t') {
+      // An escaped blank joins the word, as bash's `\ ` does: a space in `C:\Program Files`
+      // written with a backtick before it.
+      out += `\\${next}`;
+      i += 1;
+    } else {
+      out += next;
+      i += 1;
+    }
+  }
+  return out;
+}
+
+/** PowerShell's own options that take the next word as their value (lower case, no dash). */
+const POWERSHELL_VALUE_OPTIONS = [
+  'executionpolicy',
+  'ep',
+  'ex',
+  'windowstyle',
+  'w',
+  'outputformat',
+  'o',
+  'of',
+  'inputformat',
+  'if',
+  'inp',
+  'configurationname',
+  'config',
+  'workingdirectory',
+  'wd',
+  'settingsfile',
+  'custompipename',
+  'psconsolefile',
+  'version',
+  'v',
+];
+
+/** Whether `typed` names the PowerShell option `full`, as PowerShell reads a prefix. */
+function namesOption(typed, full, shortest) {
+  return typed.length >= shortest && full.startsWith(typed);
+}
+
+/**
+ * The command line `iex` / `Invoke-Expression` runs, or `null` when `program` is neither or
+ * names no line. Its one parameter is `-Command`, by any prefix PowerShell accepts (`-c`).
+ */
+function invokeExpressionLine(program, rest) {
+  const name = String(program).toLowerCase();
+  if (name !== 'iex' && name !== 'invoke-expression') return null;
+  const args = [...rest];
+  if (args.length > 0 && /^-/.test(args[0]) && namesOption(args[0].slice(1).toLowerCase(), 'command', 1)) {
+    args.shift();
+  }
+  return args.length > 0 ? args.join(' ') : null;
+}
+
+/**
+ * The command line a Windows shell call runs, or `null` when it runs none this can read (a
+ * script file, an interactive shell, stdin). `program` is the call's program as typed.
+ */
+function windowsShellLine(program, rest) {
+  const name = windowsBasename(String(program));
+  if (name === 'powershell' || name === 'pwsh') {
+    for (let i = 0; i < rest.length; i += 1) {
+      const word = rest[i];
+      if (!/^(?:-{1,2}|\/)[A-Za-z]/.test(word)) {
+        // Windows PowerShell runs the words as a command; `pwsh` runs them as a script file.
+        return name === 'powershell' ? rest.slice(i).join(' ') : null;
+      }
+      const option = word.replace(/^(?:-{1,2}|\/)/, '').replace(/:.*$/, '').toLowerCase();
+      if (option === 'c' || namesOption(option, 'command', 3)) {
+        const line = rest.slice(i + 1).join(' ');
+        return line === '' || line === '-' ? null : line;
+      }
+      if (option === 'e' || option === 'ec' || namesOption(option, 'encodedcommand', 3)) {
+        return decodedPowerShell(rest[i + 1]);
+      }
+      if (option === 'f' || namesOption(option, 'file', 2)) return null;
+      if (POWERSHELL_VALUE_OPTIONS.includes(option)) i += 1;
+    }
+    return null;
+  }
+  if (name === 'cmd') {
+    const at = rest.findIndex((word) => /^\/[ckr]$/i.test(word));
+    if (at === -1) return null;
+    const line = rest.slice(at + 1).join(' ');
+    return line === '' ? null : line;
+  }
+  return null;
+}
+
+/** `-EncodedCommand`'s text: base64 of UTF-16LE. `null` when it is not that. */
+function decodedPowerShell(value) {
+  if (typeof value !== 'string' || !/^[A-Za-z0-9+/=]+$/.test(value)) return null;
+  const text = Buffer.from(value, 'base64').toString('utf16le');
+  return text.trim() === '' ? null : text;
+}
+
+/** The delete commands of PowerShell (and its aliases) and cmd.exe. */
+const POWERSHELL_DELETERS = new Set(['remove-item', 'ri', 'rm', 'del', 'erase', 'rd', 'rmdir']);
+/** The cmd.exe builtins among them, whose switches are `/s`, `/q`, `/f`. */
+const CMD_DELETERS = new Set(['del', 'erase', 'rd', 'rmdir']);
+/** `Remove-Item` parameters whose value is the path to delete. */
+const REMOVE_ITEM_PATH_OPTIONS = ['path', 'literalpath', 'lp', 'pspath'];
+/** `Remove-Item` parameters whose value is not a path. */
+const REMOVE_ITEM_VALUE_OPTIONS = ['filter', 'include', 'exclude', 'credential', 'stream'];
+
+/**
+ * A Windows delete as `rm`'s argv (`-r` for recursive, `-f` for no prompt, then the paths),
+ * or `null` when `program` is no delete command. An option this does not know stays as typed.
+ */
+function windowsDeletion(program, rest) {
+  const name = windowsBasename(String(program));
+  if (!POWERSHELL_DELETERS.has(name)) return null;
+  const flags = [];
+  const paths = [];
+  let changed = name !== 'rm';
+  for (let i = 0; i < rest.length; i += 1) {
+    const word = rest[i];
+    if (CMD_DELETERS.has(name) && /^\/[A-Za-z]/.test(word)) {
+      const switchName = word.slice(1, 2).toLowerCase();
+      if (switchName === 's') flags.push('-r');
+      else if (switchName === 'q' || switchName === 'f') flags.push('-f');
+      changed = true;
+      continue;
+    }
+    if (!word.startsWith('-') || word === '-' || word === '--') {
+      paths.push(word);
+      continue;
+    }
+    const option = word.slice(1).replace(/:.*$/, '').toLowerCase();
+    if (namesOption(option, 'recurse', 1)) {
+      flags.push('-r');
+      changed = changed || word !== '-r';
+    } else if (namesOption(option, 'force', 1)) {
+      flags.push('-f');
+      changed = changed || word !== '-f';
+    } else if (REMOVE_ITEM_PATH_OPTIONS.some((full) => namesOption(option, full, full === 'lp' ? 2 : 1))) {
+      if (rest[i + 1] !== undefined) paths.push(rest[i + 1]);
+      i += 1;
+      changed = true;
+    } else if (REMOVE_ITEM_VALUE_OPTIONS.some((full) => namesOption(option, full, 2))) {
+      i += 1;
+      changed = true;
+    } else {
+      flags.push(word);
+    }
+  }
+  if (!changed) return null;
+  // A path list (`Remove-Item a,b`) names each path.
+  return [...flags, ...paths.flatMap((path) => path.split(',').filter((part) => part !== ''))];
 }

@@ -348,9 +348,25 @@ describe('harbor local, native', () => {
 
   it('installs the package it is given, and says when its version is not the CLI\'s', async () => {
     const { deps, calls, said } = nativeFake({ installs: '9.9.8' });
-    await runLocalUp(deps, { serverPackage: '/tmp/harborloop-server-9.9.8.tgz' });
-    expect(calls.find((call) => call.includes('install'))?.at(-1)).toBe('/tmp/harborloop-server-9.9.8.tgz');
+    const tgz = join(root, 'harborloop-server-9.9.8.tgz');
+    await writeFile(tgz, 'package');
+    await runLocalUp(deps, { serverPackage: tgz });
+    expect(calls.find((call) => call.includes('install'))?.at(-1)).toBe(tgz);
     expect(said).toContain('note: the app is 9.9.8 and this CLI is 9.9.9');
+  });
+
+  // E2E proof, 2026-12-07: a mistyped package path stopped the running app, then npm failed.
+  it('a package file that is not there leaves the running app alone', async () => {
+    const first = nativeFake();
+    await runLocalUp(first.deps);
+    await writeFile(join(nativeState(), 'server.pid'), '4242\n');
+    const again = nativeFake({ answersFirst: true });
+    again.alive.add(4242);
+    await expect(runLocalUp(again.deps, { serverPackage: join(root, 'missing.tgz') })).rejects.toThrow(
+      /is not there, so Harbor did not stop or change the app/
+    );
+    expect(again.signals).toEqual([]);
+    expect(again.calls).toEqual([]);
   });
 
   it('runs on HARBOR_LOCAL_PORT, and refuses a port that is not one', async () => {

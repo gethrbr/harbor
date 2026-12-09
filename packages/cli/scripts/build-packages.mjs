@@ -37,7 +37,10 @@ export const TARGETS = [
   { name: 'linux-x64', os: 'linux', cpu: 'x64', ext: '' },
   { name: 'linux-arm64', os: 'linux', cpu: 'arm64', ext: '' },
   { name: 'linux-x64-musl', os: 'linux', cpu: 'x64', ext: '', libc: 'musl' },
-  { name: 'win32-x64', os: 'win32', cpu: 'x64', ext: '.exe' },
+  // `runsOn`: Windows on Arm installs the x64 binary too (Windows runs x64
+  // programs on Arm), since there is no Arm build for Windows. Without it npm
+  // skips the package on an Arm machine and harbor has no binary there.
+  { name: 'win32-x64', os: 'win32', cpu: 'x64', ext: '.exe', runsOn: ['x64', 'arm64'] },
 ];
 
 /** The platform package's package.json. Exported so a test can assert its shape. */
@@ -53,7 +56,7 @@ export function platformManifest(target, version) {
     repository: pkg.repository,
     // What npm resolves on. Without these the wrong binary installs everywhere.
     os: [target.os],
-    cpu: [target.cpu],
+    cpu: target.runsOn ?? [target.cpu],
     ...(target.libc ? { libc: [target.libc] } : {}),
     files: ['bin'],
     // A scoped package defaults to RESTRICTED, and a restricted optional

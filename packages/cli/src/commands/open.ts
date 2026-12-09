@@ -45,7 +45,13 @@ export class OpenError extends Error {
 export async function savedLocalToken(endpoints: Endpoints): Promise<string> {
   const { isExpired, readAuth } = await import('../auth/store.js');
   const auth = await readAuth();
-  if (auth === null || auth.apiUrl !== endpoints.apiUrl || isExpired(auth.runnerToken)) {
+  // Never set up: `harbor login --local` cannot help, there is no app yet. A new
+  // user who ran `harbor app` before `harbor local` was told to log in
+  // (2026-12-09 install test).
+  if (auth === null) {
+    throw new OpenError('Harbor is not set up on this machine yet. Run `harbor local` in a terminal to set it up.');
+  }
+  if (auth.apiUrl !== endpoints.apiUrl || isExpired(auth.runnerToken)) {
     throw new OpenError(
       `This machine is not signed in to the local app at ${endpoints.apiUrl}. Run \`harbor login --local\` first.`
     );

@@ -161,7 +161,7 @@ export function registerRevokeLearning(
               content: [
                 {
                   type: 'text' as const,
-                  text: `Not removed: ${theRule} ${inEditionWords('is a rule you wrote by hand, and it cannot be retired from this session. Tell the user it can be archived on the Knowledge page of the Harbor web app.')}`,
+                  text: `Not removed: ${theRule} ${inEditionWords('is a rule you wrote by hand, and it cannot be retired from this session. Tell the user it can be archived in the Harbor web app, in Harbor\'s rules.')}`,
                 },
               ],
               isError: true,
@@ -207,7 +207,7 @@ export function registerRevokeLearning(
               content: [
                 {
                   type: 'text' as const,
-                  text: `Retired #${id ?? data.id}${named}, a rule you wrote: it is archived and no longer reaches anyone's agent. It can be restored from the Knowledge page of the Harbor web app.${data.contentMatched ? ' (matched by content)' : ''}`,
+                  text: `Retired #${id ?? data.id}${named}, a rule you wrote: it is archived and no longer reaches anyone's agent. It can be restored in the Harbor web app, in Harbor's rules.${data.contentMatched ? ' (matched by content)' : ''}`,
                 },
               ],
             };
@@ -239,7 +239,7 @@ export function registerRevokeLearning(
             // sessions or this session alone.
             const searched = data.searchedAllSessions
               ? inEditionWords(
-                  'No learning of yours matches. Harbor searched this session, the learnings you recorded in earlier sessions, and the rules you wrote. Tell the user to find the rule on the Knowledge page of the Harbor web app, where it can be archived.',
+                  'No learning of yours matches. Harbor searched this session, the learnings you recorded in earlier sessions, and the rules you wrote. Tell the user to find the rule in the Harbor web app, in Harbor\'s rules, where it can be archived.',
                 )
               : 'No matching learning in this session.';
             return {

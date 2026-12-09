@@ -41,14 +41,16 @@ The app needs Node 22.12 or newer.
 | `harbor local keys` | add an AI provider key (optional) |
 | `harbor doctor` | is it working? Every part, with the fix |
 | `harbor status` | this repo, from local files only |
-| `harbor review` | what waits for your approval |
-| `harbor rules` | the rules your agents get (`search`, `add`, `edit`, `rm`, `restore`) |
+| `harbor review` | what waits for your approval (`approve`, `dismiss`, `edit <id> "<text>"`, `keep`, `confirm`) |
+| `harbor rules` | the rules your agents get (`search`, `add`, `edit`, `rm`, `restore`, `move <id> to <Space>`) |
+| `harbor instructions` | every rule in your agents' rules files (`edit`, `rm`, `move`, `give`, `shared`, `who`) |
+| `harbor plugins` | Claude Code's plugins, on or off, with Undo in History |
 | `harbor spaces` | keep one project's rules apart from another's |
 | `harbor howtos` | step-by-step how-tos your agents saved |
-| `harbor guardrails` | what stops an agent (`mode <id> observe\|hold\|block`) |
+| `harbor guardrails` | what stops an agent (`mode <id> observe\|hold\|block`, `add "<command>"`, `add from <id>`, `edit`, `library`, `suggestions`, `servers`, `draft`, `draft "<words>"`, `from-rule <id>`) |
 | `harbor check "<cmd>"` | which guardrail would stop this command; runs nothing |
 | `harbor handoffs` | notes one session left for the next |
-| `harbor context` | what Harbor and your other tools add to every turn |
+| `harbor context` | what Harbor and your other tools add to every turn (`--agent <id>`) |
 | `harbor scan` | your agents and the MCP servers each can reach; sends nothing |
 | `harbor off` / `harbor on` | pause or resume this repo (`--capture` keeps recall, `--global` for the machine) |
 | `harbor ui` | open the web app, signed in |

@@ -250,6 +250,24 @@ describe('the verbs only a person types', () => {
     [call('harbor', 'handoffs', 'withdraw', 'aaaa11'), 'handoffs'],
     [call('harbor', 'home', '--days', '7'), 'home'],
     [call('harbor', 'settings', 'capture', 'auto'), 'settings'],
+    // Writing the agents' own rules files, notes, skills and settings, or undoing it.
+    [call('harbor', 'instructions', 'rm', 'abc123', '--yes'), 'instructions'],
+    [call('harbor', 'memory', 'edit', 'abc123', '--file', 'x.md'), 'memory'],
+    [call('harbor', 'skills', 'off', 'cook', '--agent', 'codex'), 'skills'],
+    [call('harbor', 'needs', 'fix', 'a7ce07', 'keep-one', '--yes'), 'needs'],
+    [call('harbor', 'history', 'undo', '--last'), 'history'],
+    // The page names are second names for the same commands: the guard reads them so.
+    [call('harbor', 'fix', 'a7ce07', 'keep-one', '--yes'), 'needs'],
+    [call('harbor', 'blocked', 'mode', 'ffff11', 'observe'), 'guardrails'],
+    [call('harbor', 'changes', 'undo', '--last'), 'history'],
+    // Putting a file back as it was is the person's.
+    [call('harbor', 'restore', '--file', '/Users/me/code/app/CLAUDE.md'), 'restore'],
+    [call('harbor', 'restore', '--list'), 'restore'],
+    [call('harbor', 'plugins', 'off', 'posthog@claude-plugins-official', '--yes'), 'plugins'],
+    // Taking a project out of Harbor, or bringing it back, is the person's; so is the list.
+    [call('harbor', 'projects', 'hide', 'stocks', '--yes'), 'projects'],
+    [call('harbor', 'projects', 'show', '/Users/me/code/stocks'), 'projects'],
+    [call('harbor', 'projects', '--json'), 'projects'],
     // `--help=1` runs the verb in the CLI, so it is no help exemption here either.
     [call('harbor', 'review', 'approve', '--all', '--help=1'), 'review'],
     [call('harbor', 'off', '--help=yes'), 'off'],

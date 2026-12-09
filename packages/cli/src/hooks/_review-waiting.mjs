@@ -7,8 +7,15 @@
 //
 // Never throws, and costs the prompt nothing it waits on: it runs beside the
 // recall read and gives up after REVIEW_TIMEOUT_MS.
+//
+// It asks with the machine's sign-in (`auth.json`'s runner token), never the agent's
+// MCP key: the Review list is a workspace page the MCP key may not read. Asked with
+// that key it was refused on every first prompt, and the refusal set off the 401
+// heal, which rotated the sign-in and rewrote the agent's own config file (Gemini's
+// `settings.json`, Claude Code's `.claude.json`) on every session for nothing. No
+// heal here either: a refused count is only a missing line.
 
-import { getJson, isOnePerson, readUsableAuth } from './_shared.mjs';
+import { getJsonRaw, isOnePerson, readUsableAuth } from './_shared.mjs';
 
 /** Short: the line is a nudge, and a slow answer only means no line this session. */
 const REVIEW_TIMEOUT_MS = 1500;
@@ -32,18 +39,17 @@ export function reviewWaitingLine(count, reviewUrl) {
  */
 export async function reviewWaitingNotice({
   apiBase,
-  authHeader,
   firstTurn,
-  fetchJson = getJson,
+  fetchJson = getJsonRaw,
   onePerson = isOnePerson,
   readAuth = readUsableAuth,
 }) {
   try {
     if (!firstTurn || !onePerson()) return null;
     const auth = readAuth();
-    if (auth === null) return null;
+    if (auth === null || typeof auth.runnerToken !== 'string' || auth.runnerToken === '') return null;
     const url = `${apiBase}/workspaces/${encodeURIComponent(auth.workspaceId)}/context/recommendations?status=PENDING`;
-    const res = await fetchJson(url, authHeader, REVIEW_TIMEOUT_MS);
+    const res = await fetchJson(url, `Bearer ${auth.runnerToken}`, REVIEW_TIMEOUT_MS);
     if (res?.status !== 200) return null;
     const rows = Array.isArray(res.body) ? res.body : Array.isArray(res.body?.data) ? res.body.data : null;
     if (rows === null) return null;

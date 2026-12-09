@@ -164,7 +164,8 @@ describe('harbor guardrail test', () => {
     const roots = plantHistory();
     const replay = await guardrailTest.replayHistory(resetHardObserving(), 30, roots, NOW);
 
-    expect(replay.files).toEqual({ claude: 3, codex: 1, cursor: 1 });
+    // No OpenCode database in the scratch home: none read, and the report line is unchanged.
+    expect(replay.files).toEqual({ claude: 3, codex: 1, cursor: 1, gemini: 0, opencode: 0 });
     expect(replay.rules).toHaveLength(1);
     expect(replay.rules[0]).toMatchObject({
       ruleId: 'git-reset-hard',

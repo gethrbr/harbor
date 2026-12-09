@@ -206,8 +206,27 @@ export function takeGrants(codes, now = Date.now()) {
  *   - `local`: sends the install secret to whatever answers on `HARBOR_LOCAL_PORT`.
  *   - `review`, `rules`, `spaces`, `howtos`, `guardrails`, `handoffs`, `home`, `settings`:
  *     they approve, edit or delete what agents learned and what governs them.
+ *   - `needs`, `history`, `instructions`, `memory`, `skills`, `plugins`, `restore`: they
+ *     write the agents' own rules files, notes, skills and settings, or undo such writes.
  */
-const PERSON_ONLY_VERBS = new Set(['allow-once', 'bind', 'dispute', 'guardrails', 'handoffs', 'home', 'howtos', 'local', 'login', 'logout', 'off', 'on', 'review', 'rules', 'settings', 'spaces', 'uninstall']);
+const PERSON_ONLY_VERBS = new Set(['allow-once', 'bind', 'dispute', 'guardrails', 'handoffs', 'history', 'home', 'howtos', 'instructions', 'local', 'login', 'logout', 'memory', 'needs', 'off', 'on', 'plugins', 'projects', 'restore', 'review', 'rules', 'settings', 'skills', 'spaces', 'telemetry', 'uninstall']);
+
+/**
+ * The CLI's second names for a verb (`VERB_ALIASES` in `src/index.ts`; `parity.test.ts`
+ * pins them). The CLI runs the original for each, so the guard reads them as the
+ * original too: `harbor fix` is `harbor needs`, and an agent typing the page's name
+ * must meet the same refusal as one typing the command's.
+ */
+export const CLI_VERB_ALIASES = Object.freeze({
+  fix: 'needs',
+  blocked: 'guardrails',
+  changes: 'history',
+});
+
+/** The verb the CLI runs for what was typed: an alias read as its original. */
+function canonicalVerb(verb) {
+  return verb !== null && Object.hasOwn(CLI_VERB_ALIASES, verb) ? CLI_VERB_ALIASES[verb] : verb;
+}
 
 /**
  * The CLI's flags that take a value. Keep in sync with `VALUE_FLAGS` in
@@ -340,8 +359,9 @@ export function personOnlyVerb(calls) {
   for (const call of Array.isArray(calls) ? calls : []) {
     const argv = call ? cliArgv(call) : null;
     if (argv === null) continue;
-    const { verb, flags } = cliCall(argv);
+    const { verb: typed, flags } = cliCall(argv);
     if (flags.has('help') || flags.has('h')) continue;
+    const verb = canonicalVerb(typed);
     if (verb !== null && PERSON_ONLY_VERBS.has(verb)) return verb;
     // `init --local` / `--server` sends the install secret to the server it names, and
     // `login` is already the person's. An agent pointing it at a port it listens on

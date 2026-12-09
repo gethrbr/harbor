@@ -68,10 +68,11 @@ function plain() {
  * Codex show a top-level `systemMessage`, and send nothing that names them, so
  * `hookAgent()` answers `'cursor' | null`. Copilot's hooks document no person channel on
  * any event, so nothing is sent: a field nobody reads is one strict validator away from
- * costing the context beside it.
+ * costing the context beside it. OpenCode's plugin API has no line to the person from a
+ * hook either: its plugin drops `systemMessage`, so nothing is sent.
  */
 export function receiptCapable(agent) {
-  return agent !== 'cursor' && agent !== 'copilot';
+  return agent !== 'cursor' && agent !== 'copilot' && agent !== 'opencode';
 }
 
 /**

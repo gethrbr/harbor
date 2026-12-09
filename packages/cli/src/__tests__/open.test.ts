@@ -112,8 +112,16 @@ describe('harbor open, local app', () => {
     expect(fetchImpl.calls.some((call) => call.body?.includes('s'.repeat(40)))).toBe(false);
   });
 
+  // A new user who runs `harbor app` (or `harbor ui`) before `harbor local`:
+  // logging in cannot help, there is nothing set up to log in to.
+  it('with no sign-in at all, says to set Harbor up with harbor local', async () => {
+    const { OpenError, savedLocalToken } = await import('../commands/open.js');
+    await expect(savedLocalToken(LOCAL)).rejects.toThrow(OpenError);
+    await expect(savedLocalToken(LOCAL)).rejects.toThrow(/not set up on this machine yet\. Run `harbor local`/);
+    await expect(savedLocalToken(LOCAL)).rejects.not.toThrow(/harbor login/);
+  });
+
   it.each([
-    ['no sign-in at all', async () => undefined],
     ['an expired sign-in', async () => saveSignIn(LOCAL.apiUrl, jwt(-60))],
     ['a sign-in to another server', async () => saveSignIn(CLOUD.apiUrl, jwt(3600))],
   ])('says to sign in first with %s', async (_label, setUp) => {

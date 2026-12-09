@@ -67,6 +67,7 @@ import {
 } from './_spoken-rule.mjs';
 import { receiptCapable, usedRulesNotice } from './_receipt.mjs';
 import { handoffAtStop } from './_handoff.mjs';
+import { deferCaptureAsk } from './_deferred-capture.mjs';
 
 /** One batch's budget. Stop's own timeout is 10 s, and a batch is one request. */
 const FIRE_POST_TIMEOUT_MS = 4000;
@@ -119,6 +120,29 @@ function emitBlock(reason, systemMessage = null, { asContext = false } = {}) {
   return new Promise((resolve) => {
     process.stdout.write(payload, () => resolve());
   });
+}
+
+/**
+ * Gemini CLI: its turn end has no quiet way to continue. A `deny` there is shown as
+ * "Agent execution blocked: <reason>" with "This request failed" under it, and the
+ * reason is sent as a prompt of its own, so the ask goes to the next prompt's hidden
+ * context instead (`_deferred-capture.mjs`). A rule the person stated goes the way a
+ * loose one already does: the next prompt's note (`unrecordedRule`). The person's
+ * line of used rules still shows now.
+ *
+ * @param {string} sessionId
+ * @param {{ reason?: string, rule?: { quote: string, proposed?: string, tier: string, at: string } | null }} ask
+ * @param {string|null} used
+ */
+async function deferToNextPrompt(sessionId, { reason, rule = null }, used) {
+  if (typeof reason === 'string') deferCaptureAsk(sessionId, reason);
+  if (rule !== null) {
+    writeRuleNote(sessionId, {
+      pendingRule: null,
+      unrecordedRule: { quote: rule.proposed ?? rule.quote, tier: rule.tier, at: rule.at },
+    });
+  }
+  if (used !== null) await emitMessage(used);
 }
 
 /** The person's line alone, on a Stop that lets the agent stop. */
@@ -378,11 +402,19 @@ async function main(payload) {
     const ordered = rule === null ? hints : [ruleHint(rule), ...hints.filter((hint) => !hint.startsWith('you said "'))];
     // The short line only for an agent that provably still holds the bar.
     const reason = renderCaptureTrigger(ordered, { short: captureBarHeld(sessionId) });
+    if (hostAgentName() === 'gemini') {
+      await deferToNextPrompt(sessionId, { reason }, used);
+      return;
+    }
     await emitBlock(reason, used, { asContext });
     return;
   }
   // A Cursor below 3.17 dropped the hidden note, so this block is the
   // first the person hears of it; the agent tells them why, once per machine.
+  if (rule !== null && hostAgentName() === 'gemini') {
+    await deferToNextPrompt(sessionId, { rule }, used);
+    return;
+  }
   if (rule !== null) {
     await emitBlock(renderRuleFollowUp(rule, { oldCursor: oldCursorNoticeDue(input.cursor_version) }), used, { asContext });
     return;

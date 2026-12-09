@@ -14,8 +14,10 @@ import { delimiter, join } from 'node:path';
 import { resolveCodexPaths } from './codex.js';
 import { resolveCopilotPaths, vscodeUserDirs } from './copilot.js';
 import { resolveCursorPaths } from './cursor.js';
+import { resolveGeminiPaths } from './gemini-paths.js';
+import { resolveOpenCodePaths } from './opencode-paths.js';
 
-export type AgentId = 'claude' | 'codex' | 'cursor' | 'copilot';
+export type AgentId = 'claude' | 'codex' | 'cursor' | 'copilot' | 'gemini' | 'opencode';
 
 /**
  * The backend `provider` each agent's MCP connection is minted under.
@@ -34,6 +36,8 @@ export const MINT_PROVIDER: Record<AgentId, string> = {
   codex: 'codex',
   cursor: 'cursor',
   copilot: 'copilot',
+  gemini: 'gemini_cli',
+  opencode: 'opencode',
 };
 
 export interface AgentPresence {
@@ -41,6 +45,8 @@ export interface AgentPresence {
   readonly codex: boolean;
   readonly cursor: boolean;
   readonly copilot: boolean;
+  readonly gemini: boolean;
+  readonly opencode: boolean;
 }
 
 /**
@@ -152,6 +158,11 @@ export async function detectAgents(home: string = homedir()): Promise<AgentPrese
     copilotConfig,
     copilotBin,
     vscodeAgent,
+    geminiFirstRun,
+    geminiBin,
+    openCodeConfig,
+    openCodeBin,
+    openCodeInstalled,
   ] = await Promise.all([
       dirExists(join(home, '.claude')),
       onPath('claude'),
@@ -175,13 +186,34 @@ export async function detectAgents(home: string = homedir()): Promise<AgentPrese
       // VS Code's agent mode runs Copilot's hook file too, and someone who only ever
       // uses it has neither of the two above.
       usedVsCodeAgent(home),
+      // Gemini CLI writes `installation_id` on its first run. The bare `~/.gemini`
+      // directory is not enough: other Google tools create it too.
+      geminiRanHere(home),
+      onPath('gemini'),
+      dirExists(resolveOpenCodePaths(home).configDir),
+      onPath('opencode'),
+      // The curl installer puts the binary in `~/.opencode/bin`, which a new
+      // shell has on PATH but this process may not.
+      fileExists(join(home, '.opencode', 'bin', process.platform === 'win32' ? 'opencode.exe' : 'opencode')),
     ]);
   return {
     claude: claudeDir || claudeBin,
     codex: codexDir || codexBin,
     cursor: cursorDir || cursorBin || cursorAgentBin,
     copilot: copilotConfig || copilotBin || vscodeAgent,
+    gemini: geminiFirstRun || geminiBin,
+    opencode: openCodeConfig || openCodeBin || openCodeInstalled,
   };
+}
+
+/** Gemini CLI's first-run marks: `installation_id` or `settings.json` in its home. */
+async function geminiRanHere(home: string): Promise<boolean> {
+  const dir = resolveGeminiPaths(home).geminiDir;
+  const marks = await Promise.all([
+    fileExists(join(dir, 'installation_id')),
+    fileExists(join(dir, 'settings.json')),
+  ]);
+  return marks.includes(true);
 }
 
 export interface AgentSelection {
@@ -211,16 +243,22 @@ export function selectAgents(
     readonly codex?: boolean;
     readonly cursor?: boolean;
     readonly copilot?: boolean;
+    readonly gemini?: boolean;
+    readonly opencode?: boolean;
   } = {}
 ): AgentSelection {
   const codex = flags.codex ?? present.codex;
   const cursor = flags.cursor ?? present.cursor;
   const copilot = flags.copilot ?? present.copilot;
+  const gemini = flags.gemini ?? present.gemini;
+  const opencode = flags.opencode ?? present.opencode;
   const agents: AgentId[] = [];
   if (present.claude) agents.push('claude');
   if (codex) agents.push('codex');
   if (cursor) agents.push('cursor');
   if (copilot) agents.push('copilot');
+  if (gemini) agents.push('gemini');
+  if (opencode) agents.push('opencode');
   if (agents.length === 0) return { agents: ['claude'], fellBack: true };
   return { agents, fellBack: false };
 }

@@ -51,7 +51,8 @@ export function platformPackage(platform = process.platform, arch = process.arch
   if (platform === 'darwin' && arch === 'x64') return scoped('darwin-x64');
   if (platform === 'linux' && arch === 'arm64') return scoped('linux-arm64');
   if (platform === 'linux' && arch === 'x64') return scoped(musl ? 'linux-x64-musl' : 'linux-x64');
-  if (platform === 'win32' && arch === 'x64') return scoped('win32-x64');
+  // Windows on Arm runs the x64 binary (no Arm build for Windows; Windows runs x64 on Arm).
+  if (platform === 'win32' && (arch === 'x64' || arch === 'arm64')) return scoped('win32-x64');
   return null;
 }
 

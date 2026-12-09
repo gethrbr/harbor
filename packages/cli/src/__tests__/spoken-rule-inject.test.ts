@@ -5,7 +5,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+// Every test here crosses hooks: the prompt hook writes a rule note and the Stop hook,
+// a new Node process, reads it, so none can be decided in-process. Up to four spawns a
+// test, each up to about 3 s on a loaded Mac (2026-12-07), against vitest's 5 s default.
+vi.setConfig({ testTimeout: 12_000 });
 
 const HOOK_PATH = fileURLToPath(new URL('../../hooks/session-context.mjs', import.meta.url));
 const STOP_PATH = fileURLToPath(new URL('../../hooks/session-capture.mjs', import.meta.url));

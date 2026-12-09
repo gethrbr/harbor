@@ -73,6 +73,9 @@ beforeEach(async () => {
   vi.stubEnv('HOME', home);
   vi.stubEnv('USERPROFILE', home);
   vi.stubEnv('HARBOR_HOME', join(home, '.harbor'));
+  // Only the system folders, so init never finds an agent installed on this
+  // machine (a real `gemini` in /opt/homebrew/bin would be wired too).
+  if (process.platform !== 'win32') vi.stubEnv('PATH', '/usr/bin:/bin');
   execFileSync('git', ['init', '-q'], { cwd });
   execFileSync('git', ['remote', 'add', 'origin', ORIGIN], { cwd });
   await mkdir(join(home, '.harbor'), { recursive: true });

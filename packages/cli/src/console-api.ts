@@ -292,8 +292,11 @@ export interface Guardrail {
   readonly title: string;
   readonly mode: GuardrailMode;
   readonly spaceId: string | null;
-  /** `matcher.id` is the key the server counts fires by. */
-  readonly matcher: { readonly id: string };
+  /**
+   * `matcher.id` is the key the server counts fires by. `mcpApproved` is set
+   * only on the approved MCP servers list.
+   */
+  readonly matcher: { readonly id: string; readonly mcpApproved?: readonly string[] };
 }
 
 const guardrails = (s: Session, path = ''): string => context(s, `guardrails${path}`);
@@ -327,6 +330,157 @@ export async function guardrailCatches(s: Session, since?: Date): Promise<Map<st
     if (typeof row?.candidateKey === 'string' && typeof row.fires === 'number') byKey.set(row.candidateKey, row.fires);
   }
   return byKey;
+}
+
+/**
+ * What a new guardrail catches: a command as you would type it, read by the
+ * server the way Needs you's Block reads one, or a whole matcher as the
+ * Guardrails page builds it (file and MCP tool rules).
+ */
+export type GuardrailCatch =
+  | { readonly command: string }
+  | { readonly matcher: Readonly<Record<string, unknown>> };
+
+/** `POST /guardrails`. Every new guardrail watches first; set its mode after. */
+export async function createGuardrail(
+  s: Session,
+  input: GuardrailCatch & { readonly title: string }
+): Promise<Guardrail> {
+  return withSpaceId(
+    await call<Guardrail>(s, guardrails(s), 'guardrail', {
+      method: 'POST',
+      body: { ...input, origin: 'AUTHORED' },
+    })
+  );
+}
+
+/** What `PATCH /guardrails/:id` may change. A typed command keeps the rule's own id. */
+export interface GuardrailEdit {
+  readonly title?: string;
+  readonly command?: string;
+  readonly matcher?: Readonly<Record<string, unknown>>;
+}
+
+export async function updateGuardrail(s: Session, id: string, edit: GuardrailEdit): Promise<Guardrail> {
+  return withSpaceId(await call<Guardrail>(s, guardrails(s, `/${id}`), 'guardrail', { method: 'PATCH', body: edit }));
+}
+
+/** One ready-made guardrail (`GET /guardrails/library`). Adding it files it under `id`. */
+export interface LibraryEntry {
+  readonly id: string;
+  readonly command: string;
+  readonly why: string;
+  readonly severity: 'irreversible' | 'risky' | 'low';
+  readonly shelf: string;
+  /** The repo tools it is about. Empty means any git repo. */
+  readonly tools: readonly string[];
+}
+
+export async function guardrailLibrary(s: Session): Promise<LibraryEntry[]> {
+  const body = await call<{ entries?: unknown } | null>(s, guardrails(s, '/library'), 'library');
+  return Array.isArray(body?.entries) ? (body.entries as LibraryEntry[]) : [];
+}
+
+/** Where a suggestion came from: the workspace's own work, or the catalog. */
+export type SuggestionSource =
+  | { readonly kind: 'rule'; readonly body: string; readonly statedBy?: string | null }
+  | { readonly kind: 'deny'; readonly originUrl: string; readonly entry: string }
+  | { readonly kind: 'script'; readonly originUrl: string; readonly file: string; readonly name: string }
+  | { readonly kind: 'catalog'; readonly tools: readonly string[] };
+
+/** One suggested guardrail (`GET /guardrails/suggestions`). */
+export interface GuardrailSuggestion {
+  readonly key: string;
+  readonly command: string;
+  readonly title: string;
+  readonly severity: 'irreversible' | 'risky' | 'low';
+  readonly sources: readonly SuggestionSource[];
+  readonly fromWorkspace: boolean;
+}
+
+export interface SuggestionList {
+  readonly suggestions: GuardrailSuggestion[];
+  /** Live rules that might name a command and have not been read for one yet. */
+  readonly undrafted: number;
+}
+
+export async function guardrailSuggestions(s: Session): Promise<SuggestionList> {
+  const body = await call<Partial<SuggestionList> | null>(s, guardrails(s, '/suggestions'), 'suggestions');
+  return {
+    suggestions: Array.isArray(body?.suggestions) ? body.suggestions : [],
+    undrafted: typeof body?.undrafted === 'number' ? body.undrafted : 0,
+  };
+}
+
+/** `POST /guardrails/suggestions/accept`: a library id or a suggestion key becomes a guardrail that blocks. */
+export interface AcceptResult {
+  readonly created: ReadonlyArray<{ readonly id: string; readonly key: string; readonly title: string }>;
+  /** Keys not offered any more: added elsewhere, dismissed, or gone. */
+  readonly missing: readonly string[];
+}
+
+export async function acceptGuardrails(s: Session, keys: readonly string[]): Promise<AcceptResult> {
+  const body = await call<Partial<AcceptResult> | null>(s, guardrails(s, '/suggestions/accept'), 'accept', {
+    method: 'POST',
+    body: { keys },
+  });
+  return { created: body?.created ?? [], missing: body?.missing ?? [] };
+}
+
+/** "Not for us": not suggested again. A reason goes to Review as a proposed rule. */
+export async function dismissGuardrailSuggestion(
+  s: Session,
+  key: string,
+  note: string | null
+): Promise<{ proposalId: string | null }> {
+  const body = await call<{ proposalId?: string | null } | null>(s, guardrails(s, '/suggestions/dismiss'), 'dismiss', {
+    method: 'POST',
+    body: { key, note },
+  });
+  return { proposalId: body?.proposalId ?? null };
+}
+
+/** One server the approved-servers list stopped or counted, from its fires. */
+export interface OffListServer {
+  readonly name: string;
+  readonly stopped: number;
+  readonly counted: number;
+  readonly lastAt: string;
+  /** False when the name approves nothing: an older Harbor's tool name, or a name with a part cut out. */
+  readonly approvable: boolean;
+}
+
+/** The approved MCP servers list (`/guardrails/approved-servers`), as the Guardrails page shows it. */
+export interface ApprovedServers {
+  /** The list's row; null before the first server is allowed. */
+  readonly guardrail: Guardrail | null;
+  readonly servers: readonly string[];
+  readonly offList: readonly OffListServer[];
+}
+
+function readApprovedServers(body: Partial<ApprovedServers> | null): ApprovedServers {
+  return {
+    guardrail: body?.guardrail ? withSpaceId(body.guardrail) : null,
+    servers: body?.servers ?? [],
+    offList: body?.offList ?? [],
+  };
+}
+
+export async function approvedServers(s: Session): Promise<ApprovedServers> {
+  return readApprovedServers(await call<Partial<ApprovedServers> | null>(s, guardrails(s, '/approved-servers'), 'approved servers'));
+}
+
+/** Allow one server, or take one off the list; the server checks the name. */
+export async function editApprovedServers(
+  s: Session,
+  edit: { readonly add: string } | { readonly remove: string }
+): Promise<ApprovedServers> {
+  return readApprovedServers(
+    await call<Partial<ApprovedServers> | null>(s, guardrails(s, '/approved-servers'), 'approved servers', {
+      method: 'POST',
+      body: edit,
+    })
+  );
 }
 
 // ─── Handoffs ────────────────────────────────────────────────────────
@@ -441,4 +595,194 @@ export async function getCharBudget(s: Session): Promise<CharBudget> {
 
 export async function setCharBudget(s: Session, budget: number | null): Promise<void> {
   await call<unknown>(s, charBudget(s), 'budget', { method: 'PUT', body: { budget } });
+}
+
+// ─── Review's other rows, the Library's Space, the stale queues ──────
+//
+// The routes the page's inbox (`inbox-batch.ts`), its stale queues
+// (`context-queues.ts`) and the Library's change of Space (`bulk-rescope`)
+// use, so `harbor review` and `harbor rules move` write what the page writes.
+
+/** Archive a rule or memory through the route the page's Archive uses (`DELETE`). */
+export async function archiveKnowledge(s: Session, row: KnowledgeRow): Promise<void> {
+  await call<unknown>(s, context(s, rowPath(row)), 'archive', { method: 'DELETE' });
+}
+
+/** The server's cap on one bulk-dismiss request, as the page sends them. */
+const BULK_DISMISS_CHUNK = 50;
+
+/** Dismiss these proposals, 50 a request; how many went and why the first did not. */
+export async function dismissReviewItems(
+  s: Session,
+  ids: readonly string[]
+): Promise<{ dismissed: number; failed: number; firstError: string | null; failedIds: readonly string[] }> {
+  let dismissed = 0;
+  let failed = 0;
+  let firstError: string | null = null;
+  const failedIds: string[] = [];
+  for (let i = 0; i < ids.length; i += BULK_DISMISS_CHUNK) {
+    const chunk = ids.slice(i, i + BULK_DISMISS_CHUNK);
+    const result = await call<{
+      dismissed: number;
+      failed: number;
+      results: Array<{ ok: boolean; recommendationId?: string; error?: string }>;
+    }>(s, context(s, 'recommendations/bulk-dismiss'), 'bulk dismiss', {
+      method: 'POST',
+      body: { recommendationIds: chunk },
+    });
+    dismissed += result.dismissed;
+    failed += result.failed;
+    for (const row of result.results) {
+      if (row.ok) continue;
+      firstError ??= row.error ?? null;
+      if (row.recommendationId) failedIds.push(row.recommendationId);
+    }
+  }
+  return { dismissed, failed, firstError, failedIds };
+}
+
+/** Make draft rules and memories live: the inbox's Approve on drafts (`bulk-status`). */
+export async function approveDrafts(s: Session, rows: readonly KnowledgeRow[]): Promise<void> {
+  const rules = rows.filter((r) => r.kind === 'rule').map((r) => r.id);
+  const memories = rows.filter((r) => r.kind === 'memory').map((r) => r.id);
+  if (rules.length > 0) {
+    await call<unknown>(s, context(s, 'conventions/bulk-status'), 'approve', { method: 'PATCH', body: { ids: rules, status: 'ACTIVE' } });
+  }
+  if (memories.length > 0) {
+    await call<unknown>(s, context(s, 'memories/bulk-status'), 'approve', { method: 'PATCH', body: { ids: memories, status: 'ACTIVE' } });
+  }
+}
+
+/** One edit an agent made to a how-to that waits for a person (`GET /how-tos/held`). */
+export interface HeldHowToEdit {
+  readonly howToId: string;
+  readonly version: number;
+  readonly title: string;
+  readonly whenToUse: string;
+  readonly spaceName: string;
+  readonly liveVersion: number;
+  readonly createdAt: string;
+}
+
+export async function listHeldHowToEdits(s: Session): Promise<HeldHowToEdit[]> {
+  const rows = await call<unknown>(s, context(s, 'how-tos/held'), 'held how-to edits');
+  if (!Array.isArray(rows)) return [];
+  return (rows as HeldHowToEdit[]).filter((r) => typeof r?.howToId === 'string' && typeof r.version === 'number');
+}
+
+/** Approve or reject one held edit, as its Review row does. */
+export async function decideHowToEdit(s: Session, edit: HeldHowToEdit, decision: 'approve' | 'reject'): Promise<void> {
+  await call<unknown>(s, context(s, `how-tos/${edit.howToId}/revisions/${edit.version}/${decision}`), decision, { method: 'POST' });
+}
+
+/** One row of the stale queues (`GET /context/queues`). */
+export interface QueueRow {
+  readonly id: string;
+  readonly kind: 'CONVENTION' | 'FACT';
+  readonly title: string;
+  readonly lastReviewedAt: string | null;
+}
+
+/** Both stale queues: rules no one used (pruning), and rules to check again (verification). */
+export async function listQueues(s: Session): Promise<{ pruning: QueueRow[]; verification: QueueRow[] }> {
+  const body = await call<{ pruning?: unknown; verification?: unknown } | null>(s, context(s, 'queues'), 'queues');
+  const rows = (value: unknown): QueueRow[] =>
+    Array.isArray(value) ? (value as QueueRow[]).filter((r) => typeof r?.id === 'string') : [];
+  return { pruning: rows(body?.pruning), verification: rows(body?.verification) };
+}
+
+/** Keep and Confirm: the same write, `lastReviewedAt` now, as the page's queues send it. */
+export async function markReviewed(s: Session, row: Pick<QueueRow, 'id' | 'kind'>, at: Date = new Date()): Promise<void> {
+  const path = row.kind === 'CONVENTION' ? `conventions/${row.id}` : `memories/${row.id}`;
+  await call<unknown>(s, context(s, path), 'review', { method: 'PATCH', body: { lastReviewedAt: at.toISOString() } });
+}
+
+/** The Library's change of Space (`bulk-rescope`): one Space, or every Space when null. */
+export async function rescopeKnowledge(s: Session, rows: readonly KnowledgeRow[], space: Space | null): Promise<{ rescoped: number }> {
+  const scope = space === null ? { scopeLevel: 'WORKSPACE', spaceId: null } : { scopeLevel: 'PROJECT', spaceId: space.id };
+  let rescoped = 0;
+  for (const [kind, path] of [['rule', 'conventions'], ['memory', 'memories']] as const) {
+    const ids = rows.filter((r) => r.kind === kind).map((r) => r.id);
+    if (ids.length === 0) continue;
+    const result = await call<{ rescoped?: number } | null>(s, context(s, `${path}/bulk-rescope`), 'move', {
+      method: 'PATCH',
+      body: { ids, ...scope },
+    });
+    rescoped += result?.rescoped ?? 0;
+  }
+  return { rescoped };
+}
+
+// ─── Guardrail drafts (the page's three AI doors) ────────────────────
+
+/** "Draft from your rules": reads live rules for commands; the suggestions list fills from it. */
+export async function draftGuardrailSuggestions(s: Session): Promise<{ drafted: number; remaining: number }> {
+  const body = await call<{ drafted?: number; remaining?: number } | null>(s, guardrails(s, '/suggestions/draft'), 'draft', {
+    method: 'POST',
+  });
+  return { drafted: body?.drafted ?? 0, remaining: body?.remaining ?? 0 };
+}
+
+/** One rule the sentence drafter wrote. Its matcher has no `id`; the save names it. */
+export interface IntentDraftRule {
+  readonly kind: 'command' | 'file' | 'mcp';
+  readonly matcher: Readonly<Record<string, unknown>>;
+  readonly title: string;
+  readonly reason: string;
+  readonly wouldStop: readonly string[];
+}
+
+export type IntentDraft =
+  | {
+      readonly outcome: 'rules';
+      readonly rules: readonly IntentDraftRule[];
+      readonly wouldPass: readonly string[];
+      readonly leftToTheRule: string | null;
+      readonly questions: readonly string[];
+    }
+  | { readonly outcome: 'failed' };
+
+/** "Describe it in words": the guardrails one sentence asks for. Writes nothing. */
+export async function draftGuardrailIntent(s: Session, intent: string): Promise<IntentDraft> {
+  const body = await call<IntentDraft | null>(s, guardrails(s, '/draft-intent'), 'draft', { method: 'POST', body: { intent } });
+  return body ?? { outcome: 'failed' };
+}
+
+/** "Make this a guardrail": what one rule's command would be, or why it names none. Writes nothing. */
+export interface RuleGuardrailDraft {
+  readonly outcome: 'matcher' | 'unbindable' | 'failed';
+  readonly conventionId: string;
+  readonly matcher: Readonly<Record<string, unknown>> | null;
+  readonly title: string;
+  readonly reason: string | null;
+}
+
+export async function draftGuardrailFromRule(s: Session, conventionId: string): Promise<RuleGuardrailDraft> {
+  return call<RuleGuardrailDraft>(s, guardrails(s, '/draft'), 'draft', { method: 'POST', body: { conventionId } });
+}
+
+/** `POST /guardrails` with a whole matcher and the rule it came from, as the page saves a draft. */
+export async function createGuardrailFromDraft(
+  s: Session,
+  input: { readonly matcher: Readonly<Record<string, unknown>>; readonly title: string; readonly conventionId?: string }
+): Promise<Guardrail> {
+  return withSpaceId(
+    await call<Guardrail>(s, guardrails(s), 'guardrail', { method: 'POST', body: { ...input, origin: 'AUTHORED' } })
+  );
+}
+
+/**
+ * Whether this Harbor can draft guardrails: it needs the draft model's key
+ * (`/health`'s `guardrailDrafts`, which the page reads to show its drafting
+ * boxes). Null when the app does not say: an older one, or no answer.
+ */
+export async function guardrailDraftsAvailable(s: Session): Promise<boolean | null> {
+  try {
+    const res = await fetch(`${s.apiUrl}/health`, { signal: AbortSignal.timeout(2000) });
+    if (!res.ok) return null;
+    const body = (await res.json()) as { guardrailDrafts?: unknown };
+    return typeof body.guardrailDrafts === 'boolean' ? body.guardrailDrafts : null;
+  } catch {
+    return null;
+  }
 }

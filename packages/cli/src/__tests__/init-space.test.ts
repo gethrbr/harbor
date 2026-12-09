@@ -64,6 +64,9 @@ beforeEach(async () => {
   vi.stubEnv('HOME', home);
   vi.stubEnv('USERPROFILE', home);
   vi.stubEnv('HARBOR_HOME', join(home, '.harbor'));
+  // Only the system folders, so init never finds an agent installed on this
+  // machine (a real `gemini` in /opt/homebrew/bin would be wired too).
+  if (process.platform !== 'win32') vi.stubEnv('PATH', '/usr/bin:/bin');
   execFileSync('git', ['init', '-q'], { cwd });
   execFileSync('git', ['remote', 'add', 'origin', ORIGIN], { cwd });
 
@@ -180,6 +183,27 @@ describe('init binds the repo into a Space', () => {
     expect(out).not.toContain("You're not in");
   });
 
+
+  // The knowledge scan lists the repos in ~/.harbor/repos.json as connected. `harbor local` runs
+  // init in the person's repo, so the app must show that repo before its first agent session.
+  it('puts the repo it bound in this Mac registry, and leaves an unbound repo out', async () => {
+    const { readRepoRegistry } = await import('../repos.js');
+    const { realpathSync } = await import('node:fs');
+    seam.listSpaces.mockResolvedValue([{ id: 'p_general', name: 'General' }]);
+    seam.createRepoBinding.mockResolvedValue(binding('General'));
+    await run();
+    const entries = await readRepoRegistry();
+    expect(entries.map((e) => [e.originUrl, realpathSync(e.path)])).toEqual([[ORIGIN, realpathSync(cwd)]]);
+
+    await rm(join(home, '.harbor', 'repos.json'));
+    seam.listSpaces.mockResolvedValue([
+      { id: 'p_general', name: 'General' },
+      { id: 'p_api', name: 'API' },
+    ]);
+    seam.createRepoBinding.mockClear();
+    await run();
+    expect(await readRepoRegistry()).toEqual([]);
+  });
 
   it('prints how long it took', async () => {
     seam.listSpaces.mockResolvedValue([{ id: 'p_general', name: 'General' }]);

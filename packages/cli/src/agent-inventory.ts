@@ -25,6 +25,7 @@ import { resolveCodexPaths } from './providers/codex.js';
 import { resolveCopilotPaths, vscodeUserDirs } from './providers/copilot.js';
 import { resolveCursorPaths, stripJsonComments } from './providers/cursor.js';
 import type { AgentId } from './providers/detect.js';
+import { readInside } from './read-inside.js';
 
 /** How a server is reached. `unknown` when the entry names neither a URL nor a command. */
 export type McpTransport = 'remote' | 'local' | 'unknown';
@@ -81,6 +82,34 @@ type ReadResult =
   | { readonly kind: 'missing' }
   | { readonly kind: 'unreadable'; readonly cause: string }
   | { readonly kind: 'ok'; readonly text: string };
+
+/** A repo's own MCP config file is never this big; a bigger one is not read. */
+const MAX_REPO_CONFIG_BYTES = 1024 * 1024;
+
+/**
+ * A file inside a repo the person cloned, so the repo's author controls it: read only when
+ * its real path stays inside the repo and it is a regular file under the size cap. A link to
+ * `/dev/zero` would hang the read and a link out of the repo would read someone's private file.
+ */
+async function readRepoText(path: string, repoPath: string): Promise<ReadResult> {
+  const found = await readInside(path, repoPath, { maxBytes: MAX_REPO_CONFIG_BYTES });
+  switch (found.kind) {
+    case 'ok':
+      return { kind: 'ok', text: found.text };
+    case 'outside':
+      return { kind: 'unreadable', cause: 'it links outside the repo, so it was not read' };
+    case 'not-a-file':
+      return { kind: 'unreadable', cause: 'it is not a regular file, so it was not read' };
+    case 'too-big':
+      return { kind: 'unreadable', cause: 'it is over 1 MB, so it was not read' };
+    case 'not-text':
+      return { kind: 'unreadable', cause: 'it is not UTF-8 text, so it was not read' };
+    case 'refused':
+      return { kind: 'unreadable', cause: found.reason };
+    case 'missing':
+      return { kind: 'missing' };
+  }
+}
 
 async function readText(path: string): Promise<ReadResult> {
   try {
@@ -141,8 +170,9 @@ type ParsedJson =
   | { readonly kind: 'unreadable'; readonly cause: string }
   | { readonly kind: 'ok'; readonly root: Record<string, unknown> };
 
-async function readJsonObject(path: string, jsonc: boolean): Promise<ParsedJson> {
-  const read = await readText(path);
+/** `repoPath` set means the file sits in that repo and is read through `readRepoText`. */
+async function readJsonObject(path: string, jsonc: boolean, repoPath: string | null = null): Promise<ParsedJson> {
+  const read = repoPath === null ? await readText(path) : await readRepoText(path, repoPath);
   if (read.kind !== 'ok') return read;
   const text = jsonc ? stripTrailingCommas(stripJsonComments(read.text).text) : read.text;
   if (text.trim() === '') return { kind: 'missing' };
@@ -404,7 +434,12 @@ export async function readAgentInventory(options: InventoryOptions): Promise<Age
     }
   }
 
-  const parsed = await Promise.all(jsonSources.map(async (source) => ({ source, result: await readJsonObject(source.path, source.jsonc) })));
+  const parsed = await Promise.all(
+    jsonSources.map(async (source) => ({
+      source,
+      result: await readJsonObject(source.path, source.jsonc, source.scope === 'repo' ? repoPath : null),
+    }))
+  );
   for (const { source, result } of parsed) {
     if (result.kind === 'unreadable') unreadable.push({ path: source.path, cause: result.cause });
     if (result.kind !== 'ok') continue;

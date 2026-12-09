@@ -1,9 +1,10 @@
 // The agents Harbor does not wire itself, said out loud.
 //
-// `init` wires Claude Code, Codex, Cursor and Copilot CLI. Devin runs the hooks in
-// `~/.claude/settings.json` by default (`read_config_from.claude`), so it gets
-// Harbor through Claude's hooks unless that switch is off. Gemini CLI and OpenCode
-// run none of them, so sessions in one get no rules or guardrails there.
+// `init` wires Claude Code, Codex, Cursor, Copilot CLI, Gemini CLI and OpenCode.
+// Devin runs the hooks in `~/.claude/settings.json` by default
+// (`read_config_from.claude`), so it gets Harbor through Claude's hooks unless that
+// switch is off. An agent with no install of its own goes in `UNCOVERED_AGENTS`, so
+// `doctor` says out loud that its sessions get nothing.
 //
 // Detection only, and `warn` rather than `fail`: none of this is a fault in the
 // install, and `doctor` exits non-zero only on a fault (`render.ts`).
@@ -21,10 +22,7 @@ interface UncoveredAgent {
   readonly name: string;
 }
 
-const UNCOVERED_AGENTS: readonly UncoveredAgent[] = [
-  { bin: 'gemini', name: 'Gemini CLI' },
-  { bin: 'opencode', name: 'OpenCode' },
-];
+const UNCOVERED_AGENTS: readonly UncoveredAgent[] = [];
 
 export interface OtherAgentsSeen {
   readonly devin: boolean;

@@ -16,28 +16,29 @@ interface Answer {
 }
 
 const API = 'http://localhost:4100/v1';
-const LOCAL_AUTH = { workspaceId: 'ws_1', webUrl: 'http://localhost:4100', apiUrl: API };
+const LOCAL_AUTH = { workspaceId: 'ws_1', webUrl: 'http://localhost:4100', apiUrl: API, runnerToken: 'runner-t' };
 
 function notice(
   answer: Answer | null,
   overrides: Record<string, unknown> = {}
-): Promise<{ line: string | null; asked: string[] }> {
+): Promise<{ line: string | null; asked: string[]; sentWith: string[] }> {
   const asked: string[] = [];
-  const fetchJson = (url: string): Promise<Answer | null> => {
+  const sentWith: string[] = [];
+  const fetchJson = (url: string, authHeader: string): Promise<Answer | null> => {
     asked.push(url);
+    sentWith.push(authHeader);
     return Promise.resolve(answer);
   };
   return (
     reviewWaitingNotice({
       apiBase: API,
-      authHeader: 'Bearer t',
       firstTurn: true,
       fetchJson,
       onePerson: () => true,
       readAuth: () => LOCAL_AUTH,
       ...overrides,
     }) as Promise<string | null>
-  ).then((line) => ({ line, asked }));
+  ).then((line) => ({ line, asked, sentWith }));
 }
 
 describe('the Review nudge', () => {
@@ -80,10 +81,26 @@ describe('the Review nudge', () => {
     expect((await notice(null, { fetchJson })).line).toBeNull();
   });
 
+  it("asks with the machine's sign-in, never the agent's MCP key", async () => {
+    // The MCP key may not read the Review list: sent with it, every first prompt was
+    // refused, and the refusal's heal rewrote the agent's config file each session.
+    const { sentWith } = await notice({ status: 200, body: { data: [] } });
+    expect(sentWith).toEqual(['Bearer runner-t']);
+  });
+
+  it('asks nothing when the sign-in has no runner token', async () => {
+    const { line, asked } = await notice(
+      { status: 200, body: { data: [{ id: 'a' }] } },
+      { readAuth: () => ({ workspaceId: 'ws_1', apiUrl: API }) }
+    );
+    expect(line).toBeNull();
+    expect(asked).toEqual([]);
+  });
+
   it('falls back to the web app beside the API when the sign-in saved none', async () => {
     const { line } = await notice(
       { status: 200, body: [{ id: 'a' }] },
-      { readAuth: () => ({ workspaceId: 'ws_1', apiUrl: API }) }
+      { readAuth: () => ({ workspaceId: 'ws_1', apiUrl: API, runnerToken: 'runner-t' }) }
     );
     expect(line).toContain('Review: http://localhost:4100/review');
   });

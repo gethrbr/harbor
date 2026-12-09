@@ -8,7 +8,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { LOCAL_START_WINDOW_MS, startEnv, startLocalApp } from '../hooks/_local-start.mjs';
+import { LOCAL_START_WINDOW_MS, readLocalStart, startEnv, startLocalApp } from '../hooks/_local-start.mjs';
 
 interface Spawned {
   readonly command: string;
@@ -89,6 +89,23 @@ describe('startLocalApp', () => {
     saveStart({}, 0o622);
     expect(startLocalApp({ dir, ...own, spawnImpl })).toBe(false);
     expect(spawned).toEqual([]);
+  });
+
+  // Windows has no POSIX mode bits: Node reports every writable file as 0o666,
+  // so the check refused every start file and hooks never started the app there.
+  it('reads the start file on Windows, where every file looks writable by all', () => {
+    saveStart({}, 0o666);
+    expect(readLocalStart(dir, 'darwin')).toBeNull();
+    expect(readLocalStart(dir, 'win32')).toEqual({
+      command: NODE,
+      args: startArgs(),
+      logFile: join(dir, 'local', 'server.log'),
+    });
+  });
+
+  it('still refuses a start file that is not one on Windows', () => {
+    saveStart({ command: 'node' }, 0o666);
+    expect(readLocalStart(dir, 'win32')).toBeNull();
   });
 
   it.each([

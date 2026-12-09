@@ -27,8 +27,10 @@ export const SKILL_FILE = 'SKILL.md';
  * up what earlier releases wrote. Copilot never had a root to clean, and listing
  * its skills directory here would point that cleanup at a directory other
  * installers fill (`copilot.ts` explains why the directory alone proves nothing).
+ * Gemini CLI and OpenCode arrived after Harbor stopped writing skills, so no
+ * release ever wrote a root of theirs to clean.
  */
-export type SurfaceAgentId = Exclude<AgentId, 'copilot'>;
+export type SurfaceAgentId = Exclude<AgentId, 'copilot' | 'gemini' | 'opencode'>;
 
 /**
  * Each agent's home directory, the one thing that varies between surfaces.
@@ -113,6 +115,8 @@ export const AGENT_LABEL: Record<AgentId, string> = {
   codex: 'Codex',
   cursor: 'Cursor',
   copilot: 'Copilot',
+  gemini: 'Gemini CLI',
+  opencode: 'OpenCode',
 };
 
 export interface SkillRoot {

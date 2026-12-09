@@ -223,7 +223,7 @@ export function stripJsonComments(raw: string): {
  * a file with comments gets a refusal that names itself and says what to do.
  * `init` propagates it and `doctor` has a line for it.
  */
-function assertRoundTrips(hadComments: boolean, file: string): void {
+export function assertRoundTrips(hadComments: boolean, file: string): void {
   if (!hadComments) return;
   throw new ConfigParseError(
     file,
@@ -232,7 +232,7 @@ function assertRoundTrips(hadComments: boolean, file: string): void {
   );
 }
 
-function parseRoot(
+export function parseJsoncRoot(
   existing: string,
   allowEmpty: boolean,
   file: string
@@ -298,7 +298,7 @@ function deleteAllOurKeys(servers: Record<string, unknown>): void {
 
 /** Idempotent: the `harbor` key is replaced wholesale on every call. */
 export function mergeMcpServer(existing: string, mcpUrl: string, token: string): string {
-  const { root, hadComments } = parseRoot(existing, true, 'mcp.json');
+  const { root, hadComments } = parseJsoncRoot(existing, true, 'mcp.json');
   assertRoundTrips(hadComments, 'mcp.json');
   let servers = root.mcpServers;
   if (servers === undefined) {
@@ -315,7 +315,7 @@ export function mergeMcpServer(existing: string, mcpUrl: string, token: string):
 
 export function removeMcpServer(existing: string): string {
   if (existing.trim() === '') return existing;
-  const { root, hadComments } = parseRoot(existing, false, 'mcp.json');
+  const { root, hadComments } = parseJsoncRoot(existing, false, 'mcp.json');
   assertRoundTrips(hadComments, 'mcp.json');
   const servers = root.mcpServers;
   if (servers !== null && typeof servers === 'object' && !Array.isArray(servers)) {
@@ -433,7 +433,7 @@ const hookEntry = (
 
 /** Idempotent: prior entries are stripped first, so re-install never doubles. */
 export function mergeHooks(existing: string, paths: HookPaths): string {
-  const { root, hadComments } = parseRoot(existing, true, 'hooks.json');
+  const { root, hadComments } = parseJsoncRoot(existing, true, 'hooks.json');
   assertRoundTrips(hadComments, 'hooks.json');
 
   // Required, and checked before `hooks` is read - see `HOOKS_CONFIG_VERSION`.
@@ -543,7 +543,7 @@ export function mergeHooks(existing: string, paths: HookPaths): string {
  */
 export function removeHooks(existing: string): string {
   if (existing.trim() === '') return existing;
-  const { root, hadComments } = parseRoot(existing, false, 'hooks.json');
+  const { root, hadComments } = parseJsoncRoot(existing, false, 'hooks.json');
   assertRoundTrips(hadComments, 'hooks.json');
   const hooks = root.hooks;
   if (hooks !== null && typeof hooks === 'object' && !Array.isArray(hooks)) {
@@ -649,7 +649,7 @@ export async function configFaults(home?: string): Promise<readonly ConfigFault[
     }
     if (existing.trim().length === 0) continue;
     try {
-      const { hadComments } = parseRoot(existing, false, file);
+      const { hadComments } = parseJsoncRoot(existing, false, file);
       assertRoundTrips(hadComments, file);
     } catch (err) {
       faults.push({ path, detail: (err as Error).message });

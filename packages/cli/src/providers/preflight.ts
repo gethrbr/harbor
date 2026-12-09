@@ -17,6 +17,8 @@ import * as copilot from './copilot.js';
 import * as cursor from './cursor.js';
 import { AgentConfigsUnreadableError, type ConfigFault } from './config-fault.js';
 import type { AgentId } from './detect.js';
+import * as gemini from './gemini.js';
+import * as opencode from './opencode.js';
 
 /**
  * Every unreadable config among the agents this `init` is about to configure.
@@ -50,6 +52,20 @@ export async function agentConfigFaults(
     }
     if (agent === 'copilot') {
       faults.push(...(await copilot.configFaults(home)));
+      continue;
+    }
+    if (agent === 'gemini') {
+      faults.push(...(await gemini.configFaults(home)));
+      continue;
+    }
+    if (agent === 'opencode') {
+      faults.push(...(await opencode.configFaults(home)));
+      // A `plugins/harbor.js` that is not Harbor's is never overwritten: said before init writes anything.
+      const plugin = opencode.readInstalledPlugin(await opencode.readOpenCodePlugin(home).catch(() => ''));
+      if (plugin.foreign) {
+        faults.push({ path: opencode.pluginPath(home), detail: "not Harbor's plugin; rename it, then run harbor init again" });
+      }
+      continue;
     }
   }
   return faults;

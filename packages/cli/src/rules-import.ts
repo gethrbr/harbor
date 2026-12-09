@@ -33,7 +33,7 @@ const AGENT_RULES_PATH = new RegExp(
 );
 
 /** Vendored and generated trees, as the backend spells them. */
-const EXCLUDED_PATH =
+export const EXCLUDED_PATH =
   /(?:^|\/)(?:node_modules|dist|build|out|coverage|vendor|third_party|\.git|\.github\/(?:workflows|ISSUE_TEMPLATE|PULL_REQUEST_TEMPLATE)|\.gitlab\/(?:issue_templates|merge_request_templates))(?:\/|$)/i;
 
 /** At most this many files a run; the server enforces the same number. */
@@ -77,6 +77,12 @@ export function isRulesPath(path: string): boolean {
   return !EXCLUDED_PATH.test(path) && AGENT_RULES_PATH.test(path);
 }
 
+/** One of the lines Harbor itself writes into a repo's agent files (see below). */
+export function isHarborLine(line: string): boolean {
+  const text = line.trim().replace(/^[-*]\s+/, '');
+  return text === POINTER_LINE || text === AGENTS_MD_LINE;
+}
+
 /**
  * The file with Harbor's own lines taken out.
  *
@@ -87,10 +93,7 @@ export function isRulesPath(path: string): boolean {
  * install as a rule. A file that held nothing else comes back empty.
  */
 export function withoutHarborLines(content: string): string {
-  const ours = new Set([POINTER_LINE, AGENTS_MD_LINE]);
-  const kept = content
-    .split('\n')
-    .filter((line) => !ours.has(line.trim().replace(/^[-*]\s+/, '')));
+  const kept = content.split('\n').filter((line) => !isHarborLine(line));
   const text = kept.join('\n').trim();
   return text === HARBOR_NEW_FILE_HEADING ? '' : text;
 }

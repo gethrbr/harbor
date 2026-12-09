@@ -26,6 +26,7 @@ import { readRepoRegistry } from './repos.js';
 import { retireSync, syncRetired, type RetireSyncResult } from './retire-sync.js';
 import { EMPTY_PAUSE, readSyncedConfig, resolveArms } from './state.js';
 import { buildSyncReport, postSyncReport } from './sync-report.js';
+import { describeUsageSend, sendUsageIfDue, systemUsageFacts, type UsageSendResult } from './telemetry.js';
 
 /**
  * Renew the 7-day runner token when less than this is left.
@@ -58,6 +59,8 @@ export interface DailyReport {
   readonly repos: readonly DailyRepo[];
   /** The machine receipt: what feeds `/guardrails`' CLI version warning. */
   readonly report: DailyArm;
+  /** The opt-in weekly anonymous count (`telemetry.ts`). Off unless the person said yes. */
+  readonly usage: DailyArm;
   readonly release: DailyArm;
 }
 
@@ -69,6 +72,8 @@ export interface DailyOptions {
   readonly now?: () => Date;
   /** Test seam for the cleanup's commands. */
   readonly retire?: () => Promise<RetireSyncResult>;
+  /** Test seam for the weekly usage count. */
+  readonly usage?: () => Promise<UsageSendResult>;
 }
 
 const ok = (detail: string): DailyArm => ({ kind: 'ok', detail });
@@ -222,6 +227,24 @@ async function checkRelease(fetchImpl: typeof fetch | undefined, now: Date): Pro
   }
 }
 
+/** The weekly count, as an arm. Its own failure is silent to the person and tried next week. */
+async function sendUsage(opts: DailyOptions, now: Date): Promise<DailyArm> {
+  let result: UsageSendResult;
+  try {
+    result = await (opts.usage ??
+      (async () =>
+        sendUsageIfDue({
+          facts: await systemUsageFacts(),
+          now,
+          ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
+        })))();
+  } catch (err) {
+    result = { kind: 'failed', message: message(err) };
+  }
+  const detail = describeUsageSend(result);
+  return result.kind === 'sent' ? ok(detail) : result.kind === 'failed' ? failed(detail) : skipped(detail);
+}
+
 export async function runDaily(opts: DailyOptions): Promise<DailyReport> {
   const clock = opts.now ?? ((): Date => new Date());
 
@@ -239,12 +262,15 @@ export async function runDaily(opts: DailyOptions): Promise<DailyReport> {
     retired = null;
   }
 
+  // Before the sign-in: a machine that is signed out still counts, and needs no token.
+  const usage = await sendUsage(opts, clock());
+
   let credentials;
   try {
     credentials = await resolveCredentials();
   } catch (err) {
     const none = skipped('No usable credential.');
-    return { retired, credential: failed(message(err)), repos: [], report: none, release: none };
+    return { retired, credential: failed(message(err)), repos: [], report: none, usage, release: none };
   }
   if (!credentials) {
     const none = skipped('Not signed in.');
@@ -253,6 +279,7 @@ export async function runDaily(opts: DailyOptions): Promise<DailyReport> {
       credential: none,
       repos: [],
       report: none,
+      usage,
       release: await checkRelease(opts.fetchImpl, clock()),
     };
   }
@@ -275,7 +302,7 @@ export async function runDaily(opts: DailyOptions): Promise<DailyReport> {
   // Last: the only arm that talks to a host outside our control (registry.npmjs.org).
   const release = await checkRelease(opts.fetchImpl, clock());
 
-  return { retired, credential, repos, report, release };
+  return { retired, credential, repos, report, usage, release };
 }
 
 /** What `harbor daily` prints when a person runs it by hand. */
@@ -302,6 +329,7 @@ export function renderDaily(report: DailyReport): string {
     lines.push(`${mark(repo.outcome)} ${repo.path}  ${repo.outcome.detail}`);
   }
   lines.push(`${mark(report.report)} usage note  ${report.report.detail}`);
+  lines.push(`${mark(report.usage)} usage count ${report.usage.detail}`);
   lines.push(`${mark(report.release)} new version ${report.release.detail}`);
   return lines.join('\n');
 }

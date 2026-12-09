@@ -448,6 +448,15 @@ describe('the CLI verb, CLI ⇄ hook', () => {
     expect([...shared.CLI_VALUE_FLAGS].sort()).toEqual([...VALUE_FLAGS].sort());
   });
 
+  // `harbor fix` runs `harbor needs`; a guard that does not know the alias let an
+  // agent run a person-only command under the page's name.
+  it('reads the same verb aliases', async () => {
+    const { VERB_ALIASES } = await import('../index.js');
+    // @ts-expect-error: a plain `.mjs` with no types, imported on purpose.
+    const shared = await import('../../hooks/_allow-once.mjs');
+    expect({ ...shared.CLI_VERB_ALIASES }).toEqual({ ...VERB_ALIASES });
+  });
+
   it.each([
     [['off']],
     [['off', '--global']],

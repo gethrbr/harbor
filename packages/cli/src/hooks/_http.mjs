@@ -4,7 +4,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { copilotMcpConfigPath, isKeySafeApiBase, readActiveCredential, readUsableAuth, resolveMintProvider, setCodexAuthorization, stripJsonComments } from './_credentials.mjs';
+import { copilotMcpConfigPath, geminiSettingsPath, readOpenCodeBearer, isKeySafeApiBase, readActiveCredential, readUsableAuth, resolveMintProvider, setCodexAuthorization, stripJsonComments } from './_credentials.mjs';
 import { CLAUDE_MCP_CONFIG_PATH, CLAUDE_SETTINGS_PATH, CODEX_CONFIG_PATH, CURSOR_MCP_PATH, HARBOR_DIR, HARBOR_HOME_IS_OWN, HARBOR_MCP_KEY, REQUEST_TIMEOUT_MS, readJsonFile } from './_home.mjs';
 import { lockWithin, tryLock, writeAtomicSync } from './_lock.mjs';
 
@@ -161,7 +161,9 @@ async function healAuthHeaderOnce() {
         active.agent === 'claude',
         active.agent === 'codex',
         active.agent === 'cursor',
-        active.agent === 'copilot'
+        active.agent === 'copilot',
+        active.agent === 'gemini',
+        active.agent === 'opencode'
       ),
     }
   );
@@ -188,16 +190,39 @@ function persistHealedBearer(headerValue, agent) {
   if (agent === 'claude') persistClaudeBearer(headerValue);
   else if (agent === 'codex') persistCodexBearer(headerValue);
   else if (agent === 'cursor') persistCursorBearer(headerValue);
-  else if (agent === 'copilot') persistCopilotBearer(headerValue);
+  else if (agent === 'copilot') persistMcpServersBearer(copilotMcpConfigPath(), headerValue);
+  else if (agent === 'gemini') persistMcpServersBearer(geminiSettingsPath(), headerValue);
+  else if (agent === 'opencode') persistOpenCodeBearer(headerValue);
 }
 
 /**
- * Copilot's `mcp-config.json`: replace the same key, in JSON. Cursor's rules exactly
- * (`persistCursorBearer`): replace only, never create, and decline a file carrying
- * comments rather than re-serialise them away.
+ * OpenCode's config is JSONC and people comment it, so it is never re-serialised: the old
+ * header's exact JSON string is replaced in the text, and only when it appears once. Any
+ * other shape is left for the next `harbor init`.
  */
-function persistCopilotBearer(headerValue) {
-  const path = copilotMcpConfigPath();
+function persistOpenCodeBearer(headerValue) {
+  const found = readOpenCodeBearer();
+  if (found === null) return;
+  const release = tryLock(found.path);
+  if (!release) return;
+  try {
+    const raw = readFileSync(found.path, 'utf8');
+    const old = JSON.stringify(found.header);
+    if (raw.split(old).length !== 2) return;
+    writeAtomicSync(found.path, raw.replace(old, () => JSON.stringify(headerValue)));
+  } catch {
+    /* the header we return is still good for this prompt */
+  } finally {
+    release();
+  }
+}
+
+/**
+ * Copilot's `mcp-config.json` or Gemini's `settings.json`: replace the same key, in JSON.
+ * Cursor's rules exactly (`persistCursorBearer`): replace only, never create, and decline a
+ * file carrying comments rather than re-serialise them away.
+ */
+function persistMcpServersBearer(path, headerValue) {
   const release = tryLock(path);
   if (!release) return;
   try {

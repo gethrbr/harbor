@@ -19,6 +19,7 @@ import { classifyCall, expandVars } from './_target-class.mjs';
 import { spendReason } from './_spend-command.mjs';
 import { rememberedRealpath, setupHomes, setupPathKind, withPathMemo } from './_file-guardrail.mjs';
 import { dirname, resolve as pathResolve } from 'node:path';
+import { absoluteOn, expandHome, homeNow, isAbsolutePath, onWindows } from './_os-path.mjs';
 
 /** The actions a rule can be labelled with (backend `ACTION_GUARD_ACTIONS`). */
 /**
@@ -646,7 +647,7 @@ export function baseDir(command, cwd) {
  * `cd` cannot be placed, or a `cd` that may not happen leaves a folder this cannot know.
  */
 function basePlaces(command, cwd) {
-  const home = process.env.HOME ?? '';
+  const home = homeNow();
   // `cd ~/.harbor && rm x` and `cd ~ && cat .aws/credentials` land in the home folder.
   const found = findCds(command, `\\s+("[^"]+"|'[^']+'|[^\\s;&|)]+)`);
   if (found.unseen) return null;
@@ -654,7 +655,7 @@ function basePlaces(command, cwd) {
     const dir = expandVars(target.replace(/^["']|["']$/g, ''), command);
     return home !== '' ? dir.replace(/^(?:~|\$HOME|\$\{HOME\})(?=\/|$)/, home) : dir;
   });
-  const start = typeof cwd === 'string' && cwd.startsWith('/') ? cwd : null;
+  const start = isAbsolutePath(cwd) ? cwd : null;
   if (cds.length === 0) return start === null ? null : [start];
   if (cds.some((d) => !d.startsWith('/') || d.includes('$') || /(?:^|\/)\.\.(?:\/|$)/.test(d))) return null;
   // Every folder a word may run in (`cdPlaces`): a `cd` that may not happen leaves the folder
@@ -1109,6 +1110,29 @@ const MORE_READERS = new Set([
   'hexdump', 'yq', 'iconv', 'zcat', 'gzcat', 'zless', 'zmore', 'view', 'vi', 'vim', 'nvim', 'nano', 'emacs', 'ed', 'ex',
   'dd', 'look', 'gawk', 'mawk', 'nawk',
 ]);
+/**
+ * PowerShell's and cmd.exe's readers, on Windows only: each prints a file's contents
+ * (`type .env`, `Get-Content .env`, `gc .env`, `Select-String x .env`, `findstr x .env`). Every
+ * word that is not an option is taken as a file, as `MORE_READERS` are.
+ */
+const WINDOWS_READERS = new Set(['type', 'get-content', 'gc', 'select-string', 'sls', 'findstr', 'format-hex', 'fhx', 'import-csv', 'get-filehash']);
+/** PowerShell's and cmd.exe's copiers, on Windows only: every operand but the last is read. */
+const WINDOWS_COPIERS = new Set(['copy', 'copy-item', 'cpi', 'xcopy', 'robocopy', 'move', 'move-item', 'mi']);
+/**
+ * PowerShell's and cmd.exe's programs that look and write nothing, on Windows only, so reading
+ * Harbor's or an agent's config with them is no write of it (`LOOKERS`).
+ */
+const WINDOWS_LOOKERS = new Set([
+  'type', 'get-content', 'gc', 'select-string', 'sls', 'findstr', 'dir', 'get-childitem', 'gci',
+  'get-item', 'gi', 'test-path', 'resolve-path', 'rvpa', 'get-location', 'gl', 'write-output', 'write-host',
+  'echo', 'set-location', 'sl', 'where', 'where.exe', 'get-command', 'gcm', 'format-hex', 'fhx', 'get-filehash',
+]);
+
+/** Whether `program` only looks, Windows' own lookers included on Windows. */
+function looksOnly(program) {
+  return LOOKERS.has(program) || (onWindows() && WINDOWS_LOOKERS.has(program));
+}
+
 /** Programs that copy or move a file somewhere else: every operand but the last is read. */
 const COPIERS = new Set(['cp', 'mv', 'ln', 'install', 'rsync', 'scp', 'ditto']);
 /** The copiers whose `-t DIR` names the destination first (GNU coreutils). */
@@ -1188,7 +1212,7 @@ function inlineCode(program, argv) {
 /** A shell's script operand as a regular file, `~` expanded and placed from `cwd`. */
 function isRegularFile(operand, cwd) {
   if (typeof operand !== 'string' || operand === '' || FD_OPERAND.test(operand)) return false;
-  const home = process.env.HOME ?? '';
+  const home = homeNow();
   const path = home !== '' ? operand.replace(/^~(?=\/|$)/, home) : operand;
   try {
     // Judged by name, never by this hook's own fd table: a path landing in /dev or /proc is input.
@@ -1258,7 +1282,7 @@ function gitSubcommand(argv) {
  */
 function emptiedWord(word) {
   // `$HOME` is always set: `"$HOME/$d"` is never `/`.
-  const home = process.env.HOME ?? '';
+  const home = homeNow();
   let out = home === '' ? String(word) : String(word).replace(/\$(?:HOME(?!\w)|\{HOME\})/g, () => home);
   for (let before = ''; before !== out; ) {
     before = out;
@@ -1276,7 +1300,7 @@ const EXPANSION = /\$\([^()]*\)|`[^`]*`|\$\{[^{}]*\}|\$(?:[A-Za-z_]\w*|[0-9#?*@!
  * a loop variable (`${d%a}`, `${d:0:1}`) also `.` and `..`, which it may cut it to.
  */
 function expansionValues(part, loops) {
-  const home = process.env.HOME ?? '';
+  const home = homeNow();
   const unknown = { value: '', known: false };
   const plain = /^\$\{?([A-Za-z_]\w*)\}?$/.exec(part);
   if (plain !== null && (part[1] !== '{' || part.endsWith('}'))) {
@@ -1395,7 +1419,7 @@ function wordSpellings(word, loops) {
 function loopWordValues(word) {
   const spellings = shellSpellings(word);
   if (spellings === null) return null;
-  const home = process.env.HOME ?? '';
+  const home = homeNow();
   return spellings.flatMap((spelling) => {
     if (!/[*?[]/.test(spelling)) return [spelling];
     const full = home !== '' && /^~(?:\/|$)/.test(spelling) ? home + spelling.slice(1) : spelling;
@@ -1731,6 +1755,12 @@ function usesKeysOf(file, command) {
 /** The files a copier, packer or sender handles, which it reads to do so. */
 function handledFiles(program, argv) {
   const words = argv.filter((a) => a !== '--');
+  if (onWindows() && WINDOWS_COPIERS.has(program)) {
+    // `copy .env x`, `Copy-Item -Path .env -Destination x`: every word but the destination.
+    const at = words.findIndex((a) => /^-dest/i.test(a));
+    if (at !== -1) return words.filter((a, i) => i !== at && i !== at + 1 && !/^[-/]/.test(a));
+    return words.filter((a) => !a.startsWith('-') && !/^\/[A-Za-z]/.test(a)).slice(0, -1);
+  }
   if (COPIERS.has(program)) {
     const operands = words.filter((a) => !a.startsWith('-'));
     // `cp -t DIR .env`: the destination comes first and every other operand is a source.
@@ -1742,7 +1772,8 @@ function handledFiles(program, argv) {
       TARGET_FIRST.has(program) &&
       words.some((a) => /^-[a-zA-Z]*t/.test(a) || (a.startsWith('--t') && '--target-directory'.startsWith(a.split('=')[0])));
     // scp and rsync name remote ends `host:path`; only a local source is read here.
-    return (targetFirst ? operands : operands.slice(0, -1)).filter((a) => !/^[^/]*:/.test(a));
+    // A Windows drive (`C:\x`) is local, not a remote end.
+    return (targetFirst ? operands : operands.slice(0, -1)).filter((a) => !/^[^/]*:/.test(a) || (onWindows() && /^[A-Za-z]:[\\/]/.test(a)));
   }
   if (PACKERS.has(program)) {
     return words.flatMap((a) => (a.startsWith('-') ? (a.includes('=') ? [a.slice(a.indexOf('=') + 1)] : []) : [a]));
@@ -1774,12 +1805,21 @@ function withRealPath(path) {
  * and a symlink's target added. A word starting with any other variable is not placed.
  */
 function placer(command, cwd) {
-  const home = process.env.HOME ?? '';
+  const home = homeNow();
   // Every folder the command may be in when its words run (`basePlaces`), else `cwd`.
   const bases = (basePlaces(command, cwd) ?? [cwd ?? '']).map((base) => base.replace(/\/+$/, ''));
   // A path the command itself put in a variable (`f=".e""nv"; cat "$f"`) is placed too.
   const scope = shellAssignments(command);
+  const windows = onWindows();
   const one = (operand) => {
+    // On Windows `%USERPROFILE%`, `$env:USERPROFILE` and `~\` name the home too (`expandHome`),
+    // and a drive, a UNC share or Git Bash's `/c/...` is absolute (`absoluteOn`).
+    if (windows) {
+      const expanded = expandHome(operand, home);
+      if (expanded.startsWith('$') || /^%[^%]+%/.test(expanded)) return [];
+      const absolutes = isAbsolutePath(expanded) ? [absoluteOn(expanded, '')] : bases.map((base) => absoluteOn(expanded, base));
+      return absolutes.flatMap((absolute) => expandGlob(absolute).flatMap(withRealPath));
+    }
     const expanded = home !== '' ? operand.replace(/^(?:~|\$HOME|\$\{HOME\})(?=\/|$)/, home) : operand;
     if (expanded.startsWith('$')) return [];
     const absolutes = expanded.startsWith('/') ? [expanded] : bases.map((base) => `${base}/${expanded}`);
@@ -1960,7 +2000,7 @@ function walkCds(command, cwd) {
     [...target.matchAll(/\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?/g)].some(([, name]) => name !== 'HOME' && fixedLeadingValue(name, command) === null)
   );
   const targets = raw.map((target) => expandVars(target, command));
-  const home = process.env.HOME ?? '';
+  const home = homeNow();
   const dirs = targets.map((target) => (home !== '' ? target.replace(/^(?:~|\$HOME|\$\{HOME\})(?=\/|$)/, home) : target));
   // A glob or a brace list lands wherever it matches (`cd ~/.h*r`, `cd ~/.ha{r,}bor`; security review).
   if (dirs.some((dir) => dir === '-' || dir.startsWith('-') || dir.includes('$') || dir.includes('`') || dir.startsWith('~') || /[*?[]|\{[^}]*,/.test(dir))) return null;
@@ -2510,8 +2550,8 @@ export function homeNameCounts(name) {
 
 /** Every place a relative word could land when a `cd` cannot be walked: here, home, Harbor's home. */
 function unknownPlaces(command, cwd) {
-  const home = process.env.HOME ?? '';
-  const bases = [cwd, home, ...setupHomes()].filter((b) => typeof b === 'string' && b.startsWith('/'));
+  const home = homeNow();
+  const bases = [cwd, home, ...setupHomes()].filter((b) => isAbsolutePath(b));
   return [...new Set(bases)].map((base) => placer('', base));
 }
 /** `find` actions that change the files it finds. */
@@ -2558,7 +2598,7 @@ function sedScripts(argv, cwd, scene) {
   let given = false;
   const words = argv.filter((a) => !a.startsWith('-'));
   const command = String(scene?.command ?? '');
-  const home = process.env.HOME ?? '';
+  const home = homeNow();
   const fileBody = (file) => {
     if (!scene?.alone) return null;
     const path = home !== '' ? file.replace(/^~(?=\/|$)/, home) : file;
@@ -2844,7 +2884,7 @@ function writtenWords(program, argv, cwd, scene) {
   if (program === 'git' && gitOnlyReads(argv, scene?.command)) return [];
   // `git add` and `git stage` write only git's own index: their paths are read, never written.
   if (program === 'git' && ['add', 'stage'].includes(gitSubcommand(argv))) return [];
-  if (LOOKERS.has(program)) return [];
+  if (looksOnly(program)) return [];
   if (AWKS.has(program) && awkOnlyPrints(argv, scene?.command)) return [];
   const words = (program === 'git' ? withoutGitSettings(withoutGitMessages(argv)) : argv).filter((a) => a !== '--');
   // rsync that removes its sources or deletes at the far end changes every operand.
@@ -2976,7 +3016,7 @@ function freshTempFolders(command) {
       else if (word.startsWith('--tmpdir=')) parent = word.slice('--tmpdir='.length);
       else if (!word.startsWith('-') && words[i - 1] !== '-p' && words[i - 1] !== '--tmpdir' && word.includes('/')) parent = dirname(word);
     }
-    const home = process.env.HOME ?? '';
+    const home = homeNow();
     const base = (parent ?? (process.env.TMPDIR || '/tmp')).replace(/^~(?=\/|$)/, home);
     const fresh = `${base.replace(/\/+$/, '')}/${FRESH_NAME}`;
     // One made inside Harbor's setup is a write of its own: the call stays for the rules to see.
@@ -3265,7 +3305,7 @@ function setupWritesIn(command, cwd) {
     const here = walked?.at ?? cwd;
     // A substitution in an unquoted heredoc body runs where the command is.
     // When the command's `cd` cannot be placed, from every place it could be (security review).
-    const bodyBases = walked === null || walked?.guessed ? [...new Set([cwd, here, process.env.HOME ?? '', ...setupHomes()].filter(Boolean))] : walked?.places ?? [here];
+    const bodyBases = walked === null || walked?.guessed ? [...new Set([cwd, here, homeNow(), ...setupHomes()].filter(Boolean))] : walked?.places ?? [here];
     const fromBodies = heredocSubstitutions(command).flatMap((inner) => bodyBases.flatMap((base) => shellSetupWrites(inner, base)));
     const calls = resolveCommand(command, cwd);
     // A git option value git runs as a shell command (`--upload-pack=...`, `-c core.pager=...`)
@@ -3448,7 +3488,7 @@ function setupWritesIn(command, cwd) {
     const fromString = calls.filter(({ via }) => typeof via === 'string' && via.split(' <- ').some((hop) => / -c$/.test(hop) || hop === 'eval'));
     const runsShellString = fromString.length > 0 && (command.includes('>') || fromString.some(({ program }) => {
       const p = basename(program).toLowerCase();
-      return p === 'cd' || !LOOKERS.has(p);
+      return p === 'cd' || !looksOnly(p);
     }));
     if (found.size === 0 && (runsVariable || runsShellString || calls.some(({ program, argv }) => interpretsCode(basename(program).toLowerCase(), argv, here, alone, command, writesLintCode, writesHookCode)))) {
       // `inCode`: the refusal says the code names it, which is all the hook knows.
@@ -3473,7 +3513,7 @@ function setupWritesIn(command, cwd) {
 /** The folders an agent's hook config lives in, for a write {@link unplacedSetupWrite} cannot place. */
 // Matched against the joined text (`joinedText`: no spaces), so `Code - Insiders` is `Code-Insiders`.
 // Every folder `agentConfigKind` in `_file-guardrail.mjs` knows; a folder added there is added here.
-const AGENT_CONFIG_DIRS = ['.claude', '.codex', '.cursor', '.copilot', 'copilot', '.vscode', 'Code/User', 'Code-Insiders/User'];
+const AGENT_CONFIG_DIRS = ['.claude', '.codex', '.cursor', '.copilot', 'copilot', '.gemini', '.config/opencode', '.vscode', 'Code/User', 'Code-Insiders/User'];
 
 function unplacedSetupWrite(command, written, placed, guesses) {
   // Any substitution or variable but `$HOME` counts, even behind a placed prefix: `"$HOME/$(echo .harbor)/x"`
@@ -3767,7 +3807,7 @@ export function shellReadPaths(command, cwd) {
         for (const token of pathTokens(code)) out.push(...place(token));
       }
       for (const operand of [...handledFiles(p, argv), ...scriptInputs(p, argv)]) out.push(...place(operand));
-      if (!READERS.has(p) && !MORE_READERS.has(p)) continue;
+      if (!READERS.has(p) && !MORE_READERS.has(p) && !(onWindows() && WINDOWS_READERS.has(p))) continue;
       if ((p === 'grep' || p === 'rg') && grepCannotShowValue(p, argv)) continue;
       // The extra readers are read plainly: every word that is not a flag is a file.
       // (`readerOperands` knows grep's flags, and would take `hexdump -C`'s `-C` as `-C NUM`.)
@@ -3830,7 +3870,8 @@ export function toolReadPaths(toolName, toolInput, cwd) {
       }
     }
     const base = typeof cwd === 'string' ? cwd.replace(/\/+$/, '') : '';
-    const absolute = (p) => (p.startsWith('/') ? p : `${base}/${p.replace(/^\.\//, '')}`);
+    const absolute = (p) =>
+      onWindows() ? absoluteOn(p, base) : p.startsWith('/') ? p : `${base}/${p.replace(/^\.\//, '')}`;
     return [...new Set(paths.flatMap((p) => expandGlob(absolute(p)).flatMap(withRealPath)))];
   } catch {
     return [];

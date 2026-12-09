@@ -34,10 +34,14 @@ import { writeInstallChoices } from '../install-choices.js';
 import { OUTSIDE_REPOS_ORIGIN, gitRoot, isHomeFolder, repoOrigin } from '../origin.js';
 import { homeFolderLine, outsideReposOffLine, outsideReposSpace } from '../outside-repos.js';
 import { printable } from '../printable.js';
+import { noteCheckout } from '../repos.js';
 import * as claude from '../providers/claude.js';
 import * as codex from '../providers/codex.js';
 import * as copilot from '../providers/copilot.js';
 import * as cursor from '../providers/cursor.js';
+import * as gemini from '../providers/gemini.js';
+import { resolveGeminiPaths } from '../providers/gemini-paths.js';
+import * as opencode from '../providers/opencode.js';
 import { stampAndVerify } from '../providers/codex-trust.js';
 import {
   detectAgents,
@@ -108,6 +112,10 @@ export interface InitOptions {
   readonly cursor?: boolean;
   /** `--copilot` / `--no-copilot`. Absent, so detect. */
   readonly copilot?: boolean;
+  /** `--gemini` / `--no-gemini`. Absent, so detect. */
+  readonly gemini?: boolean;
+  /** `--opencode` / `--no-opencode`. Absent, so detect. */
+  readonly opencode?: boolean;
   /**
    * Whether `harbor` works in a new terminal. Read from this machine's PATH
    * unless given; a parameter so a test does not depend on the PATH it runs
@@ -234,6 +242,8 @@ export async function runInit(opts: InitOptions): Promise<InitResult> {
     codex: opts.codex,
     cursor: opts.cursor,
     copilot: opts.copilot,
+    gemini: opts.gemini,
+    opencode: opts.opencode,
   });
 
   /**
@@ -329,6 +339,11 @@ export async function runInit(opts: InitOptions): Promise<InitResult> {
       }
     }
   }
+  // A repo Harbor is on goes in this Mac's registry, as `harbor bind` puts it there, so the
+  // knowledge scan (and the app's Projects page) lists it before its first agent session.
+  // Never fails init: see `noteCheckout`.
+  if (bound !== null && repoRoot !== null) await noteCheckout(origin, repoRoot);
+
   // Only an EXISTING binding can be in a Space this person is not in: one
   // `init` just made took its Space from `listSpaces`, which lists the Spaces
   // they can read. That same list answers the question here.
@@ -426,6 +441,42 @@ export async function runInit(opts: InitOptions): Promise<InitResult> {
       });
       continue;
     }
+    // Gemini CLI: hooks and the MCP entry both merge into `~/.gemini/settings.json`.
+    // No trust step: Gemini asks to trust a project's hooks, never the person's own.
+    if (agent === 'gemini') {
+      const geminiConfigPath = await gemini.installMcpServer({
+        mcpUrl: endpoints.mcpUrl,
+        token: token.token,
+      });
+      await gemini.installHooks(install.paths);
+      installs.push({
+        agent,
+        provider,
+        connectionId: token.connectionId,
+        configPath: geminiConfigPath,
+        verifiedHooks: null,
+        trustSkipped: null,
+      });
+      continue;
+    }
+    // OpenCode: no hook config. One plugin file it loads on its own runs the hooks,
+    // and the MCP entry is spliced into its JSONC config, comments kept. No trust step.
+    if (agent === 'opencode') {
+      const openCodeConfigPath = await opencode.installMcpServer({
+        mcpUrl: endpoints.mcpUrl,
+        token: token.token,
+      });
+      await opencode.installPlugin(install.paths);
+      installs.push({
+        agent,
+        provider,
+        connectionId: token.connectionId,
+        configPath: openCodeConfigPath,
+        verifiedHooks: null,
+        trustSkipped: null,
+      });
+      continue;
+    }
     const configPath = await codex.installMcpServer({
       mcpUrl: endpoints.mcpUrl,
       token: token.token,
@@ -488,6 +539,8 @@ export async function runInit(opts: InitOptions): Promise<InitResult> {
     codex: opts.codex !== false,
     cursor: opts.cursor !== false,
     copilot: opts.copilot !== false,
+    gemini: opts.gemini !== false,
+    opencode: opts.opencode !== false,
   });
 
 
@@ -609,6 +662,8 @@ const AGENT_NAME: Record<AgentId, string> = {
   codex: 'Codex',
   cursor: 'Cursor',
   copilot: 'Copilot',
+  gemini: 'Gemini CLI',
+  opencode: 'OpenCode',
 };
 
 /** `a`, `a or b`, `a, b or c`. */
@@ -979,6 +1034,22 @@ export async function runLogout(
     copilot.resolveCopilotPaths().mcpConfigPath,
     copilot.hasMcpServer(copilotMcpConfig),
     () => copilot.uninstallMcpServer(),
+    agentConfigs,
+    failures
+  );
+  const geminiSettings = await gemini.readGeminiSettings();
+  await strip(
+    resolveGeminiPaths().settingsFile,
+    gemini.hasMcpServer(geminiSettings),
+    () => gemini.uninstallMcpServer(),
+    agentConfigs,
+    failures
+  );
+  const openCodeConfig = await opencode.readOpenCodeConfig();
+  await strip(
+    await opencode.configPath(),
+    opencode.hasMcpServer(openCodeConfig),
+    () => opencode.uninstallMcpServer(),
     agentConfigs,
     failures
   );

@@ -26,12 +26,22 @@ const seam = vi.hoisted(() => ({
   approveReviewItem: vi.fn(),
   approveReviewItems: vi.fn(),
   dismissReviewItem: vi.fn(),
+  dismissReviewItems: vi.fn(),
+  approveDrafts: vi.fn(),
+  archiveKnowledge: vi.fn(),
+  listHeldHowToEdits: vi.fn(),
+  decideHowToEdit: vi.fn(),
+  listQueues: vi.fn(),
+  markReviewed: vi.fn(),
+  rescopeKnowledge: vi.fn(),
   listKnowledge: vi.fn(),
   addRule: vi.fn(),
   editKnowledge: vi.fn(),
   setKnowledgeStatus: vi.fn(),
   renameSpace: vi.fn(),
   deleteSpace: vi.fn(),
+  updateRepoBinding: vi.fn(),
+  readRepoRegistry: vi.fn(),
 }));
 
 vi.mock('../api.js', async (importOriginal) => ({
@@ -39,6 +49,11 @@ vi.mock('../api.js', async (importOriginal) => ({
   listSpaces: seam.listSpaces,
   createSpace: seam.createSpace,
   listRepoBindings: seam.listRepoBindings,
+  updateRepoBinding: seam.updateRepoBinding,
+}));
+vi.mock('../repos.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../repos.js')>()),
+  readRepoRegistry: seam.readRepoRegistry,
 }));
 vi.mock('../console-api.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../console-api.js')>()),
@@ -47,6 +62,14 @@ vi.mock('../console-api.js', async (importOriginal) => ({
   approveReviewItem: seam.approveReviewItem,
   approveReviewItems: seam.approveReviewItems,
   dismissReviewItem: seam.dismissReviewItem,
+  dismissReviewItems: seam.dismissReviewItems,
+  approveDrafts: seam.approveDrafts,
+  archiveKnowledge: seam.archiveKnowledge,
+  listHeldHowToEdits: seam.listHeldHowToEdits,
+  decideHowToEdit: seam.decideHowToEdit,
+  listQueues: seam.listQueues,
+  markReviewed: seam.markReviewed,
+  rescopeKnowledge: seam.rescopeKnowledge,
   listKnowledge: seam.listKnowledge,
   addRule: seam.addRule,
   editKnowledge: seam.editKnowledge,
@@ -92,13 +115,25 @@ function terminal(...answers: string[]) {
 beforeEach(() => {
   for (const fn of Object.values(seam)) fn.mockReset();
   seam.listSpaces.mockResolvedValue([GENERAL, SHOP]);
+  seam.listHeldHowToEdits.mockResolvedValue([]);
+  seam.dismissReviewItems.mockImplementation(async (_s: unknown, ids: string[]) => ({
+    dismissed: ids.length,
+    failed: 0,
+    firstError: null,
+    failedIds: [],
+  }));
 });
 afterEach(() => {
   vi.restoreAllMocks();
 });
 
 describe('harbor review', () => {
-  const review = async (opts: { action: 'walk' | 'list' | 'approve' | 'dismiss'; ids?: string[]; all?: boolean; io?: unknown }) => {
+  const review = async (opts: {
+    action: 'walk' | 'list' | 'approve' | 'dismiss' | 'edit' | 'keep' | 'confirm';
+    ids?: string[];
+    all?: boolean;
+    io?: unknown;
+  }) => {
     const { runReview, renderReview } = await import('../commands/review.js');
     const result = await runReview({
       endpoints: ENDPOINTS,
@@ -147,7 +182,8 @@ describe('harbor review', () => {
     expect(seam.approveReviewItem.mock.calls[0]![1]).toBe(PNPM);
     expect(seam.approveReviewItem.mock.calls[0]![2]).toBeUndefined();
     expect(seam.approveReviewItem.mock.calls[1]![2]).toBe('Port 4100, locally only.');
-    expect(seam.dismissReviewItem.mock.calls[0]![1]).toBe(third.id);
+    // A dismiss goes through bulk-dismiss, as the page's does.
+    expect(seam.dismissReviewItems.mock.calls[0]![1]).toEqual([third.id]);
     expect(result.waiting).toEqual([]);
     expect(out).toBe('Done: 2 approved, 1 dismissed.');
   });
@@ -206,12 +242,88 @@ describe('harbor review', () => {
     await expect(review({ action: 'dismiss', ids: ['zzzz99'] })).rejects.toThrow(
       'No item waiting for review with id "zzzz99". List them with: harbor review --list'
     );
-    expect(seam.dismissReviewItem).not.toHaveBeenCalled();
+    expect(seam.dismissReviewItems).not.toHaveBeenCalled();
+  });
+
+  const DRAFT = { ...rule('cmh00000000000dddd44', 'Run lint before a commit.'), status: 'DRAFT' as const };
+  const HELD = {
+    howToId: 'cmh00000000000hhhh55',
+    version: 3,
+    title: 'Release the CLI',
+    whenToUse: 'when publishing',
+    spaceName: 'General',
+    liveVersion: 2,
+    createdAt: new Date().toISOString(),
+  };
+
+  it('lists drafts and held how-to edits beside the proposals, as the page inbox does', async () => {
+    seam.listReviewItems.mockResolvedValue([PNPM]);
+    seam.listKnowledge.mockResolvedValue([DRAFT]);
+    seam.listHeldHowToEdits.mockResolvedValue([HELD]);
+    const { out } = await review({ action: 'list' });
+
+    expect(seam.listKnowledge.mock.calls[0]![1]).toBe('DRAFT');
+    expect(out).toContain('3 items waiting for review.');
+    expect(out).toContain('dddd44  Draft rule');
+    expect(out).toContain('hh55v3  How-to edit');
+    expect(out).toContain('Release the CLI: version 3, agents get version 2');
+  });
+
+  it('approves a mixed pick on each family\'s own route', async () => {
+    seam.listReviewItems.mockResolvedValue([PNPM]);
+    seam.listKnowledge.mockResolvedValueOnce([DRAFT]).mockResolvedValueOnce([]);
+    seam.listHeldHowToEdits.mockResolvedValueOnce([HELD]).mockResolvedValueOnce([]);
+    seam.approveReviewItems.mockResolvedValue({ approved: 1, failed: 0, firstError: null });
+    seam.listReviewItems.mockResolvedValueOnce([PNPM]).mockResolvedValueOnce([]);
+
+    const { out } = await review({ action: 'approve', all: true });
+
+    expect(seam.approveReviewItems.mock.calls[0]![1]).toEqual([PNPM.id]);
+    expect(seam.approveDrafts.mock.calls[0]![1]).toEqual([DRAFT]);
+    expect(seam.decideHowToEdit.mock.calls[0]!.slice(1)).toEqual([HELD, 'approve']);
+    expect(out).toBe('Done: 3 approved.');
+  });
+
+  it('dismisses in bulk, archives a draft and rejects a how-to edit', async () => {
+    seam.listReviewItems.mockResolvedValue([PNPM]);
+    seam.listKnowledge.mockResolvedValue([DRAFT]);
+    seam.listHeldHowToEdits.mockResolvedValue([HELD]);
+
+    await review({ action: 'dismiss', ids: ['aaaa11', 'dddd44', 'hh55v3'] });
+
+    expect(seam.dismissReviewItems.mock.calls[0]![1]).toEqual([PNPM.id]);
+    expect(seam.archiveKnowledge.mock.calls[0]![1]).toEqual(DRAFT);
+    expect(seam.decideHowToEdit.mock.calls[0]!.slice(1)).toEqual([HELD, 'reject']);
+  });
+
+  it('edit approves with new words, with no terminal', async () => {
+    seam.listReviewItems.mockResolvedValue([PNPM]);
+    seam.listKnowledge.mockResolvedValue([DRAFT]);
+
+    await review({ action: 'edit', ids: ['aaaa11', 'Use', 'pnpm', 'only.'] });
+    expect(seam.approveReviewItem.mock.calls[0]!.slice(1)).toEqual([PNPM, 'Use pnpm only.']);
+
+    await review({ action: 'edit', ids: ['dddd44', 'Run', 'lint', 'first.'] });
+    expect(seam.editKnowledge.mock.calls[0]!.slice(1)).toEqual([DRAFT, 'Run lint first.']);
+    expect(seam.approveDrafts.mock.calls[0]![1]).toEqual([DRAFT]);
+  });
+
+  it('keep and confirm stamp the review date on the queue row named', async () => {
+    const unused = { id: 'cmh00000000000kkkk66', kind: 'CONVENTION', title: 'Old rule', lastReviewedAt: null };
+    const stale = { id: 'cmh00000000000cccc77', kind: 'FACT', title: 'Port 4100', lastReviewedAt: null };
+    seam.listQueues.mockResolvedValue({ pruning: [unused], verification: [stale] });
+
+    expect((await review({ action: 'keep' })).out).toContain('kkkk66  Old rule');
+    expect((await review({ action: 'keep', ids: ['kkkk66'] })).out).toContain('Kept 1 rule.');
+    expect(seam.markReviewed.mock.calls[0]![1]).toEqual(unused);
+    expect((await review({ action: 'confirm', ids: ['cccc77'] })).out).toContain('the review clock restarts');
+    expect(seam.markReviewed.mock.calls[1]![1]).toEqual(stale);
+    await expect(review({ action: 'confirm', ids: ['kkkk66'] })).rejects.toThrow('No rule to check with id "kkkk66"');
   });
 });
 
 describe('harbor rules', () => {
-  const rules = async (action: 'list' | 'search' | 'add' | 'edit' | 'rm' | 'restore', args: string[] = [], extra: { space?: string; archived?: boolean; all?: boolean } = {}) => {
+  const rules = async (action: 'list' | 'search' | 'add' | 'edit' | 'rm' | 'restore' | 'move', args: string[] = [], extra: { space?: string; archived?: boolean; all?: boolean } = {}) => {
     const { runRules, renderRules } = await import('../commands/rules.js');
     const result = await runRules({ endpoints: ENDPOINTS, action, args, archived: extra.archived ?? false, ...(extra.space ? { space: extra.space } : {}) });
     return { result, out: renderRules(result, { all: extra.all ?? false }) };
@@ -288,17 +400,38 @@ describe('harbor rules', () => {
   it('archives on rm and says how to undo it; restore reads the archived list', async () => {
     seam.listKnowledge.mockResolvedValue([PNPM_RULE]);
     const removed = await rules('rm', ['rrrr11']);
-    expect(seam.setKnowledgeStatus.mock.calls[0]!.slice(1)).toEqual([PNPM_RULE, 'ARCHIVED']);
+    // The archive route the page's Archive uses.
+    expect(seam.archiveKnowledge.mock.calls[0]![1]).toEqual(PNPM_RULE);
+    expect(seam.setKnowledgeStatus).not.toHaveBeenCalled();
     expect(removed.out).toContain('Undo: harbor rules restore rrrr11');
 
     await rules('restore', ['rrrr11']);
     expect(seam.listKnowledge.mock.calls[1]![1]).toBe('ARCHIVED');
-    expect(seam.setKnowledgeStatus.mock.calls[1]![2]).toBe('ACTIVE');
+    expect(seam.setKnowledgeStatus.mock.calls[0]![2]).toBe('ACTIVE');
+  });
+
+  it('moves rules to a Space, or every Space, through the Library\'s change of Space', async () => {
+    seam.listKnowledge.mockResolvedValue([PNPM_RULE, PATHSPEC]);
+    seam.rescopeKnowledge.mockResolvedValue({ rescoped: 1 });
+
+    const moved = await rules('move', ['ssss22', 'to', 'Shop']);
+    expect(seam.rescopeKnowledge.mock.calls[0]!.slice(1)).toEqual([[PATHSPEC], SHOP]);
+    expect(moved.out).toContain('Moved 1 rule to Space "Shop".');
+
+    await rules('move', ['rrrr11', 'to', 'everywhere']);
+    expect(seam.rescopeKnowledge.mock.calls[1]![2]).toBeNull();
+
+    await expect(rules('move', ['rrrr11', 'to', 'Nope'])).rejects.toThrow('No Space named "Nope"');
+    await expect(rules('move', ['rrrr11'])).rejects.toThrow('harbor rules move <id>');
   });
 });
 
 describe('harbor spaces', () => {
-  const spaces = async (action: 'list' | 'add' | 'rename' | 'rm', args: string[] = [], extra: { interactive?: boolean; yes?: boolean; io?: unknown } = {}) => {
+  const spaces = async (
+    action: 'list' | 'add' | 'rename' | 'rm' | 'show' | 'move' | 'unbind',
+    args: string[] = [],
+    extra: { interactive?: boolean; yes?: boolean; io?: unknown } = {}
+  ) => {
     const { runSpaces, renderSpaces } = await import('../commands/spaces.js');
     const result = await runSpaces({
       endpoints: ENDPOINTS,
@@ -307,9 +440,80 @@ describe('harbor spaces', () => {
       interactive: extra.interactive ?? false,
       yes: extra.yes ?? false,
       ...(extra.io ? { io: extra.io as never } : {}),
+      cwd: '/work',
     });
     return { result, out: renderSpaces(result) };
   };
+
+  const SHOP_API = { id: 'b_shop', originUrl: 'https://github.com/acme/shop-api', displayName: null, spaceId: SHOP.id, spaceName: 'Shop' };
+  const DOCS = { id: 'b_docs', originUrl: 'https://github.com/acme/docs', displayName: null, spaceId: null, spaceName: null };
+  const bound = (): void => {
+    seam.listRepoBindings.mockResolvedValue([SHOP_API, DOCS]);
+    seam.readRepoRegistry.mockResolvedValue([
+      { originUrl: 'https://github.com/acme/shop-api', path: '/work/shop-api', addedAt: '2026-12-01T00:00:00.000Z' },
+    ]);
+    seam.updateRepoBinding.mockImplementation(async (_a: string, _t: string, _w: string, id: string, input: { spaceId: string | null }) => ({
+      ...(id === SHOP_API.id ? SHOP_API : DOCS),
+      spaceId: input.spaceId,
+    }));
+  };
+
+  it('shows a Space\'s repos with their folders, and the remote for one bound elsewhere', async () => {
+    bound();
+    seam.listRepoBindings.mockResolvedValue([SHOP_API, { ...DOCS, spaceId: SHOP.id }]);
+    const { out, result } = await spaces('show', ['shop']);
+    expect(result.repos).toEqual([
+      { name: 'shop-api', path: '/work/shop-api', originUrl: 'https://github.com/acme/shop-api' },
+      { name: 'docs', path: null, originUrl: 'https://github.com/acme/docs' },
+    ]);
+    expect(out).toContain('shop-api  /work/shop-api');
+    expect(out).toContain('docs      https://github.com/acme/docs');
+  });
+
+  it('says how to fill an empty Space', async () => {
+    bound();
+    expect((await spaces('show', ['General'])).out).toContain('harbor spaces move <repo> <space>');
+  });
+
+  it('moves a repo named by its folder name, through the same binding update bind uses', async () => {
+    bound();
+    const { out } = await spaces('move', ['shop-api', 'General']);
+    expect(seam.updateRepoBinding.mock.calls[0]!.slice(3)).toEqual(['b_shop', { spaceId: GENERAL.id }]);
+    expect(out).toBe('Moved shop-api to Space "General".');
+  });
+
+  it('moves a repo named by its path, relative to where it runs', async () => {
+    bound();
+    await spaces('move', ['./shop-api', 'General']);
+    expect(seam.updateRepoBinding.mock.calls[0]![3]).toBe('b_shop');
+  });
+
+  it('does nothing when the repo is already in that Space', async () => {
+    bound();
+    expect((await spaces('move', ['shop-api', 'Shop'])).out).toBe('shop-api is already in Space "Shop".');
+    expect(seam.updateRepoBinding).not.toHaveBeenCalled();
+  });
+
+  it('refuses an unknown repo or Space and names the choices', async () => {
+    bound();
+    await expect(spaces('move', ['nope', 'Shop'])).rejects.toThrow('Bound repos: shop-api, docs');
+    await expect(spaces('move', ['shop-api', 'Nope'])).rejects.toThrow('Your Spaces: General, Shop');
+    await expect(spaces('move', ['shop-api'])).rejects.toThrow('harbor spaces move <repo> <space>');
+    expect(seam.updateRepoBinding).not.toHaveBeenCalled();
+  });
+
+  it('unbinds a repo from its Space and keeps Harbor on there', async () => {
+    bound();
+    const { out } = await spaces('unbind', ['shop-api']);
+    expect(seam.updateRepoBinding.mock.calls[0]!.slice(3)).toEqual(['b_shop', { spaceId: null }]);
+    expect(out).toBe('Took shop-api out of Space "Shop". Harbor stays on there; it reads knowledge for all Spaces.');
+  });
+
+  it('says so when the repo is in no Space already', async () => {
+    bound();
+    expect((await spaces('unbind', ['docs'])).out).toBe('docs is in no Space already.');
+    expect(seam.updateRepoBinding).not.toHaveBeenCalled();
+  });
 
   it('lists each Space with its repos and live rules', async () => {
     seam.listRepoBindings.mockResolvedValue([{ spaceId: SHOP.id }, { spaceId: SHOP.id }, { spaceId: null }]);

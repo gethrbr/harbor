@@ -25,6 +25,9 @@ import * as claude from '../providers/claude.js';
 import * as codex from '../providers/codex.js';
 import * as copilot from '../providers/copilot.js';
 import * as cursor from '../providers/cursor.js';
+import * as gemini from '../providers/gemini.js';
+import { resolveGeminiPaths } from '../providers/gemini-paths.js';
+import * as opencode from '../providers/opencode.js';
 import type { ConfigFault } from '../providers/config-fault.js';
 import { AGENT_LABEL } from '../providers/surfaces.js';
 import type { AgentId } from '../providers/detect.js';
@@ -297,6 +300,65 @@ async function tearDownCopilot(home?: string): Promise<AgentTeardown> {
 }
 
 /**
+ * Gemini CLI: one file holds both halves, `settings.json`, under `GEMINI_CLI_HOME` when it
+ * is set, as `init` resolved it. A file with comments is refused (`configFaults`) before
+ * either half is touched, so the person's comments are never lost to a teardown.
+ */
+async function tearDownGemini(home?: string): Promise<AgentTeardown> {
+  const { settingsFile } = resolveGeminiPaths(home);
+  const row = { agent: 'gemini' as const, hooksPath: settingsFile, mcpPath: settingsFile };
+  try {
+    const existing = await readIfExists(settingsFile);
+    const hadHooks = gemini.hasHooks(existing);
+    const hadMcp = gemini.hasMcpServer(existing);
+    if (!hadHooks && !hadMcp) return { ...row, hooks: 'absent', mcp: 'absent', error: null };
+    const faults = faultsByPath(await gemini.configFaults(home));
+    if (faults.size > 0) return unreadable(row, faults);
+    if (hadHooks) await gemini.uninstallHooks(home);
+    if (hadMcp) await gemini.uninstallMcpServer(home);
+    return {
+      ...row,
+      hooks: hadHooks ? 'removed' : 'absent',
+      mcp: hadMcp ? 'removed' : 'absent',
+      error: null,
+    };
+  } catch (err) {
+    return { ...row, hooks: 'failed', mcp: 'failed', error: messageOf(err) };
+  }
+}
+
+/**
+ * OpenCode: Harbor's own plugin file (`plugins/harbor.js`, deleted only when it is Harbor's)
+ * and the `mcp.harbor` entry in whichever config file holds it, under the same
+ * `OPENCODE_CONFIG_DIR` / `XDG_CONFIG_HOME` resolution `init` used. A config file that
+ * cannot be read is refused before either half is touched.
+ */
+async function tearDownOpenCode(home?: string): Promise<AgentTeardown> {
+  const row = {
+    agent: 'opencode' as const,
+    hooksPath: opencode.pluginPath(home),
+    mcpPath: await opencode.configPath(home),
+  };
+  try {
+    const hadHooks = opencode.pluginInstalled(await opencode.readOpenCodePlugin(home));
+    const hadMcp = opencode.hasMcpServer(await opencode.readOpenCodeConfig(home));
+    if (!hadHooks && !hadMcp) return { ...row, hooks: 'absent', mcp: 'absent', error: null };
+    const faults = faultsByPath(await opencode.configFaults(home));
+    if (faults.size > 0) return unreadable(row, faults);
+    if (hadHooks) await opencode.uninstallPlugin(home);
+    if (hadMcp) await opencode.uninstallMcpServer(home);
+    return {
+      ...row,
+      hooks: hadHooks ? 'removed' : 'absent',
+      mcp: hadMcp ? 'removed' : 'absent',
+      error: null,
+    };
+  } catch (err) {
+    return { ...row, hooks: 'failed', mcp: 'failed', error: messageOf(err) };
+  }
+}
+
+/**
  * The row for an agent whose config we could not read.
  *
  * Both halves are marked failed even when only one file is at fault: they
@@ -362,6 +424,8 @@ export async function runUninstall(opts: UninstallOptions = {}): Promise<Uninsta
     await tearDownCodex(opts.home),
     await tearDownCursor(opts.home),
     await tearDownCopilot(opts.home),
+    await tearDownGemini(opts.home),
+    await tearDownOpenCode(opts.home),
   ];
 
   // After the teardown's own writes, which land each file at 0600 again, and

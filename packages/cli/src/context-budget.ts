@@ -208,7 +208,7 @@ async function ourFiles(dir: string): Promise<Set<string>> {
  */
 const PLUGIN_DIR = 'plugins';
 
-async function pluginSkillRoots(claudeDir: string): Promise<string[]> {
+export async function pluginSkillRoots(claudeDir: string): Promise<string[]> {
   const root = join(claudeDir, PLUGIN_DIR);
   const found: string[] = [];
 

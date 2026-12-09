@@ -65,6 +65,10 @@ export const HOOK_FILES: readonly string[] = [
   '_recall.mjs',
   '_lookup.mjs',
   '_resolve-command.mjs',
+  // Paths the way the machine spells them (Windows drives, `USERPROFILE`). The resolver and
+  // every guardrail arm import it at module scope, so a missing copy is an import error on
+  // every tool call.
+  '_os-path.mjs',
   '_guardrail.mjs',
   // The `targetClass` predicate. `_guardrail.mjs` imports it at module scope, so
   // omitting it here is an ERR_MODULE_NOT_FOUND on every Bash call of every install.
@@ -138,6 +142,10 @@ export const HOOK_FILES: readonly string[] = [
   // prompt and every Stop.
   '_spoken-rule.mjs',
   '_rule-weights.mjs',
+  // Gemini CLI's capture ask, carried to the next prompt. `session-capture.mjs` and
+  // `session-context.mjs` import it at module scope, so a missing copy is an import
+  // error on every prompt and every Stop, on every host.
+  '_deferred-capture.mjs',
   // The correction report. `session-context.mjs` imports it
   // at module scope, so a missing copy is an import error on every prompt.
   '_correction.mjs',
