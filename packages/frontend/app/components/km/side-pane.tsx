@@ -106,6 +106,17 @@ export function SidePaneLayout({
     ghost.current = null;
   }, []);
 
+  // Leaving the page drops a closing pane's copy and its timer: a timer left
+  // behind would set state after the tree is gone.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      dropGhost();
+    };
+  }, [dropGhost]);
+
   const claim = useCallback(
     (
       close: () => void,
@@ -125,7 +136,7 @@ export function SidePaneLayout({
         // Wait out this commit: a pane opened in the same click (another
         // row) takes the column, and nothing needs to leave.
         queueMicrotask(() => {
-          if (holder.current !== null) return;
+          if (!mounted.current || holder.current !== null) return;
           if (!leaving || !slot || reducedMotion()) {
             setPhase("closed");
             setWide(false);
