@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, existsSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
@@ -263,7 +263,12 @@ async function windowsRelease(zip: Buffer): Promise<string> {
 
 // `tar` here is bsdtar, which reads zips the way Windows' own tar.exe (also
 // bsdtar) does, so the unpack runs for real on this machine.
-describe('harbor app on Windows', () => {
+// GNU tar (Linux CI) cannot read a zip; these run where tar is bsdtar, as on Windows.
+const tarReadsZip = !/GNU tar/.test(
+  spawnSync('tar', ['--version'], { encoding: 'utf8' }).stdout ?? ''
+);
+
+describe.skipIf(!tarReadsZip)('harbor app on Windows', () => {
   it('unpacks the zip with tar into the app folder and opens Harbor.exe', async () => {
     const base = await windowsRelease(windowsZip({ 'Harbor.exe': 'exe', 'resources/app.asar': 'asar' }, null));
     const run = deps(base, { platform: 'win32' });

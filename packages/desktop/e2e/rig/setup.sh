@@ -250,11 +250,12 @@ done
     > "$WORK/web.log" 2>&1 &
   echo "web $!" >> "$WORK/pids"
 )
-for _ in $(seq 1 120); do
+# A cold CI runner optimises the page dependencies first: give it three minutes.
+for _ in $(seq 1 360); do
   grep -q "localhost:$WEB_PORT" "$WORK/web.log" 2>/dev/null && break
   sleep 0.5
 done
-grep -q "localhost:$WEB_PORT" "$WORK/web.log" || die "the dev server did not start (log: $WORK/web.log)"
+grep -q "localhost:$WEB_PORT" "$WORK/web.log" || { tail -40 "$WORK/web.log" 2>/dev/null; die "the dev server did not start (log: $WORK/web.log)"; }
 
 cat > "$WORK/env.json" <<EOF
 {
