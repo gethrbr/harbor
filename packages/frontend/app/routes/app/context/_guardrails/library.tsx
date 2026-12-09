@@ -3,7 +3,7 @@
  * it, then every ready-made command and every one your own work asks for, as
  * rows in the app's one list look. A row opens the command in the pane beside
  * the list, and Add lives there: down forty rows an Add on each was forty
- * buttons (Roei, 2026-12-07).
+ * buttons (decided 2026-12-07).
  *
  * "Suggested for you" is the suggestions, nothing more: a row is for you when
  * your agents kept running it though a rule says not to, when a rule, a deny

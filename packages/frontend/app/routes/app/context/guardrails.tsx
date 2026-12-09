@@ -518,7 +518,7 @@ function LadderNotes({
  * locked. It renders the control only; captions live in `LadderRowNotes`.
  *
  * `inRow` is the same control on a row of On now, 24px high, with the same
- * traffic light as a tinted fill (Roei, 2026-12-08): Observe grey, Hold
+ * traffic light as a tinted fill (decided 2026-12-08): Observe grey, Hold
  * amber, Block red, so the list says at a glance what each rule does.
  */
 function ModeLadder({
@@ -2050,7 +2050,7 @@ function DeleteGuardrailDialog({
           <AlertDialogCancel>Cancel</AlertDialogCancel>
           <AlertDialogAction
             // Grey, as Linear does it: the button's word says it deletes
-            // (Roei, 2026-12-08: "the delete should be like linear").
+            // (decided 2026-12-08: delete looks as it does in Linear).
             variant="secondary"
             disabled={remove.isPending}
             onClick={(event) => {
@@ -2378,7 +2378,7 @@ function GuardrailsPage(): React.ReactElement {
       <PageBar title={KM_NAMES.blocked} />
       <h1 className="sr-only">{KM_NAMES.blocked}</h1>
       {/* Two equal halves of the page, one click apart: commands your agents
-          run, and the MCP servers they call (Roei, 2026-12-09: the servers
+          run, and the MCP servers they call (decided 2026-12-09: the servers
           were buried under every command). */}
       <PageTabRow label="What Harbor stops">
         <button

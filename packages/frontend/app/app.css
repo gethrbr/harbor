@@ -420,6 +420,13 @@
     --chart-4: 38 75% 52%; /* Amber */
     --chart-5: 348 55% 52%; /* Rose */
 
+    /* What an agent loads, by kind (the Tools page's bar, legend and row
+       squares). Calm and distinct, none of them a verdict colour. */
+    --kind-rules: 214 52% 50%; /* blue */
+    --kind-memory: 262 36% 56%; /* violet */
+    --kind-tools: 174 38% 38%; /* teal */
+    --kind-skills: 32 34% 48%; /* sand */
+
     /* The data palette is grey plus one accent. Anything that is not the point
        is drawn in the neutral ramp (`neutral-200` bars, `neutral-300` for a
        quieter share, on a `neutral-150` track). The one mark per card that is
@@ -440,8 +447,8 @@
 
     /* The floating toolbar (the picked bar, tailwind `shadow-lifted`,
        `bg-toolbar`, `border-toolbar-edge`): one object over a list, lifted
-       clear of the rows so it reads as separate at a glance (Roei,
-       2026-12-07: "too similar, I can barely notice it"). */
+       clear of the rows so it reads as separate at a glance (decided
+       2026-12-07: the bar was too close to the rows to notice). */
     --toolbar: 0 0% 100%;
     --toolbar-edge: 200 6% 78%;
     --shadow-lifted:
@@ -747,6 +754,11 @@
     --chart-3: 218.6 6.4% 56.9%; /* #8A8F98 */
     --chart-4: 38 82% 62%; /* Amber / warning */
     --chart-5: 348 68% 64%; /* Rose */
+
+    --kind-rules: 214 70% 66%;
+    --kind-memory: 262 48% 72%;
+    --kind-tools: 174 40% 52%;
+    --kind-skills: 32 40% 64%;
 
     /* A step lighter on the dark card. The verdicts are measured here on their
        own: the light set's green sits too close to the gold for a deutan reader. */
@@ -1302,8 +1314,12 @@ h1[tabindex="-1"]:focus,
    `trafficLightPosition` in the desktop package's main.ts). Controls stay
    clickable. */
 @layer components {
+  /* The traffic lights end at x 70 (main.ts puts the first at x 18; each is
+     12px with 8px between). The row starts at x 16 and the title has 8px of
+     its own, so 62px puts the mark at x 86: 16px clear of the last light,
+     like the gap between the lights and a Mac toolbar's first item. */
   .harbor-mac-app .km-rail-head {
-    padding-left: 68px;
+    padding-left: 62px;
     -webkit-app-region: drag;
   }
   .harbor-mac-app .material-bar {
@@ -1319,7 +1335,7 @@ h1[tabindex="-1"]:focus,
   }
 }
 
-/* Every switch is Apple's (Roei, 12-07): a green track when on (#34c759, or
+/* Every switch is Apple's (decided 2026-12-07): a green track when on (#34c759, or
    #30d158 on dark), a grey one when off, and always a white knob. The theme
    styles shadcn's stock Switch (`ui/switch.tsx`, a Radix `role="switch"`
    button), so no page restyles its own; this selector outranks the stock

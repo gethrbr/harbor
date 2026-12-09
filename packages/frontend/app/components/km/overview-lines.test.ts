@@ -13,6 +13,7 @@ import {
   missesLine,
   overviewCards,
   overviewVerdict,
+  shortActionLabel,
 } from "./overview-lines";
 
 function finding(
@@ -224,5 +225,25 @@ describe("harmRank", () => {
     const sorted = [...kinds].sort((a, b) => harmRank(a) - harmRank(b));
     expect(kinds).toEqual(sorted);
     expect(kinds[0]).toBe("broken");
+  });
+});
+
+describe("shortActionLabel", () => {
+  it("says a send to many agents as a count", () => {
+    expect(
+      shortActionLabel(
+        "Send them to Claude Code, Codex, Cursor, Copilot, Gemini CLI and OpenCode",
+      ),
+    ).toBe("Send to 6 agents");
+    expect(shortActionLabel("Give it to Cursor and Copilot")).toBe(
+      "Give to 2 agents",
+    );
+  });
+
+  it("keeps a label that is short already, or names one agent", () => {
+    expect(shortActionLabel("Make Claude read AGENTS.md")).toBe(
+      "Make Claude read AGENTS.md",
+    );
+    expect(shortActionLabel("Send them to Cursor")).toBe("Send them to Cursor");
   });
 });

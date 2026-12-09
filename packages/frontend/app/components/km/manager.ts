@@ -83,7 +83,7 @@ export function typeAt(
 
 /**
  * Whether an item belongs on a type tab; every item is on All. Each tab is one
- * source (Roei, 2026-12-08): Rules files holds only the files, Learnings only
+ * source (decided 2026-12-08): Rules files holds only the files, Learnings only
  * the rules Harbor keeps.
  */
 export function inType(
@@ -471,7 +471,7 @@ const HAS_GLOBAL_FILE: ReadonlySet<AgentId> = new Set([
  * decides (`relocate.ts`): a rules file in the same project that agent
  * reads (most rules first), so the agents that knew it still do; with none,
  * the file that agent reads there (`giveFiles`), which Harbor makes. Never
- * a copy kept in Harbor (Roei, 2026-12-08).
+ * a copy kept in Harbor (decided 2026-12-08).
  */
 export function giveTarget(
   item: KnowledgeItemView,

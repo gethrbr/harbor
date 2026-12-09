@@ -1,8 +1,8 @@
 /**
  * Whether a blocked command is on, said the same way on every row of the
- * Blocked commands page (Roei, 2026-12-09: "i dont understand whats on what
- * not"). One place, one form: a badge with one word. Blocking (red tint),
- * Holding (amber tint), Observing (grey), or Off (outlined, quiet). Roei,
+ * Blocked commands page (decided 2026-12-09: it must be clear
+ * what is on). One place, one form: a badge with one word. Blocking (red tint),
+ * Holding (amber tint), Observing (grey), or Off (outlined, quiet). Decided
  * 2026-12-09: badges, not dots. Red is only ever Block, because only Block
  * refuses on its own.
  *

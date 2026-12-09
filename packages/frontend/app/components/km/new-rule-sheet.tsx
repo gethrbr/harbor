@@ -283,8 +283,8 @@ function Choice({
           : "border-border hover:bg-accent",
       )}
     >
-      {/* A check on the picked card, never a radio dot (Roei, 2026-12-09:
-          "remove the dot" on the menu's radio). */}
+      {/* A check on the picked card, never a radio dot (decided
+          2026-12-09: no radio dots). */}
       <span aria-hidden className="mt-0.5 grid size-4 place-items-center">
         {on && <Check className="size-4 text-text-primary" />}
       </span>

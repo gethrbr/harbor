@@ -53,8 +53,8 @@ function openTable(): void {
 }
 
 describe("On now", () => {
-  // Roei, 2026-12-09: every row says its state in one place and one form.
-  it("says the mode as a dot and a word, and changes it from a menu on the row", async () => {
+  // Decided 2026-12-09: every row says its state in one place and one form.
+  it("says the mode as a badge, and changes it from a menu on the row", async () => {
     openTable();
     const row = screen
       .getByRole("button", { name: `Details for ${PUSH_FORCE.title}` })

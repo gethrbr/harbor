@@ -4,15 +4,15 @@
  * can use, grouped by where it
  * applies (everywhere, one project, a plugin, built into the agent), with how
  * often each was used in 30 days, what it costs before every message, and a
- * switch. "how do I manage skills here, see what is global and what is not"
- * (Roei, 2026-12-06).
+ * switch, so a person can manage skills and see which are global (decided
+ * 2026-12-06).
  *
  * Writes, all on paths the other screens use: one skill's switch is an item
  * write (`useWriteItems`, `POST /skills/setting`), and "Turn off the unused
  * ones" is the skills card's own decision (`useApplyDecision`). A row opens
  * the skill in a pane beside the list (`SkillPane`), where its SKILL.md is edited and the skill is
- * moved or removed; "New skill" opens its form in that same pane (`NewSkillPane`). "i want to manage
- * knowledge and skills in app" (Roei, 2026-12-07). Every write goes through
+ * moved or removed; "New skill" opens its form in that same pane (`NewSkillPane`). Knowledge and
+ * skills are managed in the app (decided 2026-12-07). Every write goes through
  * the Harbor app and lands in History with an Undo.
  */
 import { useMemo, useState } from "react";

@@ -43,13 +43,16 @@ function ClientToaster() {
         classNames: {
           toast:
             "!bg-card !border !border-neutral-200 !text-text-primary !rounded-lg !pr-10",
+          // The text takes the room left by the icon and Undo, and never
+          // shrinks to a letter-wide column when the description is long.
+          content: "!min-w-0 !flex-1",
           title: "!text-sm !font-medium !text-text-primary",
           description: "!text-xs !text-text-tertiary",
           // The secondary Button, sm (ui/button.tsx): a toast's Undo is the
           // one action in it, not the page's primary, so a pill with an edge
           // and not sonner's filled Ink square.
           actionButton:
-            "!h-7 !rounded-lg !px-2.5 !font-display !text-sm !font-medium !bg-card !text-text-primary !shadow-[inset_0_0_0_1px_hsl(var(--button-edge))] hover:!bg-button-secondary-hover active:!bg-button-secondary-pressed",
+            "!h-7 !shrink-0 !rounded-lg !px-2.5 !font-display !text-sm !font-medium !bg-card !text-text-primary !shadow-[inset_0_0_0_1px_hsl(var(--button-edge))] hover:!bg-button-secondary-hover active:!bg-button-secondary-pressed",
           cancelButton: "!bg-neutral-100 !text-text-secondary",
           // Inside the toast, top right: sonner hangs it off the top-left
           // corner, where it sat outside a toast lifted over the side pane.

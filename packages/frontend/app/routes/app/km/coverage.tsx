@@ -62,13 +62,16 @@ const BY_KEYS: readonly By[] = ["rules", "skills"];
 const DIFF_ONLY_ID = "coverage-diff-only";
 
 /**
- * The list's columns: the file, then one column per agent. Six agents at a
- * fixed 120px left the file a stub ("~/harbor-km-e2..."), so the file keeps
- * at least 16rem and the agents share what is left, 6 to 7.5rem each.
+ * The list's columns: the file, then one column per agent. The minimums must
+ * add up to less than the list at the app's own window size (1280px, with the
+ * rail): 12rem plus six 7.5rem columns did not, and the last agent's header
+ * was cut off ("OpenCoc"). There, each agent column gets about 7rem, which
+ * holds its logo and longest name ("Claude Code") only with the header's
+ * tight padding below; the file name truncates first.
  */
 function columnsFor(agentCount: number): React.CSSProperties {
   return {
-    gridTemplateColumns: `minmax(16rem,1fr) repeat(${agentCount}, minmax(6rem,7.5rem))`,
+    gridTemplateColumns: `minmax(8rem,1fr) repeat(${agentCount}, minmax(6.25rem,7rem))`,
   };
 }
 
@@ -288,12 +291,15 @@ export default function CoverageRoute(): React.ReactElement {
                   aria-pressed={focus === id}
                   onClick={() => set("agent", focus === id ? null : id)}
                   className={cn(
-                    "-ml-2 h-auto min-h-7 max-w-full gap-1.5 px-2 py-1 text-left text-xs font-normal leading-tight text-text-tertiary hover:text-text-primary",
+                    "-ml-1.5 h-auto min-h-7 max-w-full gap-1 px-1.5 py-1 text-left text-xs font-normal leading-tight text-text-tertiary hover:text-text-primary",
                     focus === id && "bg-muted text-text-primary",
                   )}
                 >
                   <AgentLogo id={id} size={14} />
-                  <span className="min-w-0 whitespace-normal">
+                  <span
+                    className="min-w-0 truncate whitespace-nowrap"
+                    title={AGENTS[id].name}
+                  >
                     {AGENTS[id].name}
                   </span>
                 </Button>

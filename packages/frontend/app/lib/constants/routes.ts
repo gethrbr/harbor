@@ -59,7 +59,7 @@ export const FIRST_RUN_PATH = "/start";
 
 /**
  * Where Spaces are made, renamed and deleted, and repos bound to them: the
- * sidebar's Spaces page (Roei, 2026-12-08: visible, not in Settings).
+ * sidebar's Spaces page (decided 2026-12-08: visible, not in Settings).
  */
 export const SPACES_PATH = "/spaces";
 

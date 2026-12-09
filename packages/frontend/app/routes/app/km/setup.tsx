@@ -1,8 +1,8 @@
 /**
  * `/fix`: To fix, the app's first screen. One line of numbers, then the
  * things to fix as one list, worst first, with the open one in a pane on the
- * right. Under the list, always open (Roei, 2026-12-09: "it should be
- * visible"): for every agent found on this Mac, what it reads in all
+ * right. Under the list, always open (decided 2026-12-09: it
+ * stays visible): for every agent found on this Mac, what it reads in all
  * projects and in each one, and where it misses rules the others get. Which
  * skills are installed where is folded behind one row. `/needs` and
  * `/overview` open this page, keeping their query.
@@ -22,11 +22,12 @@ import {
   useSummary,
 } from "@/components/km/api";
 import { connectedById } from "@/components/km/connect-project";
-import { ListGroupHead, PAGE_GUTTER } from "@/components/km/page-frame";
+import { PAGE_CARD, PAGE_GUTTER } from "@/components/km/page-frame";
 import { Loading, PageBar } from "@/components/km/parts";
 import { KM_NAMES } from "@/components/km/paths";
 import { statusOf, useDecisions } from "@/components/km/session-store";
-import { agentFixes, AgentCards } from "@/components/km/setup/agent-cards";
+import { agentFixes } from "@/components/km/setup/agent-cards";
+import { AgentStrip } from "@/components/km/setup/agent-strip";
 import { CellPane } from "@/components/km/setup/cell-sheet";
 import { SetupMatrix } from "@/components/km/setup/setup-matrix";
 import {
@@ -38,6 +39,7 @@ import {
 import { SkillsTable } from "@/components/km/setup/skills-table";
 import { SidePaneLayout } from "@/components/km/side-pane";
 import { useFoundAgents } from "@/components/km/summary";
+import { ruleReach } from "@/components/km/who-gets-what";
 import { LoadError } from "@/components/shared/load-error";
 import { Button } from "@/components/ui/button";
 import {
@@ -75,18 +77,12 @@ export default function SetupRoute(): React.ReactElement {
   const done = useDecisions((s) => s.done);
   const [searchParams, setSearchParams] = useSearchParams();
   const [skillsShown, setSkillsShown] = useState(false);
+  const [placesShown, setPlacesShown] = useState(false);
   const learned = useContextInboxCount();
 
   const repos = summary.data?.repos;
   // Found projects: Harbor reads their files, but is not on there.
   const connected = connectedById(repos);
-  const notConnected = useMemo(
-    () =>
-      new Set(
-        (repos ?? []).filter((r) => r.connected === false).map((r) => r.name),
-      ),
-    [repos],
-  );
   const usage = usageOf(sessions);
   const rows = useMemo(
     () =>
@@ -113,6 +109,11 @@ export default function SetupRoute(): React.ReactElement {
     ],
   );
   const statuses = useMemo(() => agentStatuses(rows, agents), [rows, agents]);
+  // Each agent's rules counted as Who gets what counts them, so both agree.
+  const reach = useMemo(
+    () => ruleReach(items.data ?? [], agents, null),
+    [items.data, agents],
+  );
   const fixes = useMemo(
     () => agentFixes(rows, agents, sessions?.byAgent ?? null),
     [rows, agents, sessions],
@@ -179,38 +180,40 @@ export default function SetupRoute(): React.ReactElement {
     (n, row) => n + row.cells.filter((c) => c.state === "gap").length,
     0,
   );
-  // What each agent reads where, under the things to fix and always shown:
-  // the page's proof of what Harbor sees (Roei, 2026-12-09).
+  // What each agent reads where, under the things to fix: folded, since the
+  // strip above says it at a glance and Who gets what says it in full.
   const setup = (
-    <>
-      <TableSection
-        title="Your agents"
-        line="How many rules each agent reads, and where it misses some."
-      >
-        <AgentCards
-          statuses={statuses}
-          sessions={sessions?.byAgent ?? null}
-          notConnected={notConnected}
-          fixes={fixes}
-        />
-      </TableSection>
-      <TableSection
-        title="Place by place"
-        line={
-          gaps > 0
-            ? "Your rules for all projects first, then each project. An amber mark is a place where that agent misses rules. Click any cell to see its files and how to fix it."
-            : "Your rules for all projects first, then each project. Every agent gets every rule. Click any cell to see its files."
-        }
-      >
-        <SetupMatrix
-          rows={rows}
-          agents={agents}
-          onOpen={open}
-          connected={connected}
-        />
-      </TableSection>
+    <div className={cn(PAGE_CARD, "mt-6 overflow-hidden")}>
+      <Collapsible open={placesShown} onOpenChange={setPlacesShown}>
+        <FoldRow
+          open={placesShown}
+          hint={gaps > 0 ? `${gaps} gaps` : "No gaps"}
+        >
+          Place by place
+        </FoldRow>
+        <CollapsibleContent>
+          <p
+            className={cn(
+              "border-b border-border/70 py-2 text-xs leading-5 text-text-tertiary",
+              PAGE_GUTTER,
+            )}
+          >
+            {gaps > 0
+              ? "Your rules for all projects first, then each project. An amber mark is a place where that agent misses rules. Click any cell to see its files and how to fix it."
+              : "Your rules for all projects first, then each project. Every agent gets every rule. Click any cell to see its files."}
+          </p>
+          <SetupMatrix
+            rows={rows}
+            agents={agents}
+            onOpen={open}
+            connected={connected}
+          />
+        </CollapsibleContent>
+      </Collapsible>
       <Collapsible open={skillsShown} onOpenChange={setSkillsShown}>
-        <FoldRow open={skillsShown}>Where your skills are installed</FoldRow>
+        <FoldRow open={skillsShown} last>
+          Where your skills are installed
+        </FoldRow>
         <CollapsibleContent>
           {skills.isError ? (
             <div className={cn(PAGE_GUTTER, "py-4")}>
@@ -225,7 +228,7 @@ export default function SetupRoute(): React.ReactElement {
           )}
         </CollapsibleContent>
       </Collapsible>
-    </>
+    </div>
   );
   return (
     <>
@@ -240,6 +243,14 @@ export default function SetupRoute(): React.ReactElement {
           agents={agents}
           learned={learned}
           missingAgents={statuses.filter((s) => !s.allClear).length}
+          top={
+            <AgentStrip
+              statuses={statuses}
+              reads={reach.byAgent}
+              total={reach.total}
+              fixes={fixes}
+            />
+          }
           below={setup}
         />
         {openCell && openRow ? (
@@ -256,14 +267,18 @@ export default function SetupRoute(): React.ReactElement {
 }
 
 /**
- * A row of the list that opens what is folded under it: 44px, from the
- * gutter, with the hairline and hover of every other row.
+ * A row that opens what is folded under it: 44px, from the gutter, with the
+ * hairline and hover of every other row, and a quiet count on the right.
  */
 function FoldRow({
   open,
+  hint,
+  last = false,
   children,
 }: {
   open: boolean;
+  hint?: string;
+  last?: boolean;
   children: React.ReactNode;
 }): React.ReactElement {
   return (
@@ -271,48 +286,26 @@ function FoldRow({
       <Button
         variant="ghost"
         className={cn(
-          "h-[44px] w-full justify-start gap-1.5 rounded-none border-b border-border/70 text-sm font-normal text-text-secondary hover:bg-accent/40 active:scale-100",
+          "h-11 w-full justify-start gap-2 rounded-none text-[13px] font-normal text-text-secondary hover:bg-accent/40 hover:text-text-primary active:scale-100",
+          !last && "border-b border-border/60",
+          last && open && "border-b border-border/60",
           PAGE_GUTTER,
         )}
       >
         <ChevronRight
           aria-hidden
           className={cn(
-            "size-4 flex-none transition-transform",
+            "size-3.5 flex-none text-text-tertiary transition-transform duration-fast",
             open && "rotate-90",
           )}
         />
         {children}
+        {hint && (
+          <span className="ml-auto text-xs tabular-nums text-text-tertiary">
+            {hint}
+          </span>
+        )}
       </Button>
     </CollapsibleTrigger>
-  );
-}
-
-/**
- * A table under the list: its name as a group head, one quiet line on how
- * to read it, then the table edge to edge.
- */
-function TableSection({
-  title,
-  line,
-  children,
-}: {
-  title: string;
-  line: string;
-  children: React.ReactNode;
-}): React.ReactElement {
-  return (
-    <section aria-label={title}>
-      <ListGroupHead as="h2" label={title} />
-      <p
-        className={cn(
-          "border-b border-border/70 py-2 text-xs leading-5 text-text-tertiary",
-          PAGE_GUTTER,
-        )}
-      >
-        {line}
-      </p>
-      {children}
-    </section>
   );
 }

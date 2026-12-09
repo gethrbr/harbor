@@ -1,6 +1,6 @@
 /**
- * Overview's answer to "Is my AI setup OK, and what do I do?" (Roei, 12-07:
- * "Nothing understandable"): one plain verdict, then one card per kind of
+ * Overview's answer to "Is my AI setup OK, and what do I do?" (decided
+ * 2026-12-07, when the overview was hard to follow): one plain verdict, then one card per kind of
  * problem, most harmful first. Each card is that kind's first open finding
  * (the most-broken rule for `broken`), said in one sentence with its real
  * numbers, and its one button is that finding's suggested choice.
@@ -225,4 +225,41 @@ export function overviewVerdict(
     return `${things}. The worst: some agents miss rules you wrote.`;
   }
   return `${things}. Nothing urgent: your agents get your rules and follow them.`;
+}
+
+/** Agent names as a choice's label writes them, longest first. */
+const LABEL_AGENTS: readonly string[] = [
+  "Claude Code",
+  "Gemini CLI",
+  "OpenCode",
+  "Copilot",
+  "Cursor",
+  "Codex",
+  "Gemini",
+  "Claude",
+];
+
+/**
+ * A choice's label short enough for a row's button: "Send them to Claude
+ * Code, Codex, Cursor, Copilot, Gemini CLI and OpenCode" is "Send to 6
+ * agents". The full label stays the button's name and its hover line.
+ */
+export function shortActionLabel(label: string): string {
+  const send =
+    /^(Send|Give)\s+(?:them|it|these|this|the rules?)\s+to\s+(.+)$/i.exec(
+      label.trim(),
+    );
+  if (send) {
+    const [, verb = "Send", who = ""] = send;
+    let rest = who;
+    let count = 0;
+    for (const name of LABEL_AGENTS) {
+      if (rest.includes(name)) {
+        count += 1;
+        rest = rest.replace(name, "");
+      }
+    }
+    if (count > 1) return `${verb} to ${count} agents`;
+  }
+  return label;
 }

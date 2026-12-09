@@ -108,7 +108,7 @@ function AgentRow({
             {dayLabel(lastActiveAt, new Date())} at {timeLabel(lastActiveAt)}
           </span>
         ) : null}
-        {/* A badge with one word, as every status in the app (Roei,
+        {/* A badge with one word, as every status in the app (decided
             2026-12-09). "Not set up with Harbor", never "not on this
             machine": the checks above may have found it installed. */}
         <span

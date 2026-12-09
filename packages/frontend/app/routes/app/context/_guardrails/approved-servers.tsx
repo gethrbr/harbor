@@ -9,7 +9,7 @@
  * unapproved server gets.
  *
  * One group of the Blocked commands list, on the list's own columns: a row
- * opens a pane with Allow or Remove (Roei, 2026-12-07). The list is the matcher
+ * opens a pane with Allow or Remove (decided 2026-12-07). The list is the matcher
  * `{ id: "mcp-approved-servers", mcpApproved: [...] }`, so it reuses the mode
  * ladder, the sync to every machine and the fire count. A new list starts in
  * Observe (the create path's default), so you see what would be stopped

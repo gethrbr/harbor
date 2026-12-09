@@ -82,6 +82,12 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { toastApiError, toastError } from "@/lib/api/error-toast";
 import type {
   AgentId,
@@ -97,14 +103,26 @@ export function meta(): { title: string }[] {
   return [{ title: `${KM_NAMES.cost} | Harbor` }];
 }
 
-/** Greys from light to dark, one per part, so the bar reads in order. */
-const SHADES = [
-  "bg-text-primary/80",
-  "bg-text-primary/60",
-  "bg-text-primary/40",
-  "bg-text-primary/25",
-  "bg-text-primary/15",
-  "bg-text-primary/10",
+/** A part's kind, as the Kind column names it. */
+type PartKind = "Rules file" | "Agent memory" | "Tools" | "Skills";
+
+/**
+ * One calm colour per kind (app.css `--kind-*`), the same in the bar, its
+ * legend and each row's square, so a stripe says what it is at a glance.
+ */
+const KIND_SHADE: Record<PartKind, string> = {
+  "Rules file": "bg-kind-rules",
+  "Agent memory": "bg-kind-memory",
+  Tools: "bg-kind-tools",
+  Skills: "bg-kind-skills",
+};
+
+/** The legend's words for each kind, in the bar's usual order. */
+const KIND_LEGEND: readonly [PartKind, string][] = [
+  ["Rules file", "Rules files"],
+  ["Agent memory", "Memory"],
+  ["Tools", "Tools"],
+  ["Skills", "Skills"],
 ];
 
 /** The list's columns: what it loads, its kind, its size. */
@@ -256,7 +274,7 @@ function aboutPages(tokens: number): string {
 }
 
 /** A part's kind, in the words the sidebar uses: a rules file, notes, tools, skills. */
-function partKind(part: CostPartView): string {
+function partKind(part: Pick<CostPartView, "label">): PartKind {
   if (part.label === "Skills list") return "Skills";
   if (/ memory$/.test(part.label)) return "Agent memory";
   if (part.label === "MCP tool lists" || / tools$/.test(part.label))
@@ -297,6 +315,8 @@ function CostScreen({
   // The bar shrinks only for a cut made here: a card decided another way in
   // Needs you ("Leave it as it is") leaves the pages as they are.
   const [cutDone, setCutDone] = useState(false);
+  // The part under the pointer, in the bar or the list: both light it up.
+  const [hovered, setHovered] = useState<string | null>(null);
   // The server's before and after. A cut made here keeps the numbers it was
   // made with, so the title does not jump when the server counts again.
   const [madeWith, setMadeWith] = useState<CostResponse["cut"] | null>(null);
@@ -400,42 +420,63 @@ function CostScreen({
         )}
       </PageNote>
 
-      {/* The page's one picture: each part's share of what is read. */}
-      <div className={cn(PAGE_EDGE, "flex-none pt-3")}>
-        <div
-          className="h-1.5 overflow-hidden rounded-full bg-muted"
-          role="img"
-          aria-label={
-            cutDone
-              ? `Now ${pagesWord(after)}, down from ${pagesWord(before)}`
-              : measured
-                  .map((p) => `${partLabel(p.label)}, ${pagesFor(p.tokens)}`)
-                  .join("; ")
-          }
-        >
-          <motion.div
-            initial={false}
-            animate={{ scaleX: share }}
-            transition={
-              reduced
-                ? { duration: 0 }
-                : { duration: 0.7, ease: [0.2, 0.8, 0.2, 1] }
+      {/* The page's one picture: each part's share of what is read, coloured
+          by kind, each stripe named on hover. */}
+      <TooltipProvider delayDuration={0}>
+        <div className={cn(PAGE_EDGE, "flex-none pt-3")}>
+          <div
+            className="h-2 overflow-hidden rounded-full bg-muted"
+            role="img"
+            aria-label={
+              cutDone
+                ? `Now ${pagesWord(after)}, down from ${pagesWord(before)}`
+                : measured
+                    .map((p) => `${partLabel(p.label)}, ${pagesFor(p.tokens)}`)
+                    .join("; ")
             }
-            className="flex h-full origin-left gap-0.5"
           >
-            {measured.map((part, i) => (
-              <span
-                key={part.label}
-                className={cn(
-                  "block h-full transition-colors duration-500",
-                  cutDone ? "bg-status-success" : SHADES[i % SHADES.length],
-                )}
-                style={{ width: `${total ? (part.tokens / total) * 100 : 0}%` }}
-              />
-            ))}
-          </motion.div>
+            <motion.div
+              initial={false}
+              animate={{ scaleX: share }}
+              transition={
+                reduced
+                  ? { duration: 0 }
+                  : { duration: 0.7, ease: [0.2, 0.8, 0.2, 1] }
+              }
+              className="flex h-full origin-left gap-0.5"
+            >
+              {measured.map((part) => (
+                <Tooltip key={part.label}>
+                  <TooltipTrigger asChild>
+                    <span
+                      data-part={part.label}
+                      onPointerEnter={() => setHovered(part.label)}
+                      onPointerLeave={() => setHovered(null)}
+                      className={cn(
+                        "block h-full transition-[background-color,opacity] duration-300",
+                        cutDone
+                          ? "bg-status-success"
+                          : KIND_SHADE[partKind(part)],
+                        hovered !== null &&
+                          hovered !== part.label &&
+                          "opacity-40",
+                      )}
+                      style={{
+                        width: `${total ? (part.tokens / total) * 100 : 0}%`,
+                      }}
+                    />
+                  </TooltipTrigger>
+                  <TooltipContent side="top">
+                    {partLabel(part.label)} · {partKind(part)} ·{" "}
+                    {pagesFor(part.tokens)}
+                  </TooltipContent>
+                </Tooltip>
+              ))}
+            </motion.div>
+          </div>
+          {!cutDone && <KindLegend parts={measured} />}
         </div>
-      </div>
+      </TooltipProvider>
 
       <PageScroll>
         <ListHead cols={PART_COLS} sortable>
@@ -471,11 +512,13 @@ function CostScreen({
               kind: (p) => partKind(p),
               size: (p) => (p.measured ? p.tokens : null),
             }).map((part) => {
-              const at = measured.findIndex((p) => p.label === part.label);
+              const inBar = measured.some((p) => p.label === part.label);
               return (
                 <PartRow
                   key={part.label}
-                  shade={at >= 0 ? SHADES[at % SHADES.length] : "bg-muted"}
+                  shade={inBar ? KIND_SHADE[partKind(part)] : "bg-muted"}
+                  lit={hovered === part.label}
+                  onHover={(on) => setHovered(on ? part.label : null)}
                   label={partLabel(part.label)}
                   hint={part.path ? shortPath(part.path, repoIds) : undefined}
                   kind={partKind(part)}
@@ -541,9 +584,44 @@ function CostScreen({
   );
 }
 
+/** The bar's key: each kind present, in its colour, with its share in pages. */
+function KindLegend({
+  parts,
+}: {
+  parts: readonly (Pick<CostPartView, "label"> & { tokens: number })[];
+}): React.ReactElement | null {
+  const kinds = KIND_LEGEND.map(([kind, words]) => ({
+    kind,
+    words,
+    tokens: parts
+      .filter((p) => partKind(p) === kind)
+      .reduce((sum, p) => sum + p.tokens, 0),
+  })).filter((k) => k.tokens > 0);
+  if (kinds.length === 0) return null;
+  return (
+    <ul
+      aria-label="What the colours mean"
+      className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-text-tertiary"
+    >
+      {kinds.map((k) => (
+        <li key={k.kind} className="flex items-center gap-1.5">
+          <i
+            aria-hidden
+            className={cn("block size-2 rounded-[2px]", KIND_SHADE[k.kind])}
+          />
+          {k.words}
+          <span className="tabular-nums">{pagesFor(k.tokens)}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** One part of what is loaded: its shade in the meter, its name, kind and size. */
 function PartRow({
   shade,
+  lit = false,
+  onHover,
   label,
   hint,
   detail,
@@ -555,6 +633,10 @@ function PartRow({
   manage: string | null;
   /** The part's colour in the meter; the quiet grey when it is not in it. */
   shade: string;
+  /** Its stripe in the bar is under the pointer. */
+  lit?: boolean;
+  /** The pointer came onto the row (true) or left it (false). */
+  onHover?: (on: boolean) => void;
   label: string;
   /** Where the part lives, shown on hover. */
   hint?: string;
@@ -564,7 +646,11 @@ function PartRow({
   size: string;
 }): React.ReactElement {
   return (
-    <li className={cn(LIST_GRID, PART_COLS, LIST_ROW)}>
+    <li
+      className={cn(LIST_GRID, PART_COLS, LIST_ROW, lit && "bg-accent/60")}
+      onPointerEnter={onHover ? () => onHover(true) : undefined}
+      onPointerLeave={onHover ? () => onHover(false) : undefined}
+    >
       <span className="flex min-w-0 items-center gap-3">
         <i
           aria-hidden

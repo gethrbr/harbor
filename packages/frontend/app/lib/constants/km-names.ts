@@ -14,7 +14,7 @@ export const KM_NAMES = {
   knowledge: "Knowledge",
   /**
    * What Harbor keeps from your sessions: the rules it learned and you
-   * approved, given to every agent, in no file (Roei, 2026-12-08: Rules mixed
+   * approved, given to every agent, in no file (decided 2026-12-08: Rules mixed
    * these with the files, so the pages split by where a thing comes from).
    */
   learnings: "Learnings",

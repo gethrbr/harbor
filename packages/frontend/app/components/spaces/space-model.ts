@@ -72,7 +72,7 @@ export function spaceViews(
 
 /**
  * The repos with Harbor on that a Space could take, with where each is now.
- * Projects with Harbor off are not offered here (Roei, 2026-12-09): they are
+ * Projects with Harbor off are not offered here (decided 2026-12-09): they are
  * turned on from Projects, which the menu links to.
  */
 export interface BindChoice {

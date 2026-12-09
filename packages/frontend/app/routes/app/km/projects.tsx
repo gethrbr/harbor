@@ -196,7 +196,7 @@ function ProjectList({
           <h1 className="sr-only">{TITLE}</h1>
           <p className="max-w-[72ch] text-[13px] leading-5 text-text-secondary">
             {/* One line that leads with the answer, then what turning
-                Harbor on and Hide do (Roei, 2026-12-07: "what if he doesn't want" to). */}
+                Harbor on and Hide do (decided 2026-12-07: turning it on is a choice). */}
             {projects.length === 0
               ? "Every folder where your agents work shows up here."
               : withGaps > 0

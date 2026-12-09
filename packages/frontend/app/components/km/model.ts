@@ -122,7 +122,7 @@ export type KindTone = "hold" | "plain";
 /**
  * Amber marks only a rule your agents keep breaking; every other kind is
  * grey, so the mark still means something when it shows. No red anywhere
- * (Roei, 2026-12-07: "remove all the ugly buttons with red colors").
+ * (decided 2026-12-07: no red buttons on findings).
  */
 export function kindTone(kind: FindingKind): KindTone {
   return kind === "broken" ? "hold" : "plain";
@@ -659,7 +659,7 @@ const ESCAPED = /\\([!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~])/g;
  * dropped, so "a*b", "2 * 3" and snake_case stay as written; backticks
  * never show. A backslash
  * escape loses its backslash first: agents write "\`Harbor\`" in notes, and
- * Roei's note pane read "as \`Harbor doesn't hav...".
+ * a note pane read "as \`Harbor doesn't hav...".
  */
 export function plainWords(text: string): string {
   return (

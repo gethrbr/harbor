@@ -16,7 +16,7 @@ export const COMMAND_COLS =
 
 /**
  * A row grows to two lines so "Why it is stopped" is read, not cut to
- * "This overwrites ..." (Roei, 2026-12-09). Rows stay 40px when it fits.
+ * "This overwrites ..." (decided 2026-12-09). Rows stay 40px when it fits.
  */
 export const ROW_TALL = "h-auto min-h-10 py-2";
 

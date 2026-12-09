@@ -1,9 +1,13 @@
+import { useId } from "react";
+
 import { cn } from "../../lib/utils";
 
 /**
- * Gemini's mark, for naming Gemini CLI. Path data is Simple Icons'
- * `googlegemini` (CC0-1.0) in its brand colour; the mark itself is Google's
- * trademark. One colour on light and on Night, as Claude's is.
+ * Gemini CLI's own mark: a dark rounded square in a blue-to-violet-to-red
+ * frame, with a ">" prompt in the same gradient. Traced from the icon in the
+ * official google-gemini/gemini-cli repo (packages/vscode-ide-companion/
+ * assets/icon.png); the mark is Google's trademark. Its colours are its own,
+ * so it reads the same on light and on Night.
  */
 export function GeminiIcon({
   className,
@@ -12,7 +16,11 @@ export function GeminiIcon({
   className?: string;
   /** Pixels. Set as attributes too: inside another SVG, CSS size is ignored. */
   size?: number;
-}) {
+}): React.ReactElement {
+  // Gradient ids must be unique on the page: many logos render at once.
+  const id = useId().replace(/:/g, "");
+  const frame = `gemini-frame-${id}`;
+  const prompt = `gemini-prompt-${id}`;
   return (
     <svg
       width={size}
@@ -22,9 +30,46 @@ export function GeminiIcon({
       aria-hidden
       className={cn("size-4", className)}
     >
+      <defs>
+        <linearGradient
+          id={frame}
+          x1="0"
+          y1="24"
+          x2="24"
+          y2="0"
+          gradientUnits="userSpaceOnUse"
+        >
+          <stop offset="0" stopColor="#217BFE" />
+          <stop offset="0.35" stopColor="#078EFB" />
+          <stop offset="0.65" stopColor="#AC87EB" />
+          <stop offset="1" stopColor="#EE4D5D" />
+        </linearGradient>
+        <linearGradient
+          id={prompt}
+          x1="7"
+          y1="19"
+          x2="17"
+          y2="9"
+          gradientUnits="userSpaceOnUse"
+        >
+          <stop offset="0" stopColor="#217BFE" />
+          <stop offset="0.55" stopColor="#078EFB" />
+          <stop offset="1" stopColor="#AC87EB" />
+        </linearGradient>
+      </defs>
+      <rect
+        x="0.7"
+        y="0.7"
+        width="22.6"
+        height="22.6"
+        rx="3.8"
+        fill="#1F1F2E"
+        stroke={`url(#${frame})`}
+        strokeWidth="1.4"
+      />
       <path
-        fill="#8E75B2"
-        d="M11.04 19.32Q12 21.51 12 24q0-2.49.93-4.68.96-2.19 2.58-3.81t3.81-2.55Q21.51 12 24 12q-2.49 0-4.68-.93a12.3 12.3 0 0 1-3.81-2.58 12.3 12.3 0 0 1-2.58-3.81Q12 2.49 12 0q0 2.49-.96 4.68-.93 2.19-2.55 3.81a12.3 12.3 0 0 1-3.81 2.58Q2.49 12 0 12q2.49 0 4.68.96 2.19.93 3.81 2.55t2.55 3.81"
+        fill={`url(#${prompt})`}
+        d="M7.2 5.82 16.8 10.43v3.71L7.2 18.76V16l7.73-3.7L7.2 8.58Z"
       />
     </svg>
   );

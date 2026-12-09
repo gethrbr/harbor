@@ -250,10 +250,11 @@ export function KnowledgeManagerNav(): React.ReactElement {
         KM_NAMES.overview,
         ListChecks,
         place?.place.id === "overview",
-        <NavCountBadge count={open} tone="queue" label="need you" />,
+        // A notification count: solid red with white digits (decided 2026-12-09).
+        <NavCountBadge count={open} tone="alert" label="need you" />,
       )}
       <Gap />
-      {/* One row per source (Roei, 2026-12-08), each named for where its
+      {/* One row per source (decided 2026-12-08), each named for where its
           rows come from, with a hover line on what it holds. */}
       {row(
         "learnings",
@@ -302,7 +303,7 @@ export function KnowledgeManagerNav(): React.ReactElement {
         at(KM_PATHS.blocked),
       )}
       {/* Which repos share which learnings, always shown, also with one
-          Space: binding repos is in plain sight (Roei, 2026-12-08). */}
+          Space: binding repos is in plain sight (decided 2026-12-08). */}
       {row(
         "spaces",
         KM_PATHS.spaces,

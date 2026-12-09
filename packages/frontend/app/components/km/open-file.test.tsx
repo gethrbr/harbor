@@ -35,7 +35,7 @@ afterEach(() => {
 });
 
 describe("Open the file", () => {
-  // A .md opened by the OS default went to Xcode on Roei's Mac.
+  // A .md opened by the OS default went to Xcode on a test Mac.
   it("names the chosen editor and opens the file through the app", async () => {
     const harbor = bridge({
       editors: vi.fn(async () => ({

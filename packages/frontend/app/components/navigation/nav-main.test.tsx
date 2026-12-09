@@ -178,10 +178,10 @@ describe("NavMain", () => {
     ]) {
       expect(screen.queryByRole("link", { name: gone })).toBeNull();
     }
-    // To fix carries the open count, in amber.
+    // To fix carries the open count as a notification: solid red.
     const toFix = screen.getByRole("link", { name: /^To fix/ });
     expect(within(toFix).getByTitle("2 need you")).toHaveClass(
-      "bg-badge-queue",
+      "bg-badge-alert",
     );
     // One count per source: two rules in files, no learnings or memories here.
     expect(
@@ -215,7 +215,7 @@ describe("NavMain", () => {
     // A "+" beside the picker adds a project by hand.
     expect(screen.getByRole("button", { name: "Add a project" })).toBeTruthy();
     // Nothing hides under "More". Spaces is a row of its own, counted, also
-    // with one Space (Roei, 2026-12-08).
+    // with one Space (decided 2026-12-08).
     expect(screen.queryByText(/more/i)).toBeNull();
     expect(screen.getByRole("link", { name: /Spaces/ })).toHaveTextContent("2");
   });

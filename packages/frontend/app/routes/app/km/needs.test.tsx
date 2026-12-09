@@ -141,7 +141,7 @@ describe("Needs you", () => {
   });
 
   // Skip used to only move the pane, so the card stayed and the count did
-  // not move (Roei, 2026-12-09). It leaves the list on the server now.
+  // not move (decided 2026-12-09). It leaves the list on the server now.
   it("Skip takes the card off the list and the count drops; Undo in the toast puts it back", async () => {
     await openNeeds();
     expect(screen.getByText("2 of 8")).toBeInTheDocument();
@@ -446,12 +446,12 @@ describe("Needs you", () => {
     const cards = within(
       await screen.findByRole("list", { name: "Things to fix" }),
     ).getAllByRole("listitem");
-    expect(verdict()).toBe("8 things to fix, in 8 groups. Worst first.");
+    expect(verdict()).toBe("8 things to fix.");
     // The bar names the page and explains it: the body repeats neither. The
-    // only other headings name the two tables under the list, always shown.
+    // only other headings name the agents strip and the list.
     expect(
       screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent),
-    ).toEqual(["Your agents", "Place by place"]);
+    ).toEqual(["Your agents", "Fix first"]);
     expect(screen.getAllByRole("heading")).toHaveLength(3);
     expect(screen.getByRole("heading", { level: 1 })).toHaveClass("sr-only");
     expect(screen.queryByText(/Harbor checks what/)).toBeNull();
@@ -460,15 +460,13 @@ describe("Needs you", () => {
     // Every group shows: a short list folds nothing away.
     expect(cards).toHaveLength(8);
     expect(screen.queryByRole("button", { name: /^Show \d+ more/ })).toBeNull();
-    // Each group is its own card, a gap apart: an edge all round, rounded
-    // corners, and no hairline joining it to the next.
-    expect(screen.getByRole("list", { name: "Things to fix" })).toHaveClass(
-      "grid",
-      "gap-3",
-    );
+    // One card holds the list; each group is one row in it, a hairline
+    // between rows (decided 2026-12-09: a dense list, not a stack of cards).
+    const list = screen.getByRole("list", { name: "Things to fix" });
+    expect(list.parentElement).toHaveClass(...PAGE_CARD.split(" "));
     for (const card of cards) {
-      expect(card).toHaveClass(...PAGE_CARD.split(" "));
-      expect(card).not.toHaveClass("border-b");
+      expect(card).not.toHaveClass("rounded-lg");
+      expect(card).toHaveClass("border-b");
     }
     // No hash ids and no group names on the surface; no pane until asked.
     expect(screen.queryByText(/#[0-9a-z]{6}/)).toBeNull();
@@ -503,7 +501,7 @@ describe("Needs you", () => {
     hoisted.api = fakeApi({ findings: () => many });
     renderAt("/fix", [{ path: "/fix", element: <OverviewRoute /> }]);
     const list = await screen.findByRole("list", { name: "Things to fix" });
-    expect(verdict()).toBe("12 things to fix, in 12 groups. Worst first.");
+    expect(verdict()).toBe("12 things to fix.");
     expect(within(list).getAllByRole("listitem")).toHaveLength(10);
     fireEvent.click(screen.getByRole("button", { name: "Show 2 more groups" }));
     expect(within(list).getAllByRole("listitem")).toHaveLength(12);
@@ -817,7 +815,7 @@ describe("Needs you: moving between cards", () => {
     hoisted.api = fakeApi({ findings: () => [] });
     renderAt("/fix", [{ path: "/fix", element: <OverviewRoute /> }]);
     // The fixture's agents miss rules in the table below, so the line must
-    // not say All good over amber rows (Roei, 2026-12-09).
+    // not say All good over amber rows (decided 2026-12-09).
     expect(
       await screen.findByText(
         "All 4 of your agents miss some of your rules. See where below.",

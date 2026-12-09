@@ -214,7 +214,7 @@ describe("the Spaces page", () => {
     );
   });
 
-  // Roei, 2026-12-09: the menu lists projects with Harbor on; the rest are
+  // Decided 2026-12-09: the menu lists projects with Harbor on; the rest are
   // turned on from Projects, which it links to.
   it("offers only projects with Harbor on, links Projects for the rest, and binds a picked folder through the desktop app", async () => {
     const bindProject = vi.fn(async () => ({

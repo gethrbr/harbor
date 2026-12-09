@@ -131,7 +131,7 @@ export function ReadingStep({
                       render={(n) => (n === 0 ? <NothingFound /> : fmt(n))}
                     />
                   ) : (
-                    <span className="text-text-tertiary">0</span>
+                    <Pending failed={failed} />
                   )}
                 </span>
               }
@@ -159,13 +159,26 @@ export function ReadingStep({
                     }
                   />
                 ) : (
-                  <span className="text-text-tertiary">0</span>
+                  <Pending failed={failed} />
                 )}
               </span>
             }
           />
         </ul>
       </Rise>
+      {result === null && !failed && (
+        <Rise>
+          <p
+            data-reading-wait
+            className="mt-3.5 flex items-center justify-between gap-3 text-xs text-text-tertiary"
+          >
+            <span>
+              This can take a minute or two when you have many projects.
+            </span>
+            <Elapsed />
+          </p>
+        </Rise>
+      )}
       <Rise>
         <p className="mt-3.5 flex items-center gap-1.5 text-xs text-text-tertiary">
           <Lock aria-hidden className="size-[13px]" />
@@ -206,6 +219,42 @@ export function ReadingStep({
 }
 
 const fmt = (n: number): string => n.toLocaleString("en-US");
+
+/**
+ * A row's count before the scan reports one. The scan only gives its numbers
+ * at the end, so a row says it is reading rather than show a frozen 0.
+ */
+function Pending({ failed }: { failed: boolean }): React.ReactElement {
+  return (
+    <span className="font-normal text-text-tertiary">
+      {failed ? "Not read" : "Reading…"}
+    </span>
+  );
+}
+
+/** How long the scan has run, as m:ss, so a long read never looks stuck. */
+export function Elapsed(): React.ReactElement {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const started = Date.now();
+    const timer = setInterval(
+      () => setSeconds(Math.floor((Date.now() - started) / 1000)),
+      1000,
+    );
+    return () => clearInterval(timer);
+  }, []);
+  const m = Math.floor(seconds / 60);
+  const s = String(seconds % 60).padStart(2, "0");
+  return (
+    <span
+      data-elapsed
+      aria-label={`Reading for ${seconds} seconds`}
+      className="flex-none tabular-nums"
+    >
+      {m}:{s}
+    </span>
+  );
+}
 
 /** What a row that read nothing says, in grey. */
 function NothingFound(): React.ReactElement {

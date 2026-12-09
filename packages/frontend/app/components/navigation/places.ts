@@ -1,8 +1,8 @@
 /**
  * The sidebar's places that hold more than one page. Each page stays its own
  * route (old links keep working); the place shows them as tabs in the toolbar
- * and lights its one sidebar row for all of them (Roei, 2026-12-06: "the
- * sidebar is full of things", but nothing is removed or hidden under "More").
+ * and lights its one sidebar row for all of them (decided 2026-12-06: the
+ * sidebar was too full, but nothing is removed or hidden under "More").
  *
  * A pure table over pathnames: no React, no router.
  */
@@ -71,7 +71,7 @@ export interface Place {
 /**
  * What each Knowledge page holds, in one line: the toolbar's line under the
  * name, and the sidebar row's hover. Each names where its rows come from, so
- * the three are told apart (Roei, 2026-12-08).
+ * the three are told apart (decided 2026-12-08).
  */
 export const KNOWLEDGE_HINTS = {
   learnings:

@@ -556,7 +556,7 @@ export function RulePanel({
                 ? `Ignored ${item.brokenCount === 1 ? "once" : `${item.brokenCount} times`} in the last 30 days`
                 : flag?.label}
             </span>
-            {/* A status is a tinted word, never a dot (Roei, 2026-12-09). */}
+            {/* A status is a tinted word, never a dot (decided 2026-12-09). */}
             <span className="ml-auto inline-flex h-5 flex-none items-center rounded-md bg-status-warning/15 px-1.5 text-xs font-medium text-status-warning">
               Needs you
             </span>
@@ -1526,8 +1526,25 @@ export function readableParagraphs(text: string): string {
 }
 
 /**
+ * An image in a rule shows as its alt text, never loaded: a rules file from a
+ * cloned repo could hold `![](https://someone.example/x)` and learn each time
+ * the rule is opened, and from where.
+ */
+export function RuleImage({
+  alt,
+}: {
+  alt?: string;
+}): React.ReactElement | null {
+  const words = alt?.trim();
+  return words ? <span className="text-text-secondary">[{words}]</span> : null;
+}
+
+const RULE_MARKDOWN_PARTS = { img: RuleImage };
+
+/**
  * A note's or a long rule's words: its markdown rendered (lists, bold,
- * code, links; never raw HTML), folded after {@link FOLD_LINES} lines.
+ * code, links; never raw HTML, never a remote image), folded after
+ * {@link FOLD_LINES} lines.
  */
 function RuleBody({ text }: { text: string }): React.ReactElement {
   const [open, setOpen] = useState(false);
@@ -1549,7 +1566,9 @@ function RuleBody({ text }: { text: string }): React.ReactElement {
           "[&_h1]:mb-1 [&_h1]:font-semibold [&_h2]:mb-1 [&_h2]:font-semibold [&_h3]:mb-1 [&_h3]:font-semibold",
         )}
       >
-        <ReactMarkdown>{readableParagraphs(text)}</ReactMarkdown>
+        <ReactMarkdown components={RULE_MARKDOWN_PARTS}>
+          {readableParagraphs(text)}
+        </ReactMarkdown>
       </div>
       {(long || open) && (
         <Button

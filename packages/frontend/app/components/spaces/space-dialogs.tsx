@@ -4,7 +4,7 @@
  *
  * Both call the routes `harbor spaces rename` and `harbor spaces rm` call, so
  * the app and the terminal do the same thing. Delete is a grey button that
- * names the action, as Linear does: never red (Roei, 2026-12-08).
+ * names the action, as Linear does: never red (decided 2026-12-08).
  */
 import { useState } from "react";
 

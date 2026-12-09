@@ -281,7 +281,7 @@ export function NotConnectedWord({
 
 /**
  * "Harbor on" or "Harbor off" as a badge: a green tint when on, a quiet
- * outline when off (Roei, 2026-12-09: badges, never dots). Nothing when the
+ * outline when off (decided 2026-12-09: badges, never dots). Nothing when the
  * scan does not say.
  */
 export function ConnectionMark({

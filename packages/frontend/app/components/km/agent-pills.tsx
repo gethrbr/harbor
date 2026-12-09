@@ -46,7 +46,7 @@ export function AgentPills({
     >
       {everyone ? (
         // Every agent knows it: done and shared, so a green badge with its
-        // word, never a dot (Roei, 2026-12-09).
+        // word, never a dot (decided 2026-12-09).
         <span
           className={cn(
             PILL,

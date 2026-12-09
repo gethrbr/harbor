@@ -285,7 +285,7 @@ describe("agents", () => {
   it("counts every rule it gets, Harbor's own included", () => {
     // Claude: 44 main + 34 harbor + 5 myhealth + 7 worlds + 2 Harbor rules in worlds.
     expect(agentView(rows(), "claude").rules).toBe(44 + 34 + 5 + 7 + 2);
-    // One short line that leads with the answer (Roei, 2026-12-07): how many
+    // One short line that leads with the answer (decided 2026-12-07): how many
     // rules it misses, and where; the agent's page has the rest.
     expect(agentLine(agentView(rows(), "claude"))).toBe(
       "Misses 14 rules in myhealth.",

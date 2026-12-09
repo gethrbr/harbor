@@ -216,7 +216,7 @@ const filters = (): HTMLElement => region('nav[aria-label="Filters"]');
 /** A group's head in the list, by the group's name. */
 const head = (name: string): HTMLElement =>
   region(`section[data-knowledge-list] li[data-group="${name}"]`);
-/** The list has loaded. No rule is open until one is clicked (Roei, 12-06). */
+/** The list has loaded. No rule is open until one is clicked (decided 2026-12-06). */
 const ready = (): Promise<HTMLElement> => waitFor(list);
 /** A rule's button in the list, found by its words. */
 const ruleButton = (text: string): HTMLElement => {
@@ -1221,11 +1221,11 @@ describe("What your agents know: the panel", () => {
     open();
     await ready();
     const pnpm = fixtureRule(PNPM);
-    expect(
-      within(rowOf(PNPM)).getByText(
-        `Ignored ${pnpm.brokenCount === 1 ? "once" : `${pnpm.brokenCount} times`}`,
-      ),
-    ).toBeInTheDocument();
+    const badge = within(rowOf(PNPM)).getByText(
+      `Ignored ${pnpm.brokenCount === 1 ? "once" : `${pnpm.brokenCount} times`}`,
+    );
+    // A problem is an amber badge, never grey words in an outline.
+    expect(badge).toHaveClass("bg-status-warning/15", "text-status-warning");
     const words = PNPM.trim().split(/\s+/).length;
     expect(within(rowOf(PNPM)).getByText(`${words} words`)).toBeInTheDocument();
   });

@@ -21,7 +21,7 @@ export function SettingsSidebar(): React.ReactElement {
   // General and How Harbor learns are hidden on the local edition: one person
   // on one Mac has nothing to set there (RELEASE_SCOPE_PLAN). Their addresses
   // open Coding agents (`moved.tsx`). Spaces is not here: it is a row of the
-  // app's own sidebar, so binding repos is in plain sight (Roei, 2026-12-08),
+  // app's own sidebar, so binding repos is in plain sight (decided 2026-12-08),
   // and its old address opens that page.
   const workspaceItems: NavItem[] = [
     { to: "/settings/agents", label: "Coding agents", icon: Cable },

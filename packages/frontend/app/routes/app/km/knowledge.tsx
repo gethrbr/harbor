@@ -796,8 +796,8 @@ function KnowledgeScreen({
     );
   };
   // Give to every agent keeps each rule where it is written and adds it to
-  // a rules file each other agent reads, made when it is missing (Roei,
-  // 2026-12-08: "you're gonna create agents MD for me and put it there").
+  // a rules file each other agent reads, made when it is missing (decided
+  // 2026-12-08: Give creates AGENTS.md when it is missing).
   const shareNow = (list: readonly KnowledgeItemView[]): void => {
     const [only] = list;
     run(
@@ -2017,7 +2017,7 @@ function listLines(groups: readonly ScopeGroup[]): ListLine[] {
 }
 
 /**
- * The list, drawn only where it can be seen (Roei's Mac has 1,940 rules; all
+ * The list, drawn only where it can be seen (a real Mac had 1,940 rules; all
  * of them at once made the app lag). Heads and rules are one run of 36px
  * lines. The head of the group being read stays pinned at the top, and the
  * open rule is always drawn and scrolled into view (J, K, a ?item= link).
@@ -2248,7 +2248,7 @@ function PickBar({
                 exit={reduced ? { opacity: 0 } : { opacity: 0, y: 8 }}
                 transition={{ type: "spring", bounce: 0, duration: 0.25 }}
                 // Lifted clear of the rows: a lighter fill, a stronger edge, a
-                // real drop and a top highlight (Roei: "I can barely notice it").
+                // real drop and a top highlight (it was too easy to miss).
                 className="pointer-events-auto flex max-w-full flex-none items-center gap-1 whitespace-nowrap rounded-3xl border border-toolbar-edge bg-toolbar p-1.5 text-sm shadow-lifted"
               >
                 <button
@@ -3000,7 +3000,12 @@ const RuleRow = memo(function RuleRow({
         </button>
         {/* After the words, so every rule starts on the same left edge. */}
         {trouble && (
-          <span className="relative z-[1] flex-none whitespace-nowrap rounded border border-[hsl(var(--edge))] px-1.5 text-xs leading-[18px] text-text-secondary">
+          // A problem needs the person's attention: an amber badge, as every
+          // other status is a badge (decided 2026-12-09).
+          <span
+            data-problem-badge
+            className="relative z-[1] flex-none whitespace-nowrap rounded-md bg-status-warning/15 px-1.5 text-xs font-medium leading-[18px] text-status-warning"
+          >
             {trouble}
           </span>
         )}

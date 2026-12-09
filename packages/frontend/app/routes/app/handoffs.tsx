@@ -198,7 +198,7 @@ export function noteSections(note: string): NoteSection[] {
 
 function StatusText({ status }: { status: HandoffStatus }): React.ReactElement {
   return (
-    // A tinted word, never a dot (Roei, 2026-12-09).
+    // A tinted word, never a dot (decided 2026-12-09).
     <span
       className={cn(
         "inline-flex h-5 min-w-0 max-w-full items-center self-start rounded-md px-1.5 text-xs font-medium",

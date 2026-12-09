@@ -192,6 +192,43 @@ describe("Before every message", () => {
   });
 });
 
+describe("Before every message: the bar", () => {
+  it("colours each stripe by kind, matches each row's square, and keys the colours", async () => {
+    await openCost();
+    const stripes = Array.from(
+      document.querySelectorAll<HTMLElement>("[data-part]"),
+    );
+    expect(stripes.length).toBeGreaterThan(0);
+    // Every stripe is one of the four kind colours, never a grey.
+    for (const stripe of stripes) {
+      expect(stripe.className).toMatch(/bg-kind-(rules|memory|tools|skills)/);
+      expect(stripe.className).not.toMatch(/bg-text-primary/);
+    }
+    // The legend names the kinds the bar shows.
+    const legend = screen.getByRole("list", { name: "What the colours mean" });
+    expect(within(legend).getByText("Rules files")).toBeInTheDocument();
+    // A row's square has its stripe's colour.
+    const first = stripes[0];
+    const kind = /bg-kind-\w+/.exec(first.className)?.[0] ?? "";
+    expect(kind).not.toBe("");
+    expect(document.querySelectorAll(`li i.${kind}`).length).toBeGreaterThan(0);
+  });
+
+  it("names a stripe on hover and dims the others", async () => {
+    await openCost();
+    const stripes = Array.from(
+      document.querySelectorAll<HTMLElement>("[data-part]"),
+    );
+    const [first, ...rest] = stripes;
+    fireEvent.pointerEnter(first);
+    fireEvent.focus(first);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(/·.*·/);
+    for (const other of rest) expect(other.className).toMatch(/opacity-40/);
+    fireEvent.pointerLeave(first);
+    for (const other of rest) expect(other.className).not.toMatch(/opacity-40/);
+  });
+});
+
 describe("Before every message: the project", () => {
   /** Records each `GET /cost` repo, and answers for the repo asked for. */
   function recordRepos(): (string | undefined)[] {

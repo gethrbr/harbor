@@ -217,7 +217,7 @@ export function ReachPill({
           : "border-border text-text-tertiary",
       )}
     >
-      {/* The badge's tint says it; no dot (Roei, 2026-12-09). */}
+      {/* The badge's tint says it; no dot (decided 2026-12-09). */}
       {agent ? <AgentLogo id={agent} size={14} /> : null}
       {label}
     </Badge>
@@ -419,7 +419,11 @@ export function HelperChips({
   );
 }
 
-/** Harbor's house mark, drawn in the current colour, for calm empty and all-clear states. */
+/**
+ * Harbor's house mark, drawn in the current colour, for calm empty and all-clear states.
+ * The path is `assets/logo.tsx`'s, moved so the circle's centre is the origin; the circle
+ * has radius 345, so the box is the whole circle. A smaller box cut the mark's top off.
+ */
 export function HarbourMark({
   className,
 }: {
@@ -428,7 +432,7 @@ export function HarbourMark({
   return (
     <svg
       aria-hidden
-      viewBox="-360 -240 720 600"
+      viewBox="-345 -345 690 690"
       className={cn("size-10", className)}
       fill="currentColor"
       fillRule="evenodd"

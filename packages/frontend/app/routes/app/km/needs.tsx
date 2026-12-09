@@ -62,6 +62,7 @@ import {
   harmRank,
   overviewCards,
   overviewVerdict,
+  shortActionLabel,
 } from "@/components/km/overview-lines";
 import {
   LIST_ROW_OPEN,
@@ -206,6 +207,7 @@ export function NeedsYou({
   agents,
   learned = 0,
   missingAgents = 0,
+  top,
   below,
 }: {
   findings: Finding[];
@@ -215,6 +217,8 @@ export function NeedsYou({
   learned?: number;
   /** Agents that miss rules the others get, from the table below. */
   missingAgents?: number;
+  /** What sits above the list: the agents at a glance. */
+  top?: React.ReactNode;
   below?: React.ReactNode;
 }): React.ReactElement {
   const repoIds = useMemo(() => reposOf(items), [items]);
@@ -418,8 +422,8 @@ export function NeedsYou({
   /**
    * Skip takes a card off the list on the server, so it stays off after a
    * reload or a rescan until the rules it is about change. From the pane it
-   * is the open card; from the list, the card's own Skip (Roei, 2026-12-09:
-   * "here we dont have way to dismiss things"). The toast's Undo puts it back.
+   * is the open card; from the list, the card's own Skip (decided
+   * 2026-12-09: every card on the list can be dismissed). The toast's Undo puts it back.
    */
   const skipCard = (target: Finding): void => {
     if (statusOf(target, done) !== "open" || skipFinding.isPending) return;
@@ -567,60 +571,78 @@ export function NeedsYou({
           )}
           {noteLine(open, cards.length, missingAgents, agents.length)}
         </PageNote>
-        {/* Each thing to fix is its own card, 12px apart. */}
         <PageScroll className="rounded-none border-0 bg-transparent">
+          {top}
           {(shownCards.length > 0 || learned > 0 || fixedHere.length > 0) && (
-            <ul aria-label="Things to fix" className="grid gap-3">
-              {fixedHere.map((fixed) => (
-                <FixedRow key={fixed.findingId} fixed={fixed} />
-              ))}
-              {shownCards.map((card, at) => (
-                <ProblemRow
-                  key={card.group}
-                  card={card}
-                  // The first row's button is the page's one recommended step.
-                  primary={at === 0}
-                  selected={paneShown && current?.id === card.finding.id}
-                  busy={apply.isPending}
-                  onOpen={() => openCard(card.finding)}
-                  onFix={() =>
-                    card.direct
-                      ? applyChoice(card.finding, suggestedIndex(card.finding))
-                      : openCard(card.finding)
-                  }
-                  skipping={skipFinding.isPending}
-                  onSkip={() => skipCard(card.finding)}
-                />
-              ))}
-              {learned > 0 && (
-                <li className={cn(FIX_ROW, "min-h-[44px] py-1.5")}>
-                  <span className="min-w-0 flex-1 text-sm leading-5 text-text-primary">
-                    Harbor learned{" "}
-                    {learned === 1 ? "1 thing" : `${learned} things`} from your
-                    sessions. Keep what is right.
-                  </span>
-                  <Button
-                    asChild
-                    size="sm"
-                    variant={shownCards.length === 0 ? "default" : "outline"}
-                    className="flex-none"
-                  >
-                    <Link to={CONTEXT_REVIEW_PATH}>Review them</Link>
-                  </Button>
-                </li>
-              )}
-            </ul>
+            <div className="mb-2 flex h-6 items-center gap-2">
+              <h2 className="text-xs font-medium text-text-secondary">
+                Fix first
+              </h2>
+              <span className="text-xs text-text-tertiary">
+                Worst at the top. Open one to see why.
+              </span>
+            </div>
           )}
-          {hidden > 0 && (
-            <div className={cn(FIX_ROW, "mt-3 h-[44px]")}>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="-ml-3 text-text-secondary"
-                onClick={() => setAllShown(true)}
-              >
-                Show {hidden} more {hidden === 1 ? "group" : "groups"}
-              </Button>
+          {(shownCards.length > 0 || learned > 0 || fixedHere.length > 0) && (
+            <div className={cn(PAGE_CARD, "overflow-hidden")}>
+              <ul aria-label="Things to fix">
+                {fixedHere.map((fixed) => (
+                  <FixedRow key={fixed.findingId} fixed={fixed} />
+                ))}
+                {shownCards.map((card, at) => (
+                  <ProblemRow
+                    key={card.group}
+                    card={card}
+                    // The first row's button is the page's one recommended step.
+                    primary={at === 0}
+                    selected={paneShown && current?.id === card.finding.id}
+                    // With the pane open the pane holds the buttons; the list
+                    // keeps its words whole.
+                    compact={paneShown}
+                    busy={apply.isPending}
+                    onOpen={() => openCard(card.finding)}
+                    onFix={() =>
+                      card.direct
+                        ? applyChoice(
+                            card.finding,
+                            suggestedIndex(card.finding),
+                          )
+                        : openCard(card.finding)
+                    }
+                    skipping={skipFinding.isPending}
+                    onSkip={() => skipCard(card.finding)}
+                  />
+                ))}
+                {learned > 0 && (
+                  <li className={cn(FIX_ROW, "h-14")}>
+                    <span className="min-w-0 flex-1 truncate text-[13px] leading-5 text-text-primary">
+                      Harbor learned{" "}
+                      {learned === 1 ? "1 thing" : `${learned} things`} from
+                      your sessions. Keep what is right.
+                    </span>
+                    <Button
+                      asChild
+                      size="sm"
+                      variant={shownCards.length === 0 ? "default" : "outline"}
+                      className="h-7 flex-none px-2.5 text-xs font-medium"
+                    >
+                      <Link to={CONTEXT_REVIEW_PATH}>Review them</Link>
+                    </Button>
+                  </li>
+                )}
+              </ul>
+              {hidden > 0 && (
+                <div className={cn(FIX_ROW, "h-11 border-t")}>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="-ml-2 h-7 px-2 text-xs text-text-secondary"
+                    onClick={() => setAllShown(true)}
+                  >
+                    Show {hidden} more {hidden === 1 ? "group" : "groups"}
+                  </Button>
+                </div>
+              )}
             </div>
           )}
           {below}
@@ -719,13 +741,9 @@ export function NeedsYou({
   );
 }
 
-/**
- * A block of the list: the gutters, the hairline and the hover of a list row
- * (`LIST_ROW`), without its one-line height, since a block holds a few lines.
- */
+/** A row of the To fix list: 16px gutters, a hairline between rows, a hover. */
 const FIX_ROW = cn(
-  "relative flex items-center gap-4 py-1 transition-colors duration-fast hover:bg-accent/40",
-  PAGE_CARD,
+  "relative flex items-center gap-3 border-b border-border/60 transition-colors duration-fast last:border-b-0 hover:bg-accent/40",
   PAGE_GUTTER,
 );
 
@@ -742,7 +760,7 @@ function noteLine(
   if (things === 0) return overviewVerdict(open, missingAgents, agents);
   if (things === 1) return "1 thing to fix.";
   if (groups <= 1) return `${things} things to fix.`;
-  return `${things} things to fix, in ${groups} groups. Worst first.`;
+  return `${things} things to fix.`;
 }
 
 /**
@@ -756,19 +774,25 @@ function FixedRow({ fixed }: { fixed: Applied }): React.ReactElement {
     void undoDecision(fixed).finally(() => setUndoing(false));
   };
   return (
-    <li className={cn(FIX_ROW, "h-[44px]")}>
-      <Check aria-hidden className="size-4 flex-none text-status-success" />
-      <span className="min-w-0 flex-1 truncate text-sm leading-5 text-text-primary">
-        <span className="font-medium text-status-success">Done.</span>{" "}
+    <li className={cn(FIX_ROW, "h-12")}>
+      <span
+        aria-hidden
+        className="grid size-7 flex-none place-items-center rounded-md bg-status-success/10 text-status-success"
+      >
+        <Check className="size-3.5" strokeWidth={2.25} />
+      </span>
+      <span className="min-w-0 flex-1 truncate text-[13px] leading-5 text-text-secondary">
+        <span className="font-medium text-text-primary">Done</span>
+        <span className="px-1.5 text-text-tertiary">·</span>
         {fixed.label}
       </span>
       <Button
         size="sm"
-        variant="outline"
+        variant="ghost"
         disabled={undoing}
         onClick={undo}
         aria-label={`Undo: ${fixed.label}`}
-        className="flex-none"
+        className="h-7 flex-none px-2.5 text-xs text-text-secondary hover:text-text-primary"
       >
         Undo
       </Button>
@@ -777,15 +801,16 @@ function FixedRow({ fixed }: { fixed: Applied }): React.ReactElement {
 }
 
 /**
- * One group of problems, as a block of the list: the group's name and how
- * many are in it, one sentence with its numbers, what the fix changes, how
- * many more of the group follow, and one button that does the suggested fix.
- * Clicking the rest of the block opens it in the pane, to see why first.
+ * One group of problems as one row of the list: its icon, the problem in one
+ * line, the group and how many are in it, and a short button that does the
+ * suggested fix. What the fix changes is the button's hover line and the
+ * pane's; clicking the rest of the row opens the pane, to see why first.
  */
 function ProblemRow({
   card,
   primary,
   selected,
+  compact,
   busy,
   onOpen,
   onFix,
@@ -795,18 +820,24 @@ function ProblemRow({
   card: OverviewCard;
   primary: boolean;
   selected: boolean;
+  compact: boolean;
   busy: boolean;
   onOpen: () => void;
   onFix: () => void;
   skipping: boolean;
   onSkip: () => void;
 }): React.ReactElement {
+  const short = shortActionLabel(card.option.label);
+  const hover = card.option.detail
+    ? `${card.option.label}. ${card.option.detail}`
+    : card.option.label;
   return (
     <li
       className={cn(
         FIX_ROW,
-        // The keyboard ring goes round the whole card, not the words alone.
-        "has-[>button:focus-visible]:outline has-[>button:focus-visible]:outline-2 has-[>button:focus-visible]:-outline-offset-2 has-[>button:focus-visible]:outline-ring",
+        "group h-14",
+        // The keyboard ring goes round the whole row, not the words alone.
+        "has-[>button:focus-visible]:outline has-[>button:focus-visible]:outline-1 has-[>button:focus-visible]:-outline-offset-1 has-[>button:focus-visible]:outline-foreground/30",
         selected && cn(LIST_ROW_OPEN, "hover:bg-accent/80"),
       )}
     >
@@ -814,57 +845,59 @@ function ProblemRow({
         type="button"
         onClick={onOpen}
         aria-current={selected ? "true" : undefined}
-        className="min-w-0 flex-1 py-3 text-left outline-none"
+        // The group first, as a screen reader hears a list of problems.
+        aria-label={`${card.group} · ${card.sentence}`}
+        className="flex h-full min-w-0 flex-1 items-center gap-3 text-left outline-none"
       >
-        {/* The group in plain words, and how many are in it. */}
-        <span className="flex items-center gap-1.5 text-xs font-medium leading-5 text-text-tertiary">
+        <span
+          aria-hidden
+          className="grid size-7 flex-none place-items-center rounded-md bg-muted/70 ring-1 ring-inset ring-border/70"
+        >
           <KindTile kind={card.kind} />
-          <span className="min-w-0 truncate">{card.group}</span>
-          {card.more > 0 && (
-            <span className="font-normal tabular-nums">{card.more + 1}</span>
-          )}
         </span>
-        <span className="block text-sm leading-5 text-text-primary">
-          {card.sentence}
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate text-[13px] font-medium leading-5 text-text-primary">
+            {card.sentence}
+          </span>
+          {/* The group in plain words, and how many are in it. */}
+          <span className="flex min-w-0 items-center gap-1.5 text-xs leading-5 text-text-tertiary">
+            <span className="truncate">{card.group}</span>
+            {card.more > 0 && (
+              <span className="inline-flex h-4 flex-none items-center rounded px-1 text-2xs font-medium tabular-nums text-text-secondary ring-1 ring-inset ring-border">
+                {card.more + 1}
+              </span>
+            )}
+          </span>
         </span>
-        {/* What the button does, so it is never a leap. */}
-        {card.option.detail && (
-          <span className="mt-0.5 block text-xs leading-5 text-text-secondary">
-            {card.option.detail}
-          </span>
-        )}
-        {card.more > 0 && (
-          <span className="mt-0.5 block text-xs leading-5 text-text-tertiary">
-            {card.more === 1
-              ? "1 more like this comes next."
-              : `${card.more} more like this come next, one at a time.`}
-          </span>
-        )}
       </button>
-      <Button
-        size="sm"
-        variant={primary ? "default" : "outline"}
-        disabled={busy && card.direct}
-        onClick={onFix}
-        title={card.option.label}
-        // A long label wraps to a second line rather than ending "C...".
-        className="h-auto min-h-8 max-w-[240px] flex-none whitespace-normal py-1.5 text-left leading-5"
-      >
-        <span className="line-clamp-2">{card.option.label}</span>
-      </Button>
-      {/* The quiet way out: grey, never red. It hides this card only; the
+      {!compact && (
+        <>
+          <Button
+            size="sm"
+            variant={primary ? "default" : "outline"}
+            disabled={busy && card.direct}
+            onClick={onFix}
+            aria-label={card.option.label}
+            title={hover}
+            className="h-7 max-w-[220px] flex-none px-2.5 text-xs font-medium"
+          >
+            <span className="truncate">{short}</span>
+          </Button>
+          {/* The quiet way out: grey, never red. It hides this row only; the
         next one of a group comes up in its place. */}
-      <Button
-        size="sm"
-        variant="ghost"
-        disabled={skipping}
-        onClick={onSkip}
-        aria-label={`Skip: ${card.sentence}`}
-        title={`Hide this card until the rules it is about change. Undo brings it back. From the terminal: ${needsSkipCommand(card.finding.id)}`}
-        className="flex-none text-text-secondary"
-      >
-        Skip
-      </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={skipping}
+            onClick={onSkip}
+            aria-label={`Skip: ${card.sentence}`}
+            title={`Hide this until the rules it is about change. Undo brings it back. From the terminal: ${needsSkipCommand(card.finding.id)}`}
+            className="h-7 flex-none px-2 text-xs text-text-tertiary hover:text-text-primary"
+          >
+            Skip
+          </Button>
+        </>
+      )}
     </li>
   );
 }
@@ -954,7 +987,7 @@ function EvidenceRow({
 
 /**
  * A quiet status in tertiary; a bad one (it ran anyway) is an amber badge,
- * never a dot (Roei, 2026-12-09).
+ * never a dot (decided 2026-12-09).
  */
 function StatusNote({
   bad = false,

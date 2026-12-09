@@ -58,10 +58,10 @@ describe("drop shadow guard", () => {
   });
 
   // shadow-lifted is the one named exception: the floating picked bar, which
-  // must read as an object over the rows (Roei, 2026-12-07).
+  // must read as an object over the rows (decided 2026-12-07).
   it("no component draws a drop shadow outside shadow-float and shadow-lifted", () => {
-    // components/ui is stock shadcn (Roei, 2026-12-07: "the real shadcn
-    // components"), shadows included; the guard holds for our own code.
+    // components/ui is stock shadcn (decided 2026-12-07: the real
+    // shadcn components), shadows included; the guard holds for our own code.
     const UI_DIR = path.join(APP_DIR, "components", "ui") + path.sep;
     const files = sourceFiles(APP_DIR).filter(
       (file) => !file.startsWith(UI_DIR),

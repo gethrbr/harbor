@@ -227,7 +227,7 @@ describe("The guardrail library", () => {
     ).toBeInTheDocument();
   });
 
-  // Roei, 2026-12-07: "no unified UI in terms of paddings". The page is the
+  // Decided 2026-12-07: one frame and the same paddings on every page. The page is the
   // app's one frame: a search row, one quiet line, one list. No second
   // title, no intro paragraph, and the key hint is the list's last line.
   describe("as the page's one list", () => {
@@ -348,7 +348,7 @@ describe("The guardrail library", () => {
     });
   });
 
-  // Roei, 2026-12-09: "i dont understand whats on what not". The list opens
+  // Decided 2026-12-09: it must be clear what is on. The list opens
   // on what is on, with On, Suggested and All one click apart.
   describe("On, Suggested and All", () => {
     const ON: Guardrail = {

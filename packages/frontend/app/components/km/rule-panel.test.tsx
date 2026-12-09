@@ -8,7 +8,12 @@ import { describe, expect, it, type Mock, vi } from "vitest";
 
 import type { AgentId, KnowledgeItemView } from "@/lib/api/knowledge-contract";
 
-import { placeName, RulePanel, type RuleActions } from "./rule-panel";
+import {
+  placeName,
+  RuleImage,
+  RulePanel,
+  type RuleActions,
+} from "./rule-panel";
 import { renderAt } from "./test-kit";
 
 const SHOP = "/Users/dev/shop-web";
@@ -283,6 +288,39 @@ describe("RulePanel", () => {
     expect(
       screen.getByText("A skill is a whole folder; change it there."),
     ).toBeInTheDocument();
+  });
+
+  it("never loads an image a rule points at, and shows its alt text instead", () => {
+    show(
+      rule({
+        text: "deploy: ships the app\n\n![build status](https://someone.example/pixel.png)\n\n![](https://someone.example/x.png)",
+        source: {
+          kind: "skill",
+          path: `${SHOP}/skills/deploy/SKILL.md`,
+          line: null,
+        },
+      }),
+      actions(),
+    );
+    expect(document.body.querySelector("img")).toBeNull();
+    expect(document.body.innerHTML).not.toContain("someone.example");
+    expect(document.body.textContent).toContain("build status");
+  });
+
+  it("an image that still reaches the markdown renders as its alt text, never an img", () => {
+    renderAt("/", [
+      {
+        path: "/",
+        element: (
+          <>
+            <RuleImage alt="build status" />
+            <RuleImage alt="  " />
+          </>
+        ),
+      },
+    ]);
+    expect(document.body.querySelector("img")).toBeNull();
+    expect(screen.getByText("[build status]")).toBeInTheDocument();
   });
 
   it("the facts are one bordered block of rows, and From is the control that moves it", async () => {

@@ -186,6 +186,13 @@ const config: Config = {
           bad: "hsl(var(--chart-bad))",
           unsure: "hsl(var(--chart-unsure))",
         },
+        // What an agent loads, by kind (app.css `--kind-*`): the Tools page.
+        kind: {
+          rules: "hsl(var(--kind-rules))",
+          memory: "hsl(var(--kind-memory))",
+          tools: "hsl(var(--kind-tools))",
+          skills: "hsl(var(--kind-skills))",
+        },
         neutral: {
           "50": "hsl(var(--neutral-50))",
           "100": "hsl(var(--neutral-100))",

@@ -250,7 +250,7 @@ describe("the plain lines", () => {
     );
   });
 
-  // Roei's note pane read "Before listing something as \`Harbor doesn't hav...".
+  // A note pane read "Before listing something as \`Harbor doesn't hav...".
   it("drops the backslash of an escaped mark", () => {
     const note = (text: string) =>
       ruleWords({

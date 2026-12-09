@@ -108,7 +108,7 @@ export {
 
 /**
  * Knowledge's type tabs, as the URL names them (`/knowledge?type=notes`), one
- * per source (Roei, 2026-12-08): Learnings the rules Harbor keeps from your
+ * per source (decided 2026-12-08): Learnings the rules Harbor keeps from your
  * sessions and gives every agent (in no file), Instructions ("Rules files")
  * the rules files agents read (CLAUDE.md, AGENTS.md, Cursor rules, Copilot
  * instructions, GEMINI.md), Notes ("Agent memory") what an agent saved on its

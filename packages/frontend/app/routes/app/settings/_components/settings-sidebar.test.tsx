@@ -1,5 +1,5 @@
 // Settings holds Coding agents only. Spaces moved to the app's own sidebar
-// (Roei, 2026-12-08); only the Space filters on the lists wait for a second
+// (decided 2026-12-08); only the Space filters on the lists wait for a second
 // Space (`spacesShown`).
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";

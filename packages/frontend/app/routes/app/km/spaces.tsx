@@ -1,7 +1,7 @@
 /**
  * `/spaces`: each Space and the repos bound to it, in the sidebar where it is
- * seen (Roei, 2026-12-08: "managing spaces and binding repos should be pretty
- * visible"), not in Settings.
+ * seen (decided 2026-12-08: managing Spaces and binding repos
+ * must be easy to find), not in Settings.
  *
  * One row per Space opens it beside the list: its repos, binding one more,
  * moving a repo to another Space or out of its Space, renaming and deleting.

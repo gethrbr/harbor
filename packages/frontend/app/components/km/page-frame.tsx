@@ -1,7 +1,7 @@
 /**
  * The one frame every page of the app is built from, so each page has the
- * same edges, the same top and the same rows (Roei, 2026-12-07: "no unified
- * UI in terms of paddings ... one big mess"). The Rules page is the model;
+ * same edges, the same top and the same rows (decided
+ * 2026-12-07, when pages had different paddings). The Rules page is the model;
  * these are its measures, named once:
  *
  * - The bar names the page and says, in one line, what it holds

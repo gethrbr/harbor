@@ -244,7 +244,7 @@ describe("Add a project", () => {
 });
 
 describe("To fix", () => {
-  // Roei, 2026-12-07: "what if he doesn't want [to connect]". Connecting is
+  // Decided 2026-12-07: a person may not want to connect. Connecting is
   // offered in onboarding and on Projects, never again on To fix.
   it("never asks to connect, even with found projects where agents work", async () => {
     renderAt("/fix", [{ path: "/fix", element: <SetupRoute /> }]);
@@ -256,6 +256,10 @@ describe("To fix", () => {
 
   it("marks a project Harbor off wherever it is named", async () => {
     renderAt("/fix", [{ path: "/fix", element: <SetupRoute /> }]);
+    // The table is folded under the list.
+    fireEvent.click(
+      await screen.findByRole("button", { name: /^Place by place/ }),
+    );
     const table = await screen.findByRole("table", {
       name: "What each agent reads, by place",
     });

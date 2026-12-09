@@ -196,7 +196,7 @@ describe("describeApiError", () => {
     expect(spy).toHaveBeenCalledWith("[api] create workspace failed:", error);
   });
 
-  // Roei's toast read "Not Found - /v1/knowledge/items/relocate": a route this
+  // A toast read "Not Found - /v1/knowledge/items/relocate": a route this
   // app calls that the running server does not have. That is an old server.
   describe("a route the server does not have", () => {
     it("says the server is older and how to restart it", () => {
