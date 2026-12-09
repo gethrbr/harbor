@@ -352,6 +352,46 @@ describe('the same change made twice', () => {
 });
 
 describe('undoRecord', () => {
+  it('finishes an undo that stopped part way, once the file it could not write can be written', async () => {
+    mkdirSync(join(repo, 'locked'));
+    writeFileSync(join(repo, 'locked', 'AGENTS.md'), 'locked\n');
+    git('add', '.');
+    git('commit', '-q', '-m', 'locked');
+    const first = join(repo, 'locked', 'AGENTS.md');
+    const second = join(repo, 'CLAUDE.md');
+    const originals = [readFileSync(first, 'utf8'), readFileSync(second, 'utf8')];
+    expect((await applyFileChanges([edit(first, 'first\n'), edit(second, 'second\n')], yes, home)).ok).toBe(true);
+
+    // Undo puts the newest write back first: CLAUDE.md goes back, then locked/AGENTS.md cannot.
+    chmodSync(join(repo, 'locked'), 0o555);
+    const [record] = await readRecords();
+    const stopped = await undoRecord(record!, home);
+    expect(stopped.ok).toBe(false);
+    expect(stopped.error).toMatch(/Could not put back .*locked\/AGENTS\.md/);
+    expect(readFileSync(second, 'utf8')).toBe(originals[1]);
+
+    // CLAUDE.md is already back: it is not "edited since", and the undo can be finished.
+    chmodSync(join(repo, 'locked'), 0o755);
+    expect(await undoRecord(record!, home)).toEqual({ ok: true });
+    expect([readFileSync(first, 'utf8'), readFileSync(second, 'utf8')]).toEqual(originals);
+  });
+
+  it('undoes a change whose made file was already deleted by hand', async () => {
+    rmSync(join(repo, 'AGENTS.md'));
+    git('add', '-A');
+    git('commit', '-q', '-m', 'no agents');
+    const made = join(repo, 'GEMINI.md');
+    const path = join(repo, 'CLAUDE.md');
+    const original = readFileSync(path, 'utf8');
+    const changes: Change[] = [edit(path, 'from Harbor\n'), { type: 'file-create', path: made, text: '# Gemini\n' }];
+    expect(await applyFileChanges(changes, yes, home)).toEqual({ ok: true });
+    rmSync(made);
+    const [record] = await readRecords();
+    expect(await undoRecord(record!, home)).toEqual({ ok: true });
+    expect(readFileSync(path, 'utf8')).toBe(original);
+    expect(existsSync(made)).toBe(false);
+  });
+
   it('refuses when the file was edited after Harbor wrote it', async () => {
     const path = join(repo, 'CLAUDE.md');
     await applyFileChanges([edit(path, 'from Harbor\n')], yes, home);

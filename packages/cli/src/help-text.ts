@@ -67,7 +67,7 @@ export const KNOWN_FLAGS: readonly string[] = [
   'agent', 'all', 'archived', 'at', 'because', 'capture', 'check', 'clear-cache', 'cloud', 'codex', 'copilot', 'cursor', 'cwd', 'days', 'gemini', 'opencode',
   'debug', 'docker', 'file', 'global', 'harbor-daily', 'harbor-guardrail-refresh', 'headless', 'help', 'import-rules',
   'json', 'last', 'list', 'local', 'no-bind', 'no-browser', 'no-codex', 'no-copilot', 'no-cursor', 'no-gemini', 'no-opencode',
-  'no-import-rules', 'offline', 'plugin', 'project', 'receipt', 'repo', 'send', 'server',
+  'no-import-rules', 'offline', 'plugin', 'project', 'purge', 'receipt', 'repo', 'send', 'server',
   'server-package', 'share', 'space', 'to-me', 'verbose', 'version', 'workspace', 'yes',
 ];
 

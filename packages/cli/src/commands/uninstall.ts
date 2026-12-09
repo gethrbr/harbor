@@ -78,6 +78,14 @@ export interface UninstallResult {
      * local app here.
      */
     readonly keptApp: readonly string[];
+    /**
+     * The saved copies of people's files from before Harbor changed them
+     * (`versions/`, `app/undo`), kept so a change can still be undone. Empty
+     * with `--purge`, or when there are none.
+     */
+    readonly keptCopies: readonly string[];
+    /** Names in the folder Harbor did not make, left where they are. */
+    readonly leftAlone: readonly string[];
   };
   /**
    * Harbor's plugins still enabled, per agent, with the key each is enabled
@@ -115,6 +123,8 @@ export interface UninstallOptions {
   readonly platform?: NodeJS.Platform;
   /** The folder it ran in. Defaults to `process.cwd()`. */
   readonly cwd?: string;
+  /** Also delete the saved copies of files from before Harbor changed them (`--purge`). */
+  readonly purge?: boolean;
 }
 
 /** Did this command take anything off the machine? Drives the headline. */
@@ -440,7 +450,7 @@ export async function runUninstall(opts: UninstallOptions = {}): Promise<Uninsta
     )
   );
 
-  const harborHome = await clearHarborHome(harborHomeExisted);
+  const harborHome = await clearHarborHome(harborHomeExisted, opts.purge === true);
 
   const settings = await readIfExists(
     claude.resolveClaudePaths(opts.home).settingsPath
@@ -522,33 +532,151 @@ async function pathExists(path: string): Promise<boolean> {
  */
 const LOCAL_APP_DIRS: readonly string[] = ['local', 'server'];
 
+/**
+ * Every name Harbor itself makes at the top of its folder. Uninstall removes
+ * these and nothing else: `HARBOR_HOME` can name a folder that also holds the
+ * person's own files, and a name not on this list is left where it is (and
+ * reported), never deleted. A name Harbor adds later and forgets here costs a
+ * stray file, not somebody's work.
+ */
+const HARBOR_NAMES: ReadonlySet<string> = new Set([
+  'action-asked.json',
+  'action-rules.json',
+  'action-shadow',
+  'action-shadow.jsonl',
+  'action-shadow.on',
+  'allow-once.json',
+  'app',
+  'auth.json',
+  'bin',
+  'cache',
+  'capture',
+  'cli-release.json',
+  'cli-sessions',
+  'cursor-note-told',
+  'daemon.json',
+  'daemon.log',
+  'daily-at',
+  'daily-at.lock',
+  'guardrail-fires.jsonl',
+  'guardrail-fires.sending.jsonl',
+  'guardrails-announced.json',
+  'guardrails-refreshed-at',
+  'guardrails.json',
+  'guardrails.synced.json',
+  'handoff',
+  'hidden-projects.json',
+  'install-secret',
+  'install.json',
+  'locks',
+  'machine.json',
+  'off-repos-noticed.json',
+  'opencode',
+  'original-modes.json',
+  'origins-refreshed-at',
+  'recall-outcomes.jsonl',
+  'recall-stall.json',
+  'refresh-refused.json',
+  'refusals.json',
+  'repos.json',
+  'session-row',
+  'sessions-seen',
+  'sync-retired.json',
+  'synced-origins.json',
+  'synced-origins.last-good.json',
+  'telemetry.json',
+  'toolcontext',
+  'versions',
+]);
+
+/**
+ * Files only Harbor writes: a custom `HARBOR_HOME` holding none of them is not a
+ * Harbor folder, and uninstall changes nothing in it.
+ */
+const HARBOR_MARKERS: readonly string[] = [
+  'auth.json',
+  'machine.json',
+  'install.json',
+  'cli-release.json',
+  'telemetry.json',
+  'repos.json',
+  'synced-origins.json',
+  'install-secret',
+  'guardrails.synced.json',
+  join('local', 'harbor.env'),
+];
+
+/**
+ * The copies of people's files from before Harbor changed them: every kept
+ * version, and the undo records of the app. They are the only way back for a
+ * file outside git, so uninstall keeps them unless asked to purge.
+ */
+const SAVED_COPIES: readonly (readonly string[])[] = [['versions'], ['app', 'undo']];
+
+async function looksLikeHarborHome(path: string): Promise<boolean> {
+  // The default `~/.harbor` is Harbor's by its name; only a moved one must prove it.
+  if (resolve(path) === resolve(join(homedir(), '.harbor'))) return true;
+  for (const marker of HARBOR_MARKERS) if (await pathExists(join(path, marker))) return true;
+  return false;
+}
+
 async function clearHarborHome(
-  existed: boolean
+  existed: boolean,
+  purge: boolean
 ): Promise<UninstallResult['harborHome']> {
   const path = harborDir();
+  const kept = (keptBecause: string): UninstallResult['harborHome'] => ({
+    path,
+    existed,
+    removed: false,
+    keptBecause,
+    keptApp: [],
+    keptCopies: [],
+    leftAlone: [],
+  });
   const refusal = refuseToClear(path);
-  if (refusal !== null) {
-    return { path, existed, removed: false, keptBecause: refusal, keptApp: [] };
+  if (refusal !== null) return kept(refusal);
+  // A folder this command made itself (its lock folder) needs no proof.
+  if (existed && !(await looksLikeHarborHome(path))) {
+    return kept(
+      'it does not look like a Harbor folder (none of the files Harbor writes are in it), so Harbor changed nothing there. Check HARBOR_HOME'
+    );
   }
   try {
     const keptApp: string[] = [];
-    if (await pathExists(join(path, 'local'))) {
-      for (const name of await readdir(path)) {
-        if (LOCAL_APP_DIRS.includes(name)) {
-          keptApp.push(name);
-          continue;
-        }
-        await rm(join(path, name), { recursive: true, force: true });
+    const leftAlone: string[] = [];
+    const keepApp = await pathExists(join(path, 'local'));
+    const copies = purge ? [] : SAVED_COPIES;
+    const keptCopies: string[] = [];
+    for (const parts of copies) if (await pathExists(join(path, ...parts))) keptCopies.push(join(path, ...parts));
+    const names = (await readdir(path).catch(() => [] as string[])).sort();
+    for (const name of names) {
+      if (keepApp && LOCAL_APP_DIRS.includes(name)) {
+        keptApp.push(name);
+        continue;
       }
-      return { path, existed, removed: existed, keptBecause: null, keptApp };
+      if (!HARBOR_NAMES.has(name)) {
+        leftAlone.push(name);
+        continue;
+      }
+      const saved = copies.filter((parts) => parts[0] === name);
+      if (saved.length === 0) {
+        await rm(join(path, name), { recursive: true, force: true });
+        continue;
+      }
+      // Keep the saved copies, and clear the rest of the folder they are in.
+      if (saved.some((parts) => parts.length === 1)) continue;
+      const keepInside = new Set(saved.map((parts) => parts[1]));
+      for (const inner of await readdir(join(path, name)).catch(() => [] as string[])) {
+        if (!keepInside.has(inner)) await rm(join(path, name, inner), { recursive: true, force: true });
+      }
+      if ((await readdir(join(path, name)).catch(() => [])).length === 0) await rm(join(path, name), { recursive: true });
     }
-    // Removed even when it did not exist before this command ran: the lock
-    // directory the teardown above just created is ours and has no reason to
-    // outlive it. `existed` decides what is reported, never what is deleted.
-    await rm(path, { recursive: true, force: true });
-    return { path, existed, removed: existed, keptBecause: null, keptApp };
+    // The folder itself goes only when nothing is left in it.
+    if ((await readdir(path).catch(() => ['?'])).length === 0) await rm(path, { recursive: true, force: true });
+    return { path, existed, removed: existed, keptBecause: null, keptApp, keptCopies, leftAlone };
   } catch (err) {
-    return { path, existed, removed: false, keptBecause: messageOf(err), keptApp: [] };
+    return kept(messageOf(err));
   }
 }
 
@@ -610,11 +738,29 @@ export function renderUninstall(result: UninstallResult): string {
     const home = displayPath(result.harborHome.path);
     lines.push(`  state      ${home} deleted, except the local app and your rules (${home}/local)`);
     lines.push(`             to delete those too: harbor local stop, then remove ${home}`);
-  } else if (result.harborHome.removed) {
+  } else if (
+    result.harborHome.removed &&
+    result.harborHome.keptCopies.length === 0 &&
+    result.harborHome.leftAlone.length === 0
+  ) {
     lines.push(`  state      ${displayPath(result.harborHome.path)} deleted`);
+  } else if (result.harborHome.removed) {
+    lines.push(`  state      Harbor's files in ${displayPath(result.harborHome.path)} deleted`);
   } else if (result.harborHome.existed) {
     lines.push(
       `  state      ${displayPath(result.harborHome.path)} KEPT: ${result.harborHome.keptBecause ?? 'unknown reason'}`
+    );
+  }
+
+  if (result.harborHome.keptCopies.length > 0) {
+    lines.push('  copies     kept the copies of your files from before Harbor changed them, so you can still put them back:');
+    for (const copy of result.harborHome.keptCopies) lines.push(`             ${displayPath(copy)}`);
+    lines.push('             to delete them too: harbor uninstall --purge');
+  }
+  const unknown = result.harborHome.leftAlone.length;
+  if (unknown > 0) {
+    lines.push(
+      `  other      left ${unknown} item${unknown === 1 ? '' : 's'} Harbor did not make in ${displayPath(result.harborHome.path)}: ${result.harborHome.leftAlone.join(', ')}`
     );
   }
 

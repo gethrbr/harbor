@@ -509,6 +509,11 @@ async function saveRecord(record: UndoRecord): Promise<void> {
   await writeWhole(join(undoDir(), `${record.id}.json`), `${JSON.stringify(record, null, 2)}\n`, 0o600);
 }
 
+/** What a file held before Harbor wrote it, byte for byte. */
+function restoreBytes(entry: RestoreEntry): Buffer {
+  return entry.bytes === undefined ? Buffer.from(entry.content, 'utf8') : Buffer.from(entry.bytes, 'base64');
+}
+
 /** Put back what `restore` held, newest write first. Errors are collected, not thrown. */
 async function putBack(restore: readonly RestoreEntry[]): Promise<string[]> {
   const failed: string[] = [];
@@ -518,7 +523,7 @@ async function putBack(restore: readonly RestoreEntry[]): Promise<string[]> {
         await rm(entry.path, { force: true });
         continue;
       }
-      await writeWhole(entry.path, entry.bytes === undefined ? entry.content : Buffer.from(entry.bytes, 'base64'), entry.mode);
+      await writeWhole(entry.path, restoreBytes(entry), entry.mode);
       if (entry.mtimeMs !== undefined) await utimes(entry.path, new Date(), new Date(entry.mtimeMs));
     } catch (err) {
       failed.push(`${entry.path} (${(err as Error).message})`);
@@ -876,17 +881,26 @@ async function undoNow(given: UndoRecord, home: string): Promise<{ ok: boolean; 
       return { ok: false, error: (err as Error).message };
     }
   }
+  // Files that already hold what they held before: an undo that stopped part way
+  // (a file it could not write), or an apply cut off before it wrote them. They are
+  // left alone, so the undo can be finished; read as "edited since", they made it
+  // refuse for good.
+  const back = new Set<RestoreEntry>();
   for (const entry of record.restore) {
     const present = await stat(entry.path).then(
       () => true,
       () => false
     );
+    const now = present ? await readFile(entry.path) : null;
+    if (entry.created === true ? now === null : now !== null && now.equals(restoreBytes(entry))) {
+      back.add(entry);
+      continue;
+    }
     if (entry.afterSha === null) {
       if (present) return { ok: false, error: `${entry.path} exists again, so undo would overwrite it. Nothing was changed.` };
       continue;
     }
-    const now = present ? sha256(await readFile(entry.path, 'utf8')) : null;
-    if (now !== entry.afterSha) {
+    if ((now === null ? null : sha256(now.toString('utf8'))) !== entry.afterSha) {
       return {
         ok: false,
         error: `${entry.path} was edited after Harbor changed it, so undo would lose that edit. Nothing was changed.`,
@@ -919,7 +933,7 @@ async function undoNow(given: UndoRecord, home: string): Promise<{ ok: boolean; 
   const failed = [
     ...(await putBackSettings(settings, home)),
     ...(await putBackFolders(folders)),
-    ...(await putBack(record.restore)),
+    ...(await putBack(record.restore.filter((entry) => !back.has(entry)))),
   ];
   if (failed.length > 0) return { ok: false, error: `Could not put back ${failed.join(', ')}.` };
   await saveRecord({ ...record, undoneAt: new Date().toISOString() });

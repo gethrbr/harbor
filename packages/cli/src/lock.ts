@@ -278,15 +278,24 @@ export async function writeFileAtomic(
   // A path that does not exist yet has nothing to resolve; use it unchanged.
   const target = await realpath(path).catch(() => path);
 
-  const tmp = `${target}.${process.pid}.tmp`;
+  // A name of its own per call: two writes of one file in one process (callers
+  // that hold no lock) once shared `<file>.<pid>.tmp`, so one could rename the
+  // other's half-written bytes into place.
+  const tmp = `${target}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`;
   await mkdir(dirname(target), { recursive: true, mode: 0o700 });
-  // `mode: null`, so omit it, so a brand-new file lands at the OS default under
-  // the user's umask rather than at ours.
-  await writeFile(tmp, contents, {
-    encoding: 'utf8',
-    ...(mode === null ? {} : { mode }),
-  });
-  await rename(tmp, target);
+  try {
+    // `mode: null`, so omit it, so a brand-new file lands at the OS default under
+    // the user's umask rather than at ours.
+    await writeFile(tmp, contents, {
+      encoding: 'utf8',
+      ...(mode === null ? {} : { mode }),
+    });
+    await rename(tmp, target);
+  } catch (err) {
+    // A full disk or a refused rename must not leave a stray temp file beside the config.
+    await rm(tmp, { force: true });
+    throw err;
+  }
 }
 
 /**

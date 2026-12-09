@@ -414,6 +414,80 @@ describe('harbor uninstall', () => {
     expect(uninstallExitCode(result)).toBe(0);
     expect(renderUninstall(result)).toMatch(/except the local app and your rules/);
   });
+
+  it('loses nothing in a HARBOR_HOME pointed at a folder that is not a Harbor home', async () => {
+    const projects = join(home, 'projects');
+    await mkdir(join(projects, 'shop', 'src'), { recursive: true });
+    await writeFile(join(projects, 'shop', 'src', 'index.ts'), 'export {};\n');
+    await writeFile(join(projects, 'notes.md'), '# mine\n');
+    await mkdir(join(projects, 'bin'), { recursive: true });
+    await writeFile(join(projects, 'bin', 'deploy.sh'), 'echo mine\n');
+    vi.stubEnv('HARBOR_HOME', projects);
+    vi.resetModules();
+
+    const { runUninstall, uninstallExitCode, renderUninstall } = await import('../commands/uninstall.js');
+    const result = await runUninstall();
+
+    expect(await readFile(join(projects, 'shop', 'src', 'index.ts'), 'utf8')).toBe('export {};\n');
+    expect(await readFile(join(projects, 'notes.md'), 'utf8')).toBe('# mine\n');
+    expect(await readFile(join(projects, 'bin', 'deploy.sh'), 'utf8')).toBe('echo mine\n');
+    expect(result.harborHome.removed).toBe(false);
+    expect(result.harborHome.keptBecause).toMatch(/does not look like a Harbor folder/);
+    expect(renderUninstall(result)).toMatch(/KEPT/);
+    expect(uninstallExitCode(result)).toBe(1);
+  });
+
+  it("removes only Harbor's own files from a HARBOR_HOME it shares with other files", async () => {
+    const shared = join(home, 'shared');
+    await mkdir(join(shared, 'code'), { recursive: true });
+    await writeFile(join(shared, 'code', 'app.ts'), 'mine\n');
+    await writeFile(join(shared, 'notes.md'), '# mine\n');
+    await writeFile(join(shared, 'auth.json'), '{"runnerToken":"x"}');
+    await writeFile(join(shared, 'machine.json'), '{}');
+    vi.stubEnv('HARBOR_HOME', shared);
+    vi.resetModules();
+
+    const { runUninstall, renderUninstall } = await import('../commands/uninstall.js');
+    const result = await runUninstall();
+
+    expect(await exists(join(shared, 'auth.json'))).toBe(false);
+    expect(await exists(join(shared, 'machine.json'))).toBe(false);
+    expect(await exists(join(shared, 'locks'))).toBe(false);
+    expect(await readFile(join(shared, 'code', 'app.ts'), 'utf8')).toBe('mine\n');
+    expect(await readFile(join(shared, 'notes.md'), 'utf8')).toBe('# mine\n');
+    expect(result.harborHome.removed).toBe(true);
+    expect(result.harborHome.leftAlone).toEqual(['code', 'notes.md']);
+    expect(renderUninstall(result)).toMatch(/left 2 items Harbor did not make/);
+  });
+
+  it('keeps the saved copies that undo needs, says where, and --purge removes them', async () => {
+    await wireEverything();
+    const harbor = join(home, '.harbor');
+    await mkdir(join(harbor, 'versions', 'objects'), { recursive: true });
+    await writeFile(join(harbor, 'versions', 'objects', 'abc'), 'the CLAUDE.md before\n');
+    await mkdir(join(harbor, 'app', 'undo'), { recursive: true });
+    await writeFile(join(harbor, 'app', 'undo', '1-ab.json'), '{}');
+    await writeFile(join(harbor, 'app', 'journal.json'), '[]');
+
+    const { runUninstall, uninstallExitCode, renderUninstall } = await import('../commands/uninstall.js');
+    const result = await runUninstall();
+
+    expect(await readFile(join(harbor, 'versions', 'objects', 'abc'), 'utf8')).toBe('the CLAUDE.md before\n');
+    expect(await exists(join(harbor, 'app', 'undo', '1-ab.json'))).toBe(true);
+    expect(await exists(join(harbor, 'app', 'journal.json'))).toBe(false);
+    expect(await exists(join(harbor, 'auth.json'))).toBe(false);
+    expect(await exists(join(harbor, 'bin'))).toBe(false);
+    expect(result.harborHome.removed).toBe(true);
+    expect(result.harborHome.keptCopies).toEqual([join(harbor, 'versions'), join(harbor, 'app', 'undo')]);
+    expect(uninstallExitCode(result)).toBe(0);
+    const text = renderUninstall(result);
+    expect(text).toMatch(/kept the copies of your files from before Harbor changed them/);
+    expect(text).toMatch(/harbor uninstall --purge/);
+
+    const purged = await runUninstall({ purge: true });
+    expect(purged.harborHome.keptCopies).toEqual([]);
+    expect(await exists(harbor)).toBe(false);
+  });
 });
 
 describe('harbor logout', () => {

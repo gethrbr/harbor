@@ -419,7 +419,9 @@ export const LOCAL_USAGE = `harbor: your coding agents' memory, on this machine
   harbor logout          remove every credential on this machine, including the
                         one in each agent's config that the hooks read
   harbor uninstall       take Harbor off this machine: hooks, MCP entries and
-                        ~/.harbor (the app and your rules stay; stop the app with
+                        Harbor's files in ~/.harbor (the app, your rules and the
+                        copies of files from before Harbor changed them stay;
+                        --purge deletes those copies too; stop the app with
                         harbor local stop)
 
 ${LOCAL_FOOTER}
@@ -799,7 +801,7 @@ export async function main(argv: readonly string[]): Promise<number> {
      * missing, and every function it calls has existed for weeks.
      */
     case 'uninstall': {
-      const result = await runUninstall();
+      const result = await runUninstall({ purge: flags.purge === true });
       output(json, result, renderUninstall(result));
       return uninstallExitCode(result);
     }

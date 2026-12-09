@@ -212,4 +212,13 @@ describe('spliceSetting', () => {
     const text = '{ "skillOverrides": { "a": "off" } }';
     expect(spliceSkillOverride(text, 'b', 'name-only')).toBe('{ "skillOverrides": { "a": "off", "b": "name-only" } }');
   });
+
+  it('keeps a CRLF settings file all CRLF, adding a field or a key, and back', () => {
+    const text = '{\r\n  "model": "opus"\r\n}\r\n';
+    const added = spliceSetting(text, 'enabledPlugins', PLUGIN, false);
+    expect(added).toBe(`{\r\n  "model": "opus",\r\n  "enabledPlugins": {\r\n    "${PLUGIN}": false\r\n  }\r\n}\r\n`);
+    const second = spliceSkillOverride(added, 'b', 'off');
+    expect(second.replace(/\r\n/g, '')).not.toContain('\n');
+    expect(spliceSetting(added, 'enabledPlugins', PLUGIN, null)).toBe(text);
+  });
 });

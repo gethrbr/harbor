@@ -1,5 +1,5 @@
 import { existsSync, utimesSync } from 'node:fs';
-import { chmod, lstat, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -256,5 +256,21 @@ describe('writeFileAtomic writes THROUGH a symlink, never over it', () => {
     await writeFileAtomic(link, '{"v":1}', { mode: 'preserve' });
 
     expect((await stat(real)).mode & 0o777).toBe(0o640);
+  });
+
+  it('two writes of one file at once each land whole, and leave no temp file', async () => {
+    const path = join(dir, 'twice.json');
+    const big = (char: string): string => `{"v":"${char.repeat(2_000_000)}"}`;
+    const results = await Promise.allSettled([writeFileAtomic(path, big('a')), writeFileAtomic(path, big('b'))]);
+    expect(results.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled']);
+    expect([big('a'), big('b')]).toContain(await readFile(path, 'utf8'));
+    expect((await readdir(dir)).filter((name) => name.endsWith('.tmp'))).toEqual([]);
+  });
+
+  it('removes its temp file when the rename is refused', async () => {
+    const path = join(dir, 'a-folder');
+    await mkdir(join(path, 'inside'), { recursive: true });
+    await expect(writeFileAtomic(path, '{}')).rejects.toThrow();
+    expect((await readdir(dir)).filter((name) => name.endsWith('.tmp'))).toEqual([]);
   });
 });

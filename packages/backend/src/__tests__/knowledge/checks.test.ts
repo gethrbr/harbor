@@ -743,6 +743,14 @@ describe('the cut', () => {
     const { after } = cutRulesFile('# a\n\n## Tips\n- one\n- two\n- three\n');
     expect(after).toBe('# a\n');
   });
+
+  it('keeps a CRLF file all CRLF, with no bare LF lines added', () => {
+    const { after, moved } = cutRulesFile(file.split('\n').join('\r\n'));
+    expect(after.replace(/\r\n/g, '')).not.toContain('\n');
+    expect(after).toContain('- Never use default exports in lib/\r\n');
+    expect(after).toBe(cutRulesFile(file).after.split('\n').join('\r\n'));
+    expect(moved.join(' ')).not.toContain('\r');
+  });
 });
 
 describe('the conflict question', () => {
@@ -812,6 +820,30 @@ describe('editLines', () => {
         { item: item('Node 20 is fine', 2), replace: null },
       ])
     ).toBeNull();
+  });
+
+  it('keeps CRLF line endings on a replaced rule, one line or wrapped', () => {
+    const text =
+      '# x\r\n- keep\r\n- use pnpm\r\n  for installs\r\n- Node 20 is fine\r\n';
+    expect(
+      editLines(text, [
+        { item: item('use pnpm for installs', 3), replace: 'use yarn' },
+        { item: item('NODE 20 IS FINE', 5), replace: 'Node 24 is fine' },
+      ])
+    ).toBe('# x\r\n- keep\r\n- use yarn\r\n- Node 24 is fine\r\n');
+  });
+
+  it('leaves no stray CR when the last line of a CRLF file with no final newline goes', () => {
+    expect(
+      editLines('# x\r\n- keep\r\n- drop me', [
+        { item: item('drop me', 3), replace: null },
+      ])
+    ).toBe('# x\r\n- keep');
+    expect(
+      editLines('# x\n- keep\n- drop me', [
+        { item: item('drop me', 3), replace: null },
+      ])
+    ).toBe('# x\n- keep');
   });
 });
 

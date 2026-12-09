@@ -296,7 +296,10 @@ function cut(text: string, object: ObjectSpan, index: number): string {
 /** The file as a plain value, comments and trailing commas allowed. Throws `JsoncEditError`. */
 export function parseJsonc(text: string): Record<string, unknown> {
   new Reader(text).root();
-  return JSON.parse(plainJson(text)) as Record<string, unknown>;
+  // A leading UTF-8 BOM: the Reader skips it, `JSON.parse` does not. Without this a
+  // config saved with one (Windows editors do) read as no config, so uninstall
+  // found no Harbor entry and left it, bearer token and all, in the file.
+  return JSON.parse(plainJson(text.replace(/^﻿/, ''))) as Record<string, unknown>;
 }
 
 /** The text with comments blanked and trailing commas dropped, strings left alone. */
