@@ -118,6 +118,13 @@ export function cutRulesFile(text: string): CutResult {
   // A JSON body can carry an object where text belongs; a loop must never run to its `length`.
   if (typeof text !== 'string')
     throw new TypeError('a rules file is cut from text');
+  // A CRLF file is cut as LF and written back CRLF: the blank lines the cut
+  // adds were bare "\n", which left a CRLF file with mixed line endings.
+  // A file that already mixes both is cut as it is, so no line it keeps changes.
+  if (text.includes('\r\n') && !/(?:^|[^\r])\n/.test(text)) {
+    const cut = cutRulesFile(text.replace(/\r\n/g, '\n'));
+    return { after: cut.after.replace(/\n/g, '\r\n'), moved: cut.moved };
+  }
   const lines = text.split('\n');
   const out: string[] = [];
   const moved: string[] = [];

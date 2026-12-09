@@ -144,7 +144,13 @@ export function lockWithin(targetPath, waitMs, opts = {}) {
  */
 export function writeAtomicSync(path, contents) {
   const target = realpathBestEffort(path);
-  const tmp = `${target}.${process.pid}.tmp`;
-  writeFileSync(tmp, contents, { encoding: 'utf8', mode: 0o600 });
-  renameSync(tmp, target);
+  const tmp = `${target}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`;
+  try {
+    writeFileSync(tmp, contents, { encoding: 'utf8', mode: 0o600 });
+    renameSync(tmp, target);
+  } catch (err) {
+    // A full disk or a refused rename must not leave a stray temp file beside the config.
+    rmSync(tmp, { force: true });
+    throw err;
+  }
 }

@@ -178,6 +178,17 @@ describe('on disk, in a scratch HOME', () => {
     expect(await readFile(file, 'utf8')).toBe(COMMENTED);
   });
 
+  it('takes its entry out of a config that starts with a UTF-8 BOM, byte for byte', async () => {
+    const dir = join(home, '.config', 'opencode');
+    await mkdir(dir, { recursive: true });
+    const withBom = `﻿${COMMENTED}`;
+    await writeFile(join(dir, 'opencode.jsonc'), withBom);
+    const file = await installMcpServer({ mcpUrl: 'http://localhost:4100/mcp', token: 't1', home });
+    expect(readInstalledToken(await readOpenCodeConfig(home))).toBe('t1');
+    await uninstallMcpServer(home);
+    expect(await readFile(file, 'utf8')).toBe(withBom);
+  });
+
   it('changes nothing when run twice, and swaps only the bearer on a new token', async () => {
     const dir = join(home, '.config', 'opencode');
     await mkdir(dir, { recursive: true });

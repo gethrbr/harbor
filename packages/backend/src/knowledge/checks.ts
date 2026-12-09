@@ -666,8 +666,11 @@ function withIndexRows(
   const rows = notes.map(
     (n) => `- [${n.text.replace(/[[\]]/g, '')}](${noteFile(n)})`
   );
-  const body = before.endsWith('\n') || before === '' ? before : `${before}\n`;
-  const after = `${body}${rows.join('\n')}\n`;
+  // The rows end the way the file's lines do: a CRLF index stays CRLF.
+  const eol = before.includes('\r\n') ? '\r\n' : '\n';
+  const body =
+    before.endsWith('\n') || before === '' ? before : `${before}${eol}`;
+  const after = `${body}${rows.join(eol)}${eol}`;
   // Claude Code loads the first 200 lines, at most 25,000 characters of them.
   const loaded = after
     .trim()

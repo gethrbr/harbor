@@ -144,7 +144,15 @@ export function editLines(
 ): string | null {
   // A JSON body can carry an object where text belongs; a loop must never run to its `length`.
   if (typeof text !== 'string' || !Array.isArray(edits)) return null;
-  const lines = text.split('\n');
+  // Each line's own ending, kept apart from its text: a CRLF file must stay
+  // CRLF, and a rewritten line once lost its "\r" (or kept it mid-line, when
+  // a wrapped rule was joined), leaving the file with mixed line endings.
+  const raw = text.split('\n');
+  const lines = raw.map((line, i) =>
+    i < raw.length - 1 && line.endsWith('\r') ? line.slice(0, -1) : line
+  );
+  const eolOf = (n: number): string =>
+    n >= raw.length ? '' : raw[n - 1]!.endsWith('\r') ? '\r\n' : '\n';
   const byFirst = new Map<number, { edit: LineEdit; last: number }>();
   const taken = new Set<number>();
   for (const edit of edits) {
@@ -156,11 +164,11 @@ export function editLines(
     }
     byFirst.set(range.first, { edit, last: range.last });
   }
-  const out: string[] = [];
+  const out: { text: string; eol: string }[] = [];
   for (let n = 1; n <= lines.length; n++) {
     const at = byFirst.get(n);
     if (!at) {
-      out.push(lines[n - 1]!);
+      out.push({ text: lines[n - 1]!, eol: eolOf(n) });
       continue;
     }
     const { edit, last } = at;
@@ -170,11 +178,18 @@ export function editLines(
         lines[n - 1]!,
         ...lines.slice(n, last).map((l) => l.trim()),
       ].join(' ');
-      out.push(replaceRuleText(joined, edit.item.text, edit.replace));
+      out.push({
+        text: replaceRuleText(joined, edit.item.text, edit.replace),
+        eol: eolOf(last),
+      });
     }
     n = last;
   }
-  return out.join('\n');
+  // The last line removed: the line before it ends the file now, as the
+  // last one did (with no line ending when the file had none).
+  const tail = out[out.length - 1];
+  if (tail !== undefined && eolOf(lines.length) === '') tail.eol = '';
+  return out.map((line) => line.text + line.eol).join('');
 }
 
 function replaceRuleText(line: string, rule: string, next: string): string {

@@ -191,6 +191,15 @@ export function spliceSkillOverride(text: string, skill: string, value: string |
  * stays. Throws `SpliceError` for text it cannot change safely.
  */
 export function spliceSetting(text: string, field: string, key: string, value: string | boolean | null): string {
+  // A CRLF file is spliced as LF and written back CRLF: the lines added were bare
+  // "\n", which left a CRLF settings file with mixed line endings. JSON holds no raw
+  // line break inside a string, so every "\n" here is between tokens. A file that
+  // already mixes both is left to the LF path, so no line Harbor did not touch changes.
+  if (text.includes('\r\n') && !/(?:^|[^\r])\n/.test(text)) return spliceLf(text.replace(/\r\n/g, '\n'), field, key, value).replace(/\n/g, '\r\n');
+  return spliceLf(text, field, key, value);
+}
+
+function spliceLf(text: string, field: string, key: string, value: string | boolean | null): string {
   const root = new Reader(text).root();
   const step = indentStep(text, root);
   const holder = only(root.members, field);
