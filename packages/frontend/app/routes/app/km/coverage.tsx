@@ -62,17 +62,22 @@ const BY_KEYS: readonly By[] = ["rules", "skills"];
 const DIFF_ONLY_ID = "coverage-diff-only";
 
 /**
- * The list's columns: the file, then one column per agent. The minimums must
- * add up to less than the list at the app's own window size (1280px, with the
- * rail): 12rem plus six 7.5rem columns did not, and the last agent's header
- * was cut off ("OpenCoc"). There, each agent column gets about 7rem, which
- * holds its logo and longest name ("Claude Code") only with the header's
- * tight padding below; the file name truncates first.
+ * The list's columns: the file, then one column per agent. The file column
+ * holds a path like `.github/copilot-instructions.md` whole (15rem); each
+ * agent column holds its logo and a "Misses it" badge (5.5rem), its name
+ * truncating in the header with the full name on hover. In a window too
+ * narrow for all of them (the app's minimum is 900px) the list scrolls
+ * sideways rather than cutting file names short.
  */
 function columnsFor(agentCount: number): React.CSSProperties {
   return {
-    gridTemplateColumns: `minmax(8rem,1fr) repeat(${agentCount}, minmax(6.25rem,7rem))`,
+    gridTemplateColumns: `minmax(15rem,1fr) repeat(${agentCount}, minmax(5.5rem,7rem))`,
   };
+}
+
+/** The list's own minimum: every column's minimum, the 1rem gaps and the 1rem sides. */
+function tableMinWidth(agentCount: number): string {
+  return `calc(15rem + ${agentCount} * 5.5rem + ${agentCount} * 1rem + 2rem)`;
 }
 
 /** "44 rules", "1 skill": what a row holds. */
@@ -263,9 +268,13 @@ export default function CoverageRoute(): React.ReactElement {
           </span>
         )}
       </PageNote>
-      <PageScroll>
+      <PageScroll className="overflow-x-auto">
         <h1 className="sr-only">{KM_NAMES.coverage}</h1>
-        <div role="table" aria-label={KM_NAMES.coverage}>
+        <div
+          role="table"
+          aria-label={KM_NAMES.coverage}
+          style={{ minWidth: tableMinWidth(agents.length) }}
+        >
           {/* The frame's `ListHead` measures, drawn here because these
               column names are buttons: `ListHead` is hidden from screen
               readers, and a button must not be. */}

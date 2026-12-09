@@ -48,6 +48,34 @@ function groupKey(item: KnowledgeItem): string {
     : `\u0001${item.id}`;
 }
 
+/** A scan's items grouped by rule: `rulesOf` asks it for one rule at a time. */
+export interface RuleGroups {
+  keyOf: Map<KnowledgeItem, string>;
+  groups: Map<string, KnowledgeItem[]>;
+  byId: Map<string, KnowledgeItem>;
+}
+
+/**
+ * Groups `items` by rule once. A caller that asks `rulesOf` about many rules
+ * of one scan passes it in: regrouping every item on each ask made a
+ * 4,000-rule scan quadratic. Built fresh per call, never cached, since an
+ * edit may change an item's words in place.
+ */
+export function groupRules(items: readonly KnowledgeItem[]): RuleGroups {
+  const keyOf = new Map<KnowledgeItem, string>();
+  const groups = new Map<string, KnowledgeItem[]>();
+  const byId = new Map<string, KnowledgeItem>();
+  for (const item of items) {
+    const key = groupKey(item);
+    keyOf.set(item, key);
+    const group = groups.get(key);
+    if (group) group.push(item);
+    else groups.set(key, [item]);
+    if (!byId.has(item.id)) byId.set(item.id, item);
+  }
+  return { keyOf, groups, byId };
+}
+
 /**
  * The rules the ids name, each once, with all of its places. A note an
  * agent wrote itself is only ever copied, into a rules file or into Harbor
@@ -57,16 +85,13 @@ function groupKey(item: KnowledgeItem): string {
 export function rulesOf(
   items: readonly KnowledgeItem[],
   ids: readonly string[],
-  notes = false
+  notes = false,
+  grouped: RuleGroups = groupRules(items)
 ): Rule[] {
-  const groups = new Map<string, KnowledgeItem[]>();
-  for (const item of items) {
-    const key = groupKey(item);
-    groups.set(key, [...(groups.get(key) ?? []), item]);
-  }
+  const { keyOf, groups, byId } = grouped;
   const rules = new Map<string, Rule>();
   for (const id of ids) {
-    const item = items.find((i) => i.id === id);
+    const item = byId.get(id);
     if (!item) {
       throw new AppError(
         'That rule is not in the last scan. Reload the list, then try again.',
@@ -82,7 +107,7 @@ export function rulesOf(
         400
       );
     }
-    const key = groupKey(item);
+    const key = keyOf.get(item) ?? groupKey(item);
     if (rules.has(key)) continue;
     const places = [...(groups.get(key) ?? [item])].sort(
       (a, b) =>

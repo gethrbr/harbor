@@ -30,6 +30,10 @@ describe("clampPaneWidth", () => {
     expect(clampPaneWidth(500, 1000)).toBe(500);
   });
 
+  it("leaves the list room for a rule's words in a narrow window", () => {
+    expect(clampPaneWidth(400, 730)).toBe(330);
+  });
+
   it("keeps the minimum when the area is too narrow for 60%", () => {
     expect(clampPaneWidth(400, 400)).toBe(PANE_MIN);
   });

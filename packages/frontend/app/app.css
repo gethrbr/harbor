@@ -1356,3 +1356,17 @@ button[role="switch"][data-state="unchecked"] {
 button[role="switch"] > span {
   background-color: #fff;
 }
+
+/*
+ * A list column narrower than 520px (a side pane open in a narrower window):
+ * the compact rows give "Who gets it" no width, so the rule keeps its words.
+ * The pane says who gets the open rule (knowledge.tsx, COLS_COMPACT_*).
+ */
+@container km-list (max-width: 519px) {
+  :where(*) {
+    --km-who: 0px;
+  }
+  .km-col-who {
+    visibility: hidden;
+  }
+}

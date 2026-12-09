@@ -1254,15 +1254,18 @@ function KnowledgeScreen({
           every page's pane is (`side-pane.tsx`). The page's own keys close
           it, so the slots leave Esc alone. */}
       <SidePaneLayout>
-        <div className="relative flex min-h-0 flex-col">
+        <div className="relative flex min-h-0 flex-col [container-name:km-list] [container-type:inline-size]">
           {/* The bar above names the page; this one quiet line says what
               is in it, as the mock's rows do, without a second title. */}
           {frame?.head}
           {/* One quiet row: the search, the filters in use, one Filter menu
               and New rule. The pick-all box has its own narrow column, the
               rows' left gutter, always shown (F5). */}
-          <div className="group/bar relative flex flex-none items-center gap-2 px-6 pt-4">
-            <label className={SEARCH_FIELD}>
+          {/* With a pane open the list column can be 400px: the search gives
+              way first, the count and the library link's words step aside,
+              and a row still too long wraps rather than run under the pane. */}
+          <div className="group/bar relative flex min-w-0 flex-none flex-wrap items-center gap-x-2 gap-y-2 px-6 pt-4">
+            <label className={cn(SEARCH_FIELD, "min-w-[140px] flex-initial")}>
               <Search
                 aria-hidden
                 className="pointer-events-none size-3.5 flex-none text-text-tertiary"
@@ -1375,7 +1378,7 @@ function KnowledgeScreen({
             {/* The Graph says what it shows in its own count line, for the
                 project in view; a count of every row here would contradict it. */}
             {graphView ? null : (
-              <span className="flex-none text-xs tabular-nums text-text-tertiary">
+              <span className="flex-none text-xs tabular-nums text-text-tertiary group-data-[pane]/pane:hidden">
                 {query
                   ? `${visible.length.toLocaleString()} of ${inThisView.length.toLocaleString()}`
                   : countWord(inThisView.length, type)}
@@ -1411,7 +1414,9 @@ function KnowledgeScreen({
                   to={LIBRARY_PATH}
                   title="Open Harbor's facts, how-tos and files on their own page"
                 >
-                  Facts, how-tos and files
+                  <span className="group-data-[pane]/pane:sr-only">
+                    Facts, how-tos and files
+                  </span>
                   <ArrowUpRight />
                 </Link>
               </Button>
@@ -1861,16 +1866,22 @@ const COLS_NOTES = "grid-cols-[minmax(0,1fr)_148px_150px_88px]";
  * where it is written and when, so the list keeps the words, who has it, and
  * one date: Added for rules, Changed for notes.
  */
-const COLS_COMPACT = "grid-cols-[minmax(0,1fr)_150px_88px]";
+const COLS_COMPACT = "grid-cols-[minmax(0,1fr)_var(--km-who,150px)_88px]";
 /** Rules with the pane open: the words, who gets them and what they cost. */
-const COLS_COMPACT_RULES = "grid-cols-[minmax(0,1fr)_150px_72px]";
+const COLS_COMPACT_RULES = "grid-cols-[minmax(0,1fr)_var(--km-who,150px)_72px]";
 
 /**
  * Memory on All: the note's kind as quiet words in its own narrow column, not
  * a bordered pill on every row ("Project note" fifteen times was noise).
  */
 const COLS_NOTES_KIND = "grid-cols-[minmax(0,1fr)_96px_148px_150px_88px]";
-const COLS_COMPACT_KIND = "grid-cols-[minmax(0,1fr)_96px_150px_88px]";
+const COLS_COMPACT_KIND =
+  "grid-cols-[minmax(0,1fr)_96px_var(--km-who,150px)_88px]";
+/*
+ * In a list narrower than 520px (a pane open in a narrower window) the compact
+ * rows give "Who gets it" no width (`--km-who`, app.css `km-list`): the pane
+ * says who gets the open rule, and the list keeps the rule's words.
+ */
 
 function columns(notes: boolean, compact: boolean, kind: boolean): string {
   if (compact) {
@@ -1938,13 +1949,15 @@ function ColumnHead({
           onSort={onColumnSort}
         />
       )}
-      <SortHead
-        label="Who gets it"
-        col="who"
-        sort={columnSort}
-        onSort={onColumnSort}
-        first="desc"
-      />
+      <span className="km-col-who min-w-0 overflow-hidden">
+        <SortHead
+          label="Who gets it"
+          col="who"
+          sort={columnSort}
+          onSort={onColumnSort}
+          first="desc"
+        />
+      </span>
       {/* What a rule costs: its words ride along with every message. */}
       {!notes && (
         <SortHead
@@ -2220,6 +2233,10 @@ function PickBar({
   const removable = picked.filter((r) => r.source.kind !== "skill");
   // Labels drop to icons (with tooltips) when the list column is narrow.
   const wide = useWideEnough(BAR_LABELS_MIN_PX);
+  // Below this even the short labels run past a 400px list (a pane open in a
+  // narrower window): the bar drops the word "picked" and wraps onto two
+  // lines rather than run under the pane.
+  const tight = wide.width < BAR_ONE_LINE_MIN_PX;
   // Moved by its grip anywhere in the list, remembered for this page.
   const drag = useDraggableBar(useLocation().pathname);
   return (
@@ -2249,7 +2266,12 @@ function PickBar({
                 transition={{ type: "spring", bounce: 0, duration: 0.25 }}
                 // Lifted clear of the rows: a lighter fill, a stronger edge, a
                 // real drop and a top highlight (it was too easy to miss).
-                className="pointer-events-auto flex max-w-full flex-none items-center gap-1 whitespace-nowrap rounded-3xl border border-toolbar-edge bg-toolbar p-1.5 text-sm shadow-lifted"
+                className={cn(
+                  "pointer-events-auto flex max-w-full flex-none items-center gap-1 whitespace-nowrap border border-toolbar-edge bg-toolbar p-1.5 text-sm shadow-lifted",
+                  tight
+                    ? "flex-wrap justify-center rounded-2xl"
+                    : "rounded-3xl",
+                )}
               >
                 <button
                   type="button"
@@ -2267,7 +2289,7 @@ function PickBar({
                   <span className="grid h-5 min-w-5 place-items-center rounded-md bg-accent px-1 text-xs font-medium tabular-nums text-text-primary">
                     {count}
                   </span>
-                  picked
+                  <span className={tight ? "sr-only" : undefined}>picked</span>
                 </span>
                 <BarDivider />
                 {!solo && (
@@ -2398,6 +2420,9 @@ function PickBar({
  */
 const BAR_LABELS_MIN_PX = 700;
 
+/** The narrowest list the bar fits on one line with its short labels. */
+const BAR_ONE_LINE_MIN_PX = 500;
+
 /**
  * Room under the last row so it scrolls clear of the picked bar: the bar is
  * 46px (32px buttons, 6px padding, the edge), plus 32px of air.
@@ -2412,23 +2437,22 @@ const BAR_HOVER =
 function useWideEnough(min: number): {
   ref: React.RefCallback<HTMLElement>;
   ok: boolean;
+  /** The holder's width, Infinity until it is measured. */
+  width: number;
 } {
-  const [ok, setOk] = useState(true);
+  const [width, setWidth] = useState(Number.POSITIVE_INFINITY);
   const observer = useRef<ResizeObserver | null>(null);
-  const ref = useCallback(
-    (node: HTMLElement | null) => {
-      observer.current?.disconnect();
-      observer.current = null;
-      if (!node || typeof ResizeObserver === "undefined") return;
-      const watch = new ResizeObserver(([entry]) => {
-        if (entry) setOk(entry.contentRect.width >= min);
-      });
-      watch.observe(node);
-      observer.current = watch;
-    },
-    [min],
-  );
-  return { ref, ok };
+  const ref = useCallback((node: HTMLElement | null) => {
+    observer.current?.disconnect();
+    observer.current = null;
+    if (!node || typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(([entry]) => {
+      if (entry) setWidth(entry.contentRect.width);
+    });
+    watch.observe(node);
+    observer.current = watch;
+  }, []);
+  return { ref, ok: width >= min, width };
 }
 
 function BarDivider(): React.ReactElement {
@@ -3032,7 +3056,9 @@ const RuleRow = memo(function RuleRow({
       {/* Who gets it, as the agents' own marks: lit for the ones that get
           it, faint for the ones that don't. No colour: the tabs above answer
           "what does Codex get". */}
-      <AgentLogos readers={reading} agents={agents} />
+      <span className="km-col-who min-w-0 overflow-hidden">
+        <AgentLogos readers={reading} agents={agents} />
+      </span>
       {!notes && (
         <span className="truncate text-right tabular-nums text-text-tertiary">
           {costWords(item.text)}

@@ -16,7 +16,7 @@ import {
   type KnowledgeItem,
   type KnowledgeSnapshot,
 } from './contract';
-import { giveToEach, rulesOf } from './relocate';
+import { giveToEach, groupRules, rulesOf } from './relocate';
 import { fileName, normalizeRule } from './text';
 import { type ItemOp, planWrites } from './writes';
 
@@ -50,12 +50,13 @@ export function shareGive(
   const movedFrom = new Set<string>();
   // The same words in two files are one rule: given once.
   const seen = new Set<string>();
+  const grouped = groupRules(snapshot.items);
   try {
     for (const item of chosen) {
       const key = `${item.repoId ?? ''}\n${normalizeRule(item.text)}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      const [rule] = rulesOf(snapshot.items, [item.id]);
+      const [rule] = rulesOf(snapshot.items, [item.id], false, grouped);
       if (!rule) continue;
       // A rule's first copy speaks for it, whichever copy was picked.
       const text = rule.lead.text;
