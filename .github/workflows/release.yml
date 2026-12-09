@@ -231,7 +231,7 @@ jobs:
   desktop:
     needs: mode
     if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
-    runs-on: macos-14
+    runs-on: macos-latest
     timeout-minutes: 40
     env:
       # The app is ad-hoc signed (identity "-"): never look for a keychain identity.
