@@ -25,6 +25,8 @@ const VENDOR_NAMES: Record<AgentVendor, string> = {
   cursor: "Cursor",
   codex: "Codex",
   copilot: "Copilot",
+  gemini: "Gemini CLI",
+  opencode: "OpenCode",
   unknown: "an agent",
 };
 

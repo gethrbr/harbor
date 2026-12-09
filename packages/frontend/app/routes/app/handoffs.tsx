@@ -7,23 +7,41 @@
  * any agent loads it. The one thing this page changes is withdrawing a handoff
  * nobody has picked up yet.
  *
- * One row, one line (design-system 4.10). Detail lives in the drawer, which
- * `?id=` opens.
+ * One row, one line, grouped by what became of the handoff, on the frame
+ * every page shares (`page-frame.tsx`). A row opens its handoff in the pane
+ * beside the list (`side-pane.tsx`), which `?id=` opens.
  */
-import { useState } from "react";
+import { useCallback } from "react";
 
 import { ArrowRightLeft } from "lucide-react";
 import { useSearchParams } from "react-router";
 
+import { EmptyState } from "@/components/km/empty-state";
+import { SkeletonHead, SkeletonRows } from "@/components/km/list-skeleton";
+import { SortHead, sortRows, useListSort } from "@/components/km/list-sort";
+import {
+  LIST_GRID,
+  LIST_ROW,
+  LIST_ROW_OPEN,
+  LIST_ROW_TITLE,
+  ListGroupHead,
+  ListHead,
+  PAGE_GUTTER,
+  PageScroll,
+} from "@/components/km/page-frame";
+import {
+  PANE_ACTION,
+  PaneBody,
+  PaneFact,
+  PaneFacts,
+  PaneFooter,
+  PaneSection,
+  PaneSummary,
+  PaneTitle,
+} from "@/components/km/pane-frame";
+import { SidePane, SidePaneLayout } from "@/components/km/side-pane";
 import { LoadError } from "@/components/shared/load-error";
 import { Button } from "@/components/ui/button";
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetTitle,
-} from "@/components/ui/sheet";
-import { Skeleton } from "@/components/ui/skeleton";
 import {
   HANDOFFS_CAP,
   type HandoffRow,
@@ -37,22 +55,24 @@ import {
   OUTSIDE_REPOS_LABEL,
 } from "@/lib/utils/outside-repos";
 
-import { ContextPage } from "./context/_components/context-primitives";
-import {
-  DrawerBody,
-  DrawerFact,
-  DrawerFacts,
-  DrawerFooter,
-  DrawerReadBody,
-  DrawerSection,
-  KNOWLEDGE_DRAWER_PANEL,
-} from "./context/_kb/drawer-chrome";
+import { HarborPage } from "./context/_components/harbor-page";
 
 const TITLE = "Handoffs";
-const DESCRIPTION =
-  "Where you left off, saved by your agent with the repo, branch and commit, so you can pick it up in any agent.";
 
-export function meta() {
+/**
+ * The list's columns: the handoff, its project and when it was saved; on a
+ * wide window also its branch, the agent that wrote it and who it is for.
+ */
+const HANDOFF_COLS =
+  "grid-cols-[minmax(0,1fr)_120px_64px] lg:grid-cols-[minmax(0,1fr)_120px_160px_104px_104px_64px]";
+
+/** A column only a wide window has room for. */
+const WIDE_ONLY = "hidden lg:block";
+
+/** A row's quiet cell: one line, tertiary. */
+const CELL = "min-w-0 truncate text-xs text-text-tertiary";
+
+export function meta(): { title: string }[] {
   return [{ title: "Handoffs · Harbor" }];
 }
 
@@ -92,13 +112,25 @@ export function handoffStatus(row: HandoffRow, now: Date): HandoffStatus {
   return { kind: "waiting", label: "Waiting" };
 }
 
-/** A 2x2 dot per design-system "Status dots": no coloured badge in a row. */
-const STATUS_DOT: Record<HandoffStatusKind, string> = {
-  waiting: "bg-[hsl(var(--certainty-yellow-text))]",
-  picked: "bg-[hsl(var(--certainty-green-text))]",
-  expired: "bg-neutral-300",
-  withdrawn: "bg-neutral-300",
+/**
+ * One small status mark per row, coloured by meaning and always beside its
+ * word: amber waits on someone, green was picked up, grey is over.
+ */
+/** A status's badge: a tint for the two that matter, an outline for the rest. */
+const STATUS_BADGE: Record<HandoffStatusKind, string> = {
+  waiting: "bg-status-warning/15 text-status-warning",
+  picked: "bg-status-success/15 text-status-success",
+  expired: "border border-border text-text-tertiary",
+  withdrawn: "border border-border text-text-tertiary",
 };
+
+/** The groups, in the order they are listed, and each one's header. */
+const STATUS_GROUPS: readonly { kind: HandoffStatusKind; label: string }[] = [
+  { kind: "waiting", label: "Waiting" },
+  { kind: "picked", label: "Picked up" },
+  { kind: "expired", label: "Expired" },
+  { kind: "withdrawn", label: "Withdrawn" },
+];
 
 /** The repo's last path segment: `github.com/acme/harbor` reads `harbor`. */
 export function repoShortName(repo: string): string {
@@ -164,194 +196,185 @@ export function noteSections(note: string): NoteSection[] {
   return sections.filter((section) => section.body.length > 0);
 }
 
-/** Who the handoff is for. */
-function otherPerson(row: HandoffRow): string {
-  return row.to ? row.to.name : "You";
-}
-
-function StatusText({ status }: { status: HandoffStatus }) {
+function StatusText({ status }: { status: HandoffStatus }): React.ReactElement {
   return (
-    <span className="flex min-w-0 items-center gap-1.5">
-      <span
-        className={cn("size-2 shrink-0 rounded-full", STATUS_DOT[status.kind])}
-        aria-hidden
-      />
+    // A tinted word, never a dot (Roei, 2026-12-09).
+    <span
+      className={cn(
+        "inline-flex h-5 min-w-0 max-w-full items-center self-start rounded-md px-1.5 text-xs font-medium",
+        STATUS_BADGE[status.kind],
+      )}
+    >
       <span className="truncate">{status.label}</span>
     </span>
   );
 }
 
-/** Branch and saved time hide on narrow windows; goal, person and status stay. */
-const SHOWN_FROM_LG = "hidden lg:table-cell";
-const SHOWN_FROM_XL = "hidden xl:table-cell";
-
-function HandoffTableRow({
+/** One handoff, one line: the goal, then where it is, who it is for and when. */
+function HandoffRowLine({
   row,
   now,
+  open,
   onOpen,
 }: {
   row: HandoffRow;
   now: Date;
+  /** Its pane is open. */
+  open: boolean;
   onOpen: (id: string) => void;
-}) {
+}): React.ReactElement {
   const status = handoffStatus(row, now);
   const quiet = status.kind === "expired" || status.kind === "withdrawn";
   return (
-    <tr
-      className={cn(
-        "h-11 cursor-pointer border-b border-neutral-150 text-sm transition-colors duration-press hover:bg-neutral-100 active:bg-neutral-150",
-        quiet && "text-text-secondary",
-      )}
-      // A wider mouse target for the goal's button, which is the keyboard's
-      // and the screen reader's way in.
-      onClick={() => onOpen(row.id)}
-    >
-      <td className="truncate pl-4 pr-4">
-        <button
-          type="button"
-          className="max-w-full truncate text-left font-medium text-text-primary"
-          onClick={(event) => {
-            event.stopPropagation();
-            onOpen(row.id);
-          }}
+    <li>
+      <button
+        type="button"
+        className={cn(
+          LIST_GRID,
+          HANDOFF_COLS,
+          LIST_ROW,
+          open && LIST_ROW_OPEN,
+          "w-full cursor-pointer text-left",
+        )}
+        onClick={() => onOpen(row.id)}
+      >
+        <span className="flex min-w-0 items-center gap-2.5">
+          {/* No dot: the row sits under its status's group head, which
+              says it in words. */}
+          <span className={cn(LIST_ROW_TITLE, quiet && "text-text-secondary")}>
+            {row.goal}
+          </span>
+          {/* A pickup names who or where, which the group head cannot. */}
+          {status.kind === "picked" ? (
+            <span className="hidden shrink-0 text-xs text-text-tertiary md:inline">
+              {status.label}
+            </span>
+          ) : null}
+        </span>
+        <span className={CELL} title={row.repo}>
+          {repoShortName(row.repo)}
+        </span>
+        <span className={cn(CELL, WIDE_ONLY)} title={row.branch ?? undefined}>
+          {row.branch ?? ""}
+        </span>
+        <span className={cn(CELL, WIDE_ONLY)}>
+          {row.vendor ? vendorName(row.vendor) : ""}
+        </span>
+        <span className={cn(CELL, WIDE_ONLY)}>
+          {row.to ? `To ${row.to.name}` : "To you"}
+        </span>
+        <span
+          className={cn(CELL, "text-right tabular-nums")}
+          title={new Date(row.createdAt).toLocaleString()}
         >
-          {row.goal}
-        </button>
-      </td>
-      <td className="truncate pr-4 text-text-primary" title={row.repo}>
-        {repoShortName(row.repo)}
-      </td>
-      <td
-        className={cn(
-          SHOWN_FROM_LG,
-          "truncate pr-4 font-mono text-xs text-text-secondary",
-        )}
-        title={row.branch ?? ""}
-      >
-        {row.branch ?? (
-          <span className="font-sans text-text-tertiary">none</span>
-        )}
-      </td>
-      <td className={cn(SHOWN_FROM_XL, "truncate pr-4 text-text-secondary")}>
-        {row.vendor ? (
-          vendorName(row.vendor)
-        ) : (
-          <span className="text-text-tertiary">none</span>
-        )}
-      </td>
-      <td className="truncate pr-4 text-text-secondary">{otherPerson(row)}</td>
-      <td
-        className={cn(
-          SHOWN_FROM_LG,
-          "truncate whitespace-nowrap pr-4 tabular-nums text-text-secondary",
-        )}
-        title={new Date(row.createdAt).toLocaleString()}
-      >
-        {formatSaved(row.createdAt, now)}
-      </td>
-      <td className="pr-4 text-text-secondary">
-        <StatusText status={status} />
-      </td>
-    </tr>
+          {formatSaved(row.createdAt, now)}
+        </span>
+      </button>
+    </li>
   );
 }
 
-function HandoffsTable({
+/** The columns the handoffs sort by, within each group. */
+const HANDOFF_SORTS = [
+  "goal",
+  "project",
+  "branch",
+  "agent",
+  "for",
+  "saved",
+] as const;
+
+function HandoffsList({
   rows,
+  openId,
   onOpen,
 }: {
   rows: HandoffRow[];
+  openId: string | null;
   onOpen: (id: string) => void;
-}) {
+}): React.ReactElement {
   const now = new Date();
+  const { sort, onSort } = useListSort(HANDOFF_SORTS);
+  const groups = STATUS_GROUPS.map((group) => ({
+    ...group,
+    rows: sortRows(
+      rows.filter((row) => handoffStatus(row, now).kind === group.kind),
+      sort,
+      {
+        goal: (row) => row.goal,
+        project: (row) => repoShortName(row.repo),
+        branch: (row) => row.branch,
+        agent: (row) => (row.vendor ? vendorName(row.vendor) : null),
+        for: (row) => (row.to ? row.to.name : "you"),
+        saved: (row) => Date.parse(row.createdAt),
+      },
+    ),
+  })).filter((group) => group.rows.length > 0);
+  const head = { sort, onSort };
   return (
-    <div className="overflow-hidden rounded-2xl border border-border bg-card">
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[560px] table-fixed border-collapse text-left lg:min-w-[760px] xl:min-w-[900px]">
-          <thead>
-            <tr className="border-b border-border/60 [&>th]:py-2.5 [&>th]:label-tech [&>th]:text-text-tertiary">
-              <th scope="col" className="pl-4 pr-4">
-                Goal
-              </th>
-              <th scope="col" className="w-[140px] pr-4">
-                Repo
-              </th>
-              <th scope="col" className={cn(SHOWN_FROM_LG, "w-[160px] pr-4")}>
-                Branch
-              </th>
-              <th scope="col" className={cn(SHOWN_FROM_XL, "w-[120px] pr-4")}>
-                Agent
-              </th>
-              <th scope="col" className="w-[130px] pr-4">
-                To
-              </th>
-              <th scope="col" className={cn(SHOWN_FROM_LG, "w-[100px] pr-4")}>
-                Saved
-              </th>
-              <th scope="col" className="w-[190px] pr-4">
-                Status
-              </th>
-            </tr>
-          </thead>
-          <tbody className="[&>tr:last-child]:border-b-0">
-            {rows.map((row) => (
-              <HandoffTableRow
+    <>
+      <ListHead cols={HANDOFF_COLS} sortable>
+        <SortHead label="Handoff" col="goal" {...head} />
+        <SortHead label="Project" col="project" {...head} />
+        <SortHead label="Branch" col="branch" className={WIDE_ONLY} {...head} />
+        <SortHead label="Agent" col="agent" className={WIDE_ONLY} {...head} />
+        <SortHead label="For" col="for" className={WIDE_ONLY} {...head} />
+        <SortHead
+          label="Saved"
+          col="saved"
+          first="desc"
+          align="end"
+          {...head}
+        />
+      </ListHead>
+      {groups.map((group) => (
+        <section key={group.kind} aria-label={group.label}>
+          <ListGroupHead
+            as="h2"
+            label={group.label}
+            count={group.rows.length}
+          />
+          <ul>
+            {group.rows.map((row) => (
+              <HandoffRowLine
                 key={row.id}
                 row={row}
                 now={now}
+                open={row.id === openId}
                 onOpen={onOpen}
               />
             ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  );
-}
-
-function HandoffsSkeleton() {
-  return (
-    <div className="overflow-hidden rounded-2xl border border-border bg-card">
-      <div className="h-[37px] border-b border-border bg-neutral-50" />
-      {[0, 1, 2, 3].map((row) => (
-        <div
-          key={row}
-          className="flex h-11 items-center gap-6 border-b border-neutral-150 px-4 last:border-b-0"
-        >
-          <Skeleton className="h-3.5 flex-1" />
-          <Skeleton className="h-3.5 w-20" />
-          <Skeleton className="h-3.5 w-24" />
-          <Skeleton className="h-3.5 w-28" />
-        </div>
+          </ul>
+        </section>
       ))}
+    </>
+  );
+}
+
+function HandoffsSkeleton(): React.ReactElement {
+  return (
+    <div role="status">
+      <span className="sr-only">Reading handoffs…</span>
+      <SkeletonHead cols={HANDOFF_COLS} />
+      <SkeletonRows cols={HANDOFF_COLS} rows={6} />
     </div>
   );
 }
 
-function EmptyState() {
+function NoHandoffs(): React.ReactElement {
   return (
-    <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-border px-8 py-14 text-center">
-      <div className="flex size-10 items-center justify-center rounded-full bg-neutral-100">
-        <ArrowRightLeft
-          className="size-5 text-text-tertiary"
-          aria-hidden="true"
-        />
-      </div>
-      <div className="max-w-md space-y-1.5">
-        <p className="text-sm font-medium text-text-primary">
-          No handoffs yet.
-        </p>
-        <p className="text-xs leading-relaxed text-text-secondary">
+    <EmptyState
+      icon={ArrowRightLeft}
+      title="No handoffs yet"
+      description={
+        <>
           A handoff is a note your agent writes about where the work stands: the
-          goal, what is done, what is next, and the repo, branch and commit.
-          {" Pick it up later in any agent."}
-        </p>
-        <p className="text-xs leading-relaxed text-text-secondary">
+          goal, what is done, what is next, and the project, branch and commit.
           Type <code className="font-mono text-xs">handoff</code> in any agent
-          to save where you are.
-        </p>
-      </div>
-    </div>
+          to save where you are, and pick it up later in any agent.
+        </>
+      }
+    />
   );
 }
 
@@ -359,134 +382,123 @@ function shortSha(sha: string): string {
   return sha.slice(0, 7);
 }
 
-function HandoffDrawer({
+function HandoffPane({
   row,
   onClose,
 }: {
-  row: HandoffRow | null;
+  row: HandoffRow;
   onClose: () => void;
-}) {
+}): React.ReactElement {
   const cancel = useCancelHandoff();
-  // Kept while the sheet animates out, so it does not empty as it closes.
-  const [shown, setShown] = useState<HandoffRow | null>(row);
-  if (row && row !== shown) setShown(row);
-  const current = row ?? shown;
-
-  const now = new Date();
-  const status = current ? handoffStatus(current, now) : null;
-  const canWithdraw = status?.kind === "waiting";
-  const dirty = current?.gitState?.dirty ?? [];
-  const unpushed = current?.gitState?.unpushed ?? null;
+  const status = handoffStatus(row, new Date());
+  const canWithdraw = status.kind === "waiting";
+  const dirty = row.gitState?.dirty ?? [];
+  const unpushed = row.gitState?.unpushed ?? null;
 
   return (
-    <Sheet
-      open={row !== null}
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
+    <SidePane
+      label={row.goal}
+      kind="Handoff"
+      status={<StatusText status={status} />}
+      onClose={onClose}
     >
-      <SheetContent side="right" className={KNOWLEDGE_DRAWER_PANEL}>
-        {current && status ? (
-          <>
-            <header className="flex shrink-0 flex-col gap-0.5 px-5 pb-3 pr-14 pt-4">
-              <SheetTitle>{current.goal}</SheetTitle>
-              <SheetDescription className="text-xs leading-snug text-text-tertiary">
-                {current.to ? `To ${current.to.name}` : "To yourself"}
-                {" in "}
-                {repoShortName(current.repo)}
-                {current.branch ? `, branch ${current.branch}` : ""}
-              </SheetDescription>
-            </header>
-            <DrawerBody>
-              <DrawerFacts>
-                <DrawerFact label="Status">
-                  <span className="inline-flex justify-end">
-                    <StatusText status={status} />
-                  </span>
-                </DrawerFact>
-                <DrawerFact label="Repo">{current.repo}</DrawerFact>
-                <DrawerFact label="Branch">
-                  {current.branch ?? "none"}
-                </DrawerFact>
-                <DrawerFact label="Commit">
-                  {current.headSha ? (
-                    <code className="font-mono" title={current.headSha}>
-                      {shortSha(current.headSha)}
-                    </code>
-                  ) : (
-                    "none"
-                  )}
-                </DrawerFact>
-                <DrawerFact label="Agent">
-                  {current.vendor ? vendorName(current.vendor) : "none"}
-                </DrawerFact>
-                <DrawerFact label="Saved">
-                  {new Date(current.createdAt).toLocaleString()}
-                </DrawerFact>
-              </DrawerFacts>
+      <PaneBody>
+        <PaneTitle>{row.goal}</PaneTitle>
+        <PaneSummary>
+          {row.to ? `To ${row.to.name}` : "To yourself"}
+          {" in "}
+          {repoShortName(row.repo)}
+          {row.branch ? `, branch ${row.branch}` : ""}
+        </PaneSummary>
+        <PaneFacts>
+          <PaneFact label="Project">
+            <span title={row.repo}>{row.repo}</span>
+          </PaneFact>
+          <PaneFact label="Branch">
+            <span title={row.branch ?? undefined}>{row.branch ?? "none"}</span>
+          </PaneFact>
+          <PaneFact label="Commit">
+            {row.headSha ? (
+              <code className="font-mono" title={row.headSha}>
+                {shortSha(row.headSha)}
+              </code>
+            ) : (
+              "none"
+            )}
+          </PaneFact>
+          <PaneFact label="Agent">
+            {row.vendor ? vendorName(row.vendor) : "none"}
+          </PaneFact>
+          <PaneFact label="Saved">
+            {new Date(row.createdAt).toLocaleString()}
+          </PaneFact>
+        </PaneFacts>
 
-              {unpushed !== null && unpushed > 0 ? (
-                <p
-                  role="note"
-                  className="rounded-lg border border-mode-hold/40 bg-mode-hold/[0.12] px-3 py-2 text-xs leading-relaxed text-mode-hold-foreground"
-                >
-                  {unpushed === 1
-                    ? "1 commit was not pushed when this was saved, so only that machine has it."
-                    : `${unpushed} commits were not pushed when this was saved, so only that machine has them.`}
-                </p>
-              ) : null}
-
-              {status.kind === "waiting" ? (
-                <p className="text-sm text-text-primary">
-                  Pick it up: type{" "}
-                  <code className="font-mono text-xs">handoff pick</code> in any
-                  agent on this repo.
-                </p>
-              ) : null}
-
-              {noteSections(current.note).map((section, index) => (
-                <DrawerSection
-                  key={`${section.heading ?? "lead"}-${index}`}
-                  title={section.heading ?? undefined}
-                >
-                  <DrawerReadBody>{section.body}</DrawerReadBody>
-                </DrawerSection>
-              ))}
-
-              {dirty.length > 0 ? (
-                <DrawerSection
-                  title="Uncommitted files"
-                  subtitle="Changed but not committed when this was saved."
-                >
-                  <ul className="flex flex-col gap-1 font-mono text-xs text-text-secondary">
-                    {dirty.map((file) => (
-                      <li key={file} className="truncate" title={file}>
-                        {file}
-                      </li>
-                    ))}
-                  </ul>
-                </DrawerSection>
-              ) : null}
-            </DrawerBody>
-            {canWithdraw ? (
-              <DrawerFooter>
-                <p className="text-xs text-text-tertiary">
-                  Withdrawn handoffs are never offered again.
-                </p>
-                <Button
-                  size="sm"
-                  variant="destructive-ghost"
-                  disabled={cancel.isPending}
-                  onClick={() => cancel.mutate(current.id)}
-                >
-                  {cancel.isPending ? "Withdrawing" : "Withdraw"}
-                </Button>
-              </DrawerFooter>
-            ) : null}
-          </>
+        {unpushed !== null && unpushed > 0 ? (
+          <p
+            role="note"
+            className="mt-3.5 rounded-lg border border-mode-hold/40 bg-mode-hold/[0.12] px-3 py-2 text-xs leading-relaxed text-mode-hold-foreground"
+          >
+            {unpushed === 1
+              ? "1 commit was not pushed when this was saved, so only that machine has it."
+              : `${unpushed} commits were not pushed when this was saved, so only that machine has them.`}
+          </p>
         ) : null}
-      </SheetContent>
-    </Sheet>
+
+        {status.kind === "waiting" ? (
+          <p className="mt-3.5 text-xs leading-relaxed text-text-primary">
+            Pick it up: type{" "}
+            <code className="font-mono text-xs">handoff pick</code> in any agent
+            in this project.
+          </p>
+        ) : null}
+
+        {noteSections(row.note).map((section, index) => (
+          <PaneSection
+            key={`${section.heading ?? "lead"}-${index}`}
+            title={section.heading ?? "Note"}
+          >
+            <p className="whitespace-pre-wrap text-xs leading-relaxed text-text-primary">
+              {section.body}
+            </p>
+          </PaneSection>
+        ))}
+
+        {dirty.length > 0 ? (
+          <PaneSection title="Uncommitted files">
+            <p className="mb-1.5 text-xs text-text-tertiary">
+              Changed but not committed when this was saved.
+            </p>
+            <ul className="flex flex-col gap-1 font-mono text-xs text-text-secondary">
+              {dirty.map((file) => (
+                <li key={file} className="truncate" title={file}>
+                  {file}
+                </li>
+              ))}
+            </ul>
+          </PaneSection>
+        ) : null}
+      </PaneBody>
+      {canWithdraw ? (
+        <PaneFooter
+          end={
+            <Button
+              size="sm"
+              variant="ghost"
+              className={PANE_ACTION}
+              disabled={cancel.isPending}
+              onClick={() => cancel.mutate(row.id)}
+            >
+              {cancel.isPending ? "Withdrawing" : "Withdraw"}
+            </Button>
+          }
+        >
+          <p className="text-xs text-text-tertiary">
+            Withdrawn handoffs are never offered again.
+          </p>
+        </PaneFooter>
+      ) : null}
+    </SidePane>
   );
 }
 
@@ -494,69 +506,78 @@ function HandoffsBody({
   rows,
   openId,
   onOpen,
-  onClose,
 }: {
   rows: HandoffRow[];
   openId: string | null;
   onOpen: (id: string) => void;
-  onClose: () => void;
-}) {
-  const open = openId ? (rows.find((row) => row.id === openId) ?? null) : null;
+}): React.ReactElement {
   return (
-    <div className="flex flex-col gap-2">
+    <>
       {rows.length === 0 ? (
-        <EmptyState />
+        <NoHandoffs />
       ) : (
-        <HandoffsTable rows={rows} onOpen={onOpen} />
+        <HandoffsList rows={rows} openId={openId} onOpen={onOpen} />
       )}
       {rows.length >= HANDOFFS_CAP ? (
-        <p className="px-1 text-2xs text-text-tertiary">
+        <p className={cn("py-3 text-xs text-text-tertiary", PAGE_GUTTER)}>
           The newest {HANDOFFS_CAP} handoffs.
         </p>
       ) : null}
-      <HandoffDrawer row={open} onClose={onClose} />
-    </div>
+    </>
   );
 }
 
-function HandoffsPage() {
+function HandoffsPage(): React.ReactElement {
   const [params, setParams] = useSearchParams();
   const openId = params.get("id");
   const { data, isLoading, isError, refetch, isFetching } = useHandoffs("mine");
+  const open = openId ? (data?.find((row) => row.id === openId) ?? null) : null;
 
-  const update = (next: { id?: string | null }): void => {
-    setParams(
-      (prev) => {
-        const out = new URLSearchParams(prev);
-        if (next.id !== undefined) {
-          if (next.id) out.set("id", next.id);
+  const setOpenId = useCallback(
+    (id: string | null): void => {
+      setParams(
+        (prev) => {
+          const out = new URLSearchParams(prev);
+          if (id) out.set("id", id);
           else out.delete("id");
-        }
-        return out;
-      },
-      { replace: true },
-    );
-  };
+          return out;
+        },
+        { replace: true },
+      );
+    },
+    [setParams],
+  );
+  const close = useCallback((): void => setOpenId(null), [setOpenId]);
 
   return (
-    <ContextPage title={TITLE} description={DESCRIPTION}>
-      {isLoading ? (
-        <HandoffsSkeleton />
-      ) : isError || !data ? (
-        <LoadError
-          what="handoffs"
-          onRetry={() => refetch()}
-          retrying={isFetching}
-        />
-      ) : (
-        <HandoffsBody
-          rows={data}
-          openId={openId}
-          onOpen={(id) => update({ id })}
-          onClose={() => update({ id: null })}
-        />
-      )}
-    </ContextPage>
+    // The bar names the page and says what it holds, so the page passes no
+    // description; `fullBleed` hands the body over with no inset of its own.
+    // A row opens its handoff beside the list, as every page does.
+    <HarborPage title={TITLE} fullBleed>
+      <h1 className="sr-only">{TITLE}</h1>
+      <SidePaneLayout>
+        <PageScroll>
+          {isLoading ? (
+            <HandoffsSkeleton />
+          ) : isError || !data ? (
+            <div className={cn("pt-8", PAGE_GUTTER)}>
+              <LoadError
+                what="handoffs"
+                onRetry={() => void refetch()}
+                retrying={isFetching}
+              />
+            </div>
+          ) : (
+            <HandoffsBody
+              rows={data}
+              openId={open?.id ?? null}
+              onOpen={setOpenId}
+            />
+          )}
+        </PageScroll>
+        {open ? <HandoffPane key={open.id} row={open} onClose={close} /> : null}
+      </SidePaneLayout>
+    </HarborPage>
   );
 }
 

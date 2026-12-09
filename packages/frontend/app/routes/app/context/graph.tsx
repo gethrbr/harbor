@@ -1,10 +1,8 @@
 /**
  * `/graph`: the brain, drawn.
  *
- * Its own route, with no page header. Content runs edge to edge and the chrome
- * floats on glass above it. The shell's breadcrumb already reads `Graph`, so
- * this route publishes its label with `usePublishBreadcrumbLabel` instead of
- * using `ContextPage`, whose shared shell always renders a header.
+ * The title sits in the 44px header (`HarborPage`), the lens controls in a
+ * view bar under it, and the canvas fills the rest edge to edge.
  */
 import { useMemo } from "react";
 
@@ -19,9 +17,9 @@ import {
   useWorkspaceBrainMap,
 } from "@/lib/api/kg";
 import { FACT_MASS } from "@/lib/edition-copy";
-import { usePublishBreadcrumbLabel } from "@/stores/breadcrumb";
 import { useWorkspaceStore } from "@/stores/workspaces";
 
+import { HarborPage } from "./_components/harbor-page";
 import { collapseChunks } from "./_graph/collapse-chunks";
 import {
   filterAtomsByKind,
@@ -38,8 +36,6 @@ export function meta() {
 }
 
 export default function GraphRoute(): React.ReactElement {
-  usePublishBreadcrumbLabel("Graph");
-
   const activeWorkspace = useWorkspaceStore((s) => s.activeWorkspace);
   const workspaceId = activeWorkspace?.id ?? null;
 
@@ -142,81 +138,72 @@ export default function GraphRoute(): React.ReactElement {
     collapsedAtoms.length > 0 && filteredAtoms.length === 0;
 
   return (
-    <div className="relative h-full min-h-0 w-full overflow-hidden bg-background">
-      {/* The page has no visible heading on purpose (see the top of this
-          file), but a screen reader still needs one to land on. */}
+    <HarborPage title="Graph" fullBleed>
       <h1 className="sr-only">Graph</h1>
-      {!workspaceId ? (
-        <GraphMessage>No workspace selected.</GraphMessage>
-      ) : isLoading ? (
-        /* The skeleton draws the field, both glass control clusters and the
+      <GraphToolbar
+        kind={kind}
+        onKindChange={setKind}
+        spaces={spaces}
+        selectedSpaceId={selectedSpaceId}
+        onSpaceChange={spaceParam.set}
+      />
+      <div className="relative min-h-0 w-full flex-1 overflow-hidden bg-background">
+        {!workspaceId ? (
+          <GraphMessage>No workspace selected.</GraphMessage>
+        ) : isLoading ? (
+          /* The skeleton draws the field, both glass control clusters and the
            inspector; `KgGraphView` picks up the same constellation on the
            other side of this branch. See `graph-skeleton.tsx`. */
-        <GraphSkeleton />
-      ) : failed ? (
-        <div className="flex h-full items-center justify-center px-6">
-          <LoadError
-            what="the graph"
-            onRetry={() => manifest.refetch()}
-            retrying={manifest.isFetching}
-          />
-        </div>
-      ) : collapsedAtoms.length === 0 ? (
-        <div className="flex h-full flex-col items-center justify-center text-sm text-text-tertiary">
-          <p className="font-medium text-text-secondary">No graph yet.</p>
-          <p className="mt-1">
-            Approve some rules or {FACT_MASS} and they&apos;ll show up here.
-          </p>
-        </div>
-      ) : filteredToEmpty ? (
-        /* The filter, not the workspace, is why this is empty, so the copy
+          <GraphSkeleton />
+        ) : failed ? (
+          <div className="flex h-full items-center justify-center px-6">
+            <LoadError
+              what="the graph"
+              onRetry={() => manifest.refetch()}
+              retrying={manifest.isFetching}
+            />
+          </div>
+        ) : collapsedAtoms.length === 0 ? (
+          <div className="flex h-full flex-col items-center justify-center text-sm text-text-tertiary">
+            <p className="font-medium text-text-secondary">No graph yet.</p>
+            <p className="mt-1">
+              Approve some rules or {FACT_MASS} and they&apos;ll show up here.
+            </p>
+          </div>
+        ) : filteredToEmpty ? (
+          /* The filter, not the workspace, is why this is empty, so the copy
            names the filter and the way out is one click. `KgGraphView`'s own
            empty state would blame the workspace and unmount the inspector. */
-        <div className="flex h-full flex-col items-center justify-center text-sm text-text-tertiary">
-          <p className="font-medium text-text-secondary">
-            No {kindLabel(kind).toLowerCase()} in this graph.
-          </p>
-          <p className="mt-1">
-            The workspace has {collapsedAtoms.length.toLocaleString()}{" "}
-            {collapsedAtoms.length === 1 ? "item" : "items"} under other kinds.
-          </p>
-          <Button
-            variant="secondary"
-            size="sm"
-            className="mt-4"
-            onClick={() => setKind("ALL")}
-          >
-            Show all
-          </Button>
-        </div>
-      ) : (
-        <KgGraphView
-          atoms={filteredAtoms}
-          brainMap={brainMap}
-          updatedAt={updatedAt}
-          isFiltered={kind !== "ALL" || selectedSpaceId !== null}
-          search={search}
-          onSearchChange={setSearch}
-        />
-      )}
-
-      {/* The lens pill, centred because the canvas owns its corners (search and
-          the numbers top-left, Insights top-right, zoom bottom-left).
-          `pointer-events` is off on the rail and on for the pill, so the canvas
-          either side of it still pans. Below `md` it drops to a second row,
-          since the three controls do not fit one 375px line. */}
-      <div className="pointer-events-none absolute inset-x-0 top-12 z-20 flex justify-center p-3 md:top-0">
-        <div className="pointer-events-auto min-w-0 max-w-full">
-          <GraphToolbar
-            kind={kind}
-            onKindChange={setKind}
-            spaces={spaces}
-            selectedSpaceId={selectedSpaceId}
-            onSpaceChange={spaceParam.set}
+          <div className="flex h-full flex-col items-center justify-center text-sm text-text-tertiary">
+            <p className="font-medium text-text-secondary">
+              No {kindLabel(kind).toLowerCase()} in this graph.
+            </p>
+            <p className="mt-1">
+              The workspace has {collapsedAtoms.length.toLocaleString()}{" "}
+              {collapsedAtoms.length === 1 ? "item" : "items"} under other
+              kinds.
+            </p>
+            <Button
+              variant="secondary"
+              size="sm"
+              className="mt-4"
+              onClick={() => setKind("ALL")}
+            >
+              Show all
+            </Button>
+          </div>
+        ) : (
+          <KgGraphView
+            atoms={filteredAtoms}
+            brainMap={brainMap}
+            updatedAt={updatedAt}
+            isFiltered={kind !== "ALL" || selectedSpaceId !== null}
+            search={search}
+            onSearchChange={setSearch}
           />
-        </div>
+        )}
       </div>
-    </div>
+    </HarborPage>
   );
 }
 

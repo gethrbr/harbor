@@ -21,7 +21,7 @@ describe("PopoverContent", () => {
     expect(widthCaps("w-auto max-w-[280px]")).toEqual(["max-w-[280px]"]);
   });
 
-  it("stays inside the viewport when the caller sets no cap", () => {
-    expect(widthCaps()).toEqual(["max-w-[calc(100vw-2rem)]"]);
+  it("adds no cap of its own: it is stock shadcn (w-72)", () => {
+    expect(widthCaps()).toEqual([]);
   });
 });

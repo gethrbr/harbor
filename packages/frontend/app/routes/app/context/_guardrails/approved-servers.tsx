@@ -8,36 +8,53 @@
  * and matches one that is not on the list, so the list's mode decides what an
  * unapproved server gets.
  *
- * One guardrail row, not a new table. The list is the matcher
+ * One group of the Blocked commands list, on the list's own columns: a row
+ * opens a pane with Allow or Remove (Roei, 2026-12-07). The list is the matcher
  * `{ id: "mcp-approved-servers", mcpApproved: [...] }`, so it reuses the mode
  * ladder, the sync to every machine and the fire count. A new list starts in
  * Observe (the create path's default), so you see what would be stopped
  * before anything is.
+ *
+ * The server keeps the list (`POST …/guardrails/approved-servers`), with the
+ * same checks `harbor guardrails servers` meets; `addError` below repeats them
+ * only so the field can say what is wrong while you type.
  */
-import { useId, useMemo, useState } from "react";
+import { useCallback, useId, useMemo, useState } from "react";
 
-import { Plus, X } from "lucide-react";
+import { Check, Plus, X } from "lucide-react";
 
+import { SortHead, sortRows, useListSort } from "@/components/km/list-sort";
+import {
+  LIST_GRID,
+  LIST_ROW,
+  LIST_ROW_OPEN,
+  ListGroupHead,
+  ListHead,
+  PAGE_GUTTER,
+} from "@/components/km/page-frame";
+import {
+  PANE_ACTION,
+  PaneBody,
+  PaneFooter,
+  PaneSummary,
+  PaneTitle,
+} from "@/components/km/pane-frame";
+import { SidePane } from "@/components/km/side-pane";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import {
   type Guardrail,
-  type GuardrailFire,
-  MCP_APPROVED_ID,
   isMcpApprovedMatcher,
-  useCreateGuardrail,
-  useGuardrailFires,
+  useApprovedServers,
+  useEditApprovedServers,
   useSetGuardrailMode,
-  useUpdateGuardrail,
 } from "@/lib/api/guardrails";
-import { sectionTitleClass } from "@/lib/type-roles";
 import { cn } from "@/lib/utils";
 
-/** The title a new list is filed under; it is what an agent is told when stopped. */
-export const APPROVED_LIST_TITLE = "Only approved MCP servers run";
+import { COMMAND_COLS, ROW_OPENER, WHERE_CELL } from "./detail-pane";
 
-/** The server's own limits (`mcpApprovedMatcherSchema`), checked before a round trip. */
+/** The server's own limits (`approvedServerError`), checked as you type. */
 const MAX_SERVERS = 200;
 const MAX_LENGTH = 200;
 
@@ -46,57 +63,6 @@ export function findApprovedList(
   rows: readonly Guardrail[],
 ): Guardrail | undefined {
   return rows.find((row) => isMcpApprovedMatcher(row.matcher));
-}
-
-/** How many recent fires the "not on the list" panel reads. */
-const FIRES_READ = 500;
-
-/** One server the list stopped or counted, from its fires. */
-export interface OffListServer {
-  readonly name: string;
-  /** Fires that stopped a call (Block or Hold at the time). */
-  readonly stopped: number;
-  /** Fires that only counted a call (Observe at the time). */
-  readonly counted: number;
-  readonly lastAt: string;
-  /** False when the name approves nothing: an older Harbor's tool name, or a name with a part cut out. */
-  readonly approvable: boolean;
-}
-
-/**
- * The servers this list's fires name, newest first, leaving out any approved since.
- * An older Harbor named the tool (`mcp__notion__search`, `MCP:search`), and a name with a
- * path cut out on the wire ends in `…`; no list approves either, so those rows are shown
- * but offer no Approve.
- */
-export function offListServers(
-  fires: readonly GuardrailFire[],
-  list: readonly string[],
-): OffListServer[] {
-  const approved = new Set(list.map((entry) => entry.toLowerCase()));
-  const byName = new Map<
-    string,
-    { stopped: number; counted: number; lastAt: string }
-  >();
-  for (const fire of fires) {
-    if (approved.has(fire.program.toLowerCase())) continue;
-    const seen = byName.get(fire.program) ?? {
-      stopped: 0,
-      counted: 0,
-      lastAt: fire.firedAt,
-    };
-    if (fire.mode === "OBSERVE") seen.counted += 1;
-    else seen.stopped += 1;
-    if (fire.firedAt > seen.lastAt) seen.lastAt = fire.firedAt;
-    byName.set(fire.program, seen);
-  }
-  return [...byName.entries()]
-    .map(([name, seen]) => ({
-      name,
-      ...seen,
-      approvable: !/^(mcp__|MCP:)/.test(name) && addError(name, list) === null,
-    }))
-    .sort((a, b) => b.lastAt.localeCompare(a.lastAt));
 }
 
 /** A server's name as a person reads it: a key-named one loses its `(no config)` mark. */
@@ -112,12 +78,12 @@ function ServerName({ name }: { name: string }) {
   const shown = shownName(name);
   return (
     <span
-      className="flex min-w-0 flex-1 items-center gap-2 font-mono text-xs text-text-primary"
+      className="flex min-w-0 flex-1 items-center gap-2 font-mono text-xs font-medium text-text-primary"
       title={name}
     >
       <span className="truncate">{shown.text}</span>
       {shown.builtIn ? (
-        <span className="shrink-0 font-sans text-2xs text-text-tertiary">
+        <span className="shrink-0 font-sans text-xs font-normal text-text-tertiary">
           built in
         </span>
       ) : null}
@@ -125,7 +91,18 @@ function ServerName({ name }: { name: string }) {
   );
 }
 
-/** Why `value` cannot be added to `list`, or null when it can. */
+/** One row of the servers table. */
+interface ServerRow {
+  readonly key: string;
+  readonly name: string;
+  /** Harbor's own, one on the list, or one that ran without being on it. */
+  readonly kind: "harbor" | "allowed" | "off";
+  /** Calls seen, for a server that ran off the list. */
+  readonly calls: number | null;
+  readonly approvable?: boolean;
+}
+
+/** Why `value` cannot be added to `list`, or null when it can. Mirrors the server's `approvedServerError`. */
 function addError(value: string, list: readonly string[]): string | null {
   if (value === "") return null;
   if (value.length > MAX_LENGTH) {
@@ -154,6 +131,12 @@ function addError(value: string, list: readonly string[]): string | null {
   return null;
 }
 
+/**
+ * The columns the servers sort by. Their own names, not the commands' above
+ * them on the same page, so one `?sort=` orders one list.
+ */
+const SERVER_SORTS = ["server", "happens", "calls", "state"] as const;
+
 export function ApprovedServers({
   guardrail,
 }: {
@@ -162,10 +145,11 @@ export function ApprovedServers({
 }) {
   const headingId = useId();
   const inputId = useId();
-  const create = useCreateGuardrail();
-  const update = useUpdateGuardrail();
+  const edit = useEditApprovedServers();
   const setMode = useSetGuardrailMode();
   const [draft, setDraft] = useState("");
+  const [openKey, setOpenKey] = useState<string | null>(null);
+  const { sort, onSort } = useListSort(SERVER_SORTS);
 
   const list = useMemo(
     () =>
@@ -176,181 +160,311 @@ export function ApprovedServers({
   );
   const value = draft.trim();
   const error = addError(value, list);
-  const pending = create.isPending || update.isPending;
-  const { data: fires } = useGuardrailFires(MCP_APPROVED_ID, {
-    limit: FIRES_READ,
-  });
-  const blocked = useMemo(
-    () => (guardrail ? offListServers(fires ?? [], list) : []),
-    [fires, list, guardrail],
-  );
+  const pending = edit.isPending;
+  const { data: view } = useApprovedServers();
+  const blocked = guardrail ? (view?.offList ?? []) : [];
   // Hold stops a call too, so it reads as on; the switch itself sets Block or Observe.
   const blocking = guardrail !== undefined && guardrail.mode !== "OBSERVE";
-
-  const save = (next: string[], onDone?: () => void) => {
-    const matcher = {
-      id: guardrail?.matcher.id ?? MCP_APPROVED_ID,
-      mcpApproved: next,
-    };
-    if (guardrail) {
-      update.mutate(
-        { guardrailId: guardrail.id, input: { matcher } },
-        { onSuccess: onDone },
-      );
-    } else {
-      create.mutate(
-        { title: APPROVED_LIST_TITLE, matcher },
-        { onSuccess: onDone },
-      );
-    }
-  };
 
   const add = (event: React.FormEvent) => {
     event.preventDefault();
     if (value === "" || error !== null || pending) return;
-    save([...list, value], () => setDraft(""));
+    edit.mutate({ add: value }, { onSuccess: () => setDraft("") });
   };
+
+  // One table, in the landing mock's list look: Harbor, every allowed
+  // server, then every server that ran without being allowed.
+  const rows: readonly ServerRow[] = [
+    { key: "harbor", name: "Harbor", kind: "harbor", calls: null },
+    ...list.map(
+      (name): ServerRow => ({
+        key: `allowed:${name}`,
+        name,
+        kind: "allowed",
+        calls: null,
+      }),
+    ),
+    ...blocked.map(
+      (server): ServerRow => ({
+        key: `off:${server.name}`,
+        name: server.name,
+        kind: "off",
+        calls: server.stopped + server.counted,
+        approvable: server.approvable,
+      }),
+    ),
+  ];
+  const opened = rows.find((row) => row.key === openKey) ?? null;
+  const closePane = useCallback(() => setOpenKey(null), []);
+  const statusOf = (row: ServerRow): { text: string; tone: string } =>
+    row.kind === "off"
+      ? blocking
+        ? { text: "Blocked", tone: "bg-status-danger/15 text-status-danger" }
+        : {
+            text: "Not allowed, still runs",
+            tone: "border border-border text-text-tertiary",
+          }
+      : {
+          text: row.kind === "harbor" ? "Always allowed" : "Allowed",
+          tone: "bg-status-success/15 text-status-success",
+        };
+
+  /** What a server's status means for a call, in the row's second column. */
+  const meaningOf = (row: ServerRow): string =>
+    row.kind === "harbor"
+      ? "It is how your agents read what they know."
+      : row.kind === "allowed"
+        ? "Your agents may call it."
+        : blocking
+          ? "Your agents are refused it."
+          : "It still runs until blocking is on.";
 
   return (
     <section aria-labelledby={headingId}>
-      <div className="mb-2 flex items-center gap-3">
-        <h2 id={headingId} className={sectionTitleClass}>
-          MCP servers
-        </h2>
-        <div className="ml-auto flex items-center gap-2 text-xs text-text-secondary">
-          <label htmlFor={`${headingId}-block`}>
-            Block every server not allowed
-          </label>
-          <Switch
-            id={`${headingId}-block`}
-            checked={blocking}
-            disabled={!guardrail}
-            onCheckedChange={(on) => {
-              if (!guardrail) return;
-              setMode.mutate({
-                guardrailId: guardrail.id,
-                mode: on ? "BLOCK" : "OBSERVE",
-              });
-            }}
-          />
-        </div>
-      </div>
-
-      <div className="grid overflow-hidden rounded-2xl border border-border bg-card md:grid-cols-2">
-        <div className="flex flex-col border-border/60 md:border-r">
-          <h3 className="px-4 pb-1 pt-3 text-xs font-medium text-[hsl(var(--certainty-green-text))]">
-            Allowed{list.length > 0 ? ` (${list.length})` : ""}
-          </h3>
-          <ul className="divide-y divide-border/60">
-            <li className="flex h-10 items-center gap-3 px-4">
-              <span className="min-w-0 flex-1 truncate font-mono text-xs text-text-tertiary">
-                Harbor
-              </span>
-              <span className="text-2xs text-text-tertiary">always</span>
-            </li>
-            {list.map((entry) => (
-              <li
-                key={entry}
-                className="flex h-10 items-center gap-3 pl-4 pr-2"
-              >
-                <ServerName name={entry} />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={`Remove ${entry}`}
-                  disabled={pending}
-                  onClick={() => save(list.filter((item) => item !== entry))}
-                >
-                  <X className="size-3.5" aria-hidden="true" />
-                </Button>
-              </li>
-            ))}
-          </ul>
-          <form
-            onSubmit={add}
-            className="mt-auto border-t border-border/60 px-4 py-3"
-          >
-            <label htmlFor={inputId} className="sr-only">
-              Server to allow
+      {/* "MCP servers", as the page's tab names them. The switch is the
+          list's one mode, so it stays with the list, not in a row's pane. */}
+      <ListGroupHead
+        label={<span id={headingId}>MCP servers</span>}
+        actions={
+          <div className="flex items-center gap-2 text-xs font-normal text-text-secondary">
+            <label htmlFor={`${headingId}-block`}>
+              Block every server not allowed
             </label>
-            <div className="flex items-center gap-2">
-              <Input
-                id={inputId}
-                value={draft}
-                onChange={(event) => setDraft(event.target.value)}
-                placeholder="mcp.linear.app"
-                className="font-mono text-xs"
-                aria-invalid={error !== null}
-                aria-describedby={`${inputId}-hint`}
-                autoComplete="off"
-                spellCheck={false}
-              />
-              <Button
-                variant="secondary"
-                type="submit"
-                disabled={value === "" || error !== null || pending}
+            <Switch
+              id={`${headingId}-block`}
+              checked={blocking}
+              disabled={!guardrail}
+              onCheckedChange={(on) => {
+                if (!guardrail) return;
+                setMode.mutate({
+                  guardrailId: guardrail.id,
+                  mode: on ? "BLOCK" : "OBSERVE",
+                });
+              }}
+            />
+          </div>
+        }
+      />
+      <p
+        className={cn(
+          PAGE_GUTTER,
+          "border-b border-border/70 py-2.5 text-sm text-text-tertiary",
+        )}
+      >
+        Outside services your agents can call for extra tools, like Linear or
+        GitHub. Allow the ones you trust; with blocking on, agents are refused
+        every other one.
+      </p>
+      <ListHead cols={COMMAND_COLS} sortable>
+        <SortHead label="Server" col="server" sort={sort} onSort={onSort} />
+        <SortHead
+          label="What happens"
+          col="happens"
+          sort={sort}
+          onSort={onSort}
+        />
+        <SortHead
+          label="Calls"
+          col="calls"
+          sort={sort}
+          onSort={onSort}
+          first="desc"
+          className={WHERE_CELL}
+        />
+        <SortHead label="Status" col="state" sort={sort} onSort={onSort} />
+      </ListHead>
+      <ul>
+        {sortRows(rows, sort, {
+          server: (row) => (row.kind === "harbor" ? "Harbor" : row.name),
+          happens: meaningOf,
+          calls: (row) => row.calls,
+          state: (row) => statusOf(row).text,
+        }).map((row) => {
+          const status = statusOf(row);
+          const open = row.key === openKey;
+          return (
+            // The whole row opens the pane; the name is its one tab stop.
+            // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions
+            <li
+              key={row.key}
+              onClick={() => setOpenKey(row.key)}
+              className={cn(
+                LIST_ROW,
+                LIST_GRID,
+                COMMAND_COLS,
+                "cursor-pointer",
+                open && LIST_ROW_OPEN,
+              )}
+            >
+              <button
+                type="button"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setOpenKey(row.key);
+                }}
+                aria-current={open ? "true" : undefined}
+                aria-label={`Details for ${row.name}`}
+                className={ROW_OPENER}
               >
-                <Plus className="size-3.5" aria-hidden="true" />
-                Allow
-              </Button>
-            </div>
-            {error ? (
+                {row.kind === "harbor" ? (
+                  <span className="truncate font-medium text-text-primary">
+                    Harbor
+                  </span>
+                ) : (
+                  <ServerName name={row.name} />
+                )}
+              </button>
+              <p className="line-clamp-2 min-w-0" title={meaningOf(row)}>
+                {meaningOf(row)}
+              </p>
               <p
-                id={`${inputId}-hint`}
-                className="mt-2 text-2xs leading-relaxed text-destructive"
+                className={cn(
+                  WHERE_CELL,
+                  "truncate text-xs tabular-nums text-text-tertiary",
+                )}
               >
-                {error}
+                {row.calls === null
+                  ? ""
+                  : `${row.calls.toLocaleString()} ${row.calls === 1 ? "call" : "calls"}`}
+              </p>
+              {/* A badge with one word or two, as every status on this page. */}
+              <span
+                className={cn(
+                  "inline-flex h-5 min-w-0 max-w-full items-center justify-self-start truncate rounded-md px-1.5 text-xs font-medium",
+                  status.tone,
+                )}
+              >
+                {status.text}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      {blocked.length === 0 ? (
+        <p
+          className={cn(
+            PAGE_GUTTER,
+            "flex h-11 items-center border-b border-border/70 text-sm text-text-tertiary",
+          )}
+        >
+          {guardrail
+            ? blocking
+              ? "No calls to other servers yet."
+              : "No calls to other servers yet. Turn on blocking to refuse them."
+            : "No other server is allowed yet."}
+        </p>
+      ) : null}
+      {/* Allowing a new server by name: the list's own field, under it. */}
+      <form
+        onSubmit={add}
+        className={cn(PAGE_GUTTER, "border-b border-border/70 py-3")}
+      >
+        <label htmlFor={inputId} className="sr-only">
+          Server to allow
+        </label>
+        <div className="flex max-w-[480px] items-center gap-2">
+          <Input
+            id={inputId}
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            placeholder="mcp.linear.app"
+            className="font-mono text-xs"
+            aria-invalid={error !== null}
+            aria-describedby={`${inputId}-hint`}
+            autoComplete="off"
+            spellCheck={false}
+          />
+          <Button
+            variant="secondary"
+            size="sm"
+            type="submit"
+            disabled={value === "" || error !== null || pending}
+          >
+            <Plus className="size-3.5" aria-hidden="true" />
+            Allow
+          </Button>
+        </div>
+        {error ? (
+          <p
+            id={`${inputId}-hint`}
+            className="mt-2 text-xs leading-relaxed text-destructive"
+          >
+            {error}
+          </p>
+        ) : null}
+      </form>
+
+      {opened ? (
+        <SidePane
+          key={opened.key}
+          label={opened.name}
+          kind="Tool server"
+          status={statusOf(opened).text}
+          onClose={closePane}
+        >
+          <PaneBody>
+            <PaneTitle mono={opened.kind !== "harbor"}>
+              {shownName(opened.name).text}
+            </PaneTitle>
+            <PaneSummary>
+              {opened.kind === "harbor"
+                ? "Harbor's own tools are always allowed: it is how your agents read what they know."
+                : opened.kind === "allowed"
+                  ? "On your list: your agents may call it."
+                  : blocking
+                    ? "Not on your list, so your agents are refused it."
+                    : "Not on your list. It still runs until blocking is on."}
+            </PaneSummary>
+            {opened.calls !== null ? (
+              <p className="mt-4 text-xs tabular-nums text-text-tertiary">
+                {opened.calls.toLocaleString()}{" "}
+                {opened.calls === 1 ? "call" : "calls"} seen
               </p>
             ) : null}
-          </form>
-        </div>
-
-        <div className="flex flex-col border-t border-border/60 md:border-t-0">
-          <h3
-            className={cn(
-              "px-4 pb-1 pt-3 text-xs font-medium",
-              blocking ? "text-destructive" : "text-text-secondary",
-            )}
-          >
-            {blocking ? "Blocked" : "Not allowed (running, blocking is off)"}
-            {blocked.length > 0 ? ` (${blocked.length})` : ""}
-          </h3>
-          {blocked.length > 0 ? (
-            <ul className="divide-y divide-border/60">
-              {blocked.map((server) => (
-                <li
-                  key={server.name}
-                  className="flex h-10 items-center gap-3 pl-4 pr-2"
+            {opened.kind === "off" && opened.approvable === false ? (
+              <p className="mt-4 text-xs leading-relaxed text-text-tertiary">
+                This name hides part of the command, so it cannot be allowed.
+                Allow the server by its host or package instead.
+              </p>
+            ) : null}
+          </PaneBody>
+          {/* Allowing is the pane's main step, on the left; taking a server
+              off the list is the quiet one, on the right. */}
+          {opened.kind === "allowed" ? (
+            <PaneFooter
+              end={
+                <Button
+                  variant="ghost"
+                  className={PANE_ACTION}
+                  disabled={pending}
+                  aria-label={`Remove ${opened.name}`}
+                  onClick={() =>
+                    edit.mutate(
+                      { remove: opened.name },
+                      { onSuccess: closePane },
+                    )
+                  }
                 >
-                  <ServerName name={server.name} />
-                  <span className="shrink-0 text-2xs tabular-nums text-text-tertiary">
-                    {server.stopped + server.counted}{" "}
-                    {server.stopped + server.counted === 1 ? "call" : "calls"}
-                  </span>
-                  {server.approvable ? (
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="sm"
-                      disabled={pending}
-                      onClick={() => save([...list, server.name])}
-                    >
-                      Allow
-                    </Button>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="px-4 py-3 text-xs text-text-tertiary">
-              {guardrail
-                ? "No calls to other servers yet."
-                : "Allow a server to start the list."}
-            </p>
-          )}
-        </div>
-      </div>
+                  <X aria-hidden="true" />
+                  Remove from the list
+                </Button>
+              }
+            />
+          ) : opened.kind === "off" && opened.approvable ? (
+            <PaneFooter>
+              <Button
+                className={PANE_ACTION}
+                disabled={pending}
+                aria-label={`Allow ${opened.name}`}
+                onClick={() => edit.mutate({ add: opened.name })}
+              >
+                <Check aria-hidden="true" />
+                Allow
+              </Button>
+            </PaneFooter>
+          ) : null}
+        </SidePane>
+      ) : null}
     </section>
   );
 }

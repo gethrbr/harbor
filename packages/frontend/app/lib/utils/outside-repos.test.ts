@@ -35,8 +35,6 @@ describe("isOutsideReposOrigin", () => {
 
   it("names it for people and links to the section that changes it", () => {
     expect(OUTSIDE_REPOS_LABEL).toBe("Folders outside a repo");
-    expect(OUTSIDE_REPOS_SETTINGS_PATH).toBe(
-      "/settings/workspace/spaces#outside-repos",
-    );
+    expect(OUTSIDE_REPOS_SETTINGS_PATH).toBe("/spaces?open=outside-repos");
   });
 });

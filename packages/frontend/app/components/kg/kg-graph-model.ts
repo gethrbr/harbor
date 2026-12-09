@@ -6,6 +6,7 @@ import {
 } from "d3-force";
 
 import { type KgAtom } from "@/lib/api/kg";
+import { rulePath } from "@/lib/constants/routes";
 import { STORED_FACT_ATOM_TYPE, STORED_FACT_ID_KEY } from "@/lib/stored-values";
 
 import { type Bridge, type Island } from "./graph-islands";
@@ -189,9 +190,9 @@ export function getExternalUrl(
 /** "3m ago" - the panel's freshness stamp. PG is the source of truth for the
  *  manifest, so this is the most-recent atom write, not a refresh time. */
 export function formatRelative(iso: string | undefined): string {
-  if (!iso) return "—";
+  if (!iso) return "Never";
   const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "—";
+  if (Number.isNaN(d.getTime())) return "Unknown";
   const mins = Math.round((Date.now() - d.getTime()) / 60_000);
   if (mins < 1) return "just now";
   if (mins < 60) return `${mins}m ago`;
@@ -217,7 +218,7 @@ export function truncateBody(text: string, max = 50): string {
   return `${text.slice(0, max).trimEnd()}...`;
 }
 
-// Maps a Convention/Fact atom back to its kind page + `?edit=<id>`
+// Maps a Convention/Fact atom to Harbor's rules (`/library`) + `?edit=<id>`
 // so the graph can deep-link the user straight into the detail drawer. Returns
 // null for atom types without a kind-page surface (tasks, docs, run-outcomes,
 // memory chunks, etc.).
@@ -226,13 +227,13 @@ export function getKindPageLink(
 ): { to: string; label: string } | null {
   if (atom.type === "convention" && atom.conventionId)
     return {
-      to: `/knowledge?edit=${atom.conventionId}`,
-      label: "Open in Knowledge",
+      to: rulePath(atom.conventionId),
+      label: "Open in Harbor's rules",
     };
   if (atom.type === STORED_FACT_ATOM_TYPE && atom[STORED_FACT_ID_KEY])
     return {
-      to: `/knowledge?edit=${atom[STORED_FACT_ID_KEY]}`,
-      label: "Open in Knowledge",
+      to: rulePath(atom[STORED_FACT_ID_KEY]),
+      label: "Open in Harbor's rules",
     };
   return null;
 }

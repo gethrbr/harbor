@@ -82,7 +82,11 @@ describe("Always-on: the minimum is said", () => {
       "aria-describedby",
       "always-on-body-min",
     );
-    expect(addButton()).toHaveAttribute("aria-disabled", "true");
+    expect(addButton()).toBeDisabled();
+    expect(addButton().closest("[data-reason]")).toHaveAttribute(
+      "data-reason",
+      "At least 5 characters",
+    );
   });
 
   it("drops the line once the rule is long enough", () => {

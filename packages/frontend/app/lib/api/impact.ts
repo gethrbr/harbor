@@ -7,7 +7,14 @@ import { useQuery } from "@tanstack/react-query";
 import api from "./axios";
 import { useWorkspaceStore } from "../../stores/workspaces";
 
-export type AgentVendor = "claude" | "cursor" | "codex" | "copilot" | "unknown";
+export type AgentVendor =
+  | "claude"
+  | "cursor"
+  | "codex"
+  | "copilot"
+  | "gemini"
+  | "opencode"
+  | "unknown";
 export type ImpactAtomKind = "CONVENTION" | "FACT";
 
 export interface MetricValue {

@@ -21,8 +21,18 @@ export const CONTEXT_REVIEW_PATH = "/review";
 export const CONTEXT_KNOWLEDGE_PATH = "/knowledge";
 
 /**
+ * Harbor's rules: the library of Harbor's own rules, memories, documents and
+ * how-tos, where they are added, edited, re-scoped and retired. It was
+ * `/knowledge` until the knowledge manager's screen took that address.
+ */
+export const LIBRARY_PATH = "/library";
+
+/** The library with the Add panel open for a new rule. */
+export const NEW_RULE_PATH = `${LIBRARY_PATH}?new=rule`;
+
+/**
  * How-tos: one page per job the agents repeat.
- * Knowledge lists them as a kind; a page is `${HOW_TOS_PATH}/:howToId`, and
+ * Harbor's rules lists them as a kind; a page is `${HOW_TOS_PATH}/:howToId`, and
  * the bare path is not a route.
  */
 export const HOW_TOS_PATH = `${CONTEXT_KNOWLEDGE_PATH}/how-tos`;
@@ -32,20 +42,26 @@ export function howToPath(howToId: string): string {
 }
 
 /**
- * Where the how-tos are listed: Knowledge, narrowed to the kind. The value is
+ * Where the how-tos are listed: Harbor's rules, narrowed to the kind. The value is
  * what the Kind menu writes (`setKind`), so the crumb and the menu agree.
  */
-export const HOW_TOS_LIST_PATH = `${CONTEXT_KNOWLEDGE_PATH}?kind=HOW_TO`;
+export const HOW_TOS_LIST_PATH = `${LIBRARY_PATH}?kind=HOW_TO`;
 
 /**
  * One live rule or memory, opened. The backend's `LINKS.rule`
  * builds the same URL for the mail.
  */
 export const rulePath = (entityId: string): string =>
-  `${CONTEXT_KNOWLEDGE_PATH}?edit=${encodeURIComponent(entityId)}`;
+  `${LIBRARY_PATH}?edit=${encodeURIComponent(entityId)}`;
 
 /** First run: where a brand-new workspace lands. A landing, not a gate. */
 export const FIRST_RUN_PATH = "/start";
 
-/** Where Spaces are created, renamed and deleted (Settings, Workspace). */
-export const SPACES_SETTINGS_PATH = "/settings/workspace/spaces";
+/**
+ * Where Spaces are made, renamed and deleted, and repos bound to them: the
+ * sidebar's Spaces page (Roei, 2026-12-08: visible, not in Settings).
+ */
+export const SPACES_PATH = "/spaces";
+
+/** The old Settings address of the Spaces page; it opens `SPACES_PATH`. */
+export const OLD_SPACES_SETTINGS_PATH = "/settings/workspace/spaces";

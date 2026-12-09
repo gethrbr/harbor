@@ -69,13 +69,8 @@ export function KnowledgeRowsSkeleton({
         <tr
           key={i}
           style={rowDelay(i)}
-          // `KnowledgeListRow`'s inset separators, verbatim: the hairline is on
-          // the cells and dropped from the gutter cell, so it starts at the
-          // content rather than running the full table width.
-          className={cn(
-            "[&>td]:border-b [&>td]:border-border/60 [&>td:first-child]:border-b-0",
-            "[&:last-child>td]:border-b-0",
-          )}
+          // `KnowledgeListRow`'s 36px band, no separators.
+          className="h-9"
         >
           {/* The checkbox gutter, `pl-3 pr-2` round a 24px target inside a
               `w-11` column, and empty: a pulsing box would read as a control
@@ -84,8 +79,8 @@ export function KnowledgeRowsSkeleton({
           <td className="py-0 pl-3 pr-2 align-middle" />
 
           {/* The title, one `text-sm leading-5` line: a 20px line box, which
-              is what sets the real row's 44px band. */}
-          <td className="max-w-0 py-3 pr-6 align-middle">
+              sits in the real row's 36px band. */}
+          <td className="max-w-0 py-0 pr-6 align-middle">
             <div className="flex h-5 items-center">
               <Skeleton
                 className={cn(
@@ -97,7 +92,7 @@ export function KnowledgeRowsSkeleton({
           </td>
 
           {/* Kind - the badge's height, `h-5` (`kind-badge.tsx`). */}
-          <td className="py-3 pr-4 align-middle">
+          <td className="py-0 pr-4 align-middle">
             <Skeleton
               className={cn(
                 "h-5 w-6 rounded-full",
@@ -107,7 +102,7 @@ export function KnowledgeRowsSkeleton({
           </td>
 
           {/* Where it is filed. Hidden below `md` with the real cell. */}
-          <td className={cn(SPACE_COLUMN, "py-3 pr-4 align-middle")}>
+          <td className={cn(SPACE_COLUMN, "py-0 pr-4 align-middle")}>
             <div className="flex h-5 items-center">
               <Skeleton
                 className={cn(
@@ -132,7 +127,7 @@ export function KnowledgeRowsSkeleton({
           {/* Empty on purpose, like the checkbox gutter: the row's `⋯` is
               always drawn, but a bar here would pulse as a
               control before there is a row for it to act on. */}
-          <td className="py-3 pr-2" />
+          <td className="py-0 pr-2" />
         </tr>
       ))}
     </tbody>
@@ -151,7 +146,7 @@ function NumberCell({
   column?: string;
 }) {
   return (
-    <td className={cn(column, "py-3 pr-4 align-middle")}>
+    <td className={cn(column, "py-0 pr-4 align-middle")}>
       <div className="flex h-5 items-center justify-end">
         <Skeleton className={cn("h-2.5 rounded-full", width)} />
       </div>

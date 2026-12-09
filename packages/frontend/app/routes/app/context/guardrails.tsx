@@ -1,26 +1,39 @@
-import { useEffect, useId, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 
 import { formatDistanceStrict, formatDistanceToNow } from "date-fns";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import {
-  AlertTriangle,
-  ChevronRight,
-  MoreHorizontal,
-  Pencil,
-  Plus,
-  ShieldCheck,
-  Trash2,
-} from "lucide-react";
+import { AlertTriangle, ChevronRight } from "lucide-react";
 import { useLocation, useNavigate } from "react-router";
 
+import { SKELETON_BAR } from "@/components/km/list-skeleton";
+import { type ListSort, sortRows } from "@/components/km/list-sort";
+import {
+  LIST_GRID,
+  LIST_ROW,
+  LIST_ROW_OPEN,
+  ListGroupHead,
+  PAGE_CARD,
+  PAGE_EDGE,
+  PAGE_GUTTER,
+  PAGE_TAB_COUNT,
+  PageScroll,
+  PageTabRow,
+  pageTabClass,
+} from "@/components/km/page-frame";
+import {
+  PANE_ACTION,
+  PaneBody,
+  PaneFooter,
+  PaneSection,
+  PaneSummary,
+  PaneTitle,
+} from "@/components/km/pane-frame";
+import { PageBar } from "@/components/km/parts";
+import { SidePane, SidePaneLayout } from "@/components/km/side-pane";
 import { DiscardDraftDialog } from "@/components/shared/discard-draft-dialog";
 import { LoadError } from "@/components/shared/load-error";
-import { REVEAL_IN_ROW } from "@/components/shared/reveal-on-hover";
-import {
-  SegmentedGroup,
-  type SegmentedOptionTone,
-} from "@/components/shared/segmented-group";
 import { StatRow } from "@/components/shared/stat-row";
+import { WhyDisabled } from "@/components/shared/why-disabled";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -31,6 +44,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -41,12 +55,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -57,6 +65,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useDiscardGuard } from "@/hooks/use-discard-guard";
 import {
   type Guardrail,
@@ -82,33 +91,56 @@ import {
   unmatchableMatcher,
   splitTokens,
   summarizeFires,
+  targetWords,
   useCreateGuardrail,
   useDeleteGuardrail,
   useGuardrailDraftsAvailable,
   useGuardrailFires,
   useGuardrailLibrary,
   useGuardrails,
+  useApprovedServers,
   useGuardrailStats,
   useSetGuardrailMode,
   useUpdateGuardrail,
 } from "@/lib/api/guardrails";
 import { useMachineVersions } from "@/lib/api/machine-versions";
+import { KM_NAMES, KM_ONE, kmMany, upperFirst } from "@/lib/constants/km-names";
+import { GUARDRAIL_PICKUP } from "@/lib/edition-copy";
 import { SPRING_FAST, springOrFade } from "@/lib/motion";
-import { pageRhythm } from "@/lib/page-layout";
-import { sectionTitleClass } from "@/lib/type-roles";
+import { thisComputer } from "@/lib/platform-words";
 import { cn } from "@/lib/utils";
 
-import { ContextPage } from "./_components/context-primitives";
 import {
   ApprovedServers,
   findApprovedList,
 } from "./_guardrails/approved-servers";
-import { IntentBar } from "./_guardrails/intent-drafter";
-import { GuardrailLibrary } from "./_guardrails/library";
+import { CommandCheckButton } from "./_guardrails/command-check";
+import {
+  COMMAND_COLS,
+  REASON_CELL,
+  RemedyCommand,
+  ROW_OPENER,
+  ROW_TALL,
+  WHERE_CELL,
+  WithCode,
+} from "./_guardrails/detail-pane";
+import { IntentBar, useIntentDrafter } from "./_guardrails/intent-drafter";
+import {
+  type CommandSort,
+  GuardrailLibrary,
+  type LibraryView,
+  modeRank,
+} from "./_guardrails/library";
+import {
+  type RanAgainstRule,
+  useRanAgainstRules,
+} from "./_guardrails/ran-against-rules";
+import { ModeMenu } from "./_guardrails/status";
 import { useSuggestionFeed } from "./_guardrails/suggested-guardrails";
+import { useUrlFilter } from "./_kb/url-filter";
 
 export function meta() {
-  return [{ title: "Guardrails | Harbor" }];
+  return [{ title: "Blocked commands | Harbor" }];
 }
 
 /**
@@ -123,12 +155,12 @@ const BUCKET_STYLE: Record<
   { bar: string; label: string; hint?: string }
 > = {
   source: {
-    bar: "bg-destructive",
+    bar: "bg-status-warning",
     label: "source trees",
     hint: "src/ app/ packages/ prisma/ docs/ migrations/ scripts/",
   },
   home: {
-    bar: "bg-destructive",
+    bar: "bg-status-warning",
     label: "agent home",
     hint: "~  $HOME  .harbor  .claude  .codex  .cursor",
   },
@@ -175,14 +207,33 @@ function sentenceCase(label: string): string {
 const MODE_BADGE: Record<
   GuardrailMode,
   // Required even where it is `undefined`, so a new rung has to decide.
-  { text: string; short: string; tone: SegmentedOptionTone | undefined }
+  /**
+   * `tone` colours the chosen rung only; `row` is the same colour for the
+   * small ladder on a list row: a tinted fill and the rung's own ink.
+   */
+  { text: string; short: string; tone: string; row: string }
 > = {
-  // No tone: the group's raised capsule, since watching is not an action.
-  OBSERVE: { text: "Observing", short: "Observe", tone: undefined },
+  // Grey: watching is not an action.
+  OBSERVE: {
+    text: "Observing",
+    short: "Observe",
+    tone: "data-[state=active]:text-text-primary",
+    row: "data-[state=active]:bg-accent data-[state=active]:text-text-primary",
+  },
   // Amber: Hold stops the call for a person, so the column reads as a
-  // traffic light.
-  HOLD: { text: "Holding", short: "Hold", tone: "hold" },
-  BLOCK: { text: "Blocking", short: "Block", tone: "destructive" },
+  // traffic light. Red: Block refuses it.
+  HOLD: {
+    text: "Holding",
+    short: "Hold",
+    tone: "data-[state=active]:text-status-warning",
+    row: "data-[state=active]:bg-status-warning/15 data-[state=active]:text-status-warning",
+  },
+  BLOCK: {
+    text: "Blocking",
+    short: "Block",
+    tone: "data-[state=active]:text-status-danger",
+    row: "data-[state=active]:bg-status-danger/15 data-[state=active]:text-status-danger",
+  },
 };
 
 /** The ladder's rungs, in the order a rule climbs them. */
@@ -239,7 +290,7 @@ function commandText(parts: {
  */
 function mcpText(matcher: McpMatcher): string {
   return (
-    `MCP ${matcher.mcpTool}` +
+    `Tool ${matcher.mcpTool}` +
     (matcher.mcpServer ? ` · on ${matcher.mcpServer}` : "") +
     (matcher.writesSql ? " · only SQL that writes" : "")
   );
@@ -248,14 +299,14 @@ function mcpText(matcher: McpMatcher): string {
 /** The approved-servers list (rule B) as one line. */
 function approvedText(matcher: McpApprovedMatcher): string {
   const count = matcher.mcpApproved.length;
-  return `MCP servers · ${count} approved`;
+  return `Tool servers · ${count} approved`;
 }
 
 function matcherTitle(matcher: GuardrailMatcher): string {
   if (isMcpMatcher(matcher)) return mcpText(matcher);
   if (isMcpApprovedMatcher(matcher)) return approvedText(matcher);
   const bucketSuffix = matcher.targetClass?.length
-    ? ` · only on ${matcher.targetClass.join(", ")}`
+    ? ` · only at ${targetWords(matcher.targetClass)}`
     : "";
 
   if (isFileMatcher(matcher)) {
@@ -288,7 +339,7 @@ function MatcherLine({ matcher }: { matcher: GuardrailMatcher }) {
     );
   }
   const bucketSuffix = matcher.targetClass?.length
-    ? ` · only on ${matcher.targetClass.join(", ")}`
+    ? ` · only at ${targetWords(matcher.targetClass)}`
     : "";
 
   if (isFileMatcher(matcher)) {
@@ -338,7 +389,9 @@ function SeenSummary({
       {reads ? (
         "reads, so nothing destroyed"
       ) : unrecoverable > 0 ? (
-        <span className="text-destructive">{unrecoverable} unrecoverable</span>
+        <span className="text-status-warning">
+          {unrecoverable} unrecoverable
+        </span>
       ) : classifiedCount(stat) === 0 ? (
         /* Says the fact about the rule: this kind of rule has nothing to
            grade. `CaughtDigest` below says the rest. */
@@ -365,6 +418,13 @@ interface LadderNote {
   readonly caution: boolean;
 }
 
+/** "30d" reads "the last 30 days"; anything else is shown as stored. */
+function windowWords(window: string): string {
+  const days = /^(\d+)d$/.exec(window)?.[1];
+  if (!days) return window;
+  return days === "1" ? "the last day" : `the last ${days} days`;
+}
+
 function ladderNotes(
   guardrail: Guardrail,
   stat: GuardrailStat | undefined,
@@ -380,11 +440,11 @@ function ladderNotes(
     notes.push(
       guardrail.matcherChangedAt !== null && (stat?.fires ?? 0) > 0
         ? {
-            text: "Nothing has matched it since what it catches was changed, so the older fires describe the old pattern rather than this one.",
+            text: "It has not stopped anything since you changed it. The older counts are for what it used to catch.",
             caution: false,
           }
         : {
-            text: "It has never matched anything. Worth knowing, and not a reason it cannot enforce: a rule for something that has not happened yet is most of why anybody writes one.",
+            text: "It has not stopped anything yet. That is fine: most rules are for something that has not happened yet.",
             caution: false,
           },
     );
@@ -400,7 +460,7 @@ function ladderNotes(
 
   if (guardrail.mode !== "OBSERVE" && !guardrail.remedy) {
     notes.push({
-      text: "It has no remedy, so a refusal will name nothing to run instead. Allowed, and it makes the refusal less useful to whoever hits it.",
+      text: "When it stops a command, it does not suggest a safe one to run instead. Add one under Edit so the agent knows what to do.",
       caution: false,
     });
   }
@@ -430,7 +490,7 @@ function LadderNotes({
           key={note.text}
           className={cn(
             "flex items-start gap-1.5 text-xs leading-relaxed",
-            note.caution ? "text-destructive" : "text-text-secondary",
+            note.caution ? "text-status-warning" : "text-text-secondary",
           )}
         >
           {note.caution ? (
@@ -447,7 +507,7 @@ function LadderNotes({
 }
 
 /**
- * The ladder as the shared `SegmentedGroup`, in the row it governs.
+ * The ladder as shadcn `Tabs`, in the row it governs.
  *
  * Colour is consequence: Block's chosen pill is `destructive` and Hold's is
  * amber, so the Mode column reads as a traffic light. Observe is the group's
@@ -456,35 +516,71 @@ function LadderNotes({
  *
  * It sits next to what it changes, not in the actions menu. No rung is
  * locked. It renders the control only; captions live in `LadderRowNotes`.
+ *
+ * `inRow` is the same control on a row of On now, 24px high, with the same
+ * traffic light as a tinted fill (Roei, 2026-12-08): Observe grey, Hold
+ * amber, Block red, so the list says at a glance what each rule does.
  */
-function ModeLadder({ guardrail }: { guardrail: Guardrail }) {
+function ModeLadder({
+  guardrail,
+  inRow = false,
+  className,
+}: {
+  guardrail: Guardrail;
+  /** Drawn on the list's row, small, the chosen rung as a tinted fill. */
+  inRow?: boolean;
+  className?: string;
+}): React.ReactElement {
   const setMode = useSetGuardrailMode();
 
   return (
-    <SegmentedGroup
-      label={`Mode for ${guardrail.title}`}
-      options={MODES.map((mode) => ({
-        key: mode,
-        label: MODE_BADGE[mode].short,
-        tone: MODE_BADGE[mode].tone,
-        title: MODE_MEANS[mode],
-      }))}
-      active={guardrail.mode}
-      tone="raised"
-      className="shrink-0"
+    <Tabs
+      value={guardrail.mode}
+      className={cn("shrink-0", className)}
+      // Manual: an arrow key moves focus only, so walking from Observe to
+      // Block never writes Hold on the way past.
+      activationMode="manual"
       /**
-       * Deliberately not `disabled={setMode.isPending}`. The mutation is
+       * Deliberately never disabled while the write runs. The mutation is
        * optimistic, so `guardrail.mode` is already the mode being pressed;
        * greying the control out would make the chosen rung look broken. A
        * second press before the first answers simply re-targets.
        */
-      onSelect={(key) =>
+      onValueChange={(key) =>
         setMode.mutate({
           guardrailId: guardrail.id,
           mode: key as GuardrailMode,
         })
       }
-    />
+    >
+      <TabsList
+        aria-label={`Mode for ${guardrail.title}`}
+        className={
+          inRow
+            ? "h-6 rounded-md border border-border bg-transparent p-0"
+            : "h-7 p-0.5"
+        }
+      >
+        {MODES.map((mode) => (
+          <TabsTrigger
+            key={mode}
+            value={mode}
+            title={MODE_MEANS[mode]}
+            className={cn(
+              "text-xs text-text-tertiary hover:text-text-primary",
+              inRow
+                ? cn(
+                    "h-full rounded-none px-2 font-normal first:rounded-l-[5px] last:rounded-r-[5px] data-[state=active]:shadow-none",
+                    MODE_BADGE[mode].row,
+                  )
+                : cn("h-6 px-2.5", MODE_BADGE[mode].tone),
+            )}
+          >
+            {MODE_BADGE[mode].short}
+          </TabsTrigger>
+        ))}
+      </TabsList>
+    </Tabs>
   );
 }
 
@@ -524,7 +620,7 @@ function NotSentToMachines({ guardrail }: { guardrail: Guardrail }) {
   if (guardrail.servedToMachines !== false) return null;
   return (
     <span
-      className="min-w-0 truncate text-2xs text-status-warning"
+      className="min-w-0 truncate text-2xs text-text-primary"
       title="Machines do not receive this rule: a file pattern uses more than 4 wildcards (* or ?), which can stall the hook on older CLIs. Edit the pattern to send it again."
     >
       not sent to machines
@@ -549,23 +645,6 @@ function peopleSaidParts(stat: GuardrailStat | undefined): string[] {
     exceptions > 0 ? `${exceptions} allowed once` : null,
     disputes > 0 ? `${disputes} disputed` : null,
   ].filter((part): part is string => part !== null);
-}
-
-/**
- * Whether a row prints anything beside its ladder.
- *
- * Read from the same two helpers the notes render from, so the table's
- * wider Mode column and the notes it makes room for cannot disagree.
- */
-function hasLadderNotes(
-  guardrail: Guardrail,
-  stat: GuardrailStat | undefined,
-): boolean {
-  return (
-    guardrail.servedToMachines === false ||
-    switchedOffPeople(guardrail, stat) > 0 ||
-    peopleSaidParts(stat).length > 0
-  );
 }
 
 /**
@@ -621,14 +700,16 @@ function PeopleSaid({
   }
   const key =
     typeof guardrail.matcher.id === "string" ? guardrail.matcher.id : null;
+  const hint = key !== null && guardrail.mode === "OBSERVE";
+  if (lines.length === 0 && !hint) return null;
   return (
-    <div className="space-y-1.5">
+    <div className="mt-2 space-y-1.5">
       {lines.map((line) => (
         <p key={line} className="text-xs leading-relaxed text-text-secondary">
           {line}
         </p>
       ))}
-      {key && guardrail.mode === "OBSERVE" ? (
+      {hint ? (
         <p className="text-2xs text-text-tertiary">
           Before you block it, see how often it would have fired:{" "}
           <code className="font-mono">harbor guardrail test {key}</code>
@@ -812,38 +893,137 @@ function CaughtSection({
   );
 }
 
-/**
- * The Seen column, on its `<th>` and every `<td>` (the `<col>` carries the
- * `table-column` twin). Below `lg` it gives up the count, which the row's
- * panel breaks down anyway, and never the command, the ladder or the `⋯`.
- */
-const SEEN_CELL = "hidden lg:table-cell";
+/** "Seen 12 times", for the Where column of a command that is on. */
+function seenWords(fires: number): string {
+  if (fires === 0) return "Not seen yet";
+  return `Seen ${fires.toLocaleString()} ${fires === 1 ? "time" : "times"}`;
+}
 
+/**
+ * One blocked command on one line, in the app's list look: the command,
+ * what the agent is told, how often it was seen, and its mode. The mode is
+ * changed right on the row (Observe, Hold, Block); Edit and Delete are in the
+ * pane the row opens.
+ */
 function GuardrailRow({
   guardrail,
   command,
   stat,
+  open,
+  onOpen,
 }: {
   guardrail: Guardrail;
   /** How the library names it, for one added from there. */
   command: string | undefined;
   stat: GuardrailStat | undefined;
+  /** This one is in the pane beside the list. */
+  open: boolean;
+  onOpen: () => void;
+}): React.ReactElement {
+  const fires = stat?.fires ?? 0;
+  return (
+    // The whole row opens the pane; the command is its one tab stop.
+    // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions
+    <li
+      onClick={(event) => {
+        if (
+          event.target instanceof Element &&
+          event.target.closest("button, [role=menu]")
+        )
+          return;
+        onOpen();
+      }}
+      className={cn(
+        LIST_ROW,
+        LIST_GRID,
+        COMMAND_COLS,
+        ROW_TALL,
+        "cursor-pointer",
+        open && LIST_ROW_OPEN,
+      )}
+    >
+      {/* The command is what a reader scans for ("is `git push --force`
+          on?"), and it reads the same as its library row. A hand-written
+          rule shows what it matches instead. */}
+      <button
+        type="button"
+        onClick={onOpen}
+        aria-current={open ? "true" : undefined}
+        aria-label={`Details for ${guardrail.title}`}
+        className={ROW_OPENER}
+      >
+        {command ? (
+          <span
+            className="truncate font-mono text-xs font-medium text-text-primary"
+            title={matcherTitle(guardrail.matcher)}
+          >
+            {command}
+          </span>
+        ) : (
+          <MatcherLine matcher={guardrail.matcher} />
+        )}
+      </button>
+      {/* What the agent is told, and where, when it is one Space's. */}
+      <span className="flex min-w-0 items-center gap-2">
+        {guardrail.space ? (
+          <Badge
+            variant="outline"
+            className="shrink-0 font-normal text-text-tertiary"
+            title={`Refuses only in projects linked to ${guardrail.space.name}`}
+          >
+            {guardrail.space.name}
+          </Badge>
+        ) : null}
+        <span className={REASON_CELL} title={guardrail.title}>
+          {guardrail.title}
+        </span>
+        {/* What needs a second look, after the words it is about. */}
+        <NotSentToMachines guardrail={guardrail} />
+        <SwitchedOffLocally guardrail={guardrail} stat={stat} />
+        <PeopleSaidCounts stat={stat} />
+      </span>
+      {/* "Seen", never "stopped": a match in Observe stopped nobody, and a
+          machine that is offline reports when it is back. Grey either way:
+          what a match would have destroyed is in the pane. */}
+      <p
+        className={cn(
+          WHERE_CELL,
+          "truncate text-xs tabular-nums",
+          fires === 0 ? "text-text-tertiary" : "text-text-secondary",
+        )}
+        title="Every match a machine reported, in any mode, since the first. A machine that is offline reports when it is back."
+      >
+        {seenWords(fires)}
+      </p>
+      <span className="flex min-w-0 items-center">
+        {/* The same dot and word as every row on the page; pressing it
+            changes the mode. */}
+        <ModeMenu guardrail={guardrail} label={command ?? guardrail.title} />
+      </span>
+    </li>
+  );
+}
+
+/**
+ * One guardrail, opened beside the table: its mode, what the agent is told,
+ * what it was caught doing, what people said, and Edit and Delete.
+ */
+function GuardrailPane({
+  guardrail,
+  command,
+  stat,
+  onClose,
+}: {
+  guardrail: Guardrail;
+  command: string | undefined;
+  stat: GuardrailStat | undefined;
+  onClose: () => void;
 }) {
-  const reduced = useReducedMotion();
-  const [open, setOpen] = useState(false);
   // Mounted only while open, so each dialog initialises its state from the
-  // rule as it is NOW. A persistently mounted form would show whatever was
-  // typed into it before the last save.
+  // rule as it is NOW.
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const badge = MODE_BADGE[guardrail.mode];
-  /**
-   * The ladder's caption and the Seen count read one number. `stat` is
-   * keyed by `matcher.id`, which is what machines fire under, so the panel
-   * cannot say "never matched anything" beside a row counting twelve.
-   */
-  const fires = stat?.fires ?? 0;
-
   const ordered =
     stat && stat.fires > 0
       ? [...TARGET_CLASSES, "unclassified" as const]
@@ -852,239 +1032,109 @@ function GuardrailRow({
       : [];
 
   return (
-    <>
-      {/* One row is one line. What a cell cannot hold on one line is either
-          its own column (the matcher, the notes) or one click down in the
-          panel, so everything aligns to a single baseline. */}
-      <tr
-        className={cn(
-          "group h-11 border-b border-border",
-          "transition-colors duration-fast ease-apple",
-          /* The open row carries no resting fill: a faint tint reads as a
-             missing background beside the white stat strip, and a stronger one
-             makes a grey slab. The table stays one continuous surface; the
-             chevron and the panel carry the "open" state. */
-          "hover:bg-neutral-50 active:bg-neutral-150",
-        )}
-      >
-        {/* The chevron is not a second control. `tabIndex={-1}` and
-            `aria-hidden` keep it clickable for a mouse while the row exposes
-            one control, the title, which carries the `aria-expanded`. */}
-        <td className="w-9 pl-3">
-          <button
-            type="button"
-            tabIndex={-1}
-            aria-hidden="true"
-            onClick={() => setOpen((prev) => !prev)}
-            className="flex size-6 items-center justify-center rounded text-text-tertiary transition-colors duration-fast ease-apple hover:text-text-primary"
-          >
-            <ChevronRight
-              className={cn(
-                "size-3.5 transition-transform duration-base ease-collapse",
-                open && "rotate-90",
-              )}
-            />
-          </button>
-        </td>
-
-        {/* The command is what a reader scans for ("is `git push --force`
-            on?"), and it reads the same as its library row. A hand-written
-            rule shows its matcher instead. */}
-        <td className="min-w-0 pr-4">
-          {command ? (
-            <p
-              className="truncate font-mono text-xs font-medium text-text-primary"
-              title={matcherTitle(guardrail.matcher)}
-            >
-              {command}
-            </p>
-          ) : (
+    <SidePane
+      label={guardrail.title}
+      kind={upperFirst(KM_ONE.blocked)}
+      status={badge.text}
+      onClose={onClose}
+      escape={!editing && !deleting}
+    >
+      <PaneBody>
+        {command ? (
+          <PaneTitle mono>{command}</PaneTitle>
+        ) : (
+          <PaneTitle>
             <MatcherLine matcher={guardrail.matcher} />
-          )}
-        </td>
-
-        {/* What the agent is told, and where, when it is one Space's. The list
-            only carries a Space's guardrail to people who can read that Space. */}
-        <td className="min-w-0 pr-6">
-          <button
-            type="button"
-            onClick={() => setOpen((prev) => !prev)}
-            aria-expanded={open}
-            aria-label={`${open ? "Hide" : "Show"} details for ${guardrail.title}`}
-            className="flex w-full min-w-0 items-center gap-2 rounded text-left text-sm text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card"
-          >
-            {guardrail.space ? (
-              <span
-                className="shrink-0 rounded-full border border-border px-2 py-px text-2xs text-text-tertiary"
-                title={`Refuses only in repos linked to ${guardrail.space.name}`}
-              >
-                {guardrail.space.name}
-              </span>
-            ) : null}
-            <span className="min-w-0 truncate">{guardrail.title}</span>
-          </button>
-        </td>
-
-        {/* A number column, laid out like one: right-aligned and
-            `tabular-nums` so reading down compares magnitudes. Red when any
-            fire would have destroyed something that does not come back; a
-            zero recedes. The split by bucket lives in the panel below.
-            "Seen", never "happened": fires queue on disk and drain on the
-            next prompt, so the count is a floor. */}
-        <td
-          className={cn(
-            "pr-6 text-right text-sm tabular-nums",
-            SEEN_CELL,
-            fires === 0
-              ? "text-text-tertiary"
-              : unrecoverableCount(stat, readsOnly(guardrail.matcher)) > 0
-                ? "text-destructive"
-                : "text-text-primary",
-          )}
-        >
-          {fires.toLocaleString()}
-        </td>
-
-        {/* Nothing in this cell may paint past it, or it would cover the `⋯`
-            button. The column is sized for the ladder and the notes truncate
-            rather than spill. */}
-        <td className="pr-2">
-          <div className="flex min-w-0 items-center gap-2">
-            <ModeLadder guardrail={guardrail} />
-            <NotSentToMachines guardrail={guardrail} />
-            <SwitchedOffLocally guardrail={guardrail} stat={stat} />
-            <PeopleSaidCounts stat={stat} />
-          </div>
-        </td>
-
-        {/* Recedes at rest, and never from the keyboard: the rare acts (edit,
-            delete) stay out of the scan, but a faded icon button is still a
-            tab stop, so it returns on focus and while its menu is open. */}
-        <td className="pr-3">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                className={cn(
-                  "transition-opacity duration-fast ease-apple",
-                  REVEAL_IN_ROW,
-                  "focus-visible:opacity-100",
-                  "data-[state=open]:opacity-100 motion-reduce:opacity-100",
-                )}
-                aria-label={`Actions for ${guardrail.title}`}
-              >
-                <MoreHorizontal className="size-4" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onSelect={() => setEditing(true)}>
-                <Pencil className="mr-2 size-4" />
-                Edit
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                className="text-destructive focus:text-destructive"
-                onSelect={() => setDeleting(true)}
-              >
-                <Trash2 className="mr-2 size-4" />
-                Delete
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </td>
-      </tr>
-
-      {/* The panel unfolds from its row. The `<tr>` mounts at full speed and
-          the box inside it wipes open, because a `<tr>` ignores
-          `overflow: hidden` and a `<div>` in a cell does not. Enter and exit
-          are one explicit path, so re-clicking mid-open reverses the wipe
-          from where it is. */}
-      <AnimatePresence initial={false}>
-        {open ? (
-          <motion.tr
-            key="detail"
-            /* No fill, for the reason on the row above: the panel is part of
-               the same surface, not a tray sliding out from under it. */
-            className="border-b border-border"
-          >
-            <td />
-            <td colSpan={5} className="p-0">
-              <motion.div
-                initial={reduced ? { opacity: 0 } : { opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: "auto" }}
-                exit={reduced ? { opacity: 0 } : { opacity: 0, height: 0 }}
-                transition={springOrFade(SPRING_FAST, reduced)}
-                className="overflow-hidden"
-              >
-                <div className="space-y-3 py-3 pr-4">
-                  {/* The whole message; the cell above truncates it to one
-                      line. */}
-                  <div className="space-y-1">
-                    <p className="text-2xs font-medium text-text-tertiary">
-                      Tells the agent
-                    </p>
-                    <p className="max-w-[80ch] text-sm text-text-primary">
-                      {guardrail.title}
-                    </p>
-                  </div>
-                  {guardrail.remedy ? (
-                    <div className="space-y-1">
-                      {/* Sentence case, not an uppercase eyebrow: those are
-                          for popovers and column heads, and two stacked down
-                          one panel would shout. */}
-                      <p className="text-2xs font-medium text-text-tertiary">
-                        Offers instead
-                      </p>
-                      <code className="block break-all font-mono text-xs text-text-primary">
-                        {guardrail.remedy.run}
-                      </code>
-                      {guardrail.remedy.does ? (
-                        <p className="text-xs text-text-secondary">
-                          {guardrail.remedy.does}
-                        </p>
-                      ) : null}
-                    </div>
-                  ) : null}
-
-                  {/* `stat &&` is redundant against `ordered`, which is empty
-                      without one, but it narrows the type for the compiler. */}
-                  {stat && ordered.length > 0 ? (
-                    <CaughtSection
-                      stat={stat}
-                      ordered={ordered}
-                      reads={readsOnly(guardrail.matcher)}
-                    />
-                  ) : (
-                    <p className="text-xs text-text-secondary">
-                      Nothing seen yet. A rule that has never fired is a prompt
-                      to look, not evidence that it is unnecessary.
-                    </p>
-                  )}
-
-                  <LadderNotes guardrail={guardrail} stat={stat} />
-
-                  <PeopleSaid guardrail={guardrail} stat={stat} />
-
-                  {guardrail.evidence ? (
-                    // A floor, and it says so: one replay over the transcripts
-                    // still on one machine, and transcripts rotate.
-                    // "Promoted on" is only for a rule that was promoted.
-                    <p className="text-2xs text-text-tertiary">
-                      {guardrail.mode === "OBSERVE"
-                        ? "A replay saw "
-                        : "Promoted on "}
-                      {guardrail.evidence.fires} matches across{" "}
-                      {guardrail.evidence.sessions} sessions in{" "}
-                      {guardrail.evidence.window}, which is a floor rather than
-                      a census. Currently {badge.text.toLowerCase()}.
-                    </p>
-                  ) : null}
-                </div>
-              </motion.div>
-            </td>
-          </motion.tr>
+          </PaneTitle>
+        )}
+        {guardrail.space ? (
+          <PaneSummary>
+            Refuses only in projects linked to {guardrail.space.name}
+          </PaneSummary>
         ) : null}
-      </AnimatePresence>
+
+        {/* Mode sits first: it is what changes what an agent meets. */}
+        <PaneSection title="Mode">
+          <div className="flex flex-col gap-2">
+            <ModeLadder guardrail={guardrail} />
+            <p className="text-xs leading-relaxed text-text-secondary">
+              {MODE_MEANS[guardrail.mode]}
+            </p>
+            <LadderNotes guardrail={guardrail} stat={stat} />
+          </div>
+        </PaneSection>
+
+        <PaneSection title="Tells the agent">
+          <p className="text-sm leading-relaxed text-text-primary">
+            {guardrail.title}
+          </p>
+        </PaneSection>
+
+        {guardrail.remedy ? (
+          <PaneSection title="Offers instead">
+            <div className="flex flex-col gap-1.5">
+              <RemedyCommand
+                run={guardrail.remedy.run}
+                className="block break-all font-mono text-xs text-text-primary"
+              />
+              {guardrail.remedy.does ? (
+                <p className="text-xs text-text-secondary">
+                  <WithCode text={guardrail.remedy.does} />
+                </p>
+              ) : null}
+            </div>
+          </PaneSection>
+        ) : null}
+
+        <PaneSection title="Seen">
+          {/* `stat &&` narrows the type; `ordered` is empty without one. */}
+          {stat && ordered.length > 0 ? (
+            <CaughtSection
+              stat={stat}
+              ordered={ordered}
+              reads={readsOnly(guardrail.matcher)}
+            />
+          ) : (
+            <p className="text-xs text-text-secondary">
+              Nothing stopped yet. That does not mean the rule is not needed.
+            </p>
+          )}
+          <PeopleSaid guardrail={guardrail} stat={stat} />
+        </PaneSection>
+
+        {guardrail.evidence ? (
+          // A floor, and it says so: one replay over the transcripts still on
+          // one machine, and transcripts rotate.
+          <p className="mt-5 text-2xs text-text-tertiary">
+            {guardrail.mode === "OBSERVE"
+              ? "Looking back, your agents ran this "
+              : "Turned on after your agents ran this "}
+            {guardrail.evidence.fires} times in {guardrail.evidence.sessions}{" "}
+            sessions over {windowWords(guardrail.evidence.window)}, at least.
+            Now {badge.text.toLowerCase()}.
+          </p>
+        ) : null}
+      </PaneBody>
+
+      <PaneFooter
+        end={
+          <Button
+            variant="secondary"
+            className={PANE_ACTION}
+            onClick={() => setDeleting(true)}
+          >
+            Delete
+          </Button>
+        }
+      >
+        <Button
+          variant="outline"
+          className={PANE_ACTION}
+          onClick={() => setEditing(true)}
+        >
+          Edit
+        </Button>
+      </PaneFooter>
 
       {editing ? (
         <GuardrailDialog guardrail={guardrail} open onOpenChange={setEditing} />
@@ -1093,10 +1143,46 @@ function GuardrailRow({
         <DeleteGuardrailDialog
           guardrail={guardrail}
           open
-          onOpenChange={setDeleting}
+          onOpenChange={(next) => {
+            setDeleting(next);
+          }}
         />
       ) : null}
-    </>
+    </SidePane>
+  );
+}
+
+/** A one-of-a-few choice in the dialog, drawn as shadcn `Tabs`. */
+function ChoiceTabs({
+  label,
+  options,
+  value,
+  onChange,
+  disabled,
+  title,
+}: {
+  label: string;
+  options: ReadonlyArray<{ key: string; label: string }>;
+  value: string;
+  onChange: (key: string) => void;
+  disabled?: boolean;
+  title?: string;
+}): React.ReactElement {
+  return (
+    <Tabs value={value} onValueChange={onChange}>
+      <TabsList aria-label={label} className="h-8" title={title}>
+        {options.map((option) => (
+          <TabsTrigger
+            key={option.key}
+            value={option.key}
+            disabled={disabled}
+            className="h-[26px] px-2.5 text-xs text-text-tertiary hover:text-text-primary data-[state=active]:text-text-primary"
+          >
+            {option.label}
+          </TabsTrigger>
+        ))}
+      </TabsList>
+    </Tabs>
   );
 }
 
@@ -1128,7 +1214,7 @@ function MatcherPreview({ draft }: { draft: MatcherDraft }) {
   if (draft.program.trim() === "") {
     return (
       <p className="text-xs text-text-secondary">
-        Every flag you list must be there, and it is caught inside an npm script
+        Type it as you would in a terminal. It is caught inside an npm script
         too.
       </p>
     );
@@ -1136,8 +1222,8 @@ function MatcherPreview({ draft }: { draft: MatcherDraft }) {
 
   return (
     <p className="text-xs text-text-secondary">
-      Catches <span className="font-mono text-text-primary">{line}</span>, with
-      every flag listed, even inside an npm script.
+      Catches <span className="font-mono text-text-primary">{line}</span>, even
+      inside an npm script.
     </p>
   );
 }
@@ -1188,13 +1274,13 @@ function AppliesIn({
 
   if (only === undefined) {
     return (
-      <p className="text-xs text-text-secondary">Applies in every repo.</p>
+      <p className="text-xs text-text-secondary">Applies in every project.</p>
     );
   }
   if (spaces.length === 1) {
     return (
       <p className="text-xs text-text-secondary">
-        Applies in {only.name}, in the repos linked to that Space.
+        Applies in {only.name}, in the projects linked to that Space.
       </p>
     );
   }
@@ -1214,14 +1300,48 @@ function AppliesIn({
         </SelectContent>
       </Select>
       <p className="text-xs text-text-secondary">
-        A guardrail applies in one Space. This rule is filed in {spaces.length},
-        so pick the one whose repos should refuse it.
+        A {KM_ONE.blocked} applies in one Space. This rule is filed in{" "}
+        {spaces.length}, so pick the one whose projects should refuse it.
       </p>
     </div>
   );
 }
 
-function GuardrailDialog({
+/**
+ * What happens when an agent tries a new rule's command, in the words a
+ * person would use. The same three modes the rule's row offers (Block, Hold,
+ * Observe), without their names.
+ */
+const ACTIONS: ReadonlyArray<{
+  mode: GuardrailMode;
+  label: string;
+  detail: string;
+}> = [
+  {
+    mode: "BLOCK",
+    label: "Block it",
+    detail: "The agent is stopped and told why.",
+  },
+  {
+    mode: "HOLD",
+    label: "Ask me first",
+    detail: "The agent waits until you say yes or no.",
+  },
+  {
+    mode: "OBSERVE",
+    label: "Just tell me when it happens",
+    detail: "Nothing is stopped. Harbor counts each time it runs.",
+  },
+];
+
+/** The dialog's button for each choice: it names what pressing it does. */
+const ACTION_BUTTON: Record<GuardrailMode, string> = {
+  BLOCK: "Block it",
+  HOLD: "Ask me first",
+  OBSERVE: "Start counting",
+};
+
+export function GuardrailDialog({
   guardrail,
   prefill,
   open,
@@ -1247,7 +1367,7 @@ function GuardrailDialog({
     existing ?? (prefill?.matcher ? { id: "", ...prefill.matcher } : undefined);
   /**
    * The matcher boxes stay editable on an armed rule. The dialog says, right
-   * above them, that the edit reaches every machine on the next sync.
+   * above them, when the edit reaches the agents.
    */
   const editingLiveRule = editing && guardrail.mode !== "OBSERVE";
 
@@ -1268,10 +1388,26 @@ function GuardrailDialog({
       draft.notFlags !== "" ||
       draft.afterToken !== "" ||
       draft.minPositional !== "" ||
-      draft.buckets.length > 0,
+      draft.buckets.length > 0 ||
+      draft.kind !== "command" ||
+      (guardrail?.remedy ?? null) !== null,
   );
   const [remedyRun, setRemedyRun] = useState(guardrail?.remedy?.run ?? "");
   const [remedyDoes, setRemedyDoes] = useState(guardrail?.remedy?.does ?? "");
+  /**
+   * New rules only: what happens when an agent tries it. The rule is stored
+   * in Observe as before, then Block or Ask me first moves it up through the
+   * same mode change its row makes (`PATCH /:id/mode`).
+   */
+  const [action, setAction] = useState<GuardrailMode>("BLOCK");
+  /** The command as one line, kept in step with the stored program, words and flags. */
+  const [commandLine, setCommandLine] = useState(() =>
+    commandText({
+      program: draft.program,
+      argv: splitTokens(draft.argv),
+      flags: splitTokens(draft.flags),
+    }),
+  );
 
   // Every way into this dialog mounts it fresh, so the first render's values
   // ARE what it opened with: empty, a stored rule, or an "Enforce this" draft.
@@ -1291,15 +1427,34 @@ function GuardrailDialog({
     setDraft((prev) => ({ ...prev, ...patch }));
   };
 
-  const create = useCreateGuardrail();
+  // Block and Ask me first say what happened through the mode change's own
+  // toast, so the create step stays quiet for them.
+  const create = useCreateGuardrail({ quiet: action !== "OBSERVE" });
   const update = useUpdateGuardrail();
+  const setMode = useSetGuardrailMode();
   const pending = create.isPending || update.isPending;
+
+  /**
+   * The one command box, split the way the three boxes it replaced were
+   * filled: the first word is the program, words starting with "-" are flags
+   * (except "--", which is a word), and the rest are its words.
+   */
+  const onCommandLine = (line: string) => {
+    setCommandLine(line);
+    const [program = "", ...rest] = line.trim().split(/\s+/).filter(Boolean);
+    const isFlag = (token: string) => token.startsWith("-") && token !== "--";
+    set({
+      program,
+      argv: rest.filter((token) => !isFlag(token)).join(" "),
+      flags: rest.filter(isFlag).join(" "),
+    });
+  };
 
   const matcherError = matcherDraftError(draft);
   /** The half a remedy cannot do without, said rather than discarded. */
   const remedyError =
     remedyDoes.trim() !== "" && remedyRun.trim() === ""
-      ? "A remedy needs the command to run. The sentence on its own has nothing to offer."
+      ? "Add the command to run instead. The sentence alone gives the agent nothing to run."
       : null;
   const formError = matcherError ?? remedyError;
   const canSubmit = title.trim() !== "" && formError === null;
@@ -1336,7 +1491,14 @@ function GuardrailDialog({
             ? { scopeLevel: "PROJECT" as const, spaceId: spaceId }
             : {}),
         },
-        { onSuccess: () => onOpenChange(false) },
+        {
+          onSuccess: (created) => {
+            if (action !== "OBSERVE") {
+              setMode.mutate({ guardrailId: created.id, mode: action });
+            }
+            onOpenChange(false);
+          },
+        },
       );
       return;
     }
@@ -1390,164 +1552,186 @@ function GuardrailDialog({
       <DialogContent className="flex max-h-[85vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg">
         <DialogHeader className="shrink-0 px-6 pb-4 pt-6">
           <DialogTitle>
-            {editing ? "Edit guardrail" : "New guardrail"}
+            {editing ? `Edit ${KM_ONE.blocked}` : `New ${KM_ONE.blocked}`}
           </DialogTitle>
           <DialogDescription>
             {editing
-              ? "A change reaches every machine on its next sync."
-              : "It starts in Observe, counting what it would stop. Switch it to Hold or Block on its row when you are ready."}
+              ? `A change reaches your agents on ${thisComputer()} ${GUARDRAIL_PICKUP}.`
+              : `Your agents on ${thisComputer()} follow it ${GUARDRAIL_PICKUP}.`}
           </DialogDescription>
           {prefill ? <DraftedFromRule prefill={prefill} /> : null}
         </DialogHeader>
 
-        {/* Three questions in the order a person asks them: what it catches,
-            what it tells the agent, what to run instead. Flags, tokens and
-            paths sit under More options, which opens by itself on a rule that
-            already uses one of them. */}
+        {/* Two questions a person can answer without knowing how a rule is
+            stored: what the agents must never run, and what happens when one
+            tries. Flags, paths, files, tool servers and the command to run
+            instead sit under More options, which opens by itself on a rule
+            that already uses one of them. */}
         <div className="flex-1 space-y-5 overflow-y-auto px-6 pb-6">
-          {/* Chosen once, at creation, and frozen afterwards. The families are
-              separate matcher shapes and a machine routes a rule by which
-              predicate it carries, so switching one is a different rule, not
-              an edit. */}
-          <div className="space-y-1.5">
-            <Label>It catches</Label>
-            <SegmentedGroup
-              label="It catches"
-              options={[
-                { key: "command", label: "A command" },
-                { key: "file", label: "A file write" },
-                { key: "mcp", label: "An MCP tool" },
-              ].map((option) => ({
-                ...option,
-                title: editing
-                  ? "This can't change once the rule exists."
-                  : undefined,
-              }))}
-              active={draft.kind}
-              disabled={editing}
-              tone="raised"
-              onSelect={(kind) => set({ kind: kind as MatcherDraft["kind"] })}
-            />
-          </div>
-
           {draft.kind === "mcp" ? (
-            <div className="space-y-2">
-              <div className="grid grid-cols-2 gap-3">
-                {field(
-                  "gr-mcptool",
-                  "Tool",
-                  draft.mcpTool,
-                  (v) => set({ mcpTool: v }),
-                  "merge_pull_request",
-                  true,
-                )}
-                {field(
-                  "gr-mcpserver",
-                  "Server, optional",
-                  draft.mcpServer,
-                  (v) => set({ mcpServer: v }),
-                  "github",
-                  true,
-                )}
+            <div className="space-y-1.5">
+              <Label>Which tool should your agents never call?</Label>
+              <div className="space-y-2">
+                <div className="grid grid-cols-2 gap-3">
+                  {field(
+                    "gr-mcptool",
+                    "Tool",
+                    draft.mcpTool,
+                    (v) => set({ mcpTool: v }),
+                    "merge_pull_request",
+                    true,
+                  )}
+                  {field(
+                    "gr-mcpserver",
+                    "Server, optional",
+                    draft.mcpServer,
+                    (v) => set({ mcpServer: v }),
+                    "github",
+                    true,
+                  )}
+                </div>
+                {/* Why the server is optional: Cursor never names it. */}
+                <p className="text-xs text-text-secondary">
+                  The tool&apos;s name as its server declares it. Cursor never
+                  names the server, so there the tool name alone decides.
+                </p>
+                <label
+                  htmlFor="gr-writessql"
+                  className="flex cursor-pointer items-start gap-2.5 pt-1"
+                >
+                  <Checkbox
+                    id="gr-writessql"
+                    className="mt-0.5 shrink-0"
+                    checked={draft.writesSql}
+                    onCheckedChange={(checked) =>
+                      set({ writesSql: checked === true })
+                    }
+                  />
+                  <span className="min-w-0 space-y-0.5">
+                    <span className="block text-sm leading-none text-text-primary">
+                      Only SQL that writes
+                    </span>
+                    <span className="block text-xs leading-relaxed text-text-tertiary">
+                      Lets SELECT, EXPLAIN and SHOW through.
+                    </span>
+                  </span>
+                </label>
               </div>
-              {/* Why the server is optional: Cursor never names it. */}
-              <p className="text-xs text-text-secondary">
-                The tool&apos;s name as its server declares it. Cursor never
-                names the server, so there the tool name alone decides.
-              </p>
-              <label
-                htmlFor="gr-writessql"
-                className="flex cursor-pointer items-start gap-2.5 pt-1"
-              >
-                <Checkbox
-                  id="gr-writessql"
-                  className="mt-0.5 shrink-0"
-                  checked={draft.writesSql}
-                  onCheckedChange={(checked) =>
-                    set({ writesSql: checked === true })
-                  }
-                />
-                <span className="min-w-0 space-y-0.5">
-                  <span className="block text-sm leading-none text-text-primary">
-                    Only SQL that writes
-                  </span>
-                  <span className="block text-xs leading-relaxed text-text-tertiary">
-                    Lets SELECT, EXPLAIN and SHOW through.
-                  </span>
-                </span>
-              </label>
             </div>
           ) : draft.kind === "file" ? (
-            <div className="space-y-3">
-              <div className="space-y-1.5">
-                <Label>Which tool</Label>
-                <SegmentedGroup
-                  label="Which tool"
-                  options={[
-                    { key: "", label: "Either" },
-                    { key: "Write", label: "Write" },
-                    { key: "Edit", label: "Edit" },
-                  ]}
-                  active={draft.tool}
-                  tone="raised"
-                  onSelect={(tool) =>
-                    set({ tool: tool as MatcherDraft["tool"] })
-                  }
-                />
+            <div className="space-y-1.5">
+              <Label>Which files should your agents never write?</Label>
+              <div className="space-y-3">
+                <div className="space-y-1.5">
+                  <Label>Which tool</Label>
+                  {/* Radix tabs need a non-empty value, so "Either" (no
+                      tool) travels as "either". */}
+                  <ChoiceTabs
+                    label="Which tool"
+                    options={[
+                      { key: "either", label: "Either" },
+                      { key: "Write", label: "Write" },
+                      { key: "Edit", label: "Edit" },
+                    ]}
+                    value={draft.tool === "" ? "either" : draft.tool}
+                    onChange={(tool) =>
+                      set({
+                        tool: (tool === "either"
+                          ? ""
+                          : tool) as MatcherDraft["tool"],
+                      })
+                    }
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  {field(
+                    "gr-pathglob",
+                    "Paths it catches",
+                    draft.pathGlob,
+                    (v) => set({ pathGlob: v }),
+                    "**/.env **/.env.*",
+                    true,
+                  )}
+                  {field(
+                    "gr-notpathglob",
+                    "Except these",
+                    draft.notPathGlob,
+                    (v) => set({ notPathGlob: v }),
+                    "**/.env.example",
+                    true,
+                  )}
+                </div>
+                {/* Globs, never regexes: these run inside PreToolUse on every
+                    file write in everyone's session. */}
+                <p className="text-xs text-text-secondary">
+                  Globs, separated by spaces.{" "}
+                  <code className="font-mono">**</code> crosses folders,{" "}
+                  <code className="font-mono">*</code> does not, and the
+                  exceptions win.
+                </p>
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                {field(
-                  "gr-pathglob",
-                  "Paths it catches",
-                  draft.pathGlob,
-                  (v) => set({ pathGlob: v }),
-                  "**/.env **/.env.*",
-                  true,
-                )}
-                {field(
-                  "gr-notpathglob",
-                  "Except these",
-                  draft.notPathGlob,
-                  (v) => set({ notPathGlob: v }),
-                  "**/.env.example",
-                  true,
-                )}
-              </div>
-              {/* Globs, never regexes: these run inside PreToolUse on every
-                  file write in everyone's session. */}
-              <p className="text-xs text-text-secondary">
-                Globs, separated by spaces.{" "}
-                <code className="font-mono">**</code> crosses folders,{" "}
-                <code className="font-mono">*</code> does not, and the
-                exceptions win.
-              </p>
             </div>
           ) : (
-            <div className="space-y-2">
-              <div className="grid grid-cols-3 gap-3">
-                {field(
-                  "gr-program",
-                  "Program",
-                  draft.program,
-                  (v) => set({ program: v }),
-                  "git",
-                )}
-                {field(
-                  "gr-argv",
-                  "Subcommand",
-                  draft.argv,
-                  (v) => set({ argv: v }),
-                  "checkout",
-                )}
-                {field(
-                  "gr-flags",
-                  "Flags",
-                  draft.flags,
-                  (v) => set({ flags: v }),
-                  "-r -f",
-                )}
-              </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="gr-command">
+                What should your agents never run?
+              </Label>
+              {/* One box for the whole command. It is split into the same
+                  program, words and flags the rule has always stored. */}
+              <Input
+                id="gr-command"
+                value={commandLine}
+                onChange={(e) => onCommandLine(e.target.value)}
+                placeholder="git push --force"
+                className="font-mono text-xs"
+                autoComplete="off"
+              />
               <MatcherPreview draft={draft} />
+            </div>
+          )}
+
+          {editing ? null : (
+            <div className="space-y-1.5">
+              <Label id="gr-action-label">When an agent tries it</Label>
+              <div
+                role="radiogroup"
+                aria-labelledby="gr-action-label"
+                className="space-y-1.5"
+              >
+                {ACTIONS.map((choice) => (
+                  <button
+                    key={choice.mode}
+                    type="button"
+                    role="radio"
+                    aria-checked={action === choice.mode}
+                    onClick={() => setAction(choice.mode)}
+                    className={cn(
+                      "grid w-full grid-cols-[14px_minmax(0,1fr)] items-center gap-3 rounded-lg border-[0.5px] px-3 py-2 text-left transition-[border-color,background-color] duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      action === choice.mode
+                        ? "border-input bg-neutral-100"
+                        : "border-border hover:bg-accent",
+                    )}
+                  >
+                    <span
+                      aria-hidden
+                      className={cn(
+                        "size-3.5 rounded-full border",
+                        action === choice.mode
+                          ? "border-[4px] border-foreground"
+                          : "border-input",
+                      )}
+                    />
+                    <span className="min-w-0">
+                      <span className="block text-sm font-medium text-text-primary">
+                        {choice.label}
+                      </span>
+                      <span className="block text-xs text-text-secondary">
+                        {choice.detail}
+                      </span>
+                    </span>
+                  </button>
+                ))}
+              </div>
             </div>
           )}
 
@@ -1558,11 +1742,11 @@ function GuardrailDialog({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="Never bulk-revert a shared worktree"
-              /* Same reason as `gr-remedy`: its dropdown covers the control
-                 under it, and no rule's sentence is worth autofilling. */
+              /* No rule's sentence is worth autofilling, and the browser's
+                 dropdown would cover the control under it. */
               autoComplete="off"
             />
-            {/* The rule's text, not the matcher restated: the person already
+            {/* The rule's text, not the command restated: the person already
                 knows the command; the consequence is what the agent needs. */}
             <p className="text-xs text-text-secondary">
               Say what goes wrong, not the command.
@@ -1577,129 +1761,116 @@ function GuardrailDialog({
             />
           ) : null}
 
-          <div className="space-y-1.5">
-            <Label htmlFor="gr-remedy">
-              What to run instead{" "}
-              <span className="font-normal text-text-tertiary">optional</span>
-            </Label>
-            <Input
-              id="gr-remedy"
-              value={remedyRun}
-              onChange={(e) => setRemedyRun(e.target.value)}
-              placeholder="git stash push -u -- {{targets}}"
-              className="font-mono text-xs"
-              /* The browser's saved-value dropdown for this box would cover
-                 the sentence field below it. */
-              autoComplete="off"
-            />
-            {/* Named apart from the command above it, which owns the label. */}
-            <Input
-              aria-label="What that does"
-              value={remedyDoes}
-              onChange={(e) => setRemedyDoes(e.target.value)}
-              placeholder="What that does, in one sentence"
-              autoComplete="off"
-            />
-            {/* A remedy is optional, and is the difference between a rule
-                people follow and one they route around. */}
-            <p className="text-xs text-text-secondary">
-              Gives the agent a safe next step.{" "}
-              <code className="font-mono">{"{{targets}}"}</code> stands for the
-              paths the command named.
-            </p>
-          </div>
+          {/* Behind one disclosure, and not behind a decision: most rules need
+              none of these. */}
+          <div className="overflow-hidden rounded-lg border border-border">
+            <button
+              type="button"
+              onClick={() => setMoreOpen((prev) => !prev)}
+              aria-expanded={moreOpen}
+              className="flex w-full items-center gap-1.5 px-3 py-2.5 text-left text-sm font-medium text-text-secondary transition-colors duration-fast ease-apple hover:bg-neutral-50 hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            >
+              <ChevronRight
+                className={cn(
+                  "size-4 transition-transform duration-base ease-collapse",
+                  moreOpen && "rotate-90",
+                )}
+                aria-hidden="true"
+              />
+              More options
+            </button>
+            {/* The body unfolds on the same curve the chevron turns on. */}
+            <AnimatePresence initial={false}>
+              {moreOpen ? (
+                <motion.div
+                  key="more-options"
+                  initial={
+                    reducedMotion ? { opacity: 0 } : { opacity: 0, height: 0 }
+                  }
+                  animate={{ opacity: 1, height: "auto" }}
+                  exit={
+                    reducedMotion ? { opacity: 0 } : { opacity: 0, height: 0 }
+                  }
+                  transition={springOrFade(SPRING_FAST, reducedMotion)}
+                  className="overflow-hidden"
+                >
+                  <div className="space-y-5 border-t border-border px-3 py-3">
+                    {/* Chosen once, at creation, and frozen afterwards: a
+                        machine routes a rule by which kind it is, so switching
+                        one is a different rule, not an edit. */}
+                    <div className="space-y-1.5">
+                      <Label>It stops</Label>
+                      <ChoiceTabs
+                        label="It stops"
+                        options={[
+                          { key: "command", label: "A command" },
+                          { key: "file", label: "A file write" },
+                          { key: "mcp", label: "A tool server's tool" },
+                        ]}
+                        value={draft.kind}
+                        disabled={editing}
+                        title={
+                          editing
+                            ? "This can't change once the rule exists."
+                            : undefined
+                        }
+                        onChange={(kind) =>
+                          set({ kind: kind as MatcherDraft["kind"] })
+                        }
+                      />
+                    </div>
 
-          {/* Behind one disclosure, and not behind a decision. These
-              separate a rule that can be promoted from one that fires on
-              everything, but most rules need none of them. MCP rules carry no
-              paths, so they get no fold. */}
-          {draft.kind === "mcp" ? null : (
-            <div className="overflow-hidden rounded-lg border border-border">
-              <button
-                type="button"
-                onClick={() => setMoreOpen((prev) => !prev)}
-                aria-expanded={moreOpen}
-                className="flex w-full items-center gap-1.5 px-3 py-2.5 text-left text-sm font-medium text-text-secondary transition-colors duration-fast ease-apple hover:bg-neutral-50 hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-              >
-                <ChevronRight
-                  className={cn(
-                    "size-4 transition-transform duration-base ease-collapse",
-                    moreOpen && "rotate-90",
-                  )}
-                  aria-hidden="true"
-                />
-                More options
-                <span className="ml-auto text-xs font-normal text-text-tertiary">
-                  {draft.kind === "command" ? "Flags and paths" : "Paths"}
-                </span>
-              </button>
-              {/* The body unfolds on the same curve the chevron turns on - a
-                  panel that snaps open under a chevron that eases round is
-                  two components pretending to be one. */}
-              <AnimatePresence initial={false}>
-                {moreOpen ? (
-                  <motion.div
-                    key="more-options"
-                    initial={
-                      reducedMotion ? { opacity: 0 } : { opacity: 0, height: 0 }
-                    }
-                    animate={{ opacity: 1, height: "auto" }}
-                    exit={
-                      reducedMotion ? { opacity: 0 } : { opacity: 0, height: 0 }
-                    }
-                    transition={springOrFade(SPRING_FAST, reducedMotion)}
-                    className="overflow-hidden"
-                  >
-                    <div className="space-y-5 border-t border-border px-3 py-3">
-                      {draft.kind === "command" ? (
-                        <div className="space-y-2">
-                          <div className="grid grid-cols-2 gap-3">
-                            {field(
-                              "gr-anyflags",
-                              "Any of these flags",
-                              draft.anyFlags,
-                              (v) => set({ anyFlags: v }),
-                              "--force -f",
-                            )}
-                            {field(
-                              "gr-notflags",
-                              "None of these flags",
-                              draft.notFlags,
-                              (v) => set({ notFlags: v }),
-                              "--create-only",
-                            )}
-                            {field(
-                              "gr-aftertoken",
-                              "Only after this token",
-                              draft.afterToken,
-                              (v) => set({ afterToken: v }),
-                              "--",
-                            )}
-                            {field(
-                              "gr-minpositional",
-                              "And at least this many paths",
-                              draft.minPositional,
-                              (v) => set({ minPositional: v }),
-                              "1",
-                            )}
-                          </div>
-                          {/* The measured reason these exist: a fixed
-                              `checkout --` prefix missed 11 of the 37 real
-                              invocations because the `--` moves. */}
-                          <p className="text-xs text-text-secondary">
-                            The token can sit anywhere, so{" "}
-                            <code className="font-mono">
-                              git checkout main -- f
-                            </code>{" "}
-                            is caught too.
-                          </p>
+                    {draft.kind === "command" ? (
+                      <div className="space-y-2">
+                        <div className="grid grid-cols-2 gap-3">
+                          {field(
+                            "gr-anyflags",
+                            "Any of these flags",
+                            draft.anyFlags,
+                            (v) => set({ anyFlags: v }),
+                            "--force -f",
+                          )}
+                          {field(
+                            "gr-notflags",
+                            "None of these flags",
+                            draft.notFlags,
+                            (v) => set({ notFlags: v }),
+                            "--create-only",
+                          )}
+                          {field(
+                            "gr-aftertoken",
+                            "Only after this token",
+                            draft.afterToken,
+                            (v) => set({ afterToken: v }),
+                            "--",
+                          )}
+                          {field(
+                            "gr-minpositional",
+                            "And at least this many paths",
+                            draft.minPositional,
+                            (v) => set({ minPositional: v }),
+                            "1",
+                          )}
                         </div>
-                      ) : null}
+                        {/* The measured reason these exist: a fixed
+                            `checkout --` prefix missed 11 of the 37 real
+                            invocations because the `--` moves. */}
+                        <p className="text-xs text-text-secondary">
+                          The token can sit anywhere, so{" "}
+                          <code className="font-mono">
+                            git checkout main -- f
+                          </code>{" "}
+                          is caught too.
+                        </p>
+                      </div>
+                    ) : null}
 
-                      {/* "Only when it points at": the boxes name places, so
-                          the label is a sentence they complete. One column so
-                          the definitions never truncate. Sentence case via
-                          `sentenceCase`, not Tailwind's `capitalize`. */}
+                    {/* "Only when it points at": the boxes name places, so
+                        the label is a sentence they complete. One column so
+                        the definitions never truncate. Sentence case via
+                        `sentenceCase`, not Tailwind's `capitalize`. A tool
+                        server's tool names no paths, so it gets none. */}
+                    {draft.kind === "mcp" ? null : (
                       <div className="space-y-2.5">
                         <Label>Only when it points at</Label>
                         <div className="space-y-2.5">
@@ -1747,30 +1918,61 @@ function GuardrailDialog({
                           as unresolved.
                         </p>
                       </div>
+                    )}
+
+                    <div className="space-y-1.5">
+                      <Label htmlFor="gr-remedy">
+                        What to run instead{" "}
+                        <span className="font-normal text-text-tertiary">
+                          optional
+                        </span>
+                      </Label>
+                      <Input
+                        id="gr-remedy"
+                        value={remedyRun}
+                        onChange={(e) => setRemedyRun(e.target.value)}
+                        placeholder="git stash push -u -- {{targets}}"
+                        className="font-mono text-xs"
+                        autoComplete="off"
+                      />
+                      {/* Named apart from the command above it, which owns
+                          the label. */}
+                      <Input
+                        aria-label="What that does"
+                        value={remedyDoes}
+                        onChange={(e) => setRemedyDoes(e.target.value)}
+                        placeholder="What that does, in one sentence"
+                        autoComplete="off"
+                      />
+                      <p className="text-xs text-text-secondary">
+                        Gives the agent a safe next step.{" "}
+                        <code className="font-mono">{"{{targets}}"}</code> is
+                        replaced by the paths the stopped command named.
+                      </p>
                     </div>
-                  </motion.div>
-                ) : null}
-              </AnimatePresence>
-            </div>
-          )}
+                  </div>
+                </motion.div>
+              ) : null}
+            </AnimatePresence>
+          </div>
 
           {editingLiveRule ? (
             <p className="rounded-lg border border-border bg-neutral-100 p-3 text-xs leading-relaxed text-text-secondary">
               This rule is refusing commands now, so a change to what it catches
-              reaches every machine on its next sync.
+              reaches your agents {GUARDRAIL_PICKUP}.
             </p>
           ) : null}
 
           {/* Said before the button is pressed, in words a person can act
               on, rather than the server's validation message. */}
           {shownError !== null ? (
-            <p className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-xs leading-relaxed text-destructive">
+            <p className="rounded-lg border border-border bg-muted p-3 text-xs leading-relaxed text-text-primary">
               {shownError}
             </p>
           ) : null}
 
           {willResetLadder ? (
-            <p className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-xs leading-relaxed text-destructive">
+            <p className="rounded-lg border border-border bg-muted p-3 text-xs leading-relaxed text-text-primary">
               Changing what this catches clears the count behind it, which
               described the old pattern. Its mode stays as it is.
             </p>
@@ -1786,15 +1988,11 @@ function GuardrailDialog({
           >
             Cancel
           </Button>
-          {/* The disabled button carries the reason: the matcher error is held
-              back until the boxes are touched, so a fresh form would otherwise
-              have a dead button with no explanation. A `title` on a disabled
-              button never shows, so it is a `disabledReason`. */}
-          <Button
-            variant="primary"
-            onClick={submit}
-            disabled={!canSubmit || pending}
-            disabledReason={
+          {/* The disabled button says why: the matcher error is held back
+              until the boxes are touched, so a fresh form would otherwise have
+              a dead button with no explanation. */}
+          <WhyDisabled
+            reason={
               canSubmit || pending
                 ? undefined
                 : title.trim() === ""
@@ -1802,8 +2000,14 @@ function GuardrailDialog({
                   : (formError ?? undefined)
             }
           >
-            {pending ? "Saving…" : editing ? "Save" : "Create in Observe"}
-          </Button>
+            <Button
+              variant="default"
+              onClick={submit}
+              disabled={!canSubmit || pending}
+            >
+              {pending ? "Saving…" : editing ? "Save" : ACTION_BUTTON[action]}
+            </Button>
+          </WhyDisabled>
         </DialogFooter>
         <DiscardDraftDialog {...guard.confirmProps} />
       </DialogContent>
@@ -1813,8 +2017,8 @@ function GuardrailDialog({
 
 /**
  * The confirm names the consequence and its timing, because neither is
- * obvious: deleting an armed rule stops refusals on machines that are not this
- * one, and it does not happen until each of them next syncs.
+ * obvious: deleting an armed rule stops refusals, and the agents pick that
+ * up in the background, not at once.
  */
 function DeleteGuardrailDialog({
   guardrail,
@@ -1835,7 +2039,7 @@ function DeleteGuardrailDialog({
           <AlertDialogTitle>Delete “{guardrail.title}”?</AlertDialogTitle>
           <AlertDialogDescription>
             {enforcing
-              ? "This rule is enforcing right now. Deleting it stops it refusing anything, on every machine here, from that machine's next sync onward."
+              ? `This rule is refusing commands right now. Deleting it lets your agents run them again ${GUARDRAIL_PICKUP}.`
               : "This rule is in Observe, so nothing stops being refused."}{" "}
             {guardrail._count.fires > 0
               ? `The ${guardrail._count.fires} ${guardrail._count.fires === 1 ? "fire" : "fires"} it has already recorded stay on record, so "we removed it because it was noisy" is still something you can check later.`
@@ -1845,9 +2049,9 @@ function DeleteGuardrailDialog({
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>
           <AlertDialogAction
-            // A delete that looks like a primary action is a delete somebody
-            // clicks by muscle memory.
-            variant="destructive"
+            // Grey, as Linear does it: the button's word says it deletes
+            // (Roei, 2026-12-08: "the delete should be like linear").
+            variant="secondary"
             disabled={remove.isPending}
             onClick={(event) => {
               // The dialog's own close would race the mutation; let the
@@ -1872,9 +2076,13 @@ function NewGuardrailButton() {
   return (
     <>
       {/* The page's one primary: the library's "+ Add" rows are ghost. */}
-      <Button variant="primary" onClick={() => setOpen(true)}>
-        <Plus className="h-4 w-4" />
-        New guardrail
+      <Button
+        variant="default"
+        size="sm"
+        className="h-7 flex-none px-2.5 text-xs"
+        onClick={() => setOpen(true)}
+      >
+        New {KM_ONE.blocked}
       </Button>
       {open ? <GuardrailDialog open onOpenChange={setOpen} /> : null}
     </>
@@ -1895,45 +2103,24 @@ function byNewest(a: Guardrail, b: Guardrail): number {
 }
 
 /**
- * The table's shape while the first fetch is in flight, at its real geometry
- * so the page does not jump when the rules arrive. It borrows the real frame
- * and draws placeholders only where the data goes: the ladder's is `h-7` and
- * 189px wide.
+ * The On now group's shape while the first fetch is in flight, at its real
+ * geometry so the page does not jump when the rules arrive.
  */
-function GuardrailsSkeleton() {
+function GuardrailsSkeleton(): React.ReactElement {
   return (
-    <GuardrailsTableFrame
-      summary={<Skeleton className="h-3 w-24" />}
-      withNotes={false}
-    >
+    <div aria-hidden>
+      <ListGroupHead label="On now" />
       {[0, 1, 2].map((row) => (
-        <tr key={row} className="h-11 border-b border-border">
-          {/* The chevron, centred in its `size-6` hit area. */}
-          <td className="pl-3">
-            <div className="flex size-6 items-center justify-center">
-              <Skeleton className="size-3.5 rounded-md" />
-            </div>
-          </td>
-          <td className="pr-4">
-            <Skeleton className="h-3 w-3/4" />
-          </td>
-          <td className="pr-6">
-            <Skeleton className="h-3.5 w-2/3" />
-          </td>
-          {/* Seen: the right-aligned count. */}
-          <td className={cn("pr-6", SEEN_CELL)}>
-            <div className="flex justify-end">
-              <Skeleton className="h-3.5 w-5" />
-            </div>
-          </td>
-          <td className="pr-2">
-            <Skeleton className="h-7 w-[189px]" />
-          </td>
-          {/* The ⋯ is invisible at rest, so its placeholder is too. */}
-          <td />
-        </tr>
+        <div key={row} className={cn(LIST_ROW, LIST_GRID, COMMAND_COLS)}>
+          <Skeleton className={cn(SKELETON_BAR, "w-3/4")} />
+          <Skeleton className={cn(SKELETON_BAR, "w-2/3")} />
+          <div className={WHERE_CELL}>
+            <Skeleton className={cn(SKELETON_BAR, "w-20")} />
+          </div>
+          <Skeleton className="h-6 w-40 rounded-md" />
+        </div>
       ))}
-    </GuardrailsTableFrame>
+    </div>
   );
 }
 
@@ -1963,14 +2150,19 @@ function EnforcementReach() {
 
   if (machines.length > 0 && behind === 0 && unknown === 0) return null;
 
-  /* A warning banner: this only appears when something is wrong now. */
+  /* One warning line under the page's note: only when something is wrong now. */
   return (
-    <div className="flex items-start gap-2 rounded-lg border border-chart-4/30 bg-chart-4/5 px-3 py-2.5">
+    <div
+      className={cn(
+        PAGE_GUTTER,
+        "flex flex-none items-start gap-2 border-b border-border py-2.5",
+      )}
+    >
       <AlertTriangle
-        className="mt-0.5 size-3.5 shrink-0 text-chart-4"
+        className="mt-0.5 size-3.5 shrink-0 text-status-warning"
         aria-hidden="true"
       />
-      <p className="text-xs leading-relaxed text-text-secondary">
+      <p className="text-sm leading-5 text-text-secondary">
         {machines.length === 0 ? (
           <>
             No machine here has reported yet, so this page cannot tell whether a
@@ -2007,179 +2199,89 @@ function enforceDraftFrom(state: unknown): GuardrailDraft | null {
   return enforce && typeof enforce.conventionId === "string" ? enforce : null;
 }
 
+/** Whether a command that is on matches the words in the search box. */
+function matchesSearch(
+  guardrail: Guardrail,
+  command: string | undefined,
+  query: string,
+): boolean {
+  const needle = query.trim().toLowerCase();
+  if (needle === "") return true;
+  return [guardrail.title, command ?? "", matcherTitle(guardrail.matcher)].some(
+    (text) => text.toLowerCase().includes(needle),
+  );
+}
+
 /**
- * The table of the workspace's guardrails.
- *
- * `table-fixed`: in auto layout a cell grows to fit its content, so `truncate`
- * on the rule's sentence would do nothing. Fixed layout takes widths from the
- * `<col>`s and gives the sentence whatever is left.
+ * The commands that are on now, as the first group of the page's list, and
+ * the one open in the pane beside it.
  */
-function GuardrailsTable({
+export function GuardrailsTable({
   rows,
+  shown: unsorted = rows,
   statByKey,
   commandById,
+  sort = { col: null, dir: "asc" },
 }: {
   rows: readonly Guardrail[];
+  /** The rows the search leaves in the list; every row when not given. */
+  shown?: readonly Guardrail[];
   statByKey: ReadonlyMap<string, GuardrailStat>;
   /** The library's name for each built-in id. */
   commandById: ReadonlyMap<string, string>;
-}) {
-  /**
-   * The Mode column is as wide as its widest row needs. 208px is the ladder
-   * (189px) plus the cell's `pr-2`. A row with a note beside its ladder
-   * ("off for 2 people") needs about 130px more, so the wider column applies
-   * only when some row has one. `min-w` grows by the same amount, so the
-   * sentence keeps its 150px floor either way.
-   */
-  const withNotes = rows.some((row) =>
-    hasLadderNotes(row, statByKey.get(row.matcher.id)),
-  );
-  const blocking = rows.filter((row) => row.mode !== "OBSERVE").length;
-  const observing = rows.length - blocking;
-  const summary = [
-    blocking > 0 ? `${blocking} blocking` : null,
-    observing > 0 ? `${observing} observing` : null,
-  ]
-    .filter((part) => part !== null)
-    .join(" · ");
+  /** The order the list's heads set. */
+  sort?: ListSort<CommandSort>;
+}): React.ReactElement {
+  const shown = sortRows(unsorted, sort, {
+    command: (row) =>
+      commandById.get(row.matcher.id) ?? matcherTitle(row.matcher),
+    tells: (row) => row.title,
+    where: (row) => statByKey.get(row.matcher.id)?.fires ?? 0,
+    status: (row) => modeRank(row.mode),
+  });
+  const [openId, setOpenId] = useState<string | null>(null);
+  const closePane = useCallback(() => setOpenId(null), []);
+  // One deleted while open closes its pane with it.
+  const opened = rows.find((row) => row.id === openId) ?? null;
 
   return (
-    <GuardrailsTableFrame summary={summary} withNotes={withNotes}>
-      {rows.map((guardrail) => (
-        <GuardrailRow
-          key={guardrail.id}
-          guardrail={guardrail}
-          command={commandById.get(guardrail.matcher.id)}
-          stat={statByKey.get(guardrail.matcher.id)}
+    <>
+      {shown.length > 0 ? (
+        <section aria-label="On now">
+          <ListGroupHead label="On now" count={shown.length} />
+          <ul>
+            {shown.map((guardrail) => (
+              <GuardrailRow
+                key={guardrail.id}
+                guardrail={guardrail}
+                command={commandById.get(guardrail.matcher.id)}
+                stat={statByKey.get(guardrail.matcher.id)}
+                open={guardrail.id === openId}
+                onOpen={() => setOpenId(guardrail.id)}
+              />
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {opened ? (
+        <GuardrailPane
+          key={opened.id}
+          guardrail={opened}
+          command={commandById.get(opened.matcher.id)}
+          stat={statByKey.get(opened.matcher.id)}
+          onClose={closePane}
         />
-      ))}
-    </GuardrailsTableFrame>
+      ) : null}
+    </>
   );
 }
 
-/**
- * The table's frame: its heading, card, columns and column heads, around
- * whatever rows it is given.
- *
- * Shared by the loaded table and its skeleton, so the two cannot disagree
- * about a column's width and the page cannot jump on load.
- */
-function GuardrailsTableFrame({
-  summary,
-  withNotes,
-  children,
-}: {
-  /** "2 blocking · 1 observing", or its placeholder while loading. */
-  summary: React.ReactNode;
-  /** Whether any row prints notes beside its ladder (see the Mode column). */
-  withNotes: boolean;
-  children: React.ReactNode;
-}) {
-  const headingId = useId();
+/** A stable empty list, so the library's memo does not rebuild while it loads. */
+const NO_RAN: readonly RanAgainstRule[] = [];
 
-  return (
-    <section aria-labelledby={headingId}>
-      <div className="mb-2 flex items-baseline gap-2">
-        <h2 id={headingId} className={sectionTitleClass}>
-          On now
-        </h2>
-        <div className="text-xs tabular-nums text-text-tertiary">{summary}</div>
-      </div>
-      {/* A card that owns a region of the screen is `rounded-2xl`. No drop
-          shadow: the border already separates it from the page. Below `min-w`
-          it scrolls inside its own box rather than pushing the page
-          sideways. */}
-      <div className="overflow-hidden rounded-2xl border border-border bg-card">
-        <div className="overflow-x-auto">
-          <table
-            className={cn(
-              "w-full table-fixed border-collapse text-left",
-              withNotes ? "lg:min-w-[900px]" : "lg:min-w-[772px]",
-            )}
-          >
-            {/* Below `lg` the command shares the width with what the agent is
-                told, and Mode keeps the ladder's width alone (the notes
-                truncate), so 768px does not scroll. */}
-            {/* From `xl` the chevron and the command are 300px together, the
-                Library's command column, so "Tells the agent" starts at one x
-                down the page. At `lg` it stays 210: wider would push the
-                table past a 1024px window with the sidebar open. */}
-            <colgroup>
-              <col className="w-9" />
-              <col className="lg:w-[210px] xl:w-[264px]" />
-              <col />
-              <col className="hidden w-[124px] lg:table-column" />
-              <col className={cn("w-[208px]", withNotes && "lg:w-[336px]")} />
-              <col className="w-11" />
-            </colgroup>
-            {/* A quiet sentence-case head row on the card with one hairline
-                under it, as every table in the app heads its columns. */}
-            <thead>
-              <tr className="border-b border-border/60 [&>th]:overflow-hidden [&>th]:text-ellipsis [&>th]:whitespace-nowrap [&>th]:py-2.5 [&>th]:label-tech [&>th]:text-text-tertiary">
-                <th />
-                <th scope="col" className="pr-4">
-                  Command
-                </th>
-                <th scope="col" className="pr-4">
-                  Tells the agent
-                </th>
-                {/* The head says what the number counts and over what window:
-                    every match a machine reported, in any mode (an Observe
-                    match stopped nobody, so not "Stopped"), over the whole
-                    ledger. */}
-                <th
-                  scope="col"
-                  className={cn("pr-6 text-right", SEEN_CELL)}
-                  title="Every match a machine reported, in any mode, since the first. A floor: a machine that is offline reports when it is back."
-                >
-                  Seen, all time
-                </th>
-                <th scope="col" className="pr-2">
-                  Mode
-                </th>
-                <th />
-              </tr>
-            </thead>
-            {/* `last:border-b-0`: the card's own border already draws that
-                line, and two hairlines 1px apart is a seam. */}
-            <tbody className="[&>tr:last-child]:border-b-0">{children}</tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-  );
-}
-
-/**
- * Nothing on yet. A slot the size of one row, pointing at the library below it.
- *
- * The empty state is a dashed `rounded-2xl` box, so it reads as the table's
- * outline waiting to be filled.
- */
-function NothingOn() {
-  const headingId = useId();
-  return (
-    <section aria-labelledby={headingId}>
-      <h2 id={headingId} className={cn("mb-2", sectionTitleClass)}>
-        On now
-      </h2>
-      <div className="flex items-center gap-3 rounded-2xl border border-dashed border-border px-4 py-4">
-        <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-neutral-100">
-          <ShieldCheck
-            className="size-4 text-text-tertiary"
-            aria-hidden="true"
-          />
-        </div>
-        <p className="text-xs leading-relaxed text-text-secondary">
-          Nothing is on yet. Add a command from the library below, and each
-          machine refuses it from its next sync.
-        </p>
-      </div>
-    </section>
-  );
-}
-
-function GuardrailsPage() {
+function GuardrailsPage(): React.ReactElement {
+  // The sentence bar sits on top; the pane it opens sits beside the list.
+  const drafter = useIntentDrafter(matcherTitle);
   const {
     data: guardrails,
     isLoading,
@@ -2187,7 +2289,7 @@ function GuardrailsPage() {
     isFetching,
     refetch,
   } = useGuardrails();
-  // A failed read says so rather than drawing "Nothing is on yet".
+  // A failed read says so rather than drawing "None on yet".
   // `!guardrails` keeps a failed background refetch on the rows it had.
   const rulesFailed = isError && !guardrails;
   const { data: stats } = useGuardrailStats();
@@ -2208,7 +2310,7 @@ function GuardrailsPage() {
     () => [...(guardrails ?? [])].sort(byNewest),
     [guardrails],
   );
-  // Rule B's list has its own section; the On now table is one rule per row.
+  // Rule B's list has its own group; On now is one rule per row.
   const approvedList = findApprovedList(allRows);
   // Drafting from a sentence needs a model key; without one the box is hidden.
   const draftsAvailable = useGuardrailDraftsAvailable();
@@ -2227,13 +2329,82 @@ function GuardrailsPage() {
     [library],
   );
   const feed = useSuggestionFeed();
+  // What your agents ran though a rule says not to, from this Mac's scan.
+  const { data: ranData } = useRanAgainstRules();
+  const ran = ranData ?? NO_RAN;
+  // `?tab=mcp` is the MCP servers half; anything else is the commands.
+  const tabParam = useUrlFilter("tab");
+  const tab: "commands" | "mcp" = tabParam.value === "mcp" ? "mcp" : "commands";
+  const { data: serverView } = useApprovedServers();
+  const allowedServers =
+    approvedList && isMcpApprovedMatcher(approvedList.matcher)
+      ? approvedList.matcher.mcpApproved.length
+      : 0;
+  // The rows the MCP tab lists: Harbor, each allowed server, each other one seen.
+  const serverCount = isLoading
+    ? null
+    : 1 +
+      allowedServers +
+      (approvedList ? (serverView?.offList.length ?? 0) : 0);
+
+  /**
+   * On now, the list's first group. A search narrows it as it narrows the
+   * library; a chosen category shows that category alone, where a command
+   * that is on already says so in its Status.
+   */
+  const onNow = ({ query, narrowed, sort }: LibraryView): React.ReactNode => {
+    if (isLoading) return <GuardrailsSkeleton />;
+    const shown = narrowed
+      ? []
+      : rows.filter((row) =>
+          matchesSearch(row, commandById.get(row.matcher.id), query),
+        );
+    // Null with nothing to list, so the library can say nothing matches.
+    if (shown.length === 0) return null;
+    return (
+      <GuardrailsTable
+        rows={rows}
+        shown={shown}
+        statByKey={statByKey}
+        commandById={commandById}
+        sort={sort}
+      />
+    );
+  };
+  const nameOf = (rule: string): string => commandById.get(rule) ?? rule;
 
   return (
-    <ContextPage
-      title="Guardrails"
-      description="Commands your agents are never allowed to run, each with the reason they are told when one is stopped."
-      actions={<NewGuardrailButton />}
-    >
+    <>
+      <PageBar title={KM_NAMES.blocked} />
+      <h1 className="sr-only">{KM_NAMES.blocked}</h1>
+      {/* Two equal halves of the page, one click apart: commands your agents
+          run, and the MCP servers they call (Roei, 2026-12-09: the servers
+          were buried under every command). */}
+      <PageTabRow label="What Harbor stops">
+        <button
+          type="button"
+          aria-pressed={tab === "commands"}
+          onClick={() => tabParam.set(null)}
+          className={pageTabClass(tab === "commands")}
+        >
+          Commands{" "}
+          <span className={PAGE_TAB_COUNT}>
+            {isLoading ? "" : rows.length.toLocaleString("en-US")}
+          </span>
+          {isLoading ? null : <span className={PAGE_TAB_COUNT}>on</span>}
+        </button>
+        <button
+          type="button"
+          aria-pressed={tab === "mcp"}
+          onClick={() => tabParam.set("mcp")}
+          className={pageTabClass(tab === "mcp")}
+        >
+          MCP servers{" "}
+          <span className={PAGE_TAB_COUNT}>
+            {serverCount === null ? "" : serverCount.toLocaleString("en-US")}
+          </span>
+        </button>
+      </PageTabRow>
       {enforce ? (
         <GuardrailDialog
           key={enforce.conventionId}
@@ -2244,42 +2415,65 @@ function GuardrailsPage() {
           }}
         />
       ) : null}
-      {/* Two questions, in reading order: what is on, then what could be.
-          One column at the page's section gap (`pageRhythm.sections`);
-          `ContextPage`'s own gap is the one under the title. */}
-      <div className={cn("flex flex-col", pageRhythm.sections)}>
-        {rows.some((row) => row.mode !== "OBSERVE") && <EnforcementReach />}
-        {draftsAvailable && <IntentBar describe={matcherTitle} />}
-        {isLoading ? (
-          <GuardrailsSkeleton />
-        ) : rulesFailed ? (
-          <LoadError
-            what="guardrails"
-            onRetry={() => refetch()}
-            retrying={isFetching}
-          />
-        ) : rows.length > 0 ? (
-          <GuardrailsTable
-            rows={rows}
-            statByKey={statByKey}
-            commandById={commandById}
-          />
-        ) : (
-          <NothingOn />
-        )}
-        {isLoading || rulesFailed ? null : (
-          <ApprovedServers guardrail={approvedList} />
-        )}
-        {/* The library waits on the same read: with no rows it would mark every
+      {/* The library waits on the same read: with no rows it would mark every
           command off and offer to add the ones already blocking. */}
-        {rulesFailed ? null : (
-          <GuardrailLibrary guardrails={rows} feed={feed} />
-        )}
-      </div>
-    </ContextPage>
+      {rulesFailed ? (
+        <PageScroll>
+          <div className={cn(PAGE_GUTTER, "pt-8")}>
+            <LoadError
+              what={kmMany("blocked")}
+              onRetry={() => refetch()}
+              retrying={isFetching}
+            />
+          </div>
+        </PageScroll>
+      ) : (
+        <>
+          {/* Saying it in a sentence is the first way in: on top, its own card. */}
+          {draftsAvailable && tab === "commands" && (
+            <div className={cn(PAGE_EDGE, "flex-none pt-4")}>
+              <div className={cn(PAGE_CARD, "p-4")}>
+                <IntentBar drafter={drafter} />
+              </div>
+            </div>
+          )}
+          {tab === "mcp" ? (
+            <SidePaneLayout>
+              <PageScroll>
+                {isLoading ? (
+                  <GuardrailsSkeleton />
+                ) : (
+                  <ApprovedServers guardrail={approvedList} />
+                )}
+              </PageScroll>
+            </SidePaneLayout>
+          ) : (
+            <GuardrailLibrary
+              guardrails={rows}
+              feed={feed}
+              ran={ran}
+              onCount={isLoading ? null : rows.length}
+              tools={
+                // `harbor check`: ask about one command before an agent
+                // tries it, in a popover so it never pushes the list down.
+                <CommandCheckButton nameOf={nameOf} />
+              }
+              action={<NewGuardrailButton />}
+              note={
+                rows.some((row) => row.mode !== "OBSERVE") ? (
+                  <EnforcementReach />
+                ) : null
+              }
+              lead={onNow}
+              pane={drafter.pane}
+            />
+          )}
+        </>
+      )}
+    </>
   );
 }
 
-export default function GuardrailsRoute() {
+export default function GuardrailsRoute(): React.ReactElement {
   return <GuardrailsPage />;
 }

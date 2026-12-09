@@ -2,19 +2,29 @@
 // cloud's plug brings its own, and without it a signed-out person must see how
 // to open Harbor, not the shell failing on 401s behind an error page.
 
-import { render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const user = vi.hoisted(() => ({
   value: null as { id: string; email: string } | null,
+  down: false,
 }));
-vi.mock("@/lib/api/local-auth", () => ({
-  getLocalSessionUser: async () => user.value,
-  postLocalSignOut: async () => undefined,
-}));
+vi.mock("@/lib/api/local-auth", () => {
+  class LocalServerUnreachableError extends Error {}
+  return {
+    LocalServerUnreachableError,
+    getLocalSessionUser: async () => {
+      if (user.down) throw new LocalServerUnreachableError("down");
+      return user.value;
+    },
+    postLocalSignOut: async () => undefined,
+  };
+});
 
 import { resetLocalSession } from "./local-session";
-import { LocalSessionGate } from "./local-session-gate";
+import { LocalSessionGate, UNREACHABLE_RETRY_MS } from "./local-session-gate";
+
+const SOMEONE = { id: "u_1", email: "you@local.harbor" };
 
 function renderGate(): void {
   render(
@@ -28,10 +38,12 @@ describe("the local session gate", () => {
   afterEach(() => {
     resetLocalSession();
     user.value = null;
+    user.down = false;
+    vi.useRealTimers();
   });
 
   it("draws the shell for a signed-in person", async () => {
-    user.value = { id: "u_1", email: "you@local.harbor" };
+    user.value = SOMEONE;
     renderGate();
     expect(await screen.findByText("the shell")).toBeInTheDocument();
   });
@@ -42,5 +54,33 @@ describe("the local session gate", () => {
       await screen.findByText("Open Harbor from your terminal"),
     ).toBeInTheDocument();
     expect(screen.queryByText("the shell")).not.toBeInTheDocument();
+  });
+
+  it("a server that does not answer is not a sign-out, and the shell comes back with it", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    user.down = true;
+    user.value = SOMEONE;
+    renderGate();
+    expect(
+      await screen.findByText("Harbor is not answering"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("Open Harbor from your terminal"),
+    ).not.toBeInTheDocument();
+    user.down = false;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(UNREACHABLE_RETRY_MS);
+    });
+    expect(await screen.findByText("the shell")).toBeInTheDocument();
+  });
+
+  it("Try again now asks at once", async () => {
+    user.down = true;
+    user.value = SOMEONE;
+    renderGate();
+    await screen.findByText("Harbor is not answering");
+    user.down = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again now" }));
+    expect(await screen.findByText("the shell")).toBeInTheDocument();
   });
 });

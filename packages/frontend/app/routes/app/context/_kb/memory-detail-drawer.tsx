@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { Archive } from "lucide-react";
+import { Archive, Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -8,6 +8,7 @@ import {
   isUnderMinLength,
   minLengthReason,
 } from "@/components/shared/min-length-hint";
+import { WhyDisabled } from "@/components/shared/why-disabled";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -510,9 +511,11 @@ export function MemoryDetailDrawer({
                 <Button
                   variant="ghost"
                   onClick={handleArchive}
-                  disabled={saving}
-                  loading={archiveMutation.isPending}
+                  disabled={saving || archiveMutation.isPending}
                 >
+                  {archiveMutation.isPending && (
+                    <Loader2 className="animate-spin" />
+                  )}
                   <Archive />
                   {t("memories.archive")}
                 </Button>
@@ -527,11 +530,8 @@ export function MemoryDetailDrawer({
                 >
                   Cancel
                 </Button>
-                <Button
-                  variant="primary"
-                  onClick={handleSave}
-                  disabled={!canSave}
-                  disabledReason={
+                <WhyDisabled
+                  reason={
                     shortField
                       ? minLengthReason(
                           shortField.label,
@@ -539,10 +539,16 @@ export function MemoryDetailDrawer({
                         )
                       : undefined
                   }
-                  loading={saving}
                 >
-                  {isEdit ? "Save changes" : `Create ${FACT_NOUN}`}
-                </Button>
+                  <Button
+                    variant="default"
+                    onClick={handleSave}
+                    disabled={!canSave || saving}
+                  >
+                    {saving && <Loader2 className="animate-spin" />}
+                    {isEdit ? "Save changes" : `Create ${FACT_NOUN}`}
+                  </Button>
+                </WhyDisabled>
               </div>
             </>
           )}

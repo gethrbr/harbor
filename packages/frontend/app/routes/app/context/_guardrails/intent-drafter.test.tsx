@@ -10,7 +10,22 @@ import type {
 } from "@/lib/api/guardrails";
 import { SENTENCE_RULE } from "@/lib/edition-copy";
 
-import { IntentBar } from "./intent-drafter";
+import { IntentBar, useIntentDrafter } from "./intent-drafter";
+
+/** The page's two places: the bar, and the pane it opens beside the list. */
+function BarWithPane({
+  describe,
+}: {
+  describe: (matcher: GuardrailMatcher) => string;
+}): React.ReactElement {
+  const drafter = useIntentDrafter(describe);
+  return (
+    <>
+      <IntentBar drafter={drafter} />
+      {drafter.pane}
+    </>
+  );
+}
 
 let draftAnswer: IntentDraft;
 const saveMutate = vi.fn();
@@ -65,7 +80,7 @@ const IAM: IntentDraft = {
 
 /** Types in the page's bar and drafts, which opens the panel. */
 function draftFor(sentence: string) {
-  render(<IntentBar describe={describeMatcher} />);
+  render(<BarWithPane describe={describeMatcher} />);
   fireEvent.change(
     screen.getByRole("textbox", { name: "What should your agents never do?" }),
     { target: { value: sentence } },
@@ -81,7 +96,7 @@ beforeEach(() => {
 
 describe("IntentDrafter", () => {
   it("asks as a question on the page, and waits for a sentence", () => {
-    render(<IntentBar describe={describeMatcher} />);
+    render(<BarWithPane describe={describeMatcher} />);
     expect(
       screen.getByRole("heading", {
         name: "What should your agents never do?",
@@ -98,7 +113,7 @@ describe("IntentDrafter", () => {
   });
 
   it("drafts when the field is submitted with Enter", () => {
-    render(<IntentBar describe={describeMatcher} />);
+    render(<BarWithPane describe={describeMatcher} />);
     const box = screen.getByRole("textbox", {
       name: "What should your agents never do?",
     });
@@ -108,7 +123,7 @@ describe("IntentDrafter", () => {
   });
 
   it("drafts a prompt in one click", () => {
-    render(<IntentBar describe={describeMatcher} />);
+    render(<BarWithPane describe={describeMatcher} />);
     fireEvent.click(
       screen.getByRole("button", { name: "Never force push to main" }),
     );
@@ -119,7 +134,7 @@ describe("IntentDrafter", () => {
     draftFor("never change AWS IAM");
 
     expect(
-      screen.getByRole("dialog", { name: "Block by sentence" }),
+      screen.getByRole("complementary", { name: "Block by sentence" }),
     ).toBeInTheDocument();
     expect(draftCalls).toEqual([{ intent: "never change AWS IAM" }]);
   });

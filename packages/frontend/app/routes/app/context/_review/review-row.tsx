@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { format, formatDistanceToNow, parseISO } from "date-fns";
-import { Check, Pencil, UnfoldVertical, X } from "lucide-react";
+import { Check, Loader2, Pencil, UnfoldVertical, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -10,6 +10,7 @@ import {
   MinLengthHint,
 } from "@/components/shared/min-length-hint";
 import { ActionTooltip } from "@/components/ui/action-tooltip";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -29,7 +30,6 @@ import { type Convention } from "@/lib/api/conventions";
 import {
   type ContradictionCandidate,
   useRecommendationContradictions,
-  useRouteToOwner,
 } from "@/lib/api/recommendations";
 import { FACT_LABEL } from "@/lib/edition-copy";
 import { cn } from "@/lib/utils";
@@ -254,7 +254,6 @@ export function InboxRow({
   const held = heldFor?.body === editedBody ? heldFor.candidate : null;
   const setHeld = (candidate: ContradictionCandidate | null): void =>
     setHeldFor(candidate ? { candidate, body: editedBody } : null);
-  const routeToOwner = useRouteToOwner();
 
   // Approve commits on every collapsed row, connector rows included. The editor
   // is one click away on the chevron to retarget or reword first.
@@ -290,7 +289,7 @@ export function InboxRow({
   // cannot manage, or a fan-out whose rows each carry their own Space.
   const spaceText = (
     <span className="truncate">
-      {item.scopeLabel ?? <span className="text-text-tertiary">—</span>}
+      {item.scopeLabel ?? <span className="text-text-tertiary">None</span>}
     </span>
   );
 
@@ -432,7 +431,7 @@ export function InboxRow({
         gesture();
       }}
       className={cn(
-        "group relative flex flex-col gap-2 py-2 pl-4 pr-3 hover:bg-neutral-100",
+        "group relative flex flex-col gap-2 rounded-lg px-3 py-1 transition-colors duration-fast hover:bg-accent",
         selected && "bg-selected-row hover:bg-selected-row",
       )}
     >
@@ -504,7 +503,7 @@ export function InboxRow({
                 sets it. */}
             <span
               className={cn(
-                "min-w-0 text-sm leading-5 text-text-primary",
+                "min-w-0 text-sm font-medium leading-5 text-text-primary",
                 headerUnfurled ? "whitespace-pre-wrap break-words" : "truncate",
               )}
             >
@@ -521,12 +520,13 @@ export function InboxRow({
               </span>
             )}
             {expiresLabel && (
-              <span
+              <Badge
+                variant="secondary"
                 title={`Stops being true on ${item.expiresOn}`}
-                className="shrink-0 rounded border border-border px-1.5 py-0.5 text-2xs leading-none text-text-secondary"
+                className="shrink-0"
               >
                 {expiresLabel}
-              </span>
+              </Badge>
             )}
           </button>
           {/* The subtitle (the verbatim span a rule was read out of, or the
@@ -566,7 +566,7 @@ export function InboxRow({
               className={cn(
                 REVIEW_CELL,
                 REVIEW_WIDE_CELL,
-                "gap-1.5 text-sm text-text-secondary",
+                "gap-1.5 text-xs text-text-tertiary",
               )}
             >
               {FromIcon && <FromIcon className="size-3.5 shrink-0" />}
@@ -589,7 +589,7 @@ export function InboxRow({
           className={cn(
             REVIEW_CELL,
             REVIEW_WIDE_CELL,
-            "text-sm text-text-secondary",
+            "text-xs text-text-tertiary",
           )}
         >
           {/* A group's rows each carry their own Space - one control cannot
@@ -616,7 +616,7 @@ export function InboxRow({
           className={cn(
             REVIEW_CELL,
             REVIEW_WIDE_CELL,
-            "justify-end text-sm tabular-nums text-text-tertiary",
+            "justify-end text-xs tabular-nums text-text-tertiary",
           )}
           title={exactAge}
         >
@@ -644,17 +644,22 @@ export function InboxRow({
                 shortcut="A"
               >
                 <Button
-                  variant="success-ghost"
-                  size="icon-sm"
+                  variant="ghost"
+                  size="icon"
+                  className="size-7 text-status-success hover:text-status-success"
                   aria-label={isGroup ? "Approve all" : "Approve"}
                   onClick={handleApproveClick}
-                  disabled={expanded && !isGroup && !canCommit}
                   // The check is catching up with the last keystroke: a
                   // spinner and a swallowed click, so a press is never judged
                   // against older words, nor silently ignored.
-                  loading={contradictionCheckPending}
+                  disabled={
+                    (expanded && !isGroup && !canCommit) ||
+                    contradictionCheckPending
+                  }
                 >
-                  {!contradictionCheckPending && (
+                  {contradictionCheckPending ? (
+                    <Loader2 className="animate-spin" />
+                  ) : (
                     <Check className="!size-3.5" />
                   )}
                 </Button>
@@ -667,8 +672,9 @@ export function InboxRow({
                 >
                   <PopoverTrigger asChild>
                     <Button
-                      variant="destructive-ghost"
-                      size="icon-sm"
+                      variant="ghost"
+                      size="icon"
+                      className="size-7"
                       aria-label={isGroup ? "Dismiss all" : "Dismiss"}
                     >
                       <X className="!size-3.5" />
@@ -689,7 +695,7 @@ export function InboxRow({
                       Cancel
                     </Button>
                     <Button
-                      variant="destructive"
+                      variant="default"
                       size="sm"
                       onClick={() => {
                         onDismiss();
@@ -785,20 +791,10 @@ export function InboxRow({
           {held && (
             <ContradictionDecision
               candidate={held}
-              busy={routeToOwner.isPending}
+              busy={false}
               onSupersede={() => {
                 setHeld(null);
                 onApprove(edited);
-              }}
-              onRoute={() => {
-                if (item.source !== "recommendation") return;
-                routeToOwner.mutate(
-                  {
-                    recommendationId: item.recommendation.id,
-                    incumbentId: held.id,
-                  },
-                  { onSuccess: () => setHeld(null) },
-                );
               }}
               onCancel={() => {
                 // Nothing is written. The proposal stays PENDING and the

@@ -819,25 +819,22 @@ function PolicyField<T extends string>({
           aria-describedby={descriptionId}
           className="max-w-sm"
         >
-          <SelectValue />
+          {/* The label alone: the items carry their hint as a second line,
+              and stock SelectValue would echo it into the trigger. */}
+          <SelectValue>
+            {options.find((option) => option.value === value)?.label}
+          </SelectValue>
         </SelectTrigger>
         {/* Pinned to the trigger's width, as every other Select with item
             descriptions does. Unpinned, the list sizes to its longest hint
             on one line and spills past the card on both sides. */}
         <SelectContent className="w-[--radix-select-trigger-width]">
           {options.map((option) => (
-            /*
-             * Uses `description` rather than a stack in the children: the
-             * children are echoed in the closed trigger, while `description`
-             * renders outside `<ItemText>` (see `ui/select.tsx`), so the
-             * trigger stays one line.
-             */
-            <SelectItem
-              key={option.value}
-              value={option.value}
-              description={option.hint}
-            >
+            <SelectItem key={option.value} value={option.value}>
               {option.label}
+              <span className="block text-xs text-muted-foreground">
+                {option.hint}
+              </span>
             </SelectItem>
           ))}
         </SelectContent>

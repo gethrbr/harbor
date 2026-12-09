@@ -63,12 +63,11 @@ describe("New memory: the minimums are said", () => {
     type("memory-name", "PR review");
     type("memory-description", "When");
 
-    expect(save()).toHaveAttribute("aria-disabled", "true");
-    fireEvent.focus(save());
-    expect(
-      screen.getAllByText("descriptionField needs at least 5 characters")
-        .length,
-    ).toBeGreaterThan(0);
+    expect(save()).toBeDisabled();
+    expect(save().closest("[data-reason]")).toHaveAttribute(
+      "data-reason",
+      "descriptionField needs at least 5 characters",
+    );
 
     fireEvent.click(save());
     expect(createMutate).not.toHaveBeenCalled();

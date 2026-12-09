@@ -24,6 +24,7 @@ import {
   type SuggestionList,
   useDismissSuggestion,
   useDraftSuggestions,
+  useGuardrailDraftsAvailable,
   useGuardrailSuggestions,
 } from "@/lib/api/guardrails";
 import { NOT_A_FIT, NOT_A_FIT_AFTER, OWN_RULES } from "@/lib/edition-copy";
@@ -132,7 +133,7 @@ export function DismissDialog({
             Cancel
           </Button>
           <Button
-            variant="primary"
+            variant="default"
             type="submit"
             form={noteId}
             disabled={dismiss.isPending}
@@ -151,10 +152,24 @@ export function DismissDialog({
  */
 export function DraftingNote({ feed }: { feed: SuggestionFeed }) {
   const undrafted = feed.data?.undrafted ?? 0;
+  const canRead = useGuardrailDraftsAvailable();
   if (feed.reading) {
     return (
       <p className="text-xs text-text-tertiary" role="status">
         Reading {undrafted} of {OWN_RULES} for commands to stop…
+      </p>
+    );
+  }
+  if (feed.failed && undrafted > 0 && !canRead) {
+    // The usual cause on a local Harbor (proof, 2026-12-07): reading a rule
+    // for a command needs an OpenAI key, and none was given. Said as the
+    // optional extra it is: "needs an OpenAI key" alone read as a bill to pay
+    // before Blocked commands works (annoyed-user, 12-07).
+    return (
+      <p className="text-xs text-text-tertiary" role="status">
+        Optional: with your own OpenAI key, Harbor also reads your rules and
+        suggests commands to block. Everything else here works without one. To
+        add a key, run harbor local keys.
       </p>
     );
   }

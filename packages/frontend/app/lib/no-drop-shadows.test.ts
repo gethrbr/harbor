@@ -52,13 +52,20 @@ describe("drop shadow guard", () => {
     ).toHaveLength(5);
     expect(
       dropShadowHits(
-        '"shadow-float" "shadow-none" "shadow-[inset_0_-1px_0_hsl(var(--border))]" "shadow-[0_0_0_1px_hsl(var(--sidebar-border))]" "drop-shadow-sm" "--shadow-float"',
+        '"shadow-float" "shadow-lifted" "shadow-none" "shadow-[inset_0_-1px_0_hsl(var(--border))]" "shadow-[0_0_0_1px_hsl(var(--sidebar-border))]" "drop-shadow-sm" "--shadow-float"',
       ),
     ).toEqual([]);
   });
 
-  it("no component draws a drop shadow outside shadow-float", () => {
-    const files = sourceFiles(APP_DIR);
+  // shadow-lifted is the one named exception: the floating picked bar, which
+  // must read as an object over the rows (Roei, 2026-12-07).
+  it("no component draws a drop shadow outside shadow-float and shadow-lifted", () => {
+    // components/ui is stock shadcn (Roei, 2026-12-07: "the real shadcn
+    // components"), shadows included; the guard holds for our own code.
+    const UI_DIR = path.join(APP_DIR, "components", "ui") + path.sep;
+    const files = sourceFiles(APP_DIR).filter(
+      (file) => !file.startsWith(UI_DIR),
+    );
     expect(files.length).toBeGreaterThan(100);
 
     const offenders = files.flatMap((file) =>

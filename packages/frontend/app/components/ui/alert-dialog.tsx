@@ -1,10 +1,12 @@
+"use client";
+
 import * as React from "react";
 
 import * as AlertDialogPrimitive from "@radix-ui/react-alert-dialog";
+import { type VariantProps } from "class-variance-authority";
 
-import { buttonVariants } from "./button";
-import { overlayTitleClass } from "../../lib/type-roles";
-import { cn } from "../../lib/utils";
+import { buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
 const AlertDialog = AlertDialogPrimitive.Root;
 
@@ -18,8 +20,7 @@ const AlertDialogOverlay = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <AlertDialogPrimitive.Overlay
     className={cn(
-      // The shared `.scrim`, the same backdrop as Dialog and Sheet.
-      "fixed inset-0 z-50 scrim",
+      "fixed inset-0 z-50 bg-black/80 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
       className,
     )}
     {...props}
@@ -37,9 +38,7 @@ const AlertDialogContent = React.forwardRef<
     <AlertDialogPrimitive.Content
       ref={ref}
       className={cn(
-        "fixed left-[50%] top-[50%] z-50 grid w-full max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 border bg-background p-4 shadow-float data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%] sm:rounded-lg",
-        // Same clock as Dialog, the same kind of surface.
-        "duration-base ease-apple data-[state=closed]:duration-fast data-[state=closed]:ease-apple-in",
+        "fixed left-[50%] top-[50%] z-50 grid w-full max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 border bg-background p-6 shadow-lg duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%] sm:rounded-lg",
         className,
       )}
       {...props}
@@ -82,7 +81,7 @@ const AlertDialogTitle = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <AlertDialogPrimitive.Title
     ref={ref}
-    className={cn(overlayTitleClass, className)}
+    className={cn("text-lg font-semibold", className)}
     {...props}
   />
 ));
@@ -102,20 +101,15 @@ AlertDialogDescription.displayName =
   AlertDialogPrimitive.Description.displayName;
 
 /**
- * The confirm's last click. `destructive` is the red fill, for an action that
- * can't be undone; anything else stays `primary`. Ask for the kind here
- * instead of painting `bg-destructive` through `className`.
+ * The dialog's confirming button. A confirm that deletes or removes takes
+ * `variant="secondary"`, as Linear does it: a calm grey button whose words
+ * (and trash icon) say what it deletes, never a red fill.
  */
-interface AlertDialogActionProps extends React.ComponentPropsWithoutRef<
-  typeof AlertDialogPrimitive.Action
-> {
-  variant?: "primary" | "destructive";
-}
-
 const AlertDialogAction = React.forwardRef<
   React.ElementRef<typeof AlertDialogPrimitive.Action>,
-  AlertDialogActionProps
->(({ className, variant = "primary", ...props }, ref) => (
+  React.ComponentPropsWithoutRef<typeof AlertDialogPrimitive.Action> &
+    Pick<VariantProps<typeof buttonVariants>, "variant">
+>(({ className, variant, ...props }, ref) => (
   <AlertDialogPrimitive.Action
     ref={ref}
     className={cn(buttonVariants({ variant }), className)}
@@ -131,7 +125,7 @@ const AlertDialogCancel = React.forwardRef<
   <AlertDialogPrimitive.Cancel
     ref={ref}
     className={cn(
-      buttonVariants({ variant: "secondary" }),
+      buttonVariants({ variant: "outline" }),
       "mt-2 sm:mt-0",
       className,
     )}

@@ -13,7 +13,7 @@
 import { Fragment, useState } from "react";
 
 import { isAxiosError } from "axios";
-import { Bot, Check, ChevronRight, X } from "lucide-react";
+import { AlertTriangle, Bot, Check, ChevronRight, X } from "lucide-react";
 import { useNavigate, useParams } from "react-router";
 
 import { LoadError } from "@/components/shared/load-error";
@@ -41,11 +41,13 @@ import {
   useRevertHowTo,
 } from "@/lib/api/how-tos";
 import { HOW_TOS_LIST_PATH } from "@/lib/constants/routes";
-import { pageRhythm } from "@/lib/page-layout";
-import { sectionTitleClass } from "@/lib/type-roles";
 import { cn } from "@/lib/utils";
 
-import { ContextPage } from "./_components/context-primitives";
+import {
+  GroupHeader,
+  HarborPage,
+  TABLE_HEAD_CLASS,
+} from "./_components/harbor-page";
 import {
   avatarUser,
   heldBecause,
@@ -100,7 +102,7 @@ function Facts({ howTo }: { howTo: HowToDetail }) {
   ];
 
   return (
-    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-text-secondary">
+    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 text-xs text-text-tertiary">
       {facts.map((fact, index) => (
         <span key={index} className="flex items-center gap-2">
           {fact}
@@ -154,10 +156,14 @@ function HeldNotice({
   return (
     <section
       aria-label={`Version ${revision.version} waits for a person`}
-      className="rounded-2xl border border-status-warning/30 bg-status-warning/5 p-4"
+      className="rounded-lg border-[0.5px] border-border bg-muted p-3"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 space-y-1 text-sm">
+        <AlertTriangle
+          aria-hidden
+          className="mt-0.5 size-3.5 shrink-0 text-status-warning"
+        />
+        <div className="min-w-0 flex-1 space-y-1 text-sm">
           <p className="font-medium text-text-primary">
             Version {revision.version} waits for a person because{" "}
             {heldBecause(revision.heldReason)}.
@@ -172,8 +178,9 @@ function HeldNotice({
         {canAct ? (
           <div className="flex shrink-0 items-center gap-2">
             <Button
-              variant="success-ghost"
+              variant="ghost"
               size="sm"
+              className="text-status-success hover:text-status-success"
               disabled={deciding}
               onClick={() => approve.mutate(params)}
             >
@@ -181,7 +188,7 @@ function HeldNotice({
               Approve
             </Button>
             <Button
-              variant="destructive-ghost"
+              variant="ghost"
               size="sm"
               disabled={deciding}
               onClick={() =>
@@ -217,10 +224,7 @@ function HeldNotice({
           : `Show version ${revision.version}`}
       </Button>
       {showText ? (
-        <div
-          id={textId}
-          className="mt-2 space-y-3 rounded-lg border border-border bg-card p-3"
-        >
+        <div id={textId} className="mt-2 space-y-3 rounded-lg bg-card p-3">
           {revision.title !== howTo.title ? (
             <p className="text-sm text-text-secondary">
               New title:{" "}
@@ -280,127 +284,124 @@ function VersionsTable({
     });
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-border bg-card">
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[560px] table-fixed border-collapse text-left">
-          <thead>
-            <tr className="border-b border-border/60 [&>th]:py-2.5 [&>th]:label-tech [&>th]:text-text-tertiary">
-              <th scope="col" className="w-[104px] pl-4 pr-4">
-                Version
-              </th>
-              <th scope="col" className="pr-4">
-                Status
-              </th>
-              <th scope="col" className="pr-4">
-                By
-              </th>
-              <th scope="col" className="w-[136px] pr-4">
-                When
-              </th>
-              <th scope="col" className="w-[136px] pr-4">
-                <span className="sr-only">Actions</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {howTo.revisions.map((revision) => {
-              const expanded = open.has(revision.version);
-              const textId = `version-${revision.version}-text`;
-              return (
-                <Fragment key={revision.version}>
-                  <tr
-                    // The Version button is the keyboard's way to open a row;
-                    // the row is the mouse's.
-                    onClick={(e) => {
-                      if (
-                        (e.target as HTMLElement).closest(
-                          "button, [data-row-action]",
-                        )
-                      ) {
-                        return;
-                      }
-                      toggle(revision.version);
-                    }}
-                    className={cn(
-                      "h-11 cursor-pointer border-b border-neutral-150 text-sm transition-colors duration-press",
-                      "hover:bg-neutral-100 active:bg-neutral-150",
-                    )}
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[560px] table-fixed border-collapse text-left">
+        <thead>
+          <tr>
+            <th scope="col" className={cn(TABLE_HEAD_CLASS, "w-[104px]")}>
+              Version
+            </th>
+            <th scope="col" className={TABLE_HEAD_CLASS}>
+              Status
+            </th>
+            <th scope="col" className={TABLE_HEAD_CLASS}>
+              By
+            </th>
+            <th scope="col" className={cn(TABLE_HEAD_CLASS, "w-[136px]")}>
+              When
+            </th>
+            <th scope="col" className={cn(TABLE_HEAD_CLASS, "w-[136px]")}>
+              <span className="sr-only">Actions</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {howTo.revisions.map((revision) => {
+            const expanded = open.has(revision.version);
+            const textId = `version-${revision.version}-text`;
+            return (
+              <Fragment key={revision.version}>
+                <tr
+                  // The Version button is the keyboard's way to open a row;
+                  // the row is the mouse's.
+                  onClick={(e) => {
+                    if (
+                      (e.target as HTMLElement).closest(
+                        "button, [data-row-action]",
+                      )
+                    ) {
+                      return;
+                    }
+                    toggle(revision.version);
+                  }}
+                  className={cn(
+                    "h-9 cursor-pointer text-sm transition-colors duration-fast",
+                    "hover:bg-accent [&>td:first-child]:rounded-l-lg [&>td:last-child]:rounded-r-lg",
+                  )}
+                >
+                  <td className="pl-1 pr-3">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 px-2 text-xs"
+                      aria-expanded={expanded}
+                      aria-controls={textId}
+                      aria-label={`Version ${revision.version}`}
+                      onClick={() => toggle(revision.version)}
+                    >
+                      <ChevronRight
+                        aria-hidden
+                        className={cn(
+                          "transition-transform",
+                          expanded && "rotate-90",
+                        )}
+                      />
+                      v{revision.version}
+                    </Button>
+                  </td>
+                  <td className="truncate px-3">
+                    <span
+                      className={cn(
+                        revision.status === "HELD"
+                          ? "font-medium text-status-warning"
+                          : revision.status === "REJECTED"
+                            ? "text-text-tertiary"
+                            : "text-text-primary",
+                      )}
+                    >
+                      {versionStatusLabel(revision, howTo)}
+                    </span>
+                    {revision.revertOf !== null ? (
+                      <span className="ml-2 text-xs text-text-tertiary">
+                        Revert of v{revision.revertOf}
+                      </span>
+                    ) : null}
+                  </td>
+                  <td className="px-3">
+                    <RevisionAuthor revision={revision} />
+                  </td>
+                  <td
+                    className="truncate px-3 text-xs tabular-nums text-text-tertiary"
+                    title={new Date(revision.createdAt).toLocaleString()}
                   >
-                    <td className="pl-2 pr-4">
+                    {timeAgo(revision.createdAt)}
+                  </td>
+                  <td className="pr-1 text-right">
+                    {canAct && canRevertTo(revision, howTo) ? (
                       <Button
                         variant="ghost"
                         size="sm"
-                        aria-expanded={expanded}
-                        aria-controls={textId}
-                        aria-label={`Version ${revision.version}`}
-                        onClick={() => toggle(revision.version)}
+                        className="h-7 px-2 text-xs"
+                        data-row-action
+                        onClick={() => onRevert(revision.version)}
                       >
-                        <ChevronRight
-                          aria-hidden
-                          className={cn(
-                            "transition-transform",
-                            expanded && "rotate-90",
-                          )}
-                        />
-                        v{revision.version}
+                        Revert to this
                       </Button>
-                    </td>
-                    <td className="truncate pr-4">
-                      <span
-                        className={cn(
-                          revision.status === "HELD"
-                            ? "font-medium text-status-warning"
-                            : revision.status === "REJECTED"
-                              ? "text-text-tertiary"
-                              : "text-text-primary",
-                        )}
-                      >
-                        {versionStatusLabel(revision, howTo)}
-                      </span>
-                      {revision.revertOf !== null ? (
-                        <span className="ml-2 text-text-tertiary">
-                          Revert of v{revision.revertOf}
-                        </span>
-                      ) : null}
-                    </td>
-                    <td className="pr-4">
-                      <RevisionAuthor revision={revision} />
-                    </td>
-                    <td
-                      className="truncate pr-4 text-text-secondary"
-                      title={new Date(revision.createdAt).toLocaleString()}
-                    >
-                      {timeAgo(revision.createdAt)}
-                    </td>
-                    <td className="pr-4 text-right">
-                      {canAct && canRevertTo(revision, howTo) ? (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          data-row-action
-                          onClick={() => onRevert(revision.version)}
-                        >
-                          Revert to this
-                        </Button>
-                      ) : null}
+                    ) : null}
+                  </td>
+                </tr>
+                {expanded ? (
+                  <tr id={textId}>
+                    <td colSpan={5} className="px-3 pb-3 pt-1">
+                      <HowToText text={revision.body} />
                     </td>
                   </tr>
-                  {expanded ? (
-                    <tr
-                      id={textId}
-                      className="border-b border-neutral-150 bg-neutral-50"
-                    >
-                      <td colSpan={5} className="px-4 py-3">
-                        <HowToText text={revision.body} />
-                      </td>
-                    </tr>
-                  ) : null}
-                </Fragment>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+                ) : null}
+              </Fragment>
+            );
+          })}
+        </tbody>
+      </table>
     </div>
   );
 }
@@ -412,7 +413,7 @@ function ArchiveButton({ howTo }: { howTo: HowToDetail }) {
   return (
     <AlertDialog>
       <AlertDialogTrigger asChild>
-        <Button variant="destructive-ghost" disabled={archive.isPending}>
+        <Button variant="ghost" size="sm" disabled={archive.isPending}>
           Archive
         </Button>
       </AlertDialogTrigger>
@@ -427,9 +428,8 @@ function ArchiveButton({ howTo }: { howTo: HowToDetail }) {
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>
           <AlertDialogAction
-            variant="destructive"
             // An archived page is gone from this route, so the reader lands
-            // where the how-tos are listed: Knowledge, under its How-tos kind.
+            // where the how-tos are listed: Harbor's rules, under its How-tos kind.
             onClick={() =>
               archive.mutate(howTo.id, {
                 onSuccess: () => navigate(HOW_TOS_LIST_PATH),
@@ -447,7 +447,7 @@ function ArchiveButton({ howTo }: { howTo: HowToDetail }) {
 function HowToSkeleton() {
   return (
     <div
-      className={cn("flex flex-col", pageRhythm.sections)}
+      className="flex flex-col gap-6 px-3"
       aria-busy="true"
       aria-label="Loading the how-to"
     >
@@ -472,11 +472,11 @@ function HowToView({ howTo }: { howTo: HowToDetail }) {
       : howTo.revisions.filter((r) => r.status === "HELD");
 
   return (
-    <div className={cn("flex flex-col", pageRhythm.sections)}>
-      <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-3">
         <Facts howTo={howTo} />
         {howTo.status === "ARCHIVED" ? (
-          <p className="text-sm text-text-secondary">
+          <p className="px-3 text-sm text-text-secondary">
             Archived. Agents no longer see this how-to.
           </p>
         ) : null}
@@ -491,28 +491,33 @@ function HowToView({ howTo }: { howTo: HowToDetail }) {
       </div>
 
       <section className="flex flex-col gap-3" aria-labelledby="how-to-text">
-        <h2 id="how-to-text" className={sectionTitleClass}>
-          {howTo.status === "ARCHIVED" ? "Last live text" : "What agents get"}
-        </h2>
+        <GroupHeader
+          id="how-to-text"
+          label={
+            howTo.status === "ARCHIVED" ? "Last live text" : "What agents get"
+          }
+        />
         {howTo.status === "PENDING" ? (
-          <p className="text-sm text-text-secondary">
+          <p className="px-3 text-sm text-text-secondary">
             Nothing yet. Agents get this how-to once a person approves its first
             version.
           </p>
         ) : (
-          <div className="rounded-2xl border border-border bg-card p-4">
+          <div className="max-w-[760px] px-3">
             <HowToText text={howTo.body} />
           </div>
         )}
       </section>
 
       <section
-        className="flex flex-col gap-3"
+        className="flex flex-col gap-1"
         aria-labelledby="how-to-versions"
       >
-        <h2 id="how-to-versions" className={sectionTitleClass}>
-          Versions
-        </h2>
+        <GroupHeader
+          id="how-to-versions"
+          label="Versions"
+          count={howTo.revisions.length}
+        />
         <VersionsTable howTo={howTo} canAct={canAct} onRevert={setRevertTo} />
       </section>
 
@@ -554,7 +559,7 @@ export default function HowToRoute() {
   const notFound = isAxiosError(error) && error.response?.status === 404;
 
   return (
-    <ContextPage
+    <HarborPage
       title={data?.title ?? "How-to"}
       description={data?.whenToUse}
       actions={
@@ -583,6 +588,6 @@ export default function HowToRoute() {
       ) : (
         <HowToView howTo={data} />
       )}
-    </ContextPage>
+    </HarborPage>
   );
 }

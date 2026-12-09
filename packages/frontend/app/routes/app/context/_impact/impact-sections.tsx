@@ -36,7 +36,11 @@ import type {
   SeriesPoint,
   TopKnowledgeRow,
 } from "@/lib/api/impact";
-import { CONTEXT_REVIEW_PATH, rulePath } from "@/lib/constants/routes";
+import {
+  CONTEXT_REVIEW_PATH,
+  LIBRARY_PATH,
+  rulePath,
+} from "@/lib/constants/routes";
 import { FACT_LABEL } from "@/lib/edition-copy";
 import { sectionTitleClass } from "@/lib/type-roles";
 import { cn } from "@/lib/utils";
@@ -309,7 +313,7 @@ function JourneyRow({
                   />
                 ) : null}
                 {gap ? (
-                  <span className="absolute left-full top-3 z-10 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap bg-card px-1.5 text-[11px] tabular-nums text-text-tertiary">
+                  <span className="absolute left-full top-3 z-10 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap bg-card px-1.5 text-2xs tabular-nums text-text-tertiary">
                     {gap}
                   </span>
                 ) : null}
@@ -754,7 +758,7 @@ export function NeedsALook({
       key: "never",
       count: health.neverDelivered,
       label: "rules not sent in 180 days",
-      to: "/knowledge",
+      to: LIBRARY_PATH,
     },
   ].filter((item) => item.count > 0);
   if (items.length === 0) return null;

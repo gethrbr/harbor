@@ -5,11 +5,13 @@
  * - `queue`: a pale amber tint (`--badge-queue`). A count to work through,
  *   which can sit high for a week.
  */
-export type NavCountTone = "alert" | "queue";
+export type NavCountTone = "alert" | "queue" | "ink";
 
 const TONE_CLASS: Record<NavCountTone, string> = {
   alert: "bg-badge-alert font-semibold text-white",
   queue: "bg-badge-queue font-semibold text-badge-queue-foreground",
+  /** The landing mock's count: an ink pill with paper words, no hue. */
+  ink: "bg-text-primary font-semibold text-background",
 };
 
 export function NavCountBadge({

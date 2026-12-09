@@ -17,8 +17,11 @@ import type { HowToDetail, HowToRevision } from "@/lib/api/how-tos";
 
 import HowToRoute, { canRevertTo, versionStatusLabel } from "./how-to";
 
-vi.mock("./_components/context-primitives", () => ({
-  ContextPage: ({
+vi.mock("./_components/harbor-page", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./_components/harbor-page")>()),
+  // The real page puts the title in the app's header, which is not drawn
+  // here; this stand-in draws it as the page's h1 so the test can read it.
+  HarborPage: ({
     title,
     description,
     actions,
@@ -123,10 +126,10 @@ function page(overrides: Partial<HowToDetail> = {}): HowToDetail {
   };
 }
 
-/** Where Archive lands: Knowledge, and the kind it is narrowed to. */
-function KnowledgeStub() {
+/** Where Archive lands: Harbor's rules, and the kind it is narrowed to. */
+function LibraryStub() {
   const { search } = useLocation();
-  return <p>the knowledge list {search}</p>;
+  return <p>the library list {search}</p>;
 }
 
 function renderPage(state: Partial<QueryState>) {
@@ -141,7 +144,7 @@ function renderPage(state: Partial<QueryState>) {
     <MemoryRouter initialEntries={["/knowledge/how-tos/h1"]}>
       <Routes>
         <Route path="/knowledge/how-tos/:howToId" element={<HowToRoute />} />
-        <Route path="/knowledge" element={<KnowledgeStub />} />
+        <Route path="/library" element={<LibraryStub />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -327,7 +330,7 @@ describe("/knowledge/how-tos/:howToId", () => {
     ];
     act(() => options.onSuccess(null));
     expect(
-      screen.getByText("the knowledge list ?kind=HOW_TO"),
+      screen.getByText("the library list ?kind=HOW_TO"),
     ).toBeInTheDocument();
   });
 
@@ -371,7 +374,7 @@ describe("/knowledge/how-tos/:howToId", () => {
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   });
 
-  it("asks before archiving, with a red last click, then lands on Knowledge's how-tos", async () => {
+  it("asks before archiving, with a calm last click, then lands on the how-tos in Harbor's rules", async () => {
     renderPage({ data: page() });
     fireEvent.click(
       within(screen.getByTestId("actions")).getByRole("button", {
@@ -383,7 +386,7 @@ describe("/knowledge/how-tos/:howToId", () => {
       "Agents stop seeing it, and an agent cannot save a page with this title again.",
     );
     const confirm = within(dialog).getByRole("button", { name: "Archive" });
-    expect(confirm.className).toContain("bg-destructive-solid");
+    expect(confirm.className).not.toContain("bg-destructive");
 
     fireEvent.click(confirm);
     expect(archive.mutate).toHaveBeenCalledWith("h1", {
@@ -396,7 +399,7 @@ describe("/knowledge/how-tos/:howToId", () => {
     ];
     act(() => options.onSuccess());
     expect(
-      screen.getByText("the knowledge list ?kind=HOW_TO"),
+      screen.getByText("the library list ?kind=HOW_TO"),
     ).toBeInTheDocument();
   });
 

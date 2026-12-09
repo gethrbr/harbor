@@ -78,7 +78,7 @@ export function ErrorBoundaryState({ error }: ErrorBoundaryStateProps) {
                 <Button variant="secondary" onClick={handleGoBack}>
                   Go back
                 </Button>
-                <Button variant="primary" onClick={handleGoHome}>
+                <Button variant="default" onClick={handleGoHome}>
                   Go home
                 </Button>
               </>
@@ -87,7 +87,7 @@ export function ErrorBoundaryState({ error }: ErrorBoundaryStateProps) {
                 <Button variant="secondary" onClick={handleGoHome}>
                   Go home
                 </Button>
-                <Button variant="primary" onClick={handleReload}>
+                <Button variant="default" onClick={handleReload}>
                   Try again
                 </Button>
               </>

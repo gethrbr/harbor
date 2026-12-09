@@ -23,7 +23,8 @@ export function ContradictionDecision({
   candidate: ContradictionCandidate;
   busy: boolean;
   onSupersede: () => void;
-  onRoute: () => void;
+  /** Hand the clash to the rule's owner; absent in the one-person local edition. */
+  onRoute?: () => void;
   onCancel: () => void;
 }) {
   // Read straight from the store rather than taking a `personById` prop the way
@@ -76,9 +77,18 @@ export function ContradictionDecision({
         >
           Approve and replace
         </Button>
-        <Button size="sm" variant="secondary" disabled={busy} onClick={onRoute}>
-          {ownerName ? `Route to ${ownerName}` : "Route to the owner"}
-        </Button>
+        {/* Routing to another person is a team's step; the local edition has
+            one person, who is the owner, so it passes no `onRoute`. */}
+        {onRoute && (
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={busy}
+            onClick={onRoute}
+          >
+            {ownerName ? `Route to ${ownerName}` : "Route to the owner"}
+          </Button>
+        )}
         <Button
           size="sm"
           variant="secondary"

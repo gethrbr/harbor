@@ -51,7 +51,19 @@ function firstValidationReason(details: unknown): string | null {
 export const UNREACHABLE_MESSAGE =
   "Could not reach the server. Check your connection and try again.";
 
-export const UNEXPECTED_MESSAGE = "An unexpected error occurred";
+export const UNEXPECTED_MESSAGE =
+  "Something went wrong. Try again, and if it keeps failing, restart Harbor: harbor local";
+
+/**
+ * A route the app knows answered the server's catch-all 404: the server was
+ * started from an older Harbor than this app. Its own words ("Not Found -
+ * /v1/knowledge/items/relocate") name a URL, not the cause or the fix.
+ */
+export const SERVER_OLDER_MESSAGE =
+  "Your Harbor server is older than this app. Restart it to get this action: harbor local";
+
+/** The backend's catch-all for a path it has no route for (`error-handler.ts`). */
+const NO_ROUTE = /^Not Found - \//;
 
 /**
  * What a body-less refusal means, for the statuses where the user has a move
@@ -86,6 +98,13 @@ export function describeApiError(error: unknown, context: string): string {
 
   // The generic validation refusal names its reason one level down.
   const data = err.response?.data;
+  if (
+    err.response?.status === 404 &&
+    typeof data?.message === "string" &&
+    NO_ROUTE.test(data.message)
+  ) {
+    return SERVER_OLDER_MESSAGE;
+  }
   if (data?.message === VALIDATION_FAILED) {
     const reason = firstValidationReason(data.details);
     if (reason) return reason;
@@ -117,7 +136,8 @@ export function describeApiError(error: unknown, context: string): string {
     const status = err.response.status;
     if (!status) return UNEXPECTED_MESSAGE;
     return (
-      STATUS_MESSAGES[status] ?? `The server rejected the request (${status}).`
+      STATUS_MESSAGES[status] ??
+      `Harbor could not do that (${status}). Try again, and if it keeps failing, restart Harbor: harbor local`
     );
   }
 

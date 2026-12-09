@@ -374,8 +374,8 @@ const SidebarTrigger = React.forwardRef<
       ref={ref}
       data-sidebar="trigger"
       variant="ghost"
-      size="icon-sm"
-      className={className}
+      size="icon"
+      className={cn("size-7", className)}
       onClick={(event) => {
         onClick?.(event);
         toggleSidebar();
@@ -615,7 +615,7 @@ const SidebarGroupLabel = React.forwardRef<
       className={cn(
         // Collapses with the rail, on the rail's timing. `opa` was shadcn's
         // typo for `opacity`, so the fade never ran.
-        "duration-base flex h-7 shrink-0 label-tech items-center rounded-lg px-2 text-sidebar-foreground/70 outline-none ring-sidebar-ring transition-[margin,opacity] ease-apple group-data-[state=collapsed]:duration-fast focus-visible:ring-2 [&>svg]:size-3.5 [&>svg]:shrink-0",
+        "duration-base flex h-7 shrink-0 items-center rounded-lg px-2 text-xs font-medium text-sidebar-text-not-active outline-none ring-sidebar-ring transition-[margin,opacity] ease-apple group-data-[state=collapsed]:duration-fast focus-visible:ring-2 [&>svg]:size-3.5 [&>svg]:shrink-0",
         "group-data-[collapsible=icon]:-mt-8 group-data-[collapsible=icon]:opacity-0",
         className,
       )}
@@ -668,7 +668,7 @@ const SidebarMenu = React.forwardRef<
   <ul
     ref={ref}
     data-sidebar="menu"
-    className={cn("flex w-full min-w-0 flex-col gap-1", className)}
+    className={cn("flex w-full min-w-0 flex-col gap-px", className)}
     {...props}
   />
 ));
@@ -688,7 +688,7 @@ const SidebarMenuItem = React.forwardRef<
 SidebarMenuItem.displayName = "SidebarMenuItem";
 
 const sidebarMenuButtonVariants = cva(
-  "peer/menu-button flex w-full items-center gap-1.5 overflow-hidden rounded-lg px-2 py-1 text-left text-[13px] outline-none ring-sidebar-ring transition-[width,height,padding,background-color,color] duration-fast focus-visible:ring-2 active:bg-sidebar-accent active:text-sidebar-accent-foreground disabled:pointer-events-none disabled:opacity-50 group-has-[[data-sidebar=menu-action]]/menu-item:pr-8 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-[active=true]:bg-sidebar-accent data-[active=true]:font-medium data-[active=true]:text-sidebar-accent-foreground dark:data-[active=true]:bg-[hsl(var(--sidebar-accent)/0.35)] data-[state=open]:hover:bg-sidebar-accent data-[state=open]:hover:text-sidebar-accent-foreground group-data-[collapsible=icon]:!size-8 group-data-[collapsible=icon]:!p-2 [&>span:last-child]:truncate [&>svg]:size-3.5 [&>svg]:shrink-0",
+  "peer/menu-button flex w-full items-center gap-1.5 overflow-hidden rounded-2xl py-1 pl-2 pr-[9px] text-left text-[13px] outline-none ring-sidebar-ring transition-[width,height,padding,background-color,color] duration-fast focus-visible:ring-2 active:bg-sidebar-accent active:text-sidebar-accent-foreground disabled:pointer-events-none disabled:opacity-50 group-has-[[data-sidebar=menu-action]]/menu-item:pr-8 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-[active=true]:bg-sidebar-accent data-[active=true]:font-medium data-[active=true]:text-sidebar-accent-foreground dark:data-[active=true]:bg-[hsl(var(--sidebar-accent)/0.35)] data-[state=open]:hover:bg-sidebar-accent data-[state=open]:hover:text-sidebar-accent-foreground group-data-[collapsible=icon]:!size-8 group-data-[collapsible=icon]:!p-2 [&>span:last-child]:truncate [&>svg]:size-3.5 [&>svg]:shrink-0",
   {
     variants: {
       variant: {

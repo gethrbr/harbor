@@ -12,7 +12,7 @@
 
 import { useState } from "react";
 
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, Loader2 } from "lucide-react";
 
 import { DiscardDraftDialog } from "@/components/shared/discard-draft-dialog";
 import {
@@ -20,6 +20,7 @@ import {
   isUnderMinLength,
   minLengthMessage,
 } from "@/components/shared/min-length-hint";
+import { WhyDisabled } from "@/components/shared/why-disabled";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -89,8 +90,8 @@ export function AlwaysOnCapNotice({ count }: { count: number }) {
   }
 
   return (
-    <div className="flex items-start gap-2 rounded-lg border border-chart-4/30 bg-chart-4/5 px-3 py-2.5 text-xs text-text-secondary">
-      <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-chart-4" />
+    <div className="flex items-start gap-2 rounded-lg bg-muted px-3 py-2.5 text-xs text-text-secondary">
+      <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-status-warning" />
       <p>
         <span className="font-medium text-text-primary">
           {count} rules pinned, but a session receives at most{" "}
@@ -207,15 +208,18 @@ export function AddAlwaysOnRuleDialog({
           <Button variant="secondary" onClick={guard.requestClose}>
             Cancel
           </Button>
-          <Button
-            variant="primary"
-            onClick={submit}
-            disabled={!canSubmit}
-            disabledReason={isShort ? minLengthMessage(MIN_BODY) : undefined}
-            loading={create.isPending}
+          <WhyDisabled
+            reason={isShort ? minLengthMessage(MIN_BODY) : undefined}
           >
-            Add rule
-          </Button>
+            <Button
+              variant="default"
+              onClick={submit}
+              disabled={!canSubmit || create.isPending}
+            >
+              {create.isPending && <Loader2 className="animate-spin" />}
+              Add rule
+            </Button>
+          </WhyDisabled>
         </DialogFooter>
         <DiscardDraftDialog {...guard.confirmProps} />
       </DialogContent>

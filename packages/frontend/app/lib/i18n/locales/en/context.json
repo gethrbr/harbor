@@ -1,6 +1,6 @@
 {
   "recommendations": {
-    "title": "Review",
+    "title": "Learned from your sessions",
     "description": "Learnings and drafts waiting for your call.",
     "dismiss": "Dismiss",
     "dismissConfirm": {
@@ -11,7 +11,7 @@
       "PREFERENCE": "Dismiss this preference suggestion?"
     },
     "empty": "All caught up.",
-    "emptySubtitle": "When an agent or a connected source saves a learning that needs your call, it shows up here.",
+    "emptySubtitle": "When an agent saves a learning that needs your call, it shows up here.",
     "emptyFiltered": "No learnings match the current filters.",
     "reviewingSource": "Reviewing the rules from {{source}}.",
     "thatFile": "that file",
@@ -90,7 +90,7 @@
     "uploadAndExtract": "Upload & extract"
   },
   "knowledge": {
-    "title": "Knowledge",
+    "title": "Harbor's rules",
     "description": "Everything Harbor has learned. Where knowledge sits decides which agents read it.",
     "addTo": "Add to {{target}}",
     "addKnowledge": "Add knowledge",

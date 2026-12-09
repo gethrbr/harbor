@@ -1,12 +1,14 @@
 import { useState, useRef, useEffect } from "react";
 
-import { ArrowLeft, Settings } from "lucide-react";
+import { ArrowLeft, Search, Settings } from "lucide-react";
 import { useLocation } from "react-router";
 
+import { harborBridge } from "@/components/km/bridge";
+import { openSearch } from "@/components/km/open-search";
+import { HarbourMark } from "@/components/km/parts";
 import { APP_HOME_PATH } from "@/lib/constants/routes";
 import { SettingsSidebar } from "@/routes/app/settings/_components/settings-sidebar";
 
-import { NavGettingStarted } from "./nav-getting-started";
 import { NavMain } from "./nav-main";
 import { SidebarNavRow } from "./sidebar-nav-row";
 import type { User, Workspace } from "../../lib/types/interfaces";
@@ -29,10 +31,28 @@ import {
  */
 function LocalRailTitle(): React.ReactElement {
   return (
-    <div className="flex h-8 items-center gap-2 px-2 text-sm font-medium text-text-primary">
-      <img src="/icon.svg" alt="" className="size-5" />
+    // The landing mock's brand (AppShot): the mark and the name in ink, no tile.
+    <div className="flex h-7 items-center gap-2 px-2 text-[13px] font-semibold text-text-primary">
+      <HarbourMark className="size-4" />
       Harbor
     </div>
+  );
+}
+
+/**
+ * The mock's Search row: a quiet bordered field that opens the same search
+ * as ⌘K (`open-search.ts`).
+ */
+function RailSearch(): React.ReactElement {
+  return (
+    <button
+      type="button"
+      onClick={openSearch}
+      className="mt-1 flex h-[30px] w-full items-center gap-2 rounded-lg border border-sidebar-border px-2 text-left text-[13px] text-text-tertiary transition-colors duration-fast ease-apple hover:border-[hsl(var(--edge))] hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+    >
+      <Search aria-hidden className="size-[15px] shrink-0" />
+      Search
+    </button>
   );
 }
 
@@ -51,8 +71,22 @@ function LocalSettingsRow({ active }: { active: boolean }): React.ReactElement {
   );
 }
 
+/**
+ * In the Mac desktop app the window has no title bar of its own (Electron's
+ * `hiddenInset`): the page marks itself so its header lines become the drag
+ * area and leave room for the traffic lights (`harbor-mac-app` in app.css).
+ */
+function useMacAppChrome(): void {
+  useEffect(() => {
+    if (!harborBridge() || !/Mac/i.test(navigator.userAgent)) return;
+    document.documentElement.classList.add("harbor-mac-app");
+    return () => document.documentElement.classList.remove("harbor-mac-app");
+  }, []);
+}
+
 // The layout passes the person and workspaces; the local rail shows neither.
 export function AppSidebar(_props: { user: User; workspaces: Workspace[] }) {
+  useMacAppChrome();
   const [isScrolled, setIsScrolled] = useState(false);
   const scrollableRef = useRef<HTMLDivElement>(null);
   const location = useLocation();
@@ -94,7 +128,7 @@ export function AppSidebar(_props: { user: User; workspaces: Workspace[] }) {
           when it outgrows the window. */}
       <SidebarHeader
         className={cn(
-          "border-b border-transparent p-2 transition-colors duration-base ease-apple",
+          "border-b border-transparent px-2 pb-2 pt-0 transition-colors duration-base ease-apple",
           // The rail's own scroll edge - the same rule as the shell's toolbar
           // (`.material-bar` in app.css): a hairline is separation from content
           // that is actually passing under it, so it arrives on scroll rather
@@ -105,12 +139,17 @@ export function AppSidebar(_props: { user: User; workspaces: Workspace[] }) {
         {/* The rail's own toggle sits beside the switcher. The page's bar keeps
             a copy only while the rail is out of view, since a collapsed rail
             cannot reopen itself. */}
-        <div className="flex items-center gap-1">
+        {/* One line with the window's title bar: 48px inside its 1px edge, so
+            the brand and the page's name share a centre. In the Mac app it is
+            the window's drag area, with room on the left for the traffic
+            lights (`km-rail-head` in app.css). */}
+        <div className="km-rail-head flex h-[50px] items-center gap-1">
           <div className="min-w-0 flex-1">
             <LocalRailTitle />
           </div>
           <SidebarTrigger className="shrink-0" />
         </div>
+        {!inSettings && <RailSearch />}
       </SidebarHeader>
       {/* The 8px gutter is the only one the rows get: under `variant="inset"`
           the rail already sits inside the wrapper's own `p-2`. Header, content
@@ -151,11 +190,6 @@ export function AppSidebar(_props: { user: User; workspaces: Workspace[] }) {
           )}
         </nav>
       </SidebarContent>
-      {/* Pinned between the scrolling nav and the footer, and `null` for
-          everyone it does not concern (someone without manage rights, finished workspaces,
-          anyone who pressed Hide). See its own header for why it is not inside
-          `SidebarContent`. */}
-      <NavGettingStarted />
       {/* The rail ends with the account menu (`nav-user.tsx`). The top border
           marks it as a footer rather than a drifted nav row. No Settings row
           here: Settings opens from the workspace menu. */}

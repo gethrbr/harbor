@@ -389,6 +389,7 @@
     --badge-queue: 39.5 100% 92%; /* #FFF1D6  amber wash */
     --badge-queue-foreground: 36.1 100% 27.1%; /* #8A5300  5.7:1 on the wash */
     --violet: 248.5 38% 52.5%; /* #6558B4  the onboarding's second hue */
+    --edge: 180 12% 84%; /* a frame or pill edge, one step past --border */
     --border: 180 12% 90.2%; /* #E3E9E9  the hairline every surface separates by */
     /* The edge of a field and a checkbox: Ink at 26%, a notch over the
        secondary button's edge, so an empty field reads as a field rather than
@@ -437,12 +438,21 @@
     --shadow-float:
       0 1px 2px rgb(16 28 32 / 0.04), 0 12px 32px -12px rgb(16 28 32 / 0.18);
 
+    /* The floating toolbar (the picked bar, tailwind `shadow-lifted`,
+       `bg-toolbar`, `border-toolbar-edge`): one object over a list, lifted
+       clear of the rows so it reads as separate at a glance (Roei,
+       2026-12-07: "too similar, I can barely notice it"). */
+    --toolbar: 0 0% 100%;
+    --toolbar-edge: 200 6% 78%;
+    --shadow-lifted:
+      inset 0 1px 0 rgb(255 255 255 / 0.6), 0 8px 24px rgb(16 28 32 / 0.18);
+
     /* The shell toolbar's height, so other sticky layers in a page pin below
        it instead of under it (`/knowledge` stacks the bar, the filter chrome and
        the table's `<thead>`). A constant fits here because the bar is one row
        that truncates; `components/shared/sticky-chrome.tsx` measures its own
        height because it reflows. */
-    --app-header-h: 2.75rem;
+    --app-header-h: 3rem; /* 48px, the landing mock's title bar */
 
     /* Sidebar: a recessed panel, a step under the canvas so the rail reads as
        its own structural region. The hover, border and active steps are deltas
@@ -672,41 +682,50 @@
 
   .dark {
     /* Night: a neutral black. Grounds: the rail #08090B under the window
-       #0B0C0E, plates #111214, popovers #17181B. Words #F7F8F8 at full, 78% and
-       56%. Lines are white at 9% / 16%. Controls are a white pill. The one
+       #0B0C0E, plates #111214, popovers #17181B. Words #DFE0E2 / #C4C5C8 /
+       #A8A9AC (14.1, 10.8 and 7.9:1): off-white, never pure white. Lines are
+       white at 9% / 16%. Controls are a white pill. The one
        accent is a sea grey #D0D6E0 / #8A8F98, used by `--sun` and
        `--chart-accent`. States: green done, coral wrong, amber out of date. */
     /* The same hierarchy as light, in small OKL steps: the rail under the
        canvas, cards and popovers above it. Separation is the edge's job, since a
        shadow is invisible on a dark field. The tint lives in the grounds only;
        text greys keep a low chroma floor, or every paragraph reads tinted. */
-    --background: 220 12% 4.9%; /* #0B0C0E  the window, on a #08090A ground */
-    --foreground: 180 6.7% 97.1%; /* #F7F8F8 */
-    --card: 220 8.1% 7.3%; /* #111214  the plate */
-    --card-foreground: 180 6.7% 97.1%;
-    --popover: 225 8% 9.8%; /* #17181B  the plate a step more */
-    --popover-foreground: 180 6.7% 97.1%;
+    --background: 240 3.2% 6.1%; /* #0f0f10  the window, the mock's paper-2 (landing AppShot, 2026-12-07) */
+    /* Off-white, not white: #FEFEFF on the window was 18.5:1, a glare on long
+       reading. 14.1:1 keeps every word crisp without the halo (2026-12-07). */
+    --foreground: 220 4.9% 88%; /* #DFE0E2  14.1:1: off-white, not the mock's #f7f8f8, which glared on long reading (theme contract, 2026-12-07) */
+    --card: 240 4% 4.9%; /* #0c0c0d  the detail pane: paper at 40% over paper-2 */
+    --card-foreground: 220 4.9% 88%;
+    --popover: 0 0% 10.6%; /* #1B1B1B  Linear's bg-quaternary */
+    --popover-foreground: 220 4.9% 88%;
     --primary: 180 6.7% 97.1%; /* #F7F8F8  the white pill */
     --primary-foreground: 210 11.1% 3.5%; /* #08090A */
-    --secondary: 225 7.1% 11%; /* #1A1B1E */
-    --secondary-foreground: 210 1.7% 76.9%; /* #C3C4C5  ink at 78% */
+    --secondary: 0 0% 10.6%; /* #1B1B1B */
+    --secondary-foreground: 220 5.7% 89.6%; /* #E3E4E6 */
     /* One step above the card, so logo tiles, the Tabs track and muted bands
        stay visible in Night. */
-    --muted: 225 7.1% 11%; /* #1A1B1E */
-    --muted-foreground: 218.6 6.4% 56.9%; /* #8A8F98  grey */
-    --accent: 225 7.1% 11%; /* #1A1B1E  hover fill */
+    --muted: 0 0% 10.6%; /* #1B1B1B  group headers, tracks */
+    /* #959597 was 6.2:1 and read faint at 12-13px; 7.9:1 reads as quiet, not
+       missing. */
+    --muted-foreground: 225 2.4% 66.7%; /* #A8A9AC  7.9:1: readable, not the mock's #878d94, which read faint at 12-13px */
+    --accent: 220 6.1% 9.6%; /* #17181a  paper-3, the selected row and tab */
     --accent-foreground: 180 6.7% 97.1%;
     /* Words and marks need a light red on Night, a white label needs a dark
        one, and no single red does both, so the confirm fill is its own token. */
     --destructive: 3.9 86% 58%; /* #F04438  5.1:1 on Night */
-    --destructive-foreground: 0 0% 100%;
+    /* The red fill takes a dark label, like every Night control (the white
+       pill has one too): white on #F04438 was 3.8:1, dark is 5.3:1, and 4.5:1
+       at the 90% hover. The red itself stays light for words and marks. */
+    --destructive-foreground: 210 11.1% 3.5%; /* #08090A  5.3:1 on the red */
     --destructive-solid: 4.2 76.5% 40%; /* #B42318  white label 6.6:1 */
     --destructive-solid-hover: 6 73.3% 45.5%; /* #C9301F */
     --badge-alert: 358.1 75.1% 59%; /* #E5484D  4.9:1 on Night */
     --badge-queue: 38 48.4% 12.2%; /* #2E2310  amber on the Night card */
     --badge-queue-foreground: 40.4 100% 67.1%; /* #FFC857  10:1 on the wash */
     --violet: 251.5 70.1% 86.9%; /* #CFC6F5  violet ink */
-    --border: 220 4.6% 12.7%; /* #1F2022  white at 9% on the window */
+    --border: 210 3.4% 11.4%; /* #1c1d1e  rule, the mock's hairline */
+    --edge: 200 3.1% 19%; /* #2f3132  rule-2: the window frame, a pill, the on tab */
     --input: 220 4.9% 23.9%; /* #3A3C40 */
     --ring: 217.5 20.5% 84.7%; /* #D0D6E0  the focus ring */
 
@@ -737,34 +756,34 @@
     --chart-unsure: 34.3 48.4% 68.8%; /* #D6B589  amber, "Unclear" */
 
     /* Sidebar: the deepest surface in the elevation ladder */
-    --sidebar-background: 220 15.8% 3.7%; /* #08090B  under the window, on the window's hue (theme contract) */
-    --sidebar-foreground: 210 1.7% 76.9%; /* #C3C4C5 */
+    --sidebar-background: 240 5.9% 3.3%; /* #080809  the rail, the mock's paper */
+    --sidebar-foreground: 210 4.3% 82%; /* #cfd1d3  ink-2, a rail row */
     --sidebar-primary: 180 6.7% 97.1%;
     --sidebar-primary-foreground: 210 11.1% 3.5%;
-    --sidebar-accent: 225 8.7% 9%; /* #151619  hover */
+    --sidebar-accent: 220 6.1% 9.6%; /* #17181a  paper-3, the selected rail row */
     --sidebar-accent-foreground: 180 6.7% 97.1%;
     /* Above the hover, not below it. Night's rail is the deepest surface and
        its states lift off it, so one step further is lighter; a darker press
        would make a row quieter when pushed. */
-    --sidebar-accent-pressed: 225 7.1% 11%; /* #1A1B1E */
-    --sidebar-border: 220 7.3% 8%; /* #131416 */
+    --sidebar-accent-pressed: 0 0% 10.6%; /* #1B1B1B */
+    --sidebar-border: 210 3.4% 11.4%; /* #1c1d1e  rule */
     --sidebar-ring: 217.5 20.5% 84.7%;
-    --sidebar-text-not-active: 218.6 6.4% 56.9%; /* #8A8F98 */
+    --sidebar-text-not-active: 225 2.4% 66.7%; /* #A8A9AC  7.9:1: readable, not the mock's #878d94, which read faint at 12-13px */
 
     /* Neutral ramp: even OKLCH steps. Chroma rises toward the dark end here: the
        tint belongs to the surfaces, and in Night the surfaces are the dark end.
        The mirror image of the light ramp. */
-    --neutral-900: 180 6.7% 97.1%; /* #F7F8F8  text-primary */
-    --neutral-800: 210 1.7% 76.9%; /* #C3C4C5  ink at 78% */
-    --neutral-700: 216 2.8% 64.9%; /* #A3A5A8  text-secondary */
-    --neutral-600: 218.6 6.4% 56.9%; /* #8A8F98  text-tertiary */
-    --neutral-500: 220 4.5% 39%; /* #5F6268  disabled */
-    --neutral-400: 222.9 4.8% 28.4%; /* #45474C */
-    --neutral-300: 220 5.6% 21.2%; /* #333539 */
-    --neutral-200: 220 3.2% 18.6%; /* #2E2F31  white at 16% */
-    --neutral-150: 220 4.6% 12.7%; /* #1F2022 */
-    --neutral-100: 225 7.1% 11%; /* #1A1B1E */
-    --neutral-50: 225 8.7% 9%; /* #151619  the row hover */
+    --neutral-900: 220 4.9% 88%; /* #DFE0E2  14.1:1: off-white, not the mock's #f7f8f8, which glared on long reading (theme contract, 2026-12-07) */
+    --neutral-800: 222.9 4.3% 82.7%; /* #D1D2D5  between text-primary and -secondary */
+    --neutral-700: 210 4.3% 82%; /* #cfd1d3  text-secondary, ink-2 */
+    --neutral-600: 225 2.4% 66.7%; /* #A8A9AC  7.9:1: readable, not the mock's #878d94, which read faint at 12-13px */
+    --neutral-500: 260 1.7% 34.3%; /* #575659  disabled: Linear's quaternary */
+    --neutral-400: 240 2.5% 23.3%; /* #3A3A3D */
+    --neutral-300: 240 2.2% 17.6%; /* #2C2C2E */
+    --neutral-200: 240 2.4% 16.5%; /* #29292B  the on tab */
+    --neutral-150: 210 2.4% 16.1%; /* #28292A */
+    --neutral-100: 0 0% 10.6%; /* #1B1B1B */
+    --neutral-50: 240 4% 9.8%; /* #18181A  the row hover */
 
     /* Bulk-action bar: lifted off the canvas so the floating pill reads as
        elevated. See the :root note. */
@@ -783,7 +802,7 @@
     /* Field: see the :root note. The bloom is a cool light rather than white
        (white on near-black is a flare, not a light), and the corners fall to
        black because on dark the vignette is depth. */
-    --canvas-field: 220 12% 4.9%; /* = --background */
+    --canvas-field: 240 3.2% 6.1%; /* #0f0f10  = --background */
     --canvas-bloom: rgba(247, 248, 248, 0.04); /* ink, low */
     --canvas-vignette: rgba(0, 0, 0, 0.35);
 
@@ -804,6 +823,13 @@
     --primary-glow-color: 170 56.7% 50.2% / 0; /* transparent: no glows */
     --shadow-float:
       0 1px 2px rgb(0 0 0 / 0.3), 0 16px 40px -12px rgb(0 0 0 / 0.6);
+
+    /* The floating toolbar: see the :root note. #1e1f21 fill, #3a3c3e edge,
+       a real drop and a 1px highlight along its top. */
+    --toolbar: 220 4.8% 12.4%;
+    --toolbar-edge: 210 3.3% 23.5%;
+    --shadow-lifted:
+      inset 0 1px 0 rgb(255 255 255 / 0.06), 0 8px 24px rgb(0 0 0 / 0.5);
 
     /* Sun: see the :root block for its job. In Night the marks take the sea grey. */
     --sun: 217.5 20.5% 84.7%; /* #D0D6E0  sea grey */
@@ -915,7 +941,7 @@
 @layer components {
   .label-tech {
     font-family: theme("fontFamily.mono");
-    font-size: 11px;
+    font-size: 12px; /* the type floor, see tailwind.config.ts */
     line-height: 1.2;
     font-weight: 500;
     letter-spacing: 0.07em;
@@ -1247,4 +1273,70 @@ h1[tabindex="-1"]:focus,
     --tw-exit-translate-x: 0 !important;
     --tw-exit-translate-y: 0 !important;
   }
+}
+
+/* The app's stage (landing AppShot, 2026-12-07): the rail and the window sit on
+   the mock's paper, lit by one soft white bloom from the top centre. White
+   only, no hue; it lands behind the window's top edge, never on its words. */
+@layer components {
+  .dark .km-stage {
+    background-image: radial-gradient(
+      ellipse 55% 38% at 50% -6%,
+      rgb(255 255 255 / 0.07),
+      rgb(166 172 180 / 0.025) 55%,
+      transparent 78%
+    );
+  }
+  /* The window: rule-2 edge, the top lit, a faint halo, a deep drop. */
+  .dark .km-window {
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.08),
+      0 0 0 6px rgb(255 255 255 / 0.02),
+      0 50px 120px -30px rgb(0 0 0);
+  }
+}
+
+/* The Mac desktop app (`harbor-mac-app`, set by the rail): the window has no
+   title bar, so the rail's brand line and the page's title bar are where it is
+   dragged, and the brand starts after the traffic lights (Electron's
+   `trafficLightPosition` in the desktop package's main.ts). Controls stay
+   clickable. */
+@layer components {
+  .harbor-mac-app .km-rail-head {
+    padding-left: 68px;
+    -webkit-app-region: drag;
+  }
+  .harbor-mac-app .material-bar {
+    -webkit-app-region: drag;
+  }
+  /* First look covers the window, so its title bar is where it is dragged. */
+  .harbor-mac-app .first-open-bar {
+    -webkit-app-region: drag;
+  }
+  .harbor-mac-app .km-rail-head :is(button, a, input),
+  .harbor-mac-app .material-bar :is(button, a, input, [role="tab"]) {
+    -webkit-app-region: no-drag;
+  }
+}
+
+/* Every switch is Apple's (Roei, 12-07): a green track when on (#34c759, or
+   #30d158 on dark), a grey one when off, and always a white knob. The theme
+   styles shadcn's stock Switch (`ui/switch.tsx`, a Radix `role="switch"`
+   button), so no page restyles its own; this selector outranks the stock
+   `data-[state]` colours. */
+:root {
+  --switch-on: #34c759;
+  --switch-off: rgb(120 120 128 / 0.32);
+}
+.dark {
+  --switch-on: #30d158;
+}
+button[role="switch"][data-state="checked"] {
+  background-color: var(--switch-on);
+}
+button[role="switch"][data-state="unchecked"] {
+  background-color: var(--switch-off);
+}
+button[role="switch"] > span {
+  background-color: #fff;
 }

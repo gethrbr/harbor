@@ -56,7 +56,8 @@ const SECTIONS: Record<AccountSection, SectionCopy> = {
   },
   agents: {
     label: "Coding agents",
-    description: "The agents on this machine that Harbor is connected to.",
+    description:
+      "The agents on this machine, and whether Harbor is set up in each: its hooks and tools are in the agent's config.",
     icon: Cable,
     Body: LocalAgentsSettings,
   },

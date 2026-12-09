@@ -52,7 +52,10 @@ function Calendar({
         caption: "relative flex h-7 items-center justify-center",
         caption_label: "text-sm font-medium text-text-primary",
         nav: "flex items-center",
-        nav_button: buttonVariants({ variant: "ghost", size: "icon-sm" }),
+        nav_button: cn(
+          buttonVariants({ variant: "ghost", size: "icon" }),
+          "size-7",
+        ),
         nav_button_previous: "absolute left-0",
         nav_button_next: "absolute right-0",
         table: "w-full border-collapse",

@@ -19,8 +19,8 @@ export function MayBeStaleBanner({
   if (count === 0) return null;
 
   return (
-    <div className="flex items-start gap-2 rounded-lg border border-chart-4/30 bg-chart-4/5 px-3 py-2.5 text-xs text-text-secondary">
-      <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-chart-4" />
+    <div className="flex items-start gap-2 rounded-lg bg-muted px-3 py-2.5 text-xs text-text-secondary">
+      <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-status-warning" />
       <p>
         <span className="font-medium text-text-primary">
           <span className="tabular-nums">{count}</span>{" "}

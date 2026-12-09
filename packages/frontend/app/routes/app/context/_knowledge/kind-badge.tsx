@@ -2,12 +2,7 @@ import type { LucideIcon } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 
-import {
-  KIND_ICON,
-  KIND_TEXT,
-  KIND_TINT,
-  type BadgeKind,
-} from "./kind-visuals";
+import { KIND_ICON, type BadgeKind } from "./kind-visuals";
 
 interface KindBadgeProps {
   kind: BadgeKind;
@@ -37,13 +32,13 @@ export function KindBadge({
   return (
     <span
       className={cn(
-        "inline-flex h-5 items-center gap-1 rounded-lg px-1.5 text-xs font-medium",
-        KIND_TINT[kind],
-        KIND_TEXT[kind],
+        // Grey: colour is for what an action does, not for a row's kind
+        // (KM_LOOK_SPEC.md). The glyph and the word tell kinds apart.
+        "inline-flex h-5 items-center gap-1 rounded-lg bg-muted px-1.5 text-xs font-medium text-text-secondary",
         className,
       )}
     >
-      <Icon className="size-3 shrink-0" strokeWidth={2.2} />
+      <Icon className="size-3 shrink-0 text-text-tertiary" strokeWidth={2.2} />
       <span className={labelClassName}>{label}</span>
     </span>
   );

@@ -1,4 +1,4 @@
-import { Boxes, Brain, Cable, Settings } from "lucide-react";
+import { Cable } from "lucide-react";
 import { NavLink } from "react-router";
 
 import { useSidebarOptional } from "@/components/ui/sidebar";
@@ -18,11 +18,13 @@ interface NavItem {
 export function SettingsSidebar(): React.ReactElement {
   // One person on one machine: no account menu, so Coding agents is a row here.
   const sectionTitle = "Settings";
+  // General and How Harbor learns are hidden on the local edition: one person
+  // on one Mac has nothing to set there (RELEASE_SCOPE_PLAN). Their addresses
+  // open Coding agents (`moved.tsx`). Spaces is not here: it is a row of the
+  // app's own sidebar, so binding repos is in plain sight (Roei, 2026-12-08),
+  // and its old address opens that page.
   const workspaceItems: NavItem[] = [
     { to: "/settings/agents", label: "Coding agents", icon: Cable },
-    { to: "/settings/workspace/general", label: "General", icon: Settings },
-    { to: "/settings/workspace/spaces", label: "Spaces", icon: Boxes },
-    { to: "/settings/workspace/brain", label: "Brain governance", icon: Brain },
   ];
 
   // No "Back to app" row in here: settings replaces the app rail

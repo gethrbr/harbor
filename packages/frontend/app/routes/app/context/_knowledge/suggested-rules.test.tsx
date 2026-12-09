@@ -156,7 +156,7 @@ describe("the control's own colour", () => {
     renderControl();
 
     const trigger = screen.getByRole("button", { name: /suggested rules/ });
-    expect(trigger.className).toContain("text-primary");
+    expect(trigger.className).toContain("text-secondary-foreground");
     expect(trigger.className).not.toContain("text-text-secondary");
     expect(trigger.querySelector("svg")?.getAttribute("class")).not.toContain(
       "text-text-",
@@ -175,7 +175,9 @@ describe("Write", () => {
     const href = screen
       .getByRole("link", { name: "Write" })
       .getAttribute("href")!;
-    const params = new URL(href, "https://example.invalid").searchParams;
+    const url = new URL(href, "https://example.invalid");
+    expect(url.pathname).toBe("/library");
+    const params = url.searchParams;
     expect(params.get("new")).toBe("rule");
     expect(params.get("asked")).toBe("staging rollback deploy");
   });

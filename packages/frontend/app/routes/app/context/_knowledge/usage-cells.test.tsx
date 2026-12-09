@@ -43,14 +43,14 @@ describe("UsageCells: an unmeasured row shows no number at all", () => {
   });
 
   it.each(UNMEASURED_REASONS)(
-    "binds a real tooltip trigger to each dash for %s",
+    "binds a real tooltip trigger to each Not tracked for %s",
     (reason) => {
       const { container } = renderCells({ state: "unmeasured", reason });
 
       const triggers = container.querySelectorAll("td [data-state]");
       expect(triggers).toHaveLength(3);
       for (const trigger of triggers) {
-        expect(trigger.textContent).toBe("—");
+        expect(trigger.textContent).toBe("Not tracked");
       }
     },
   );

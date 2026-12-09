@@ -19,9 +19,8 @@ export const OUTSIDE_REPOS_ORIGIN = "https://outside-repos.harbor.invalid";
 /** What people read wherever a repo name would go. */
 export const OUTSIDE_REPOS_LABEL = "Folders outside a repo";
 
-/** The one place the setting is changed: Settings › Spaces, at its section. */
-export const OUTSIDE_REPOS_SETTINGS_PATH =
-  "/settings/workspace/spaces#outside-repos";
+/** The one place the setting is changed: the Spaces page, with its pane open. */
+export const OUTSIDE_REPOS_SETTINGS_PATH = "/spaces?open=outside-repos";
 
 const OUTSIDE_REPOS_HOST = new URL(OUTSIDE_REPOS_ORIGIN).host;
 

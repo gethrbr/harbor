@@ -7,6 +7,7 @@
 import { Link } from "react-router";
 
 import type { SpaceHome } from "@/lib/api/context-spaces";
+import { LIBRARY_PATH } from "@/lib/constants/routes";
 
 export function InheritedNotice({
   data,
@@ -27,7 +28,7 @@ export function InheritedNotice({
       {inherited === 1 ? "entry" : "entries"} also{" "}
       {inherited === 1 ? "reaches" : "reach"} agents in this{" "}
       {rungLabel.toLowerCase()} ·{" "}
-      <Link to="/knowledge" className="underline-offset-2 hover:underline">
+      <Link to={LIBRARY_PATH} className="underline-offset-2 hover:underline">
         See everything
       </Link>
     </p>

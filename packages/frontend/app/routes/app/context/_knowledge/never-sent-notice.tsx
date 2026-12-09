@@ -34,7 +34,7 @@ export function NeverSentNotice({
   const range = WINDOW_LABELS[window];
 
   return (
-    <div className="mt-2 rounded-xl border border-border bg-card px-3.5 py-2.5">
+    <div className="mt-2 rounded-lg bg-muted px-3 py-2.5">
       {matched === 0 ? (
         <p className="max-w-[86ch] text-xs leading-relaxed text-text-tertiary">
           <span className="text-text-secondary">
