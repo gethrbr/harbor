@@ -19,6 +19,8 @@ import {
   type ScanReply,
   type ScanState,
   type SetupReport,
+  type ThreadReply,
+  type ThreadsReply,
   type UpdateReply,
   type UsageReply,
   type VersionsReply,
@@ -86,6 +88,8 @@ const bridge: HarborBridge = {
   restoreVersions: (ids, historyId) => invoke<RestoreReply>(CHANNELS.restoreVersions, ids, historyId),
   usageCount: () => invoke<UsageReply>(CHANNELS.usageCount),
   setUsageCount: (on) => invoke<UsageReply>(CHANNELS.setUsageCount, on),
+  threads: () => invoke<ThreadsReply>(CHANNELS.threads),
+  thread: (id) => invoke<ThreadReply>(CHANNELS.thread, id),
 };
 
 contextBridge.exposeInMainWorld('harbor', bridge);

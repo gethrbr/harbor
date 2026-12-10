@@ -137,6 +137,77 @@ export interface UsageCount {
 /** The usage count, or why it could not be read or changed, in plain words. */
 export type UsageReply = { ok: true; usage: UsageCount } | { ok: false; error: string };
 
+/** One prompt a session was given, as the hooks kept it. */
+export interface ThreadPrompt {
+  at: string;
+  text: string;
+}
+
+/** How often Harbor's context reached one session, from this machine's recall log. */
+export interface ThreadDelivery {
+  /** Rules and memories sent on the session's first prompt. */
+  start: number;
+  /** What changed since, sent on a later prompt. */
+  updates: number;
+  /** Sent again after the agent's context was compacted. */
+  afterCompact: number;
+  /** Prompts where Harbor had nothing new to add. */
+  nothingNew: number;
+}
+
+/**
+ * One agent session on this machine, as `harbor threads --json` prints it
+ * (`cli/src/commands/threads.ts#AgentThread`). Newest first, at most 200.
+ */
+export interface AgentThread {
+  id: string;
+  vendor: string;
+  originUrl: string | null;
+  repo: string | null;
+  branch: string | null;
+  cwd: string | null;
+  /** The last activity, ISO. */
+  at: string;
+  prompts: ThreadPrompt[];
+  reply: string | null;
+  delivery: ThreadDelivery;
+}
+
+/** The threads on this machine, or why they could not be read, in plain words. */
+export type ThreadsReply = { ok: true; threads: AgentThread[] } | { ok: false; error: string };
+
+/** One message in a thread: what the person typed, or what the agent said back. */
+export interface ThreadMessage {
+  role: 'user' | 'agent';
+  text: string;
+  /** When it was said, ISO, or null when the source does not say. */
+  at: string | null;
+}
+
+/** One moment Harbor's memory reached a session: its first prompt, an update, or after compaction. */
+export interface ThreadEvent {
+  kind: 'start' | 'update' | 'afterCompact';
+  at: string;
+}
+
+/**
+ * One thread in full, as `harbor thread <id> --json` prints it
+ * (`cli/src/commands/thread.ts#ThreadDetail`). Messages and events oldest first.
+ */
+export interface ThreadDetail {
+  id: string;
+  vendor: string;
+  /** 'transcript' when the agent's own chat file was read, 'snapshot' when only Harbor's kept prompts were. */
+  source: 'transcript' | 'snapshot';
+  messages: ThreadMessage[];
+  events: ThreadEvent[];
+  /** True when older messages were left out, or a message was cut. */
+  truncated: boolean;
+}
+
+/** One thread in full, or why it could not be read, in plain words. */
+export type ThreadReply = { ok: true; thread: ThreadDetail } | { ok: false; error: string };
+
 /** Where "Open" in a project's menu opens its folder: the chosen code editor, or Finder. */
 export type OpenProjectIn = 'editor' | 'finder';
 
@@ -204,6 +275,10 @@ export interface HarborBridge {
   usageCount(): Promise<UsageReply>;
   /** Turn the usage count on or off (`harbor telemetry on|off`). */
   setUsageCount(on: boolean): Promise<UsageReply>;
+  /** Each agent session on this machine, newest first (`harbor threads --json`). Reads only. */
+  threads(): Promise<ThreadsReply>;
+  /** One thread's whole chat and Harbor's memory events (`harbor thread <id> --json`). Reads only. */
+  thread(id: string): Promise<ThreadReply>;
   /** The OS the app runs on (`process.platform`): the page words "this Mac" or "this computer" by it. */
   readonly platform: NodeJS.Platform;
 }
@@ -244,6 +319,8 @@ export const CHANNELS = {
   restoreVersions: 'harbor:restore-versions',
   usageCount: 'harbor:usage-count',
   setUsageCount: 'harbor:set-usage-count',
+  threads: 'harbor:threads',
+  thread: 'harbor:thread',
 } as const;
 
 /** A bridge call by its name (`hideProject`), as `capabilities` lists them. */

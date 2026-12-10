@@ -51,6 +51,8 @@ import {
   type ScanState,
   type ScanStep,
   type SetupReport,
+  type ThreadReply,
+  type ThreadsReply,
   type UpdateReply,
   type UsageReply,
 } from './bridge.js';
@@ -68,6 +70,9 @@ import {
   runHideProject,
   runScan,
   runShowProject,
+  isThreadId,
+  runThread,
+  runThreads,
   runUpdate,
   signInLink,
   startLocalApp,
@@ -659,6 +664,26 @@ pre{margin:0;padding:16px;font:12px/1.5 ui-monospace,Menlo,monospace;white-space
     if (!trusted(event)) return { ok: false, error: 'Only the Harbor page can change the usage count.' };
     if (typeof on !== 'boolean') return { ok: false, error: 'Harbor could not change the usage count: on or off was not given.' };
     return usageReply(on ? 'on' : 'off');
+  });
+  // The Threads page: `harbor threads --json`, the sessions this machine's hooks kept. Reads only.
+  ipcMain.handle(CHANNELS.threads, async (event): Promise<ThreadsReply> => {
+    if (!trusted(event)) return { ok: false, error: 'Only the Harbor page can read the threads.' };
+    try {
+      return { ok: true, threads: await runThreads(state.run) };
+    } catch (err) {
+      return { ok: false, error: messageOf(err) };
+    }
+  });
+  // One thread's whole chat: `harbor thread <id> --json`. Reads only. The id
+  // reaches the CLI as one argument; it must still name a file and nothing else.
+  ipcMain.handle(CHANNELS.thread, async (event, id: unknown): Promise<ThreadReply> => {
+    if (!trusted(event)) return { ok: false, error: 'Only the Harbor page can read a thread.' };
+    if (!isThreadId(id)) return { ok: false, error: 'Harbor could not open the thread: that is not a thread id.' };
+    try {
+      return { ok: true, thread: await runThread(state.run, id) };
+    } catch (err) {
+      return { ok: false, error: messageOf(err) };
+    }
   });
   ipcMain.handle(CHANNELS.hiddenProjects, async (event): Promise<HiddenReply> => {
     if (!trusted(event)) return { ok: false, error: 'Only the Harbor page can list hidden projects.' };

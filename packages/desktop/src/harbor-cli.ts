@@ -14,7 +14,20 @@ import { basename, delimiter, join, posix, win32 } from 'node:path';
 import { isLaunchEnvName } from '../../cli/src/launch-env.js';
 import { harborDir } from '../../cli/src/paths.js';
 
-import type { CommandMatch, DoctorCheck, HiddenProject, ListedProject, SetupReport, UsageCount } from './bridge.js';
+import type {
+  AgentThread,
+  CommandMatch,
+  DoctorCheck,
+  HiddenProject,
+  ListedProject,
+  SetupReport,
+  ThreadDelivery,
+  ThreadDetail,
+  ThreadEvent,
+  ThreadMessage,
+  ThreadPrompt,
+  UsageCount,
+} from './bridge.js';
 
 export interface LaunchFile {
   readonly cli: readonly string[];
@@ -596,4 +609,161 @@ export async function runUsageCount(run: RunCli, action: 'status' | 'on' | 'off'
   const usage = parseUsageCount(result.stdout);
   if (usage === null) throw new CliError(USAGE_TOO_OLD);
   return usage;
+}
+
+const THREADS_TOO_OLD =
+  'This version of the harbor command cannot list threads yet. Run harbor update in your terminal, then try again.';
+
+const THREADS_UNREADABLE =
+  'Harbor could not read the threads: the harbor command gave an answer the app does not understand. Run harbor update in your terminal, then try again.';
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function nullableString(value: unknown): string | null | undefined {
+  if (value === null) return null;
+  return typeof value === 'string' ? value : undefined;
+}
+
+function count(value: unknown): number | null {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : null;
+}
+
+function threadPrompts(value: unknown): ThreadPrompt[] | null {
+  if (!Array.isArray(value)) return null;
+  const prompts: ThreadPrompt[] = [];
+  for (const item of value) {
+    if (!isObject(item) || typeof item['at'] !== 'string' || typeof item['text'] !== 'string') return null;
+    prompts.push({ at: item['at'], text: item['text'] });
+  }
+  return prompts;
+}
+
+function threadDelivery(value: unknown): ThreadDelivery | null {
+  if (!isObject(value)) return null;
+  const start = count(value['start']);
+  const updates = count(value['updates']);
+  const afterCompact = count(value['afterCompact']);
+  const nothingNew = count(value['nothingNew']);
+  if (start === null || updates === null || afterCompact === null || nothingNew === null) return null;
+  return { start, updates, afterCompact, nothingNew };
+}
+
+/** One row of `harbor threads --json`, copied field by field, or null when it is not one. */
+function agentThread(value: unknown): AgentThread | null {
+  if (!isObject(value)) return null;
+  const { id, vendor, at } = value;
+  if (typeof id !== 'string' || id === '' || typeof vendor !== 'string' || typeof at !== 'string') return null;
+  if (!Number.isFinite(Date.parse(at))) return null;
+  const originUrl = nullableString(value['originUrl']);
+  const repo = nullableString(value['repo']);
+  const branch = nullableString(value['branch']);
+  const cwd = nullableString(value['cwd']);
+  const reply = nullableString(value['reply']);
+  const prompts = threadPrompts(value['prompts']);
+  const delivery = threadDelivery(value['delivery']);
+  if (originUrl === undefined || repo === undefined || branch === undefined || cwd === undefined || reply === undefined) return null;
+  if (prompts === null || delivery === null) return null;
+  return { id, vendor, originUrl, repo, branch, cwd, at, prompts, reply, delivery };
+}
+
+/**
+ * The threads in `harbor threads --json` output, or null when the output is not
+ * its answer. A row that is not a thread is left out, so one bad row never hides
+ * the rest; the answer itself must be `{ threads: [...] }`.
+ */
+export function parseThreads(stdout: string): AgentThread[] | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stdout);
+  } catch {
+    return null;
+  }
+  if (!isObject(parsed) || !Array.isArray(parsed['threads'])) return null;
+  const threads: AgentThread[] = [];
+  for (const row of parsed['threads']) {
+    const thread = agentThread(row);
+    if (thread !== null) threads.push(thread);
+  }
+  return threads;
+}
+
+/** Each agent session on this machine: the CLI's own `harbor threads --json`. Reads only. */
+export async function runThreads(run: RunCli): Promise<AgentThread[]> {
+  const failure = 'Harbor could not read the threads on this computer';
+  const result = await run(['threads', '--json'], 60_000);
+  if (result.code === 127) throw new CliError(NOT_FOUND);
+  if (/there is no command "threads"/.test(result.stderr)) throw new CliError(THREADS_TOO_OLD);
+  if (result.code === 124) throw new CliError(`${failure}: it took more than a minute and was stopped. Try again.`);
+  if (result.code !== 0) throw new CliError(`${failure}: ${lastSaid(result)}`);
+  const threads = parseThreads(result.stdout);
+  if (threads === null) throw new CliError(THREADS_UNREADABLE);
+  return threads;
+}
+
+const THREAD_TOO_OLD =
+  'This version of the harbor command cannot open a thread yet. Run harbor update in your terminal, then try again.';
+
+const THREAD_UNREADABLE =
+  'Harbor could not open the thread: the harbor command gave an answer the app does not understand. Run harbor update in your terminal, then try again.';
+
+/**
+ * A session id the app passes on: 1 to 120 characters, naming one file and
+ * nothing else, and not read as a flag (no leading `-`).
+ */
+export function isThreadId(id: unknown): id is string {
+  return typeof id === 'string' && id.length > 0 && id.length <= 120 && !id.startsWith('-') && !/[/\\\0]/.test(id) && id !== '.' && id !== '..';
+}
+
+function threadMessage(value: unknown): ThreadMessage | null {
+  if (!isObject(value)) return null;
+  const { role, text } = value;
+  const at = nullableString(value['at']);
+  if ((role !== 'user' && role !== 'agent') || typeof text !== 'string' || at === undefined) return null;
+  return { role, text, at };
+}
+
+function threadEvent(value: unknown): ThreadEvent | null {
+  if (!isObject(value)) return null;
+  const { kind, at } = value;
+  if (kind !== 'start' && kind !== 'update' && kind !== 'afterCompact') return null;
+  if (typeof at !== 'string' || !Number.isFinite(Date.parse(at))) return null;
+  return { kind, at };
+}
+
+/**
+ * The thread in `harbor thread <id> --json` output, copied field by field, or
+ * null when the output is not its answer. A message or event that is not one is
+ * left out, so one bad line never hides the rest.
+ */
+export function parseThread(stdout: string): ThreadDetail | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stdout);
+  } catch {
+    return null;
+  }
+  if (!isObject(parsed) || parsed['ok'] !== true || !isObject(parsed['thread'])) return null;
+  const thread = parsed['thread'];
+  const { id, vendor, source, truncated } = thread;
+  if (typeof id !== 'string' || id === '' || typeof vendor !== 'string') return null;
+  if ((source !== 'transcript' && source !== 'snapshot') || typeof truncated !== 'boolean') return null;
+  if (!Array.isArray(thread['messages']) || !Array.isArray(thread['events'])) return null;
+  const messages = thread['messages'].map(threadMessage).filter((m): m is ThreadMessage => m !== null);
+  const events = thread['events'].map(threadEvent).filter((e): e is ThreadEvent => e !== null);
+  return { id, vendor, source, messages, events, truncated };
+}
+
+/** One thread's whole chat: the CLI's own `harbor thread <id> --json`. Reads only. */
+export async function runThread(run: RunCli, id: string): Promise<ThreadDetail> {
+  const failure = 'Harbor could not open the thread';
+  const result = await run(['thread', id, '--json'], 60_000);
+  if (result.code === 127) throw new CliError(NOT_FOUND);
+  if (/there is no command "thread"/.test(result.stderr)) throw new CliError(THREAD_TOO_OLD);
+  if (result.code === 124) throw new CliError(`${failure}: it took more than a minute and was stopped. Try again.`);
+  if (result.code !== 0) throw new CliError(`${failure}: ${lastSaid(result)}`);
+  const thread = parseThread(result.stdout);
+  if (thread === null) throw new CliError(THREAD_UNREADABLE);
+  return thread;
 }
