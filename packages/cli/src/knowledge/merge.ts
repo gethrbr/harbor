@@ -7,7 +7,7 @@
 // import this file; instead `frontend/app/components/km/cli-parity.test.ts`
 // runs one fixture table through both and fails when they part.
 
-import { AGENT_IDS, type AgentId, type KnowledgeItemView } from './contract.js';
+import { AGENT_IDS, SOURCE_KINDS, type AgentId, type KnowledgeItemView } from './contract.js';
 
 /** The page's list a row is on: rules files, Harbor's own, skills or notes. */
 export type RuleKind = 'files' | 'harbor' | 'skills' | 'notes';
@@ -70,6 +70,23 @@ export function matchesSearch(item: KnowledgeItemView, query: string): boolean {
 
 const sameWords = (text: string): string => text.trim().replace(/\s+/g, ' ').toLowerCase();
 
+/**
+ * The order of one rule's places: Harbor's copy first (it reaches everyone), then
+ * by kind of file (CLAUDE.md before AGENTS.md before a Cursor rule...), then path
+ * and line. Not the order the places arrive in: a scan lists AGENTS.md before
+ * CLAUDE.md while the server lists a copy it just gave last, so the lead, and
+ * with it the row's id, changed with every scan.
+ */
+function byLead(a: KnowledgeItemView, b: KnowledgeItemView): number {
+  return (
+    Number(b.source.kind === 'harbor') - Number(a.source.kind === 'harbor') ||
+    SOURCE_KINDS.indexOf(a.source.kind) - SOURCE_KINDS.indexOf(b.source.kind) ||
+    // Code-point order, not localeCompare: the page and the terminal must agree on any machine.
+    (a.source.path < b.source.path ? -1 : a.source.path > b.source.path ? 1 : 0) ||
+    (a.source.line ?? 0) - (b.source.line ?? 0)
+  );
+}
+
 /** The rules of a list: the same words in several places of one project are one rule. */
 export interface MergedRules {
   /** One per rule: its lead place, with every place's readers. */
@@ -82,8 +99,8 @@ export interface MergedRules {
 
 /**
  * One rule per words per project, as the page merges them. Harbor's copy leads
- * (it reaches everyone), else the first place read. Notes and skills always
- * stand alone.
+ * (it reaches everyone), then the places in `byLead` order. Notes and skills
+ * always stand alone.
  */
 export function mergeRules(items: readonly KnowledgeItemView[]): MergedRules {
   const groups = new Map<string, KnowledgeItemView[]>();
@@ -96,7 +113,7 @@ export function mergeRules(items: readonly KnowledgeItemView[]): MergedRules {
   const places = new Map<string, KnowledgeItemView[]>();
   const ruleOf = new Map<string, string>();
   for (const group of groups.values()) {
-    const ordered = [...group].sort((a, b) => Number(b.source.kind === 'harbor') - Number(a.source.kind === 'harbor'));
+    const ordered = [...group].sort(byLead);
     const [first] = ordered;
     const [oldest] = group;
     if (!first || !oldest) continue;

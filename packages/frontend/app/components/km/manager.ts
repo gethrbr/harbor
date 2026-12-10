@@ -9,6 +9,7 @@ import {
   type GiveFile,
   type HistoryEntry,
   type KnowledgeItemView,
+  SOURCE_KINDS,
   type SourceKind,
 } from "@/lib/api/knowledge-contract";
 
@@ -665,6 +666,27 @@ export interface MergedRules {
   ruleOf: ReadonlyMap<string, string>;
 }
 
+/**
+ * The order of one rule's places: Harbor's copy first, then by kind of file
+ * (CLAUDE.md before AGENTS.md before a Cursor rule...), then path and line.
+ * Not the order the places arrive in: a scan lists AGENTS.md before CLAUDE.md
+ * while the server lists a copy it just gave last, so the lead, and with it
+ * the row's id, changed with every scan. The CLI's `knowledge/merge.ts` matches.
+ */
+function byLead(a: KnowledgeItemView, b: KnowledgeItemView): number {
+  return (
+    Number(b.source.kind === "harbor") - Number(a.source.kind === "harbor") ||
+    SOURCE_KINDS.indexOf(a.source.kind) - SOURCE_KINDS.indexOf(b.source.kind) ||
+    // Code-point order, not localeCompare: the page and the terminal must agree.
+    (a.source.path < b.source.path
+      ? -1
+      : a.source.path > b.source.path
+        ? 1
+        : 0) ||
+    (a.source.line ?? 0) - (b.source.line ?? 0)
+  );
+}
+
 const sameWords = (text: string): string =>
   text.trim().replace(/\s+/g, " ").toLowerCase();
 
@@ -682,13 +704,9 @@ export function mergeRules(items: readonly KnowledgeItemView[]): MergedRules {
   const places = new Map<string, KnowledgeItemView[]>();
   const ruleOf = new Map<string, string>();
   for (const group of groups.values()) {
-    // Harbor's copy leads (it reaches everyone), else the first place read.
-    // A copy given later never takes the lead, so the row keeps its id and
-    // its subject and stays where it was in the list.
-    const ordered = [...group].sort(
-      (a, b) =>
-        Number(b.source.kind === "harbor") - Number(a.source.kind === "harbor"),
-    );
+    // Harbor's copy leads (it reaches everyone), then `byLead`. A copy given
+    // from CLAUDE.md never takes the lead, so the row keeps its id.
+    const ordered = [...group].sort(byLead);
     const [first] = ordered;
     const [oldest] = group;
     if (!first || !oldest) continue;

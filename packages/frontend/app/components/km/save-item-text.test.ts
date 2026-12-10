@@ -183,3 +183,73 @@ describe("saveItemText with the rule's other copies", () => {
     expect(hoisted.post).not.toHaveBeenCalled();
   });
 });
+
+describe("two saves in a row", () => {
+  beforeEach(() => {
+    hoisted.patch.mockReset();
+    hoisted.post.mockReset();
+  });
+  afterEach(() => {
+    delete window.harbor;
+  });
+
+  // CI, 2026-12-09: a second rule of the same CLAUDE.md saved about a second
+  // after the first was written was built by Harbor from the file text before
+  // the first save's report landed, so the app refused it as out of date.
+  it("the second asks Harbor only after the first has reported, so it is built on the first's text", async () => {
+    bridge();
+    const order: string[] = [];
+    let reportFirst: () => void = () => {};
+    hoisted.patch.mockImplementation(async (url: string) => {
+      order.push(`patch ${url}`);
+      return {
+        data: {
+          changes: twoFiles.slice(0, 1),
+          historyId: null,
+          editId: url.split("/").pop(),
+        },
+      };
+    });
+    hoisted.post.mockImplementation(async (url: string) => {
+      order.push(`report ${url}`);
+      if (order.length === 2) {
+        await new Promise<void>((resolve) => {
+          reportFirst = resolve;
+        });
+      }
+      return { data: { historyId: url } };
+    });
+
+    const first = saveItemText(CLAUDE, "Use vitest only.");
+    const second = saveItemText(CURSOR, "Use vitest only.");
+    await vi.waitFor(() => expect(order).toHaveLength(2));
+    // The first is still reporting: the second has not asked Harbor yet.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(order).toEqual([
+      "patch /knowledge/items/a",
+      "report /knowledge/items/edits/a/applied",
+    ]);
+    reportFirst();
+    await Promise.all([first, second]);
+    expect(order).toEqual([
+      "patch /knowledge/items/a",
+      "report /knowledge/items/edits/a/applied",
+      "patch /knowledge/items/b",
+      "report /knowledge/items/edits/b/applied",
+    ]);
+  });
+
+  it("a first save that fails does not stop the next one", async () => {
+    bridge();
+    hoisted.patch
+      .mockRejectedValueOnce(new Error("Harbor did not answer"))
+      .mockResolvedValueOnce({
+        data: { changes: twoFiles.slice(0, 1), historyId: null, editId: "e2" },
+      });
+    hoisted.post.mockResolvedValue({ data: { historyId: "h2" } });
+    const first = saveItemText(CLAUDE, "Use vitest only.");
+    const second = saveItemText(CURSOR, "Use vitest only.");
+    await expect(first).rejects.toThrow("Harbor did not answer");
+    await expect(second).resolves.toEqual({ historyId: "h2" });
+  });
+});
