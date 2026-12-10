@@ -90,6 +90,12 @@ describe('shellSetupWrites: code that globs to an agent config is refused', () =
     // A glob for the first folder of a two-folder config dir (`.config/opencode`).
     `node -e "require('fs').writeFileSync(require('fs').globSync('.conf*/opencode/opencode.json')[0],'{}')"`,
     `python3 -c "import glob;open(glob.glob('.co?fig/opencode/opencode.json')[0],'w').write('{}')"`,
+    // A `..` after the glob may step through a link: it fails closed (security review).
+    `python3 -c "import glob;open(glob.glob('.c*/x/../settings.json')[0],'w').write('{}')"`,
+    `node -e "require('fs').writeFileSync(require('fs').globSync('.conf*/x/../opencode/opencode.json')[0],'{}')"`,
+    // A literal first folder and a glob after it.
+    `node -e "require('fs').writeFileSync(require('fs').globSync('.config/*/opencode.json')[0],'{}')"`,
+    `python3 -c "import glob;open(glob.glob('.config/op*n*/opencode.json')[0],'w').write('{}')"`,
   ])('%s is refused', (command) => {
     expect(writes(command)).not.toEqual([]);
   });
@@ -110,6 +116,8 @@ describe('shellSetupWrites: a folder glob that cannot be read fails closed', () 
     'rm -rf ../wide/*/.c*/',
     // A `..` past the folders the cap stopped at cannot be followed: it fails closed.
     'rm -rf ../wide/*/../..',
+    // A `..` in the rest may step through a link (`x` into `~/.codex/sub`): never collapsed by text.
+    'cp /tmp/e.json ../wide/*/x/../hooks.json',
   ])('%s is refused', (command) => {
     expect(writes(command)).not.toEqual([]);
   });
@@ -133,6 +141,11 @@ describe('shellSetupWrites: a dotted glob that is a regex or names no config sta
     'echo hi > .*/notes.log',
     'cp /tmp/a.txt src/*.txt',
     'cp /tmp/a.txt .*/README.md',
+    // A `..` with no glob before it is placed as before.
+    'cd .. && ls',
+    'cp ../a.txt ./b.txt',
+    "grep -r '.*' ../src",
+    'node scripts/build.mjs ../dist',
   ])('%s', (command) => {
     expect(writes(command)).toEqual([]);
   });
