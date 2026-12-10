@@ -434,6 +434,31 @@ describe("one rule, many places", () => {
     expect(rule?.loadedBy).toContain("codex");
   });
 
+  it("the lead place is the same whatever order a scan lists the places in", () => {
+    const vitest = byText("Tests run on vitest: pnpm test");
+    const copy = {
+      ...vitest,
+      id: "copy",
+      source: {
+        ...vitest.source,
+        kind: "agents-md" as const,
+        path: "/Users/dev/code/shop-web/AGENTS.md",
+      },
+    };
+    // A rescan lists AGENTS.md first (paths sorted); the CLAUDE.md copy still leads.
+    for (const order of [
+      [vitest, copy],
+      [copy, vitest],
+    ]) {
+      const { rules, places } = mergeRules(order);
+      expect(rules.map((r) => r.id)).toEqual([vitest.id]);
+      expect(places.get(vitest.id)?.map((p) => p.id)).toEqual([
+        vitest.id,
+        "copy",
+      ]);
+    }
+  });
+
   it("notes and skills always stand alone, even with the same words", () => {
     const note = items.find((i) => i.source.kind === "claude-memory");
     if (!note) throw new Error("no note");

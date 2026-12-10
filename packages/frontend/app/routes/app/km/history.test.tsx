@@ -3,6 +3,7 @@ import { screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { fakeApi, renderAt } from "@/components/km/test-kit";
+import type { Change, HistoryEntry } from "@/lib/api/knowledge-contract";
 
 import HistoryRoute from "./history";
 
@@ -77,5 +78,43 @@ describe("Changes", () => {
       false,
       true,
     ]);
+  });
+
+  it("says how many skills a cleanup turned off, not that it changed nothing", async () => {
+    const off = (path: string, skill: string): Change => ({
+      type: "skill-setting",
+      path,
+      skill,
+      value: "off",
+      before: null,
+    });
+    const entry: HistoryEntry = {
+      id: "h-skills",
+      at: "2026-12-05T14:03:00Z",
+      findingId: "cost-skills",
+      summary: "Turn them off: 3 skills not used in 30 days",
+      // One user-wide file and one project's: no single project to name.
+      changes: [
+        off("/Users/me/.claude/settings.json", "demo-video"),
+        off("/Users/me/code/docs/.claude/settings.local.json", "gestures"),
+        off("/Users/me/code/docs/.claude/settings.local.json", "break-ui"),
+      ],
+      undo: [],
+      undoneAt: null,
+    };
+    const base = api();
+    hoisted.api = {
+      ...base,
+      get: (async (url: string, ...rest: unknown[]) =>
+        url === "/knowledge/history"
+          ? { data: [entry] }
+          : (base.get as (u: string, ...r: unknown[]) => unknown)(
+              url,
+              ...rest,
+            )) as Api["get"],
+    };
+    renderAt("/changes", [{ path: "/changes", element: <HistoryRoute /> }]);
+    expect(await screen.findByText("Turned off 3 skills")).toBeInTheDocument();
+    expect(screen.queryByText(/Changed nothing on disk/)).toBeNull();
   });
 });

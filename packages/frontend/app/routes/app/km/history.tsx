@@ -45,39 +45,86 @@ import {
 import { LoadError } from "@/components/shared/load-error";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import type { HistoryEntry } from "@/lib/api/knowledge-contract";
+import type { Change, HistoryEntry } from "@/lib/api/knowledge-contract";
 import { cn } from "@/lib/utils";
 
 export function meta(): { title: string }[] {
   return [{ title: `${KM_NAMES.history} | Harbor` }];
 }
 
-/** What a change did, in plain words, and the project it was in when that is known. */
+/** "1 skill", "27 skills". */
+function count(n: number, noun: string): string {
+  return `${n} ${noun}${n === 1 ? "" : "s"}`;
+}
+
+/** The words for a whole change, told from its first part and how many parts share that type. */
+function changeWords(
+  first: Change | undefined,
+  changes: readonly Change[],
+): string {
+  if (!first) return "Changed nothing on disk";
+  const same = changes.filter((c) => c.type === first.type);
+  switch (first.type) {
+    case "file-edit":
+      return "Changed a rules file";
+    case "file-create":
+      return "Made a rules file";
+    case "file-delete":
+      return "Removed a file";
+    case "guardrail":
+      return "Added a block";
+    case "harbor-rule":
+      return "Added a learning";
+    case "skill-setting": {
+      const skills = count(same.length, "skill");
+      if (same.every((c) => c.type === "skill-setting" && c.value === "off")) {
+        return `Turned off ${skills}`;
+      }
+      if (same.every((c) => c.type === "skill-setting" && c.value === null)) {
+        return `Turned ${skills} back on`;
+      }
+      return `Changed how ${skills} load`;
+    }
+    case "plugin-setting": {
+      const plugins = count(same.length, "plugin");
+      if (same.every((c) => c.type === "plugin-setting" && c.value === false)) {
+        return `Turned off ${plugins}`;
+      }
+      if (same.every((c) => c.type === "plugin-setting" && c.value === true)) {
+        return `Turned on ${plugins}`;
+      }
+      return `Changed ${plugins}`;
+    }
+    case "skill-create":
+      return "Made a skill";
+    case "skill-remove":
+      return same.length === 1
+        ? "Removed a skill"
+        : `Removed ${count(same.length, "skill")}`;
+    case "skill-move":
+      return "Moved a skill";
+    case "none":
+      return "Changed nothing on disk";
+    default: {
+      // A new change type must get its own words here, not fall through.
+      const unknown: never = first;
+      return unknown;
+    }
+  }
+}
+
+/** What a change did, in plain words, and the project it was in when all of it was in one. */
 function whatChanged(entry: HistoryEntry, repoIds: readonly string[]): string {
-  const first = entry.changes[0];
-  const path =
-    first &&
-    (first.type === "file-edit" ||
-      first.type === "file-delete" ||
-      first.type === "file-create")
-      ? first.path
-      : null;
-  const repo = path
-    ? repoIds.find((id) => path.includes(`/${id}/`))
-    : undefined;
-  const what =
-    first?.type === "file-edit"
-      ? "Changed a rules file"
-      : first?.type === "file-create"
-        ? "Made a rules file"
-        : first?.type === "file-delete"
-          ? "Removed a file"
-          : first?.type === "guardrail"
-            ? "Added a block"
-            : first?.type === "harbor-rule"
-              ? "Added a learning"
-              : "Changed nothing on disk";
-  return repo ? `${what} in ${repo}` : what;
+  const what = changeWords(entry.changes[0], entry.changes);
+  const repos = new Set(
+    entry.changes.flatMap((c) =>
+      "path" in c
+        ? [repoIds.find((id) => c.path.includes(`/${id}/`)) ?? null]
+        : [],
+    ),
+  );
+  const [repo] = repos;
+  return repos.size === 1 && repo ? `${what} in ${repo}` : what;
 }
 
 /** "2 changes this week.", or since it started when none are this week. */

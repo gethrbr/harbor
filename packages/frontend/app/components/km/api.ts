@@ -407,11 +407,32 @@ export async function askApp(changes: Change[]): Promise<AppAnswer> {
  * the edit lands in History with its undo. Refused up front, before anything
  * is asked of the server, when the file needs the app and the app is absent.
  */
-export async function saveItemText(
+export function saveItemText(
   item: KnowledgeItemView,
   text: string,
   /** The same rule's other copies: one change writes them all, with one Undo. */
   also: readonly KnowledgeItemView[] = [],
+): Promise<{ historyId: string | null }> {
+  // Harbor builds a file edit from the file text it last heard of, and hears a
+  // save's text only from its report. A second save sent before the first
+  // reported was built on the file as it was before the first, and the app
+  // refused it as out of date. So saves go one after another, each after the
+  // last one's report, whichever pane they come from.
+  const run = savesInOrder.then(() => saveNow(item, text, also));
+  savesInOrder = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
+
+/** The last save asked for; the next one starts when it has settled, either way. */
+let savesInOrder: Promise<void> = Promise.resolve();
+
+async function saveNow(
+  item: KnowledgeItemView,
+  text: string,
+  also: readonly KnowledgeItemView[],
 ): Promise<{ historyId: string | null }> {
   const bridge = harborBridge();
   if ([item, ...also].some((i) => i.source.kind !== "harbor") && !bridge) {
