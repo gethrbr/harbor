@@ -1010,7 +1010,7 @@ function expandFolderGlob(path) {
     const matches = globSegmentTest(segment);
     const last = i === segments.length - 1;
     const next = [];
-    for (const prefix of prefixes) {
+    for (const [p, prefix] of prefixes.entries()) {
       let names = [];
       try {
         names = readdirSync(prefix || '/');
@@ -1021,9 +1021,15 @@ function expandFolderGlob(path) {
       const hits = names.filter(matches);
       if (hits.length === 0) next.push(`${prefix}/${segment}`);
       else for (const name of hits) next.push(`${prefix}/${name}`);
-      // Past the cap the rest goes unexpanded, so it fails closed: a rest that could name a
-      // setup path stands for one (security review).
-      if (next.length > FOLDER_GLOB_MAX_PATHS) return [path, ...restCouldNameSetup(segments.slice(i))];
+      // Past the cap the rest goes unexpanded, so it fails closed: the folders found so far are
+      // kept with the rest as written (one may link into a setup folder), the folders not yet
+      // read keep this segment as written, and a rest that could name a setup path stands for
+      // one (security review).
+      if (next.length > FOLDER_GLOB_MAX_PATHS) {
+        const rest = segments.slice(i + 1).join('/');
+        const kept = [...next, ...prefixes.slice(p + 1).map((unread) => `${unread}/${segment}`)];
+        return [...kept.map((found) => (rest === '' ? found : `${found}/${rest}`)), path, ...restCouldNameSetup(segments.slice(i))];
+      }
     }
     prefixes = next;
   }
@@ -1057,10 +1063,22 @@ const SETUP_TAILS = [
 /**
  * A setup path standing for the rest of a word past the expansion cap, when the rest could
  * name one: Harbor's home anywhere in it, or an agent config file or folder at its end (each
- * segment of the rest tested against the same place in the tail). Else none.
+ * segment of the rest tested against the same place in the tail). Else none. Empty and `.`
+ * segments name nothing (`.c*\/./settings.json`, a folder target's `.c*\/`), and a `..` steps
+ * back over the segment before it; one past the rest's start leaves folders this cannot see,
+ * so it fails closed (security review).
  */
 function restCouldNameSetup(rest) {
-  const tests = rest.map(globSegmentTest);
+  const steps = [];
+  for (const segment of rest) {
+    if (segment === '' || segment === '.') continue;
+    if (segment !== '..') steps.push(segment);
+    else if (steps.length > 0) steps.pop();
+    else return [setupHomes()[0]];
+  }
+  // Nothing left: the word is a folder already found, which the caller keeps and checks.
+  if (steps.length === 0) return [];
+  const tests = steps.map(globSegmentTest);
   if (setupHomes().some((home) => tests.some((matches) => matches(basename(home))))) return [setupHomes()[0]];
   const named = SETUP_TAILS.some((tail) => {
     const n = Math.min(tests.length, tail.length);
@@ -3936,18 +3954,22 @@ function namedSetup(command) {
   const homeNames = [...setupHomes().map((home) => basename(home)), ...AGENT_CONFIG_DIRS.filter((name) => name.startsWith('.'))];
   // A glob with no letter of its own (`.*`, `.[a-z]*`) matches every dotted name, and is far more
   // often a regex in the code (`grep '.*'`, `/^v.*$/`) than a path: it counts only right under a
-  // home (`~/.*`, `$HOME/.[!.]*`), or right above an agent config file's name, where it is a
-  // path (`glob.glob('.*/settings.json')` finds `.claude/settings.json`; security review).
-  const globbed = words
-    .flatMap((word) =>
-      word.split('/').map((part, i, parts) => ({
-        part,
-        underHome: (i > 0 && /^(?:~|\$HOME|\$\{HOME\})$/.test(parts[i - 1])) || (i < parts.length - 1 && couldBeSetupFile(parts[i + 1])),
-      }))
-    )
-    .filter(({ part, underHome }) => part.startsWith('.') && /[*?[]/.test(part) && (underHome || /[A-Za-z0-9_-]/.test(part.slice(1).replace(/\[[^\]]*\]/g, ''))))
-    // A pattern that cannot be read (`.[z-a]*`) matches every name, never throws (security review).
-    .flatMap(({ part }) => homeNames.filter(globSegmentTest(part)));
+  // home (`~/.*`, `$HOME/.[!.]*`), or above an agent config file's name, where it is a path
+  // (`glob.glob('.*/settings.json')` finds `.claude/settings.json`; security review).
+  // A name of more than one folder (`.config/opencode`) is matched part by part: the glob
+  // against its first folder, each part after it against the next, a word that ends early
+  // counting (`.conf*` alone may be `.config/opencode`; security review). A pattern that cannot
+  // be read (`.[z-a]*`) matches every name, never throws.
+  const matchesName = (parts, i) => (name) =>
+    name.split('/').every((folder, k) => (k === 0 ? globSegmentTest(parts[i])(folder) : i + k >= parts.length || globSegmentTest(parts[i + k])(folder)));
+  const globbed = words.flatMap((word) =>
+    word.split('/').flatMap((part, i, parts) => {
+      const underHome = (i > 0 && /^(?:~|\$HOME|\$\{HOME\})$/.test(parts[i - 1])) || parts.slice(i + 1).some(couldBeSetupFile);
+      if (!part.startsWith('.') || !/[*?[]/.test(part)) return [];
+      if (!underHome && !/[A-Za-z0-9_-]/.test(part.slice(1).replace(/\[[^\]]*\]/g, ''))) return [];
+      return homeNames.filter(matchesName(parts, i));
+    })
+  );
   const bracedWords = words.filter((word) => word.includes('{'));
   const braced = bracedWords.map(braceForms);
   // A word past the brace cap counts when its braces could spell a setup name. Only a word the

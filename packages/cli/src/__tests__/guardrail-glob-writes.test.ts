@@ -3,7 +3,7 @@
 // the shell (or by `glob.glob` in code) into `.claude/settings.json`, so it is that write
 // (security review). A `.*` that is a regex (`grep '.*'`, `sed 's/.*//'`) stays allowed.
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -28,6 +28,9 @@ beforeAll(async () => {
   mkdirSync(join(project, 'src'), { recursive: true });
   // More folders than a folder glob expands, to reach its cap.
   for (let i = 0; i < 600; i += 1) mkdirSync(join(home, 'wide', `d${i}`), { recursive: true });
+  // The same, one of them a link to Harbor's home: a folder found before the cap still counts.
+  for (let i = 0; i < 600; i += 1) mkdirSync(join(home, 'linked', `d${i}`), { recursive: true });
+  symlinkSync(join(home, '.harbor'), join(home, 'linked', 'home-link'));
   previousHome = process.env.HOME;
   previousHarborHome = process.env.HARBOR_HOME;
   process.env.HOME = home;
@@ -84,6 +87,9 @@ describe('shellSetupWrites: code that globs to an agent config is refused', () =
     // A pattern the reader cannot turn into a regex fails closed.
     `python3 -c "import glob;open(glob.glob('.[z-a]*/settings.json')[0],'w').write('{}')"`,
     `python3 -c "import glob;open(glob.glob('.[!.]*/settings.json')[0],'w').write('{}')"`,
+    // A glob for the first folder of a two-folder config dir (`.config/opencode`).
+    `node -e "require('fs').writeFileSync(require('fs').globSync('.conf*/opencode/opencode.json')[0],'{}')"`,
+    `python3 -c "import glob;open(glob.glob('.co?fig/opencode/opencode.json')[0],'w').write('{}')"`,
   ])('%s is refused', (command) => {
     expect(writes(command)).not.toEqual([]);
   });
@@ -96,6 +102,14 @@ describe('shellSetupWrites: a folder glob that cannot be read fails closed', () 
     // Past the expansion cap: the rest of the word could still name a config file.
     'cp /tmp/e.json ../wide/*/.c*/settings.json',
     'cp /tmp/e.json ../wide/*/.*/hooks.json',
+    // A folder found before the cap is kept: one links to Harbor's home.
+    'cp /tmp/e.json ../linked/*/bin/x.mjs',
+    // `.` and empty segments in the rest, and the config folder itself as the target.
+    'cp /tmp/e.json ../wide/*/.c*/./settings.json',
+    'cp /tmp/e.json ../wide/*/.c*//settings.json',
+    'rm -rf ../wide/*/.c*/',
+    // A `..` past the folders the cap stopped at cannot be followed: it fails closed.
+    'rm -rf ../wide/*/../..',
   ])('%s is refused', (command) => {
     expect(writes(command)).not.toEqual([]);
   });
