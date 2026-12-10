@@ -244,6 +244,26 @@
     }
   }
 
+  /* A pane that scrolls without a lit track: the thumb shows faintly, and
+     only while the pointer is over the pane (the chat on Threads). */
+  .quiet-scrollbar {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+    &:hover {
+      scrollbar-color: hsl(var(--neutral-400)) transparent;
+    }
+    &::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    &::-webkit-scrollbar-thumb {
+      background: transparent;
+      border-color: transparent;
+    }
+    &:hover::-webkit-scrollbar-thumb {
+      background: hsl(var(--neutral-400));
+    }
+  }
+
   .hide-scrollbar {
     -ms-overflow-style: none; /* IE and Edge */
     scrollbar-width: none; /* Firefox */

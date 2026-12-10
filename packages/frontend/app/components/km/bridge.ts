@@ -14,6 +14,7 @@ import type { ProjectBridge } from "./connect-project";
 import type { VersionsBridge } from "./file-versions";
 import type { ScanEvents } from "./launch-scan";
 import type { SetupBridge } from "./setup-checks";
+import type { ThreadsBridge } from "./threads/model";
 
 declare global {
   interface Window {
@@ -24,7 +25,8 @@ declare global {
       SetupBridge &
       CheckBridge &
       VersionsBridge &
-      UsageBridge;
+      UsageBridge &
+      ThreadsBridge;
   }
 }
 

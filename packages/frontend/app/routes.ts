@@ -62,6 +62,9 @@ const appRoutes = (): RouteConfigEntry =>
       route("changes", "routes/app/km/history.tsx"),
       route("history", "routes/app/km/moved.tsx", { id: "moved-history" }),
       route("handoffs", "routes/app/handoffs.tsx"),
+      // Every agent chat on this computer, with what Harbor did in it
+      // (HARBOR_CODE_PLAN.md). Read through the desktop app.
+      route("threads", "routes/app/km/threads.tsx"),
       // Spaces and the repos bound to each: made, renamed, deleted, and repos
       // bound, moved and taken out (`harbor spaces`, `harbor bind`).
       route("spaces", "routes/app/km/spaces.tsx"),

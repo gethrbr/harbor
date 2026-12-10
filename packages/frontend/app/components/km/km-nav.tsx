@@ -26,6 +26,7 @@ import {
   House,
   Lightbulb,
   ListChecks,
+  MessagesSquare,
   NotebookPen,
   ScrollText,
   ShieldCheck,
@@ -244,6 +245,14 @@ export function KnowledgeManagerNav(): React.ReactElement {
         )}
       {/* What Harbor did for you: the proof page (`harbor home`). */}
       {row("home", "/home", "Home", House, at("/home"))}
+      {/* Every agent chat here and what Harbor did in it (HARBOR_CODE_PLAN.md). */}
+      {row(
+        "threads",
+        KM_PATHS.threads,
+        KM_NAMES.threads,
+        MessagesSquare,
+        at(KM_PATHS.threads),
+      )}
       {row(
         "fix",
         KM_PATHS.overview,

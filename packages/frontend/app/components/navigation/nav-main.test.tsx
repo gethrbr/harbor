@@ -133,6 +133,7 @@ describe("NavMain", () => {
     renderAt("/fix");
     expect(rows()).toEqual([
       "Home",
+      "Threads",
       "To fix",
       "Learnings",
       "Rules files",
@@ -151,6 +152,7 @@ describe("NavMain", () => {
       screen.getAllByRole("link").map((a) => a.getAttribute("href")),
     ).toEqual([
       "/home",
+      "/threads",
       "/fix",
       "/knowledge?type=learnings",
       "/knowledge",

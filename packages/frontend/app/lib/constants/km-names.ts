@@ -30,6 +30,8 @@ export const KM_NAMES = {
   graph: "Graph",
   map: "Memory graph",
   history: "Changes",
+  /** Every agent chat on this computer, with what Harbor sent, stopped and learned in it. */
+  threads: "Threads",
   blocked: "Blocked commands",
   /** Which repos share which learnings: `harbor spaces`, `harbor bind`. */
   spaces: "Spaces",
