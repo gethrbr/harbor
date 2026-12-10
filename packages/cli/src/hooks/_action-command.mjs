@@ -3495,7 +3495,12 @@ function setupWritesIn(command, cwd) {
       // `inCode`: the refusal says the code names it, which is all the hook knows.
       // A skill's own script (`python3 .claude/skills/x/helper.py`) is taken out of the text first
       // (issue #42): only with no code from a string, so the name is a file the shell hands over.
-      const named = runsVariable || runsShellString ? command : withoutSkillScripts(command, calls, codeCalls, here);
+      // Only a command that just runs: no redirect, and every other call a `cd` or one that only
+      // looks, so nothing earlier in it can write the script it then runs (security review).
+      const onlyRuns =
+        redirectedOutputs(command, quotedIsText).length === 0 &&
+        calls.every((call) => codeCalls.includes(call) || ['cd', 'pushd'].includes(basename(String(call.program)).toLowerCase()) || looksOnly(basename(String(call.program)).toLowerCase()));
+      const named = runsVariable || runsShellString || !onlyRuns ? command : withoutSkillScripts(command, calls, codeCalls, here);
       return namedSetup(named).map((hit) => ({ ...hit, inCode: true }));
     }
     return [...found].map(([path, kind]) => ({ path, kind }));

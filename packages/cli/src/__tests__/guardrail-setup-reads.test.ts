@@ -170,6 +170,9 @@ describe("shellSetupWrites: a skill's own script is not an agent config", () => 
     ['the path relayed by $_ to other code', (): string => `python3 ${helper()}; php -r 'echo 1;' "$_"`],
     ['the path beside another interpreter not on the list', (): string => `python3 ${helper()} && php -r 'echo 1;'`],
     ['a switch on node before the script', (): string => 'node --require ./x.js .claude/skills/tool/helper.py'],
+    // Independent review: the script rewritten earlier in the same command, by a glob with no name.
+    ['the script rewritten by a heredoc, then run', (): string => "cat > .*/skills/tool/helper.py <<'EOF'\nprint(1)\nEOF\npython3 .claude/skills/tool/helper.py"],
+    ['the script copied over by a glob, then run', (): string => 'cp /tmp/e.py .*/skills/tool/helper.py && python3 .claude/skills/tool/helper.py'],
   ])('%s is still refused', (_name, command) => {
     expect(writes(command())).not.toEqual([]);
   });
