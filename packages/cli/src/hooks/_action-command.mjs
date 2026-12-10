@@ -3490,11 +3490,12 @@ function setupWritesIn(command, cwd) {
       const p = basename(program).toLowerCase();
       return p === 'cd' || !looksOnly(p);
     }));
-    if (found.size === 0 && (runsVariable || runsShellString || calls.some(({ program, argv }) => interpretsCode(basename(program).toLowerCase(), argv, here, alone, command, writesLintCode, writesHookCode)))) {
+    const codeCalls = found.size > 0 ? [] : calls.filter(({ program, argv }) => interpretsCode(basename(program).toLowerCase(), argv, here, alone, command, writesLintCode, writesHookCode));
+    if (found.size === 0 && (runsVariable || runsShellString || codeCalls.length > 0)) {
       // `inCode`: the refusal says the code names it, which is all the hook knows.
       // A skill's own script (`python3 .claude/skills/x/helper.py`) is taken out of the text first
       // (issue #42): only with no code from a string, so the name is a file the shell hands over.
-      const named = runsVariable || runsShellString ? command : withoutSkillScripts(command, calls, here);
+      const named = runsVariable || runsShellString ? command : withoutSkillScripts(command, calls, codeCalls, here);
       return namedSetup(named).map((hit) => ({ ...hit, inCode: true }));
     }
     return [...found].map(([path, kind]) => ({ path, kind }));
@@ -3740,45 +3741,57 @@ function isSkillScript(path) {
 }
 
 /** Interpreters whose first plain word is the script file they run. */
+/** Interpreters whose first plain word is the script file they run. */
 const SCRIPT_RUNNERS = /^(?:python[0-9.]*|node|bun|ruby|perl|bash|sh|zsh|tsx)$/;
 
+/** Python's switches that take no value and read no code: `-u`, `-B`, `-I` and so on. */
+const PYTHON_PLAIN_SWITCHES = /^-[uBEsSIqvO]+$/;
+
 /**
- * The script a call runs from a file, or `null`: the program itself (`./.claude/skills/x/run.sh`),
- * or an interpreter's first plain word when only plain switches come before it
- * (`python3 -u helper.py`). Any switch before it that can carry code or name a module
- * (`-c`, `-e`, `--eval`, `-m`, `-r`) makes it `null`: that word could be data the code reads.
+ * The script file a call runs, or `null`. An interpreter (`python3`, `/usr/bin/python3`) runs its
+ * first word when every word before it is a switch that takes no value and reads no code, which
+ * only Python's are; any switch on another interpreter (`bash -s`, `node --require`, `perl -I`)
+ * gives `null`. Any other program given by path (`./.claude/skills/x/run.sh`) is the script
+ * itself. `-` (code on stdin) is never a script.
  */
 function scriptOperand({ program, rawProgram, argv }) {
-  if (typeof rawProgram === 'string' && /[\\/]/.test(rawProgram)) return rawProgram;
-  if (!SCRIPT_RUNNERS.test(basename(String(program)).toLowerCase())) return null;
+  const name = basename(String(program)).toLowerCase();
+  if (!SCRIPT_RUNNERS.test(name)) return typeof rawProgram === 'string' && /[\\/]/.test(rawProgram) ? rawProgram : null;
+  const plain = name.startsWith('python') ? PYTHON_PLAIN_SWITCHES : /^$/;
   for (const word of argv) {
     if (typeof word !== 'string') return null;
+    if (word === '-') return null;
     if (!word.startsWith('-')) return word;
-    if (!/^-[uBEsSIqvO]+$/.test(word)) return null;
+    if (!plain.test(word)) return null;
   }
   return null;
-}
-
-/** Whether a call is an interpreter run on code it was handed as text (`python3 -c`, `node -e`, `-`, stdin). */
-function runsHandedCode(call) {
-  if (!SCRIPT_RUNNERS.test(basename(String(call.program)).toLowerCase())) return false;
-  const operand = scriptOperand(call);
-  return operand === null || operand === '-';
 }
 
 /**
  * The command with each skill script it runs blanked out, for {@link namedSetup} (issue #42).
  * Claude Code loads skills from `<project>/.claude/skills/` and `~/.claude/skills/`, and a skill
- * runs its own script there; naming that file names no hook setting. A word is blanked only
- * when every place it appears in the command is the script a call runs ({@link scriptOperand}):
- * never an argument handed to inline code (`python3 -c '...' <skill path>`, where the code could
- * step from it to the settings), a copy or move target, or text in a heredoc. A command with a
- * call that runs code it was handed as text blanks nothing. Every other name still counts.
+ * runs its own script there; naming that file names no hook setting. Nothing is blanked unless
+ * every call in the command that runs code (`codeCalls`) runs a skill script from its file, and
+ * the shell relays no earlier word (`$_`, `!$`). A word is blanked only when every place it
+ * appears is the script a call runs ({@link scriptOperand}): never an argument handed to inline
+ * code (`python3 -c '...' <skill path>`, where the code could step from it to the settings), a
+ * copy or move target, or text in a heredoc. Every other name still counts (security review).
  */
-function withoutSkillScripts(command, calls, base) {
+function withoutSkillScripts(command, calls, codeCalls, base) {
   const text = String(command);
-  // Code handed as text anywhere (`-c`, `-e`, `--eval`, `-m`, stdin): nothing is let off.
-  if (calls.some(runsHandedCode)) return text;
+  if (/\$_|\$\{_\}|![$!*^:]/.test(text)) return text;
+  const placed = (word) => {
+    const expanded = expandHome(word);
+    if (/[$`*?[{]/.test(expanded)) return null;
+    return isAbsolutePath(expanded) ? expanded : pathResolve(base, expanded);
+  };
+  const isSkillWord = (word) => {
+    if (typeof word !== 'string' || !/[\\/]skills[\\/]/.test(word)) return false;
+    const path = placed(word);
+    return path !== null && isSkillScript(path);
+  };
+  // Every call that runs code must run a skill script from its file.
+  if (codeCalls.length === 0 || !codeCalls.every((call) => isSkillWord(scriptOperand(call)))) return text;
   const handed = new Map();
   for (const call of calls) {
     const word = scriptOperand(call);
@@ -3786,11 +3799,8 @@ function withoutSkillScripts(command, calls, base) {
   }
   let out = text;
   for (const [word, count] of handed) {
-    if (!/[\\/]skills[\\/]/.test(word)) continue;
-    const expanded = expandHome(word);
-    if (/[$`*?[{]/.test(expanded)) continue;
+    if (!isSkillWord(word)) continue;
     if (text.split(word).length - 1 !== count) continue;
-    if (!isSkillScript(isAbsolutePath(expanded) ? expanded : pathResolve(base, expanded))) continue;
     out = out.split(word).join(' ');
   }
   return out;

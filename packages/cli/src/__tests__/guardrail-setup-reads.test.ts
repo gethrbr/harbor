@@ -164,6 +164,12 @@ describe("shellSetupWrites: a skill's own script is not an agent config", () => 
     ['the path as data for a module', (): string => 'python3 -m runpy .claude/skills/tool/helper.py'],
     ['a script run beside inline code', (): string => `python3 ${helper()} && python3 -c "print(1)"`],
     ['the script written, then run', (): string => 'cp /tmp/x.py .claude/skills/tool/helper.py && python3 .claude/skills/tool/helper.py'],
+    // Second security review.
+    ['an interpreter given by path, with -c', (): string => `/usr/bin/python3 -c "import sys; print(sys.argv[1])" ${helper()}`],
+    ['a shell reading its code from stdin by -s', (): string => "bash -s .claude/skills/tool/helper.py <<'EOF'\necho hi\nEOF"],
+    ['the path relayed by $_ to other code', (): string => `python3 ${helper()}; php -r 'echo 1;' "$_"`],
+    ['the path beside another interpreter not on the list', (): string => `python3 ${helper()} && php -r 'echo 1;'`],
+    ['a switch on node before the script', (): string => 'node --require ./x.js .claude/skills/tool/helper.py'],
   ])('%s is still refused', (_name, command) => {
     expect(writes(command())).not.toEqual([]);
   });
