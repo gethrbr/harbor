@@ -3492,7 +3492,10 @@ function setupWritesIn(command, cwd) {
     }));
     if (found.size === 0 && (runsVariable || runsShellString || calls.some(({ program, argv }) => interpretsCode(basename(program).toLowerCase(), argv, here, alone, command, writesLintCode, writesHookCode)))) {
       // `inCode`: the refusal says the code names it, which is all the hook knows.
-      return namedSetup(command).map((hit) => ({ ...hit, inCode: true }));
+      // A skill's own script (`python3 .claude/skills/x/helper.py`) is taken out of the text first
+      // (issue #42): only with no code from a string, so the name is a file the shell hands over.
+      const named = runsVariable || runsShellString ? command : withoutSkillScripts(command, calls, here);
+      return namedSetup(named).map((hit) => ({ ...hit, inCode: true }));
     }
     return [...found].map(([path, kind]) => ({ path, kind }));
   } catch {
@@ -3712,6 +3715,54 @@ function withoutLiteralText(command, { everyBody = false } = {}) {
     } else out += c;
   }
   return inDouble || pending.length > 0 ? text : out;
+}
+
+/** The agent folders whose `skills/` folder holds scripts a skill runs. */
+const SKILL_HOMES = new Set(['.claude', '.codex', '.cursor', '.gemini', '.copilot', '.agents']);
+
+/**
+ * Whether `path` is a file a skill runs: an existing file whose real path sits in a skill's
+ * folder under an agent's `skills/` (`<project>/.claude/skills/<skill>/helper.py`), and is not
+ * itself part of Harbor's setup. The real path is read, so `skills/../settings.json` and a link
+ * in `skills/` to the settings file do not count.
+ */
+function isSkillScript(path) {
+  try {
+    if (!statSync(path).isFile()) return false;
+    const real = realpathSync(path);
+    const parts = real.split(/[\\/]/);
+    const at = parts.findIndex((part, i) => SKILL_HOMES.has(part) && parts[i + 1] === 'skills');
+    // `skills/<skill>/<file>` at least: a file right in `skills/` belongs to no skill.
+    return at !== -1 && parts.length - at >= 4 && setupPathKind(real) === null;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The command with each skill script it runs blanked out, for {@link namedSetup} (issue #42).
+ * Claude Code loads skills from `<project>/.claude/skills/` and `~/.claude/skills/`, and a skill
+ * runs its own script there; naming that file names no hook setting. A word counts only when
+ * every place it appears in the command is a word the shell passes to a program (or the program
+ * itself), never text inside inline code or a heredoc, where code could step from it to the
+ * settings (`p.parents[2]`). Every other name still counts.
+ */
+function withoutSkillScripts(command, calls, base) {
+  const text = String(command);
+  const handed = new Map();
+  for (const { rawProgram, argv } of calls) {
+    for (const word of [rawProgram, ...argv]) if (typeof word === 'string') handed.set(word, (handed.get(word) ?? 0) + 1);
+  }
+  let out = text;
+  for (const [word, count] of handed) {
+    if (!/[\\/]skills[\\/]/.test(word)) continue;
+    const expanded = expandHome(word);
+    if (/[$`*?[{]/.test(expanded)) continue;
+    if (text.split(word).length - 1 !== count) continue;
+    if (!isSkillScript(isAbsolutePath(expanded) ? expanded : pathResolve(base, expanded))) continue;
+    out = out.split(word).join(' ');
+  }
+  return out;
 }
 
 /**
