@@ -3490,9 +3490,18 @@ function setupWritesIn(command, cwd) {
       const p = basename(program).toLowerCase();
       return p === 'cd' || !looksOnly(p);
     }));
-    if (found.size === 0 && (runsVariable || runsShellString || calls.some(({ program, argv }) => interpretsCode(basename(program).toLowerCase(), argv, here, alone, command, writesLintCode, writesHookCode)))) {
+    const codeCalls = found.size > 0 ? [] : calls.filter(({ program, argv }) => interpretsCode(basename(program).toLowerCase(), argv, here, alone, command, writesLintCode, writesHookCode));
+    if (found.size === 0 && (runsVariable || runsShellString || codeCalls.length > 0)) {
       // `inCode`: the refusal says the code names it, which is all the hook knows.
-      return namedSetup(command).map((hit) => ({ ...hit, inCode: true }));
+      // A skill's own script (`python3 .claude/skills/x/helper.py`) is taken out of the text first
+      // (issue #42): only with no code from a string, so the name is a file the shell hands over.
+      // Only a command that just runs: no redirect, and every other call a `cd` or one that only
+      // looks, so nothing earlier in it can write the script it then runs (security review).
+      const onlyRuns =
+        redirectedOutputs(command, quotedIsText).length === 0 &&
+        calls.every((call) => codeCalls.includes(call) || ['cd', 'pushd'].includes(basename(String(call.program)).toLowerCase()) || looksOnly(basename(String(call.program)).toLowerCase()));
+      const named = runsVariable || runsShellString || !onlyRuns ? command : withoutSkillScripts(command, calls, codeCalls, here);
+      return namedSetup(named).map((hit) => ({ ...hit, inCode: true }));
     }
     return [...found].map(([path, kind]) => ({ path, kind }));
   } catch {
@@ -3712,6 +3721,94 @@ function withoutLiteralText(command, { everyBody = false } = {}) {
     } else out += c;
   }
   return inDouble || pending.length > 0 ? text : out;
+}
+
+/** The agent folders whose `skills/` folder holds scripts a skill runs. */
+const SKILL_HOMES = new Set(['.claude', '.codex', '.cursor', '.gemini', '.copilot', '.agents']);
+
+/**
+ * Whether `path` is a file a skill runs: an existing file whose real path sits in a skill's
+ * folder under an agent's `skills/` (`<project>/.claude/skills/<skill>/helper.py`), and is not
+ * itself part of Harbor's setup. The real path is read, so `skills/../settings.json` and a link
+ * in `skills/` to the settings file do not count.
+ */
+function isSkillScript(path) {
+  try {
+    if (!statSync(path).isFile()) return false;
+    const real = realpathSync(path);
+    const parts = real.split(/[\\/]/);
+    const at = parts.findIndex((part, i) => SKILL_HOMES.has(part) && parts[i + 1] === 'skills');
+    // `skills/<skill>/<file>` at least: a file right in `skills/` belongs to no skill.
+    return at !== -1 && parts.length - at >= 4 && setupPathKind(real) === null;
+  } catch {
+    return false;
+  }
+}
+
+/** Interpreters whose first plain word is the script file they run. */
+/** Interpreters whose first plain word is the script file they run. */
+const SCRIPT_RUNNERS = /^(?:python[0-9.]*|node|bun|ruby|perl|bash|sh|zsh|tsx)$/;
+
+/** Python's switches that take no value and read no code: `-u`, `-B`, `-I` and so on. */
+const PYTHON_PLAIN_SWITCHES = /^-[uBEsSIqvO]+$/;
+
+/**
+ * The script file a call runs, or `null`. An interpreter (`python3`, `/usr/bin/python3`) runs its
+ * first word when every word before it is a switch that takes no value and reads no code, which
+ * only Python's are; any switch on another interpreter (`bash -s`, `node --require`, `perl -I`)
+ * gives `null`. Any other program given by path (`./.claude/skills/x/run.sh`) is the script
+ * itself. `-` (code on stdin) is never a script.
+ */
+function scriptOperand({ program, rawProgram, argv }) {
+  const name = basename(String(program)).toLowerCase();
+  if (!SCRIPT_RUNNERS.test(name)) return typeof rawProgram === 'string' && /[\\/]/.test(rawProgram) ? rawProgram : null;
+  const plain = name.startsWith('python') ? PYTHON_PLAIN_SWITCHES : /^$/;
+  for (const word of argv) {
+    if (typeof word !== 'string') return null;
+    if (word === '-') return null;
+    if (!word.startsWith('-')) return word;
+    if (!plain.test(word)) return null;
+  }
+  return null;
+}
+
+/**
+ * The command with each skill script it runs blanked out, for {@link namedSetup} (issue #42).
+ * Claude Code loads skills from `<project>/.claude/skills/` and `~/.claude/skills/`, and a skill
+ * runs its own script there; naming that file names no hook setting. Nothing is blanked unless
+ * every call in the command that runs code (`codeCalls`) runs a skill script from its file, and
+ * the shell relays no earlier word (`$_`, `!$`). A word is blanked only when every place it
+ * appears is the script a call runs ({@link scriptOperand}): never an argument handed to inline
+ * code (`python3 -c '...' <skill path>`, where the code could step from it to the settings), a
+ * copy or move target, or text in a heredoc. Every other name still counts (security review).
+ */
+function withoutSkillScripts(command, calls, codeCalls, base) {
+  const text = String(command);
+  if (/\$_|\$\{_\}|![$!*^:]/.test(text)) return text;
+  const placed = (word) => {
+    const expanded = expandHome(word);
+    if (/[$`*?[{]/.test(expanded)) return null;
+    return isAbsolutePath(expanded) ? expanded : pathResolve(base, expanded);
+  };
+  const isSkillWord = (word) => {
+    if (typeof word !== 'string' || !/[\\/]skills[\\/]/.test(word)) return false;
+    const path = placed(word);
+    return path !== null && isSkillScript(path);
+  };
+  // Every call that runs code must run a skill script from its file.
+  if (codeCalls.length === 0 || !codeCalls.every((call) => isSkillWord(scriptOperand(call)))) return text;
+  const handed = new Map();
+  for (const call of calls) {
+    const word = scriptOperand(call);
+    if (word !== null) handed.set(word, (handed.get(word) ?? 0) + 1);
+  }
+  let out = text;
+  for (const [word, count] of handed) {
+    if (!isSkillWord(word)) continue;
+    if (text.split(word).length - 1 !== count) continue;
+    out = out.split(word).join(' ');
+  }
+  return out;
 }
 
 /**
