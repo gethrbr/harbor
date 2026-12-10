@@ -67,6 +67,8 @@ import { SPACES_ACTIONS, SPACES_USAGE, SpacesUsageError, renderSpaces, runSpaces
 import { HOWTOS_ACTIONS, HOWTOS_USAGE, renderHowTos, runHowTos, type HowTosAction } from './commands/howtos.js';
 import { GUARDRAILS_ACTIONS, GUARDRAILS_USAGE, renderGuardrails, runGuardrails, type GuardrailsAction } from './commands/guardrails.js';
 import { HANDOFFS_ACTIONS, HANDOFFS_USAGE, renderHandoffs, runHandoffs, type HandoffsAction } from './commands/handoffs.js';
+import { renderThreads, runThreads } from './commands/threads.js';
+import { renderThread, runThread } from './commands/thread.js';
 import { HOME_WINDOWS, renderHome, runHome, type HomeWindow } from './commands/home.js';
 import { SETTINGS_USAGE, renderSettings, runSettings } from './commands/settings.js';
 import { ConsoleUsageError } from './console-format.js';
@@ -122,6 +124,12 @@ export const VERBS = [
   'howtos',
   'guardrails',
   'handoffs',
+  // The app's Threads page: each agent session on this machine, from files the
+  // hooks keep here. Reads only, no sign-in. See `commands/threads.ts`.
+  'threads',
+  // One thread's whole chat: the agent's own transcript (Claude Code) or the
+  // snapshot, with Harbor's memory events. Reads only. See `commands/thread.ts`.
+  'thread',
   'home',
   'settings',
   'doctor',
@@ -395,6 +403,10 @@ export const LOCAL_USAGE = `harbor: your coding agents' memory, on this machine
                          draft reads your rules for commands; draft "<words>";
                          from-rule <id>; a draft is shown and asked before it is saved)
   harbor handoffs        the handoffs you left  (--to-me; withdraw <id>)
+  harbor threads         each agent session on this machine, newest first: its
+                        last prompts and reply, and what Harbor sent it (reads only)
+  harbor thread <id>     one thread's whole chat, and when Harbor's memory reached it
+                        (reads only)
   harbor home            the Home page's numbers  (--days 7|30|90)
   harbor settings        how Harbor learns: capture mode, learning from corrections,
                         archiving unused rules, characters per lookup
@@ -937,6 +949,27 @@ export async function main(argv: readonly string[]): Promise<number> {
         toMe: flags['to-me'] === true,
       });
       output(json, result, renderHandoffs(result, { all: flags.all === true }));
+      return 0;
+    }
+
+    case 'threads': {
+      if (rest.length > 0) {
+        process.stderr.write('harbor threads [--json]\n');
+        return 1;
+      }
+      const result = await runThreads();
+      output(json, result, renderThreads(result));
+      return 0;
+    }
+
+    case 'thread': {
+      const [id, ...extra] = rest;
+      if (id === undefined || extra.length > 0) {
+        process.stderr.write('harbor thread <id> [--json]\n');
+        return 1;
+      }
+      const result = await runThread(id);
+      output(json, result, renderThread(result));
       return 0;
     }
 

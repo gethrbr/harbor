@@ -50,6 +50,8 @@ The app needs Node 22.12 or newer.
 | `harbor guardrails` | what stops an agent (`mode <id> observe\|hold\|block`, `add "<command>"`, `add from <id>`, `edit`, `library`, `suggestions`, `servers`, `draft`, `draft "<words>"`, `from-rule <id>`) |
 | `harbor check "<cmd>"` | which guardrail would stop this command; runs nothing |
 | `harbor handoffs` | notes one session left for the next |
+| `harbor threads` | each agent session on this machine: its last prompts and reply, and what Harbor sent it; reads only |
+| `harbor thread <id>` | one thread's whole chat, and when Harbor's memory reached it; reads only |
 | `harbor context` | what Harbor and your other tools add to every turn (`--agent <id>`) |
 | `harbor scan` | your agents and the MCP servers each can reach; sends nothing |
 | `harbor off` / `harbor on` | pause or resume this repo (`--capture` keeps recall, `--global` for the machine) |

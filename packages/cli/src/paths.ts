@@ -78,6 +78,18 @@ export function recallOutcomesFile(): string {
 }
 
 /**
+ * Handoff notes waiting to be saved, and each session's snapshot
+ * (`snap-<vendor>-<sessionId>.json`: its last prompts and last reply).
+ *
+ * Written by `hooks/_handoff.mjs` (`HANDOFF_DIR`), read by `harbor threads`.
+ * The hook's constant is fixed when the hook loads, so the CLI keeps its own
+ * call-time copy; `threads.test.ts` pins that both name the same folder.
+ */
+export function handoffDir(): string {
+  return join(harborDir(), 'handoff');
+}
+
+/**
  * `{ id, createdAt }` - this machine's stable identity, minted once.
  *
  * It lives beside the config, not inside it: `synced-origins.json` is rewritten

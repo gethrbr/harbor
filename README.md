@@ -497,6 +497,8 @@ Everything the web app does day to day, you can do from the terminal.
 | `harbor check "<cmd>"` | which guardrail would stop this command; runs nothing |
 | `harbor guardrail test` | how often each guardrail would have fired over your agents' history |
 | `harbor handoffs` | notes one session left for the next |
+| `harbor threads` | each agent session on this machine: its last prompts and reply, and what Harbor sent it; reads only |
+| `harbor thread <id>` | one thread's whole chat, and when Harbor's memory reached it; reads only |
 | `harbor home` | the numbers: sessions helped, rules sent, catches (`--days 7\|30\|90`) |
 | `harbor context` | what Harbor and your other tools add to every turn (`--agent <id>`: what one agent reads, as the Tools page counts it) |
 | `harbor scan` | your agents and the MCP servers each can reach; sends nothing |
