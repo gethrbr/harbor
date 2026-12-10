@@ -1007,10 +1007,7 @@ function expandFolderGlob(path) {
       prefixes = prefixes.map((prefix) => `${prefix}/${segment}`);
       continue;
     }
-    const body = segmentSource(segment);
-    if (body === null) return [path];
-    const dotted = segment.startsWith('.');
-    const re = new RegExp(`^${dotted ? '' : '(?!\\.)'}${body}$`);
+    const matches = globSegmentTest(segment);
     const last = i === segments.length - 1;
     const next = [];
     for (const prefix of prefixes) {
@@ -1020,18 +1017,57 @@ function expandFolderGlob(path) {
       } catch {
         // Not a folder now: the word stays as written there.
       }
-      if (dotted && !last) names = ['.', '..', ...names];
-      const hits = names.filter((name) => re.test(name));
+      if (segment.startsWith('.') && !last) names = ['.', '..', ...names];
+      const hits = names.filter(matches);
       if (hits.length === 0) next.push(`${prefix}/${segment}`);
       else for (const name of hits) next.push(`${prefix}/${name}`);
-      if (next.length > FOLDER_GLOB_MAX_PATHS) {
-        const rest = segments.slice(i + 1).join('/');
-        return [...next.map((found) => (rest === '' ? found : `${found}/${rest}`)), path];
-      }
+      // Past the cap the rest goes unexpanded, so it fails closed: a rest that could name a
+      // setup path stands for one (security review).
+      if (next.length > FOLDER_GLOB_MAX_PATHS) return [path, ...restCouldNameSetup(segments.slice(i))];
     }
     prefixes = next;
   }
   return prefixes;
+}
+
+/**
+ * A test of a name against one glob segment, with the shell's dot rule: only a segment that
+ * starts with a dot matches a dotted name. A segment that is no valid pattern (`.[z-a]*`)
+ * fails closed: it matches every name the dot rule lets it (security review).
+ */
+function globSegmentTest(segment) {
+  if (!/[*?[]/.test(segment)) return (name) => name === segment;
+  const dotted = segment.startsWith('.');
+  const body = segmentSource(segment);
+  const re = body === null ? /^/ : new RegExp(`^${body}$`);
+  return (name) => name.startsWith('.') === dotted && re.test(name);
+}
+
+/**
+ * Paths, as segments, of the agent config files `agentConfigKind` in `_file-guardrail.mjs`
+ * guards and the folders they sit in, for a word {@link expandFolderGlob} gives up on.
+ */
+const SETUP_TAILS = [
+  ['.claude', 'settings.json'], ['.claude', 'settings.local.json'], ['.codex', 'hooks.json'], ['.codex', 'config.toml'],
+  ['.cursor', 'hooks.json'], ['.copilot', 'hooks', 'harbor.json'], ['.copilot', 'settings.json'], ['.gemini', 'settings.json'],
+  ['.config', 'opencode', 'opencode.json'], ['.config', 'opencode', 'opencode.jsonc'], ['.github', 'copilot', 'settings.json'],
+  ['.vscode', 'settings.json'], ['Code', 'User', 'settings.json'], ['Code - Insiders', 'User', 'settings.json'],
+].flatMap((tail) => tail.map((_, end) => tail.slice(0, end + 1)));
+
+/**
+ * A setup path standing for the rest of a word past the expansion cap, when the rest could
+ * name one: Harbor's home anywhere in it, or an agent config file or folder at its end (each
+ * segment of the rest tested against the same place in the tail). Else none.
+ */
+function restCouldNameSetup(rest) {
+  const tests = rest.map(globSegmentTest);
+  if (setupHomes().some((home) => tests.some((matches) => matches(basename(home))))) return [setupHomes()[0]];
+  const named = SETUP_TAILS.some((tail) => {
+    const n = Math.min(tests.length, tail.length);
+    for (let k = 1; k <= n; k += 1) if (!tests[tests.length - k](tail[tail.length - k])) return false;
+    return true;
+  });
+  return named ? [`${homeNow()}/.claude/settings.json`] : [];
 }
 
 /**
@@ -1105,6 +1141,13 @@ function segmentSource(segment) {
       body += negate ? `[^/${chars}]` : `(?!/)[${chars}]`;
       i = j;
     } else body += c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+  // A range the regex engine refuses (`[z-a]`) is syntax not understood, never a throw: a
+  // caller's throw ends the whole check as an allow (security review).
+  try {
+    new RegExp(body);
+  } catch {
+    return null;
   }
   return body;
 }
@@ -3867,6 +3910,17 @@ function withoutSkillScripts(command, calls, codeCalls, base) {
  * glob {@link namedSetup} reads as a path when one of them follows it.
  */
 const SETUP_FILE_NAME = /^(?:settings(?:\.local)?\.json|hooks\.json|config\.toml|mcp\.json|opencode\.jsonc?|synced-origins[\w.-]*|guardrails\.synced[\w.-]*)$/;
+/** One example of each {@link SETUP_FILE_NAME}, for testing a glob against. */
+const SETUP_FILE_EXAMPLES = [
+  'settings.json', 'settings.local.json', 'hooks.json', 'config.toml', 'mcp.json', 'opencode.json', 'opencode.jsonc',
+  'synced-origins.json', 'guardrails.synced.json',
+];
+
+/** Whether a path part is, or as a glob could match, an agent config file's name (`settin*`, `*.json`). */
+function couldBeSetupFile(part) {
+  if (SETUP_FILE_NAME.test(part)) return true;
+  return /[*?[]/.test(part) && SETUP_FILE_EXAMPLES.some(globSegmentTest(part));
+}
 
 /**
  * Harbor's home or an agent's config folder, named anywhere in the command's joined text, as a
@@ -3888,15 +3942,12 @@ function namedSetup(command) {
     .flatMap((word) =>
       word.split('/').map((part, i, parts) => ({
         part,
-        underHome: (i > 0 && /^(?:~|\$HOME|\$\{HOME\})$/.test(parts[i - 1])) || (i < parts.length - 1 && SETUP_FILE_NAME.test(parts[i + 1])),
+        underHome: (i > 0 && /^(?:~|\$HOME|\$\{HOME\})$/.test(parts[i - 1])) || (i < parts.length - 1 && couldBeSetupFile(parts[i + 1])),
       }))
     )
     .filter(({ part, underHome }) => part.startsWith('.') && /[*?[]/.test(part) && (underHome || /[A-Za-z0-9_-]/.test(part.slice(1).replace(/\[[^\]]*\]/g, ''))))
-    .map(({ part }) => part)
-    .flatMap((part) => {
-      const source = patternSource(part);
-      return source === null ? [] : homeNames.filter((name) => new RegExp(`^(?:${source})$`).test(name));
-    });
+    // A pattern that cannot be read (`.[z-a]*`) matches every name, never throws (security review).
+    .flatMap(({ part }) => homeNames.filter(globSegmentTest(part)));
   const bracedWords = words.filter((word) => word.includes('{'));
   const braced = bracedWords.map(braceForms);
   // A word past the brace cap counts when its braces could spell a setup name. Only a word the

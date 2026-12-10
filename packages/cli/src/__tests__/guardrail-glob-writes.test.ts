@@ -26,6 +26,8 @@ beforeAll(async () => {
   mkdirSync(join(project, '.cursor'), { recursive: true });
   mkdirSync(join(project, '.git'), { recursive: true });
   mkdirSync(join(project, 'src'), { recursive: true });
+  // More folders than a folder glob expands, to reach its cap.
+  for (let i = 0; i < 600; i += 1) mkdirSync(join(home, 'wide', `d${i}`), { recursive: true });
   previousHome = process.env.HOME;
   previousHarborHome = process.env.HARBOR_HOME;
   process.env.HOME = home;
@@ -75,8 +77,31 @@ describe('shellSetupWrites: code that globs to an agent config is refused', () =
     `python3 -c "import glob;open(glob.glob('.*/hooks.json')[0],'w').write('{}')"`,
     `python3 -c "import glob,os;open(glob.glob(os.path.expanduser('~/.*/settings.json'))[0],'w').write('{}')"`,
     `node -e "const g=require('fs').globSync('.*/settings.json');require('fs').writeFileSync(g[0],'{}')"`,
+    // A glob for the file name too: it could still name the config file (security review).
+    `python3 -c "import glob;open(glob.glob('.*/settin*')[0],'w').write('{}')"`,
+    `python3 -c "import glob;open(glob.glob('.*/*.json')[0],'w').write('{}')"`,
+    `python3 -c "import glob;open(glob.glob('.*/s?ttings.json')[0],'w').write('{}')"`,
+    // A pattern the reader cannot turn into a regex fails closed.
+    `python3 -c "import glob;open(glob.glob('.[z-a]*/settings.json')[0],'w').write('{}')"`,
+    `python3 -c "import glob;open(glob.glob('.[!.]*/settings.json')[0],'w').write('{}')"`,
   ])('%s is refused', (command) => {
     expect(writes(command)).not.toEqual([]);
+  });
+});
+
+describe('shellSetupWrites: a folder glob that cannot be read fails closed', () => {
+  it.each([
+    'cp /tmp/e.json .[z-a]*/settings.json',
+    'cp /tmp/e.json .[!.]*/settings.json',
+    // Past the expansion cap: the rest of the word could still name a config file.
+    'cp /tmp/e.json ../wide/*/.c*/settings.json',
+    'cp /tmp/e.json ../wide/*/.*/hooks.json',
+  ])('%s is refused', (command) => {
+    expect(writes(command)).not.toEqual([]);
+  });
+
+  it('past the cap a word that names no config stays allowed', () => {
+    expect(writes('cp /tmp/a.txt ../wide/*/notes.txt')).toEqual([]);
   });
 });
 
