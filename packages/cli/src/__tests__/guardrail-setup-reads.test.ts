@@ -145,6 +145,7 @@ describe("shellSetupWrites: a skill's own script is not an agent config", () => 
     ['the home skills folder by ~', (): string => 'python3 ~/.claude/skills/tool/helper.py'],
     ['the home skills folder by $HOME', (): string => 'node "$HOME/.claude/skills/tool/helper.py" --x 1'],
     ['after a cd, into a pipe', (): string => `cd ${project()} && python3 .claude/skills/tool/helper.py | head -5`],
+    ['with plain switches and its own options', (): string => 'python3 -u .claude/skills/tool/helper.py --print -c x'],
   ])('%s runs', (_name, command) => {
     expect(writes(command())).toEqual([]);
   });
@@ -156,6 +157,13 @@ describe("shellSetupWrites: a skill's own script is not an agent config", () => 
     ['a link in the skills folder to the settings file', (): string => 'python3 ~/.claude/skills/tool/linked.py'],
     ['a file there that does not exist', (): string => 'python3 .claude/skills/tool/missing.py'],
     ['inline code that writes the settings', (): string => `node -e "require('fs').writeFileSync(process.env.HOME + '/.claude/settings.json', '{}')"`],
+    // Security review: the skill path handed to inline code, which steps from it to the settings.
+    ['the path as data for python -c', (): string => `python3 -c "import sys,pathlib; (pathlib.Path(sys.argv[1]).parents[2]/'settings.json').write_text('{}')" ~/.claude/skills/tool/helper.py`],
+    ['the path as data for node -e', (): string => `node -e "x" ${helper()}`],
+    ['the path as data for code on stdin', (): string => "python3 - .claude/skills/tool/helper.py <<'EOF'\nprint(1)\nEOF"],
+    ['the path as data for a module', (): string => 'python3 -m runpy .claude/skills/tool/helper.py'],
+    ['a script run beside inline code', (): string => `python3 ${helper()} && python3 -c "print(1)"`],
+    ['the script written, then run', (): string => 'cp /tmp/x.py .claude/skills/tool/helper.py && python3 .claude/skills/tool/helper.py'],
   ])('%s is still refused', (_name, command) => {
     expect(writes(command())).not.toEqual([]);
   });

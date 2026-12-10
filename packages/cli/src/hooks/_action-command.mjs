@@ -3739,19 +3739,50 @@ function isSkillScript(path) {
   }
 }
 
+/** Interpreters whose first plain word is the script file they run. */
+const SCRIPT_RUNNERS = /^(?:python[0-9.]*|node|bun|ruby|perl|bash|sh|zsh|tsx)$/;
+
+/**
+ * The script a call runs from a file, or `null`: the program itself (`./.claude/skills/x/run.sh`),
+ * or an interpreter's first plain word when only plain switches come before it
+ * (`python3 -u helper.py`). Any switch before it that can carry code or name a module
+ * (`-c`, `-e`, `--eval`, `-m`, `-r`) makes it `null`: that word could be data the code reads.
+ */
+function scriptOperand({ program, rawProgram, argv }) {
+  if (typeof rawProgram === 'string' && /[\\/]/.test(rawProgram)) return rawProgram;
+  if (!SCRIPT_RUNNERS.test(basename(String(program)).toLowerCase())) return null;
+  for (const word of argv) {
+    if (typeof word !== 'string') return null;
+    if (!word.startsWith('-')) return word;
+    if (!/^-[uBEsSIqvO]+$/.test(word)) return null;
+  }
+  return null;
+}
+
+/** Whether a call is an interpreter run on code it was handed as text (`python3 -c`, `node -e`, `-`, stdin). */
+function runsHandedCode(call) {
+  if (!SCRIPT_RUNNERS.test(basename(String(call.program)).toLowerCase())) return false;
+  const operand = scriptOperand(call);
+  return operand === null || operand === '-';
+}
+
 /**
  * The command with each skill script it runs blanked out, for {@link namedSetup} (issue #42).
  * Claude Code loads skills from `<project>/.claude/skills/` and `~/.claude/skills/`, and a skill
- * runs its own script there; naming that file names no hook setting. A word counts only when
- * every place it appears in the command is a word the shell passes to a program (or the program
- * itself), never text inside inline code or a heredoc, where code could step from it to the
- * settings (`p.parents[2]`). Every other name still counts.
+ * runs its own script there; naming that file names no hook setting. A word is blanked only
+ * when every place it appears in the command is the script a call runs ({@link scriptOperand}):
+ * never an argument handed to inline code (`python3 -c '...' <skill path>`, where the code could
+ * step from it to the settings), a copy or move target, or text in a heredoc. A command with a
+ * call that runs code it was handed as text blanks nothing. Every other name still counts.
  */
 function withoutSkillScripts(command, calls, base) {
   const text = String(command);
+  // Code handed as text anywhere (`-c`, `-e`, `--eval`, `-m`, stdin): nothing is let off.
+  if (calls.some(runsHandedCode)) return text;
   const handed = new Map();
-  for (const { rawProgram, argv } of calls) {
-    for (const word of [rawProgram, ...argv]) if (typeof word === 'string') handed.set(word, (handed.get(word) ?? 0) + 1);
+  for (const call of calls) {
+    const word = scriptOperand(call);
+    if (word !== null) handed.set(word, (handed.get(word) ?? 0) + 1);
   }
   let out = text;
   for (const [word, count] of handed) {
