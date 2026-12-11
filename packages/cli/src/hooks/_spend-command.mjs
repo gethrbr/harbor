@@ -28,7 +28,12 @@ const ENDPOINT = /api\.openai\.com|api\.anthropic\.com|generativelanguage\.googl
 const FAKE_KEYS = /\b(?:OPENAI|ANTHROPIC)_API_KEY=(?:["']{2}|(?=[\s;&|]|$)|["']?(?:x|none|[\w-]*(?:fake|dummy|invalid|test)[\w-]*)\b)/i;
 /** `env -i` starts the run with no provider key at all. */
 const ENV_CLEAN = /(?:^|[\s;&|(])env\s+(?:-\S+\s+)*?-i\b/;
-const UNSET_KEY = /(?:-u\s+|--unset[=\s]+|unset\s+(?:\w+\s+)*?)(OPENAI|ANTHROPIC)_API_KEY\b/g;
+/**
+ * A provider key unset by `env -u`, `--unset` or `unset`. The prefix is a lookbehind, so each
+ * name is its own match: `unset OPENAI_API_KEY ANTHROPIC_API_KEY` unsets both, and a prefix
+ * consumed by the first name would hide the second.
+ */
+const UNSET_KEY = /(?<=(?:-u\s+|--unset[=\s]+|unset\s+(?:\w+\s+)*))(OPENAI|ANTHROPIC)_API_KEY\b/g;
 /** Flags that say the run only prices or plans itself, or runs without a model. */
 const DRY_FLAGS = new Set(['--estimate', '--dry-run', '--dryrun', '--dry', '--plan-only', '--price-only', '--cost-only', '--free', '--no-llm', '--offline']);
 /** A script that starts a server is not a run: what it spends, it spends per request. */

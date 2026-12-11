@@ -209,6 +209,10 @@ export function safeSpec(spec) {
       return null;
     }
   }
+  // `user:secret@host` carries a credential. Read before `withoutVersion`, which cuts at the
+  // last `@` and would leave `user:secret` looking like a name. No `@` before the colon, so an
+  // npm alias (`pkg@npm:other`) is still read below.
+  if (/^[^/@]*:[^/]*@/.test(trimmed)) return null;
   // A pip pin (`pkg==1.0`) is a version, not an assignment: drop it before looking for `=`.
   const name = withoutVersion(trimmed);
   if (/\s|=|^[^/]*:[^/]*@/.test(name) || TOKEN_SHAPE.test(name)) return null;
