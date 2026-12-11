@@ -28,7 +28,7 @@ import {
 } from '../knowledge/items-api.js';
 import { resolveProject } from '../knowledge/project-filter.js';
 import { differs, ruleFileRows, skillRowName, skillRows, HARBOR_ROW, type ReachRow } from '../knowledge/reach.js';
-import { printable } from '../printable.js';
+import { printable, printableLines } from '../printable.js';
 import { systemInstructionsDeps, type InstructionsDeps } from './instructions.js';
 
 export const SHARED_USAGE = [
@@ -152,7 +152,10 @@ export async function runShared(opts: SharedOptions): Promise<SharedResult> {
 export function renderShared(result: SharedResult): string {
   if (result.action === 'shared-fix') return printable(result.message);
   if (result.entries.length === 0) return 'No rules are written in more than one place.';
-  const name = (id: string): string => (id === 'everywhere' ? 'All projects' : (result.names[id] ?? id));
+  // Paths, place names and rule lines come from the person's files: each is
+  // flattened to one line where it is used, so a newline in one cannot add a line.
+  const name = (id: string): string => (id === 'everywhere' ? 'All projects' : printable(result.names[id] ?? id));
+  const path = (file: string): string => printable(homePath(file));
   const lines: string[] = [];
   const imports = result.entries.filter((e) => e.fix === 'import');
   const wide = result.entries.filter((e) => e.fix === 'everywhere');
@@ -162,8 +165,8 @@ export function renderShared(result: SharedResult): string {
       if (e.fix !== 'import') continue;
       const f = e.item;
       lines.push(
-        `  ${e.n}. ${homePath(f.importer)} (${name(f.importerPlace)}) repeats ${plural(f.shared.length, 'line')} of ${homePath(f.keeper)} (${name(f.keeperPlace)})`,
-        `     Fix: it drops them and reads the other with "${f.line}"${f.gained > 0 ? `, gaining ${plural(f.gained, 'line')} it did not have` : ''}.`,
+        `  ${e.n}. ${path(f.importer)} (${name(f.importerPlace)}) repeats ${plural(f.shared.length, 'line')} of ${path(f.keeper)} (${name(f.keeperPlace)})`,
+        `     Fix: it drops them and reads the other with "${printable(f.line)}"${f.gained > 0 ? `, gaining ${plural(f.gained, 'line')} it did not have` : ''}.`,
         ...(f.losers.length > 0
           ? [`     ${f.losers.map((a) => AGENT_NAME[a]).join(', ')} ${f.losers.length === 1 ? 'reads' : 'read'} this file but not its imports, so would lose those lines.`]
           : [])
@@ -183,7 +186,7 @@ export function renderShared(result: SharedResult): string {
     'Fix one:  harbor instructions shared fix <n> import       (two files)',
     '          harbor instructions shared fix <n> everywhere   (one rule for every project)'
   );
-  return printable(lines.join('\n'));
+  return printableLines(lines.join('\n'));
 }
 
 // ----- who -----
@@ -233,7 +236,7 @@ export async function runWho(opts: WhoOptions): Promise<WhoResult> {
 
 export function renderWho(result: WhoResult, home: string): string {
   if (result.agents.length === 0) return 'Harbor has not seen an agent on this Mac yet. Scan it: harbor knowledge --send';
-  const where = result.place === null ? '' : ` in ${result.place}`;
+  const where = result.place === null ? '' : ` in ${printable(result.place)}`;
   if (result.rules.length + result.skills.length === 0) {
     return `Every agent gets the same rules files and skills${where}.`;
   }
@@ -261,5 +264,5 @@ export function renderWho(result: WhoResult, home: string): string {
   }
   if (result.same > 0) out.push('', `${plural(result.same, 'more row')} every agent gets. See them too: --all`);
   out.push('Give a rule to an agent that misses it: harbor instructions give <id> to <agent>');
-  return printable(out.join('\n'));
+  return printableLines(out.join('\n'));
 }
