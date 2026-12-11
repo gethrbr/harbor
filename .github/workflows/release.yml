@@ -181,7 +181,7 @@ jobs:
           tar -cf "$GITHUB_WORKSPACE/harborloop-binaries.tar" $files
           tar -tvf "$GITHUB_WORKSPACE/harborloop-binaries.tar"
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: harborloop-binaries
           path: harborloop-binaries.tar
@@ -216,7 +216,7 @@ jobs:
           test -f "$tgz"
           mv "$tgz" "$GITHUB_WORKSPACE/harborloop-server.tgz"
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: harborloop-server
           path: harborloop-server.tgz
@@ -309,7 +309,7 @@ jobs:
           mkdir "$GITHUB_WORKSPACE/desktop-release"
           cp "Harbor-$version-mac-arm64.zip" "Harbor-$version-mac-x64.zip" SHA256SUMS.txt "$GITHUB_WORKSPACE/desktop-release/"
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: harbor-desktop
           path: desktop-release/
@@ -387,7 +387,7 @@ jobs:
           mkdir "$GITHUB_WORKSPACE/desktop-release"
           cp "Harbor-$version-linux-x64.AppImage" "Harbor-$version-linux-arm64.AppImage" "$GITHUB_WORKSPACE/desktop-release/"
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: harbor-desktop-linux
           path: desktop-release/
@@ -471,7 +471,7 @@ jobs:
           mkdir "$GITHUB_WORKSPACE/desktop-release"
           cp "$zip" "$GITHUB_WORKSPACE/desktop-release/"
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: harbor-desktop-windows
           path: desktop-release/
