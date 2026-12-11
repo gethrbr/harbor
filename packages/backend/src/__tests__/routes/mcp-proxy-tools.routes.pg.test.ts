@@ -86,7 +86,7 @@ describe('the bearer check', () => {
   it('turns away a bearer it cannot verify', async () => {
     const res = await post(
       '/session-learnings/record',
-      { sessionId: 's' },
+      { sessionId: 's', kind: 'CONVENTION', content: 'x' },
       'Bearer not-a-jwt'
     );
 
@@ -97,7 +97,7 @@ describe('the bearer check', () => {
   it('turns away a runner token, which is not an MCP token', async () => {
     const res = await post(
       '/session-learnings/record',
-      { sessionId: 's' },
+      { sessionId: 's', kind: 'CONVENTION', content: 'x' },
       app.auth
     );
 
