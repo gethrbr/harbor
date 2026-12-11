@@ -2,6 +2,15 @@ import { timingSafeEqual } from 'node:crypto';
 
 import { Router, RequestHandler } from 'express';
 
+import {
+  contextCitationBodySchema,
+  getKnowledgeBodySchema,
+  recordLearningBodySchema,
+  revokeLearningBodySchema,
+  revokeOwnTokenBodySchema,
+} from '@/lib/validations/mcp-proxy.validation';
+import { validateSchema } from '@/lib/validations/validate-schema';
+
 import { postHandoffProxy } from '../controllers/handoff-proxy.controller';
 import { saveHowToProxy } from '../controllers/how-to-proxy.controller';
 import {
@@ -26,7 +35,11 @@ const revokeOwnTokenHandler: RequestHandler = async (req, res, next) => {
     next(error);
   }
 };
-router.delete('/setup/token', revokeOwnTokenHandler);
+router.delete(
+  '/setup/token',
+  validateSchema(revokeOwnTokenBodySchema, 'body'),
+  revokeOwnTokenHandler
+);
 
 // Bearer-token endpoints. Each handler verifies the JWT internally so they sit
 // ABOVE the x-mcp-secret gate that fronts the rest of this router.
@@ -47,23 +60,38 @@ export const wrap =
 
 // Session learnings: agent-driven recording and revoke. The MCP server's
 // learning tools call here.
-router.post('/session-learnings/record', wrap(recordLearningProxy));
-router.post('/session-learnings/revoke', wrap(revokeLearningProxy));
+router.post(
+  '/session-learnings/record',
+  validateSchema(recordLearningBodySchema, 'body'),
+  wrap(recordLearningProxy)
+);
+router.post(
+  '/session-learnings/revoke',
+  validateSchema(revokeLearningBodySchema, 'body'),
+  wrap(revokeLearningProxy)
+);
 
 // `harbor_save_how_to`. Above the secret gate with the other
 // capture write, for the same reason: the forwarded bearer is the identity.
+// The handler checks the body against its own schema, after the token, and
+// answers in words the agent reads back.
 router.post('/how-tos/save', wrap(saveHowToProxy));
 
 // `harbor_handoff` (save, list, pick by body action). Above the
 // secret gate for the same reason: the forwarded bearer is the person, and the
-// controller refuses a key with no person behind it itself.
+// controller refuses a key with no person behind it itself. Its body is
+// checked by the handler's own schema, as for how-tos above.
 router.post('/handoffs', wrap(postHandoffProxy));
 
 // The return leg. `harbor_*` tools forward the
 // `applied: [3, 7]` ordinals the agent named; the session comes from the token
 // claim, never the body. Bearer auth (above the secret gate) so the MCP server
 // reaches it with the caller's own forwarded JWT.
-router.post('/context/citation', wrap(postContextCitation));
+router.post(
+  '/context/citation',
+  validateSchema(contextCitationBodySchema, 'body'),
+  wrap(postContextCitation)
+);
 
 // Auth middleware for MCP internal proxy - timing-safe secret comparison.
 const mcpProxySecretAuth: RequestHandler = (req, res, next) => {
@@ -103,6 +131,10 @@ const getKnowledgeHandler: RequestHandler = async (req, res, next) => {
   }
 };
 
-router.post('/get-knowledge', getKnowledgeHandler);
+router.post(
+  '/get-knowledge',
+  validateSchema(getKnowledgeBodySchema, 'body'),
+  getKnowledgeHandler
+);
 
 export default router;
