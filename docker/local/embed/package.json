@@ -1,0 +1,8 @@
+{
+  "name": "harbor-local-embed",
+  "private": true,
+  "description": "The local edition's embedding runtime. docker/local/Dockerfile installs it with npm ci, so the lockfile pins every package under it, not only the top one.",
+  "dependencies": {
+    "@huggingface/transformers": "4.3.2"
+  }
+}
