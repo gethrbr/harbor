@@ -26,6 +26,7 @@
     "build": "tsc -p tsconfig.build.json && tsc -p tsconfig.hooks.json && node -e \"require('fs').chmodSync('dist/index.js', 0o755)\"",
     "dev": "tsx src/index.ts",
     "km:dev-data": "tsx scripts/km-dev-data.mjs",
+    "lint": "eslint src bin scripts e2e eslint.config.js --max-warnings 0",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json",
     "pretest": "tsc -p tsconfig.hooks.json",
     "test": "vitest run",
@@ -49,7 +50,11 @@
     "agents.md"
   ],
   "devDependencies": {
+    "@eslint/js": "^9.39.4",
     "@types/node": "^22.10.1",
+    "@typescript-eslint/eslint-plugin": "^8.74.0",
+    "@typescript-eslint/parser": "^8.74.0",
+    "eslint": "^9.39.4",
     "tsx": "^4.21.0",
     "typescript": "^5.9.3",
     "vitest": "^4.1.12"

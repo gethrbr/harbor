@@ -55,7 +55,7 @@ class Reader {
     const text = this.text;
     while (this.at < text.length) {
       const ch = text[this.at]!;
-      if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r' || ch === '﻿') {
+      if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r' || ch === '\uFEFF') {
         this.at += 1;
       } else if (ch === '/' && text[this.at + 1] === '/') {
         while (this.at < text.length && text[this.at] !== '\n') this.at += 1;
@@ -299,7 +299,7 @@ export function parseJsonc(text: string): Record<string, unknown> {
   // A leading UTF-8 BOM: the Reader skips it, `JSON.parse` does not. Without this a
   // config saved with one (Windows editors do) read as no config, so uninstall
   // found no Harbor entry and left it, bearer token and all, in the file.
-  return JSON.parse(plainJson(text.replace(/^﻿/, ''))) as Record<string, unknown>;
+  return JSON.parse(plainJson(text.replace(/^\uFEFF/, ''))) as Record<string, unknown>;
 }
 
 /** The text with comments blanked and trailing commas dropped, strings left alone. */

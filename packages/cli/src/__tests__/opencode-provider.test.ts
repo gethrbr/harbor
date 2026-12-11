@@ -181,7 +181,7 @@ describe('on disk, in a scratch HOME', () => {
   it('takes its entry out of a config that starts with a UTF-8 BOM, byte for byte', async () => {
     const dir = join(home, '.config', 'opencode');
     await mkdir(dir, { recursive: true });
-    const withBom = `﻿${COMMENTED}`;
+    const withBom = `\uFEFF${COMMENTED}`;
     await writeFile(join(dir, 'opencode.jsonc'), withBom);
     const file = await installMcpServer({ mcpUrl: 'http://localhost:4100/mcp', token: 't1', home });
     expect(readInstalledToken(await readOpenCodeConfig(home))).toBe('t1');

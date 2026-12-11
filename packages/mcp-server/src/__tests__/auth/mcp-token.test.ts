@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { createHmac, randomUUID } from 'node:crypto';
 import { authenticateMcpToken, isJtiRevoked, revokeJti, revokeJtis } from '../../auth/mcp-token.js';
 

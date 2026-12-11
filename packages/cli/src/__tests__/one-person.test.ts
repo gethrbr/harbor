@@ -9,10 +9,10 @@ import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 
 // `_shared.mjs` reads `HARBOR_DIR` at import time, so the home exists first.
 const HOME = vi.hoisted(() => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const fs = require('node:fs') as typeof import('node:fs');
-  const os = require('node:os') as typeof import('node:os');
-  const path = require('node:path') as typeof import('node:path');
+  // Imports are not in scope yet inside `vi.hoisted`, so take the built-ins from `process`.
+  const fs = process.getBuiltinModule('node:fs');
+  const os = process.getBuiltinModule('node:os');
+  const path = process.getBuiltinModule('node:path');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'harbor-one-person-'));
   process.env.HARBOR_HOME = dir;
   return dir;
