@@ -703,7 +703,8 @@ function callActions({ program, argv, via = 'direct' }, command, found, base = n
   }
   if (p === 'kubectl' || p === 'helm') {
     const [sub] = verbs(argv, new Set(['-n', '--namespace', '--context', '-f', '--filename']));
-    if (isDry(argv) || argv.some((a) => /^--dry-run/.test(a))) return;
+    // `-n` is the namespace here, not a dry run: `kubectl delete pod x -n prod` deletes.
+    if (argv.some((a) => (DRY.has(a) && a !== '-n') || a === 'help' || /^--dry-run/.test(a))) return;
     if (['apply', 'rollout', 'set', 'scale', 'patch', 'create', 'replace', 'install', 'upgrade', 'rollback', 'edit', 'annotate', 'label'].includes(sub)) return add(found, 'deploy', `${p} ${sub}`);
     if (['delete', 'uninstall', 'drain'].includes(sub)) {
       add(found, 'deploy', `${p} ${sub}`);
@@ -788,7 +789,7 @@ function callActions({ program, argv, via = 'direct' }, command, found, base = n
   }
   if (p === 'curl' || p === 'wget' || p === 'http' || p === 'https' || p === 'xh') {
     const i = argv.findIndex((a) => a === '-X' || a === '--request');
-    const method = i >= 0 ? argv[i + 1] ?? '' : argv.some((a) => /^(?:-d|--data(?:-\w+)?|-F|--form|--json|--post-data)$/.test(a) || /^--data(?:-\w+)?=/.test(a)) ? 'POST' : 'GET';
+    const method = i >= 0 ? argv[i + 1] ?? '' : argv.some((a) => /^(?:-d|--data(?:-\w+)?|-F|--form|--json|--post-data|--post-file)$/.test(a) || /^--(?:data(?:-\w+)?|post-data|post-file)=/.test(a)) ? 'POST' : 'GET';
     if (WRITE_METHOD.test(method) && argv.some((a) => SEND_HOSTS.test(a))) add(found, 'send-outside', `${p} POST to a messaging API`);
     return;
   }
