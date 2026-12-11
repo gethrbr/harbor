@@ -147,10 +147,32 @@ export function readFrontmatter(content: string): {
     // Group 1 is optional to the type-checker even though the pattern makes
     // it unconditional: under `noUncheckedIndexedAccess` `match[1]` is
     // `string | undefined`.
-    return match?.[1]?.trim().replace(/^["']|["']$/g, '') ?? '';
+    return unquoted(match?.[1] ?? '');
   };
 
   return { name: scalar('name'), description: scalar('description') };
+}
+
+/**
+ * One frontmatter value as YAML reads it, the same way as the backend's
+ * `frontmatterOf`. A double-quoted value has its escapes read (Harbor writes
+ * `"it's \"x\""` for a description holding both quotes); a single-quoted one
+ * turns `''` back into `'`. Anything else has its outer quotes dropped.
+ */
+function unquoted(raw: string): string {
+  const value = raw.trim();
+  if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) {
+    try {
+      const parsed: unknown = JSON.parse(value);
+      if (typeof parsed === 'string') return parsed;
+    } catch {
+      // A YAML escape JSON lacks (`\x41`): read it as before, quotes dropped.
+    }
+  }
+  if (value.length >= 2 && value.startsWith("'") && value.endsWith("'")) {
+    return value.slice(1, -1).replace(/''/g, "'");
+  }
+  return value.replace(/^["']|["']$/g, '');
 }
 
 /**
