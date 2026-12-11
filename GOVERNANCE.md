@@ -67,8 +67,12 @@ Changes to this file go through a pull request like any other change.
 
 ## Continuity
 
-If the maintainer cannot continue, someone else needs access to keep the project going:
-the GitHub org, the npm packages (`harborloop`, its six `@gethrbr/harborloop-*`
-platform packages and `harborloop-server`) and the release environment.
+Today one person holds every key: the GitHub org, the npm packages (`harborloop`, its six
+`@gethrbr/harborloop-*` platform packages and `harborloop-server`) and the release
+environment. There is no second maintainer yet.
 
-TO DECIDE (maintainer): a second person with admin access to the GitHub org and the npm packages.
+If the maintainer cannot continue, the code stays available: everything is in this repo
+under the MIT license, so anyone can fork it, build it with the steps in the README and
+publish it under a new name. Issues, pull requests and new releases of `harborloop`
+itself would stop until a second maintainer is added. Adding one is the first change
+this file will get when someone steps up.

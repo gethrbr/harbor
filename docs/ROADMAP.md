@@ -1,9 +1,3 @@
-<!--
-DRAFT for the maintainer to confirm. Every item below comes from a decision already made
-or from work the repo shows in progress. Confirm, edit or remove each one before this is
-treated as the project's roadmap.
--->
-
 # Roadmap
 
 What Harbor plans to do over the next year, and what it does not plan to do. Plans
