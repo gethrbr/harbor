@@ -358,8 +358,12 @@ jest.mock('@/lib/utils/db', () => ({
   },
 }));
 
-const { computeLoopMetrics, computeRepoLoopSlices, computeCorpusReachability } =
-  require('@/services/loop-metrics.service') as typeof import('@/services/loop-metrics.service');
+// ts-jest lifts `jest.mock` above every import, so this loads against the fake.
+import {
+  computeCorpusReachability,
+  computeLoopMetrics,
+  computeRepoLoopSlices,
+} from '@/services/loop-metrics.service';
 
 const retrieval = (over: Partial<RetrievalRow> = {}): RetrievalRow => {
   const row: RetrievalRow = {
