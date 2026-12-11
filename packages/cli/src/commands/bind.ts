@@ -352,18 +352,14 @@ async function moveBinding(
   binding: RepoBinding,
   target: Space
 ): Promise<RepoBinding> {
-  try {
-    const moved = await updateRepoBinding(
-      opts.endpoints.apiUrl,
-      runnerToken,
-      workspaceId,
-      binding.id,
-      { spaceId: target.id }
-    );
-    return { ...moved, spaceName: moved.spaceName ?? target.name };
-  } catch (err) {
-    throw err;
-  }
+  const moved = await updateRepoBinding(
+    opts.endpoints.apiUrl,
+    runnerToken,
+    workspaceId,
+    binding.id,
+    { spaceId: target.id }
+  );
+  return { ...moved, spaceName: moved.spaceName ?? target.name };
 }
 
 /**

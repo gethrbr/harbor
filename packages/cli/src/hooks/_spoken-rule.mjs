@@ -451,7 +451,7 @@ export function askedRuleIn(agentText) {
     .split('\n')
     // A sentence ends at . ! or ? and any closing marks, before what starts one:
     // "Save it? If so" splits, "e.g. `fix/login`" does not.
-    .flatMap((line) => line.split(/(?<=[.!?][*_"'”’)\]]*)\s+(?=[A-Z*_"'“(\[])/))
+    .flatMap((line) => line.split(/(?<=[.!?][*_"'”’)\]]*)\s+(?=[A-Z*_"'“([])/))
     .map((sentence) => sentence.replace(/^[\s*_>#-]+|[\s*_"')\]]+$/g, ''))
     .filter((sentence) => sentence.endsWith('?'));
   for (let index = questions.length - 1; index >= 0; index -= 1) {

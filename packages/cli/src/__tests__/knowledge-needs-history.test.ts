@@ -272,7 +272,7 @@ describe('harbor needs', () => {
   it('shows one card: why, the evidence and each choice with what it changes', async () => {
     const text = renderNeeds(await runNeeds({ ...base, action: 'show', args: ['1'], deps: deps() }));
     expect(text).toContain('Why: package-lock.json is in the repo');
-    expect(text).toMatch(/shop\/CLAUDE\.md:4  Use yarn for the web app\.  \(read by claude\)/);
+    expect(text).toMatch(/shop\/CLAUDE\.md:4 {2}Use yarn for the web app\. {2}\(read by claude\)/);
     expect(text).toContain('Remove the line   (suggested)   [remove]');
     expect(text).toMatch(/Changes: \S*shop\/CLAUDE\.md -1 line/);
     expect(text).toContain('Changes: Nothing changes');

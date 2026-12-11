@@ -202,7 +202,7 @@ function parseTomlHeaderPath(raw: string): string[] {
  * Single-line strings are skipped so a `"""` inside one cannot open a block, and
  * a `#` outside any string ends the line.
  */
-function scanMultilineState(line: string, state: '\"\"\"' | "'''" | null): '\"\"\"' | "'''" | null {
+function scanMultilineState(line: string, state: '"""' | "'''" | null): '"""' | "'''" | null {
   let open = state;
   let i = 0;
   while (i < line.length) {
@@ -215,8 +215,8 @@ function scanMultilineState(line: string, state: '\"\"\"' | "'''" | null): '\"\"
       i += 1;
       continue;
     }
-    if (line.startsWith('\"\"\"', i)) {
-      open = '\"\"\"';
+    if (line.startsWith('"""', i)) {
+      open = '"""';
       i += 3;
       continue;
     }
@@ -227,12 +227,12 @@ function scanMultilineState(line: string, state: '\"\"\"' | "'''" | null): '\"\"
     }
     const ch = line[i];
     if (ch === '#') break;
-    if (ch === '\"' || ch === "'") {
+    if (ch === '"' || ch === "'") {
       const quote = ch;
       i += 1;
       while (i < line.length) {
         // Only basic strings honour backslash escapes; literal ones do not.
-        if (quote === '\"' && line[i] === '\\') {
+        if (quote === '"' && line[i] === '\\') {
           i += 2;
           continue;
         }
@@ -253,7 +253,7 @@ function scanMultilineState(line: string, state: '\"\"\"' | "'''" | null): '\"\"
 function parseTomlTables(content: string): TomlTable[] {
   const lines = content.split('\n');
   const headers: { path: string[]; line: number }[] = [];
-  let multiline: '\"\"\"' | "'''" | null = null;
+  let multiline: '"""' | "'''" | null = null;
   for (let i = 0; i < lines.length; i += 1) {
     const raw = lines[i] ?? '';
     // A line that began inside a multi-line string is content, never a header,
@@ -469,7 +469,7 @@ function readTableKey(
   // documented `[mcp_servers.harbor]` inside `"""..."""` otherwise makes this
   // read the user's PROSE as config - and this is the reader behind
   // `readInstalledToken`, so the value lifted out could be a bearer.
-  let multiline: '\"\"\"' | "'''" | null = null;
+  let multiline: '"""' | "'''" | null = null;
   for (const line of existing.split('\n')) {
     const startedInsideString = multiline !== null;
     multiline = scanMultilineState(line, multiline);

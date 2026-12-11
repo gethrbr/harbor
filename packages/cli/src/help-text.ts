@@ -12,7 +12,7 @@ export function helpForVerb(help: string, verb: string): string | null {
   const picked: string[] = [];
   let inside = false;
   for (const line of lines) {
-    if (/^  harbor /.test(line)) inside = entry.test(line);
+    if (/^ {2}harbor /.test(line)) inside = entry.test(line);
     else if (!/^ {3,}\S/.test(line)) inside = false;
     if (inside) picked.push(line);
   }

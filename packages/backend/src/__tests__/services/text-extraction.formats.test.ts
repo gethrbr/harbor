@@ -243,3 +243,28 @@ describe('A saved web page', () => {
     expect(result.text).toBe('Café orders close at noon.');
   });
 });
+
+describe('RTF', () => {
+  it('reads every span, a line per paragraph', async () => {
+    const rtf =
+      '{\\rtf1\\ansi{\\fonttbl\\f0\\fswiss Helvetica;}\\f0\\pard Deploys go out {\\b from master} only.\\par Tag every release.\\par}';
+    const { mkdtempSync, rmSync, writeFileSync } = await import('fs');
+    const { tmpdir } = await import('os');
+    const { join } = await import('path');
+    const dir = mkdtempSync(join(tmpdir(), 'harbor-rtf-'));
+    try {
+      writeFileSync(join(dir, 'runbook.rtf'), rtf);
+      const result = await service.extractText(
+        join(dir, 'runbook.rtf'),
+        'application/rtf',
+        WS
+      );
+      expect(result).toMatchObject({
+        success: true,
+        text: 'Deploys go out from master only.\nTag every release.',
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
