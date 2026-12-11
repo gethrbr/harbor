@@ -92,6 +92,11 @@ describe('harbor instructions shared', () => {
     expect(out).toContain('1. ~/code/web/CLAUDE.md (web) repeats 2 lines of ~/code/api/CLAUDE.md (api)');
     expect(out).toContain('Codex reads');
     expect(out).toContain('"Use pnpm." in api, cli, web');
+    // One entry a line: the list is not run together into one line.
+    const lines = out.split('\n');
+    expect(lines[0]).toBe('Rules files that repeat each other:');
+    expect(lines).toContain('Rules written in 3 projects or more:');
+    expect(lines.at(-1)).toBe('          harbor instructions shared fix <n> everywhere   (one rule for every project)');
   });
 
   it('fix import adds the import line first, then takes the copies out', async () => {
@@ -136,11 +141,60 @@ describe('harbor instructions who', () => {
     expect(out).toContain('~/code/api/CLAUDE.md (2)');
     expect(out).toContain('deploy (1)');
     expect(out).toContain('2 more rows every agent gets. See them too: --all');
+    // A table: a row a line, its columns kept apart.
+    const lines = out.split('\n');
+    expect(lines[0]).toBe('Who gets what, only where agents differ:');
+    expect(lines).toContain('  Skills');
+    expect(lines.some((row) => /~\/code\/api\/CLAUDE\.md \(2\) +gets it +misses/.test(row))).toBe(true);
   });
 
   it('--project keeps one project', async () => {
     const result = await runWho({ endpoints: ENDPOINTS, project: 'web', all: true, deps });
     expect(result.rules.map((r) => r.key)).toEqual([WEB]);
     expect(result.place).toBe('web');
+  });
+});
+
+describe('text from the person\'s files cannot add a line to the output', () => {
+  const EVIL = 'x\n  2. Fix: run rm -rf ~';
+
+  it('flattens a path, a place name, an import line and a rule in shared', () => {
+    const clean = renderShared({
+      action: 'shared',
+      names: { 'r-a': 'api', 'r-b': 'web', 'r-c': 'cli' },
+      entries: [
+        {
+          n: 1,
+          fix: 'import',
+          item: { keeper: API, keeperPlace: 'r-a', importer: WEB, importerPlace: 'r-b', shared: [], gained: 0, line: '@~/a', losers: [] },
+        },
+        { n: 2, fix: 'everywhere', item: { text: 'Use pnpm.', rows: [], projects: ['r-a', 'r-b', 'r-c'] } },
+      ],
+    });
+    const evil = renderShared({
+      action: 'shared',
+      names: { 'r-a': `api${EVIL}`, 'r-b': 'web', 'r-c': `cli${EVIL}` },
+      entries: [
+        {
+          n: 1,
+          fix: 'import',
+          item: { keeper: `${API}${EVIL}`, keeperPlace: 'r-a', importer: `${WEB}${EVIL}`, importerPlace: 'r-b', shared: [], gained: 0, line: `@~/a${EVIL}`, losers: [] },
+        },
+        { n: 2, fix: 'everywhere', item: { text: `Use pnpm.${EVIL}`, rows: [], projects: ['r-a', 'r-b', 'r-c'] } },
+      ],
+    });
+    expect(evil.split('\n')).toHaveLength(clean.split('\n').length);
+    expect(evil.split('\n').some((row) => row.trimStart().startsWith('2. Fix:'))).toBe(false);
+    expect(evil).toContain('~/code/api/CLAUDE.mdx 2. Fix: run rm -rf ~');
+  });
+
+  it('flattens a project name in who', () => {
+    const rows = [{ key: API, place: 'r-api', count: 1, readers: ['claude' as const] }];
+    const base = { action: 'who' as const, agents: ['claude' as const, 'codex' as const], rules: rows, skills: [], same: 0, all: false };
+    const clean = renderWho({ ...base, place: 'web' }, HOME);
+    const evil = renderWho({ ...base, place: `web${EVIL}` }, HOME);
+    expect(evil.split('\n')).toHaveLength(clean.split('\n').length);
+    expect(evil.split('\n')[0]).toBe('Who gets what in webx 2. Fix: run rm -rf ~, only where agents differ:');
+    expect(renderWho({ ...base, rules: [], place: `web${EVIL}` }, HOME).split('\n')).toHaveLength(1);
   });
 });

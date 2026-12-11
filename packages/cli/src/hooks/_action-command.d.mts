@@ -45,3 +45,11 @@ export interface SetupWrite {
 
 /** The parts of Harbor's setup a shell command would write, move or delete. Never throws. */
 export function shellSetupWrites(command: unknown, cwd: string): SetupWrite[];
+
+/**
+ * The files a shell command prints for the agent to read, placed where the command runs.
+ * Never throws: any error is no paths.
+ */
+export function shellReadPaths(command: unknown, cwd: string): string[];
+/** The files a read-like tool call opens: Read's file, and Grep's path when it prints lines. */
+export function toolReadPaths(toolName: string, toolInput: unknown, cwd: string): string[];

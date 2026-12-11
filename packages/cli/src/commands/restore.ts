@@ -163,8 +163,8 @@ async function putBack(
   const lines: string[] = [];
   for (const version of versions) {
     const same = await sameAsNow(version);
-    const what = version.kind === 'absent' ? `take ${version.path} away (it was not there ${age(version.at)})` : `put back ${version.path} as it was ${age(version.at)} (${kindWords(version)})`;
-    lines.push(same ? `  ${version.path} already holds that version: nothing to do.` : `  Harbor will ${what}.`);
+    const what = version.kind === 'absent' ? `take ${printable(version.path)} away (it was not there ${age(version.at)})` : `put back ${printable(version.path)} as it was ${age(version.at)} (${kindWords(version)})`;
+    lines.push(same ? `  ${printable(version.path)} already holds that version: nothing to do.` : `  Harbor will ${what}.`);
   }
   if (!opts.yes) {
     if (!opts.interactive) {
@@ -194,12 +194,12 @@ async function putBack(
         alreadyThere: done.alreadyThere,
       });
     } catch (err) {
-      const back = files.length === 0 ? 'Nothing was restored.' : `These were restored before it: ${files.map((file) => file.path).join(', ')}.`;
+      const back = files.length === 0 ? 'Nothing was restored.' : `These were restored before it: ${files.map((file) => printable(file.path)).join(', ')}.`;
       return {
         action: 'restore',
         outcome: 'failed',
         files,
-        message: `Could not restore ${version.path}: ${(err as Error).message} ${back}`,
+        message: `Could not restore ${printable(version.path)}: ${printable((err as Error).message)} ${back}`,
       };
     }
   }
@@ -209,9 +209,9 @@ async function putBack(
 function restoredWords(files: readonly RestoredFile[]): string {
   return files
     .map((file) => {
-      if (file.alreadyThere) return `${file.path} already held that version; nothing was written.`;
+      if (file.alreadyThere) return `${printable(file.path)} already held that version; nothing was written.`;
       const since = file.changedSince ? ' It had been edited since Harbor changed it; that edit is kept too.' : '';
-      return `Restored ${file.path} as it was ${age(file.from)}.${since} To take this back: harbor restore ${file.previous.slice(-8)}`;
+      return `Restored ${printable(file.path)} as it was ${age(file.from)}.${since} To take this back: harbor restore ${file.previous.slice(-8)}`;
     })
     .join('\n');
 }
@@ -249,21 +249,21 @@ export async function runRestore(opts: RestoreOptions): Promise<RestoreResult> {
 }
 
 export function renderRestore(result: RestoreResult, options: { readonly all?: boolean } = {}): string {
-  if (result.action === 'restore') return printable(result.message);
+  if (result.action === 'restore') return printableLines(result.message);
   if (result.versions.length === 0) {
     return result.file === null
       ? 'Harbor has kept no versions yet. It keeps one before every change it makes to an agent file.'
-      : `Harbor has kept no versions of ${result.file}.`;
+      : `Harbor has kept no versions of ${printable(result.file)}.`;
   }
   const { shown, more } = capped(result.versions, options.all === true, 'Newest first');
   const ageWidth = Math.max(...shown.map((version) => age(version.at).length));
   const lines = shown.map(
     (version) =>
-      `  ${shortVersion(version)}  ${age(version.at).padEnd(ageWidth)}  ${result.file === null ? `${version.path}  ` : ''}${kindWords(version)}  ${version.reason}`
+      `  ${shortVersion(version)}  ${age(version.at).padEnd(ageWidth)}  ${result.file === null ? `${printable(version.path)}  ` : ''}${kindWords(version)}  ${printable(version.reason)}`
   );
-  return printable(
+  return printableLines(
     [
-      `${plural(result.versions.length, 'version')}${result.file === null ? '' : ` of ${result.file}`}, newest first.`,
+      `${plural(result.versions.length, 'version')}${result.file === null ? '' : ` of ${printable(result.file)}`}, newest first.`,
       '',
       ...lines,
       ...(more === null ? [] : [more]),
