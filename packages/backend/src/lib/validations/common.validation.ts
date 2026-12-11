@@ -63,3 +63,13 @@ export function isValidSafeFileKey(value: string): boolean {
   if (value.includes('..') || value.includes('//')) return false;
   return STORE_KEY_SAFE_REGEX.test(value);
 }
+
+/**
+ * A body with nothing in it, for a route whose only input is its token or its
+ * cookie. Clients send `{}` or no body at all, which the JSON parser also
+ * reads as `{}`; any field is refused, since nothing would read it.
+ */
+export const emptyBodySchema = z.object({}).strict();
+
+/** A query string with nothing in it, for a route that reads none. */
+export const emptyQuerySchema = z.object({}).strict();

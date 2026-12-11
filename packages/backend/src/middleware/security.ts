@@ -5,6 +5,8 @@
  * This is the single source of truth for security configurations.
  */
 
+import { randomBytes } from 'node:crypto';
+
 import cookieParser from 'cookie-parser';
 import { doubleCsrf } from 'csrf-csrf';
 import { Express, Request, Response } from 'express';
@@ -122,13 +124,22 @@ const corsOriginValidator = (
 // CRITICAL: __Host- prefix requires secure: true (HTTPS only)
 // In development (HTTP), we use a regular cookie name without __Host-
 const isProd = isProduction();
-const csrfSecret =
-  process.env.CSRF_SECRET ||
-  (isProd
-    ? (() => {
-        throw new Error('CSRF_SECRET must be set in production');
-      })()
-    : 'dev-csrf-secret-32chars-min-local-only-not-for-prod');
+
+/**
+ * The CSRF signing secret. Production refuses to start without `CSRF_SECRET`.
+ * Anywhere else an unset one becomes 32 random bytes made once per process:
+ * there is no fixed fallback anyone could read in this repository and use to
+ * sign a token. The cost is that a token issued before a restart stops
+ * working, and the web app asks for a new one.
+ */
+function resolveCsrfSecret(): string {
+  const configured = process.env.CSRF_SECRET;
+  if (configured) return configured;
+  if (isProd) throw new Error('CSRF_SECRET must be set in production');
+  return randomBytes(32).toString('hex');
+}
+
+const csrfSecret = resolveCsrfSecret();
 
 // Validate secret length (must be at least 32 characters for security)
 if (csrfSecret.length < 32) {
