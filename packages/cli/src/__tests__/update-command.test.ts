@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { upgradeCommandFor, UPGRADE_COMMAND, type ReleaseCheck } from '../cli-release.js';
 import { classifyInstall } from '../install-kind.js';
-import { renderUpdate, runUpdate, type UpdateDeps } from '../commands/update.js';
+import { renderUpdate, runUpdate, updateExitCode, type UpdateDeps, type UpdateResult } from '../commands/update.js';
 import { CLI_PACKAGE } from '../cli-package.js';
 
 const NPM_EXEC = '/opt/homebrew/lib/node_modules/harborloop/node_modules/@gethrbr/harborloop-darwin-arm64/bin/harbor';
@@ -305,5 +305,74 @@ describe('runUpdate', () => {
       'capture /opt/homebrew\\harbor.cmd version',
       'run /opt/homebrew\\harbor.cmd init',
     ]);
+  });
+});
+
+describe('runUpdate: the steps that can fail after the install', () => {
+  it('stops when npm cannot say where it installed, and names that step', async () => {
+    const { ran, deps: d } = deps({
+      capture: async (command, args) => {
+        ran.push(`capture ${command} ${args.join(' ')}`);
+        return args[0] === 'prefix' ? '  \n' : null;
+      },
+    });
+    const result = await runUpdate({ check: false }, d);
+    expect(result).toEqual({ kind: 'failed', step: 'npm prefix -g', code: 1 });
+    expect(ran.some((line) => line.includes('init'))).toBe(false);
+  });
+
+  it('says nothing answered when the new binary prints no version', async () => {
+    const { deps: d } = deps({
+      capture: async (_command, args) => (args[0] === 'prefix' ? '/opt/homebrew' : null),
+    });
+    expect(await runUpdate({ check: false }, d)).toEqual({
+      kind: 'shadowed',
+      wanted: '0.5.0',
+      found: 'nothing',
+      path: '/opt/homebrew/bin/harbor',
+    });
+  });
+
+  it('reports an init that failed after the install, with its exit code', async () => {
+    const { deps: d } = deps({ run: async (_command, args) => (args[0] === 'init' ? 3 : 0) });
+    const result = await runUpdate({ check: false }, d);
+    expect(result).toEqual({ kind: 'failed', step: '/opt/homebrew/bin/harbor init', code: 3 });
+    expect(updateExitCode(result)).toBe(3);
+  });
+
+  it('reports a re-wire whose init failed', async () => {
+    const { deps: d } = deps({
+      release: async () => released('0.5.0', '0.5.0'),
+      hooksCurrent: async () => false,
+      run: async () => 4,
+    });
+    expect(await runUpdate({ check: false }, d)).toEqual({ kind: 'failed', step: `${NPM_EXEC} init`, code: 4 });
+  });
+});
+
+describe('renderUpdate and updateExitCode', () => {
+  const cases: Array<[UpdateResult, RegExp, number]> = [
+    [{ kind: 'updated', from: '0.4.1', to: '0.5.0' }, /^harbor is now 0\.5\.0 \(was 0\.4\.1\), and the hooks point at it\.$/, 0],
+    [{ kind: 'rewired', version: '0.5.0' }, /0\.5\.0 was already current; the hooks now point at it\./, 0],
+    [{ kind: 'current', version: '0.5.0' }, /0\.5\.0 is the latest release, and the hooks point at it\./, 0],
+    [{ kind: 'manual', install: 'npx', current: '0.4.1', latest: '0.5.0' }, /0\.5\.0 is available[\s\S]*through `npx`[\s\S]*npm install -g/, 1],
+    [{ kind: 'manual', install: 'unknown', current: '0.4.1', latest: '0.5.0' }, /Could not tell how this harbor was installed/, 1],
+    [{ kind: 'rewire-needed', version: '0.5.0', install: 'source' }, /not wired to it\.\n\nThis is a source checkout/, 1],
+    [{ kind: 'unreachable' }, /Could not read the registry[\s\S]*Nothing was changed\./, 1],
+    [{ kind: 'shadowed', wanted: '0.5.0', found: '0.4.1', path: '/usr/bin/harbor' }, /\/usr\/bin\/harbor still reports 0\.4\.1[\s\S]*which -a harbor/, 1],
+    [{ kind: 'failed', step: 'npm install', code: 0 }, /^Update stopped: `npm install` exited 0\. Nothing after it ran\.$/, 1],
+  ];
+
+  it.each(cases)('renders %j', (result, words, code) => {
+    expect(renderUpdate(result)).toMatch(words);
+    expect(updateExitCode(result)).toBe(code);
+  });
+
+  it('under --check, tells an npm install to run update, and another install what to do instead', () => {
+    const base = { kind: 'checked' as const, current: '0.4.1', latest: '0.5.0', behind: true, hooksCurrent: true, hooksRegistered: true };
+    expect(renderUpdate({ ...base, install: 'npm' })).toContain('Run `harbor update` to install it and re-wire the hooks.');
+    expect(renderUpdate({ ...base, install: 'source' })).toContain('git pull && npm run build');
+    expect(renderUpdate({ ...base, install: 'npm', behind: false })).toBe(`${CLI_PACKAGE} 0.4.1 is the latest release.`);
+    expect(updateExitCode({ ...base, install: 'npm' })).toBe(0);
   });
 });
