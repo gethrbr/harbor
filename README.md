@@ -16,6 +16,8 @@
 <p align="center">
   <a href="https://www.npmjs.com/package/harborloop"><img src="https://img.shields.io/npm/v/harborloop" alt="npm version"></a>
   <a href="https://github.com/gethrbr/harbor/actions/workflows/ci.yml"><img src="https://github.com/gethrbr/harbor/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="https://www.bestpractices.dev/projects/18026"><img src="https://www.bestpractices.dev/projects/18026/badge" alt="OpenSSF Best Practices"></a>
+  <a href="https://scorecard.dev/viewer/?uri=github.com/gethrbr/harbor"><img src="https://api.scorecard.dev/projects/github.com/gethrbr/harbor/badge" alt="OpenSSF Scorecard"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
   <img src="https://img.shields.io/badge/node-22.12%2B-brightgreen" alt="Node 22.12 or newer">
 </p>
