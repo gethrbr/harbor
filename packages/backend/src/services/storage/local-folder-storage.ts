@@ -121,14 +121,23 @@ function assertValidKey(key: string): void {
   if (key.startsWith('/')) {
     throw new InvalidObjectKeyError(key, 'it starts with "/"');
   }
-  for (const segment of key.split('/')) {
+  const segments = key.split('/');
+  segments.forEach((segment, at) => {
     if (segment === '') {
       throw new InvalidObjectKeyError(key, 'it has an empty path segment');
     }
     if (segment === '.' || segment === '..') {
       throw new InvalidObjectKeyError(key, `it has a "${segment}" segment`);
     }
-  }
+    // Key `a` is stored in the file `a.obj`, so a folder named `a.obj` (key
+    // `a.obj/b`) would be the same path, and the two keys would break each other.
+    if (at < segments.length - 1 && segment.endsWith(OBJECT_SUFFIX)) {
+      throw new InvalidObjectKeyError(
+        key,
+        `a folder segment ends in "${OBJECT_SUFFIX}", the ending of an object's own file`
+      );
+    }
+  });
 }
 
 const md5Etag = (body: Buffer): string =>
