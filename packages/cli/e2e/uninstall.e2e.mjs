@@ -11,7 +11,7 @@
 // Against a stub backend, like `install.e2e.mjs`, so no real key is minted.
 // Needs `npm run build` first: it drives `dist/index.js`, the artifact users get.
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join, relative } from 'node:path';
 

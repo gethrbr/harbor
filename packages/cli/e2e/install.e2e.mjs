@@ -14,7 +14,6 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 
 import {
-  CLI_BIN,
   CLI_COMPILED,
   CLI_ENTRY,
   HOOKS_SRC,

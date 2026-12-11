@@ -483,7 +483,7 @@ export function ruleFollowUpScan(transcriptPath, quote, atMs) {
 }
 
 /** What may close a question after its mark: markdown, quotes, brackets, emoji. */
-const QUESTION_TAIL_RE = /[\s*_`'"’”)\]\p{Extended_Pictographic}‍️]+$/u;
+const QUESTION_TAIL_RE = /[\s*_`'"’”)\]\p{Extended_Pictographic}\uFE0F\u200D]+$/u;
 
 /**
  * Does the agent's last message end by asking the person something? Read off the
