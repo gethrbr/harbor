@@ -124,18 +124,25 @@ launchd_after="$(/bin/launchctl list 2>/dev/null | grep -i harbor | sort)"
 
 # ─── 2. One person signs in ─────────────────────────────────────────────────
 
+# Prints one field of a JSON reply, or nothing when the reply is not JSON. The
+# reply is read into a variable first and passed as an argument: never piped
+# from curl into node.
+json_field() { node -e 'try{const j=JSON.parse(process.argv[1]);process.stdout.write(String(j[process.argv[2]]??""))}catch{}' "$1" "$2"; }
+# Prints the id of the first workspace in a /v1/workspaces reply.
+first_workspace_id() { node -e 'try{const j=JSON.parse(process.argv[1]);const l=Array.isArray(j)?j:(j.data??j.workspaces??[]);process.stdout.write(l[0]?.id??"")}catch{}' "$1"; }
+
 SECRET="$(env_value HARBOR_INSTALL_SECRET)"
-TOKEN="$(curl -s -X POST "$APP/v1/auth/local-token" -H 'content-type: application/json' \
-  -d "{\"secret\":\"$SECRET\"}" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{process.stdout.write(JSON.parse(s).token??"")}catch{}})')"
+TOKEN_REPLY="$(curl -s -X POST "$APP/v1/auth/local-token" -H 'content-type: application/json' -d "{\"secret\":\"$SECRET\"}")"
+TOKEN="$(json_field "$TOKEN_REPLY" token)"
 [ -n "$TOKEN" ] && pass "the install secret signs in" || fail "the install secret signs in"
 WRONG="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$APP/v1/auth/local-token" -H 'content-type: application/json' -d '{"secret":"not-it"}')"
 [ "$WRONG" = 401 ] && pass "a wrong secret is refused (401)" || fail "a wrong secret is refused (got $WRONG)"
 
 api() { curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TOKEN" "$APP/v1$1"; }
-WS="$(curl -s -H "Authorization: Bearer $TOKEN" "$APP/v1/workspaces" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);const l=Array.isArray(j)?j:(j.data??j.workspaces??[]);process.stdout.write(l[0]?.id??"")})')"
+WS="$(first_workspace_id "$(curl -s -H "Authorization: Bearer $TOKEN" "$APP/v1/workspaces")")"
 [ -n "$WS" ] && pass "the local workspace exists" || fail "the local workspace exists"
 
-LINK="$(curl -s -X POST -H "Authorization: Bearer $TOKEN" "$APP/v1/auth/local-browser-link" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{process.stdout.write(JSON.parse(s).url??"")}catch{}})')"
+LINK="$(json_field "$(curl -s -X POST -H "Authorization: Bearer $TOKEN" "$APP/v1/auth/local-browser-link")" url)"
 JAR="$WORK/cookies"
 curl -s -o /dev/null -c "$JAR" "$LINK"
 PAGE="$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" "$APP/start")"
