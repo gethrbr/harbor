@@ -20,7 +20,7 @@
 # last stage, the one compose builds.
 
 # ---------- cli ----------
-FROM node:22-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS cli-build
+FROM node:25-bookworm-slim@sha256:81db02c4b671288a03915da9534dbd54f96d0e7c24d80ccc54f5b36b2e684370 AS cli-build
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY packages/cli/package.json ./packages/cli/
@@ -34,7 +34,7 @@ FROM scratch AS cli
 COPY --from=cli-build /out/ /
 
 # ---------- builder ----------
-FROM node:22-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS builder
+FROM node:25-bookworm-slim@sha256:81db02c4b671288a03915da9534dbd54f96d0e7c24d80ccc54f5b36b2e684370 AS builder
 WORKDIR /app
 
 # Prisma picks its engine from the libssl it finds at `generate`; slim has none.
@@ -103,7 +103,7 @@ FROM scratch AS server
 COPY --from=server-build /out/ /
 
 # ---------- runner ----------
-FROM node:22-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS runner
+FROM node:25-bookworm-slim@sha256:81db02c4b671288a03915da9534dbd54f96d0e7c24d80ccc54f5b36b2e684370 AS runner
 WORKDIR /app
 
 RUN apt-get update \
