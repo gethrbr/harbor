@@ -1,0 +1,87 @@
+# Statement coverage of the automated test suites, per package and in total.
+# The OpenSSF Best Practices silver badge asks for 80% statement coverage
+# (test_statement_coverage80); this measures it on the same setup as CI's
+# `test` job and writes the numbers to the run summary.
+name: Coverage
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/coverage.yml
+
+permissions:
+  contents: read
+
+jobs:
+  coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: harbor
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/harbor
+      HARBOR_EDITION: local
+      HUSKY: "0"
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22.12"
+          cache: npm
+
+      - name: Install
+        run: npm ci --no-audit --no-fund
+
+      - name: Generate and build what the tests import
+        run: |
+          npm run prisma:generate -w packages/backend
+          npm run build -w packages/ai
+          npm run build -w packages/cli
+
+      - name: Migrate the database
+        run: |
+          for sql in packages/backend/prisma-local/migrations/*/migration.sql; do
+            (cd packages/backend && npx prisma db execute --url "$DATABASE_URL" --file "../../$sql")
+          done
+
+      - name: Measure
+        run: |
+          set +e
+          (cd packages/ai && npx jest --coverage --coverageReporters=json-summary --coverageReporters=text-summary) | tail -8
+          (cd packages/backend && NODE_OPTIONS='--max-old-space-size=4096' npx jest --coverage --coverageReporters=json-summary --coverageReporters=text-summary) | tail -8
+          for pkg in mcp-server cli frontend; do
+            (cd "packages/$pkg" && npx vitest run --coverage.enabled --coverage.reporter=json-summary --coverage.reporter=text-summary --coverage.reportsDirectory=coverage) | tail -8
+          done
+          exit 0
+
+      - name: Summary
+        run: |
+          node -e '
+            const fs = require("fs");
+            let covered = 0, total = 0, rows = ["| package | statements | covered |", "|---|---|---|"];
+            for (const pkg of ["ai", "backend", "mcp-server", "cli", "frontend"]) {
+              const file = `packages/${pkg}/coverage/coverage-summary.json`;
+              if (!fs.existsSync(file)) { rows.push(`| ${pkg} | no report | |`); continue; }
+              const s = JSON.parse(fs.readFileSync(file, "utf8")).total.statements;
+              covered += s.covered; total += s.total;
+              rows.push(`| ${pkg} | ${s.total} | ${s.pct}% |`);
+            }
+            rows.push(`| **all** | ${total} | **${(100 * covered / total).toFixed(1)}%** |`);
+            const out = rows.join("\n");
+            console.log(out);
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, out + "\n");
+          '
