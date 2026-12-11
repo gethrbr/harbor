@@ -92,6 +92,11 @@ describe('harbor instructions shared', () => {
     expect(out).toContain('1. ~/code/web/CLAUDE.md (web) repeats 2 lines of ~/code/api/CLAUDE.md (api)');
     expect(out).toContain('Codex reads');
     expect(out).toContain('"Use pnpm." in api, cli, web');
+    // One entry a line: the list is not run together into one line.
+    const lines = out.split('\n');
+    expect(lines[0]).toBe('Rules files that repeat each other:');
+    expect(lines).toContain('Rules written in 3 projects or more:');
+    expect(lines.at(-1)).toBe('          harbor instructions shared fix <n> everywhere   (one rule for every project)');
   });
 
   it('fix import adds the import line first, then takes the copies out', async () => {
@@ -136,6 +141,11 @@ describe('harbor instructions who', () => {
     expect(out).toContain('~/code/api/CLAUDE.md (2)');
     expect(out).toContain('deploy (1)');
     expect(out).toContain('2 more rows every agent gets. See them too: --all');
+    // A table: a row a line, its columns kept apart.
+    const lines = out.split('\n');
+    expect(lines[0]).toBe('Who gets what, only where agents differ:');
+    expect(lines).toContain('  Skills');
+    expect(lines.some((row) => /~\/code\/api\/CLAUDE\.md \(2\) +gets it +misses/.test(row))).toBe(true);
   });
 
   it('--project keeps one project', async () => {

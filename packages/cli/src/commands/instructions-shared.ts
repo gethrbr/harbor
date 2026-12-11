@@ -28,7 +28,7 @@ import {
 } from '../knowledge/items-api.js';
 import { resolveProject } from '../knowledge/project-filter.js';
 import { differs, ruleFileRows, skillRowName, skillRows, HARBOR_ROW, type ReachRow } from '../knowledge/reach.js';
-import { printable } from '../printable.js';
+import { printable, printableLines } from '../printable.js';
 import { systemInstructionsDeps, type InstructionsDeps } from './instructions.js';
 
 export const SHARED_USAGE = [
@@ -183,7 +183,7 @@ export function renderShared(result: SharedResult): string {
     'Fix one:  harbor instructions shared fix <n> import       (two files)',
     '          harbor instructions shared fix <n> everywhere   (one rule for every project)'
   );
-  return printable(lines.join('\n'));
+  return printableLines(lines.join('\n'));
 }
 
 // ----- who -----
@@ -261,5 +261,5 @@ export function renderWho(result: WhoResult, home: string): string {
   }
   if (result.same > 0) out.push('', `${plural(result.same, 'more row')} every agent gets. See them too: --all`);
   out.push('Give a rule to an agent that misses it: harbor instructions give <id> to <agent>');
-  return printable(out.join('\n'));
+  return printableLines(out.join('\n'));
 }
