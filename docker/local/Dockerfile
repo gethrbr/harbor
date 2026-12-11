@@ -20,7 +20,7 @@
 # last stage, the one compose builds.
 
 # ---------- cli ----------
-FROM node:22-bookworm-slim AS cli-build
+FROM node:22-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS cli-build
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY packages/cli/package.json ./packages/cli/
@@ -34,7 +34,7 @@ FROM scratch AS cli
 COPY --from=cli-build /out/ /
 
 # ---------- builder ----------
-FROM node:22-bookworm-slim AS builder
+FROM node:22-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS builder
 WORKDIR /app
 
 # Prisma picks its engine from the libssl it finds at `generate`; slim has none.
@@ -91,10 +91,11 @@ RUN rm -f packages/frontend/.env* \
 FROM builder AS server-build
 ARG HARBOR_VERSION
 RUN test -n "$HARBOR_VERSION" || { echo "pass --build-arg HARBOR_VERSION=<the CLI's version>"; exit 1; }
-RUN mkdir -p /opt/embed && cd /opt/embed && npm init -y >/dev/null \
- && npm install --omit=dev --no-audit --no-fund @huggingface/transformers@4.3.2 \
+COPY docker/local/embed/package.json docker/local/embed/package-lock.json /opt/embed/
+RUN cd /opt/embed && npm ci --omit=dev --no-audit --no-fund \
  && node --input-type=module -e "import('@huggingface/transformers').then(async ({ env, pipeline }) => { env.cacheDir = '/opt/models'; const run = await pipeline('feature-extraction', 'Xenova/all-MiniLM-L6-v2', { dtype: 'q8' }); const out = await run(['harbor'], { pooling: 'mean', normalize: true }); if (out.tolist()[0].length !== 384) process.exit(1); })"
 COPY docker/local/server ./docker/local/server
+COPY docker/local/embed/package.json ./docker/local/embed/
 RUN node docker/local/server/assemble.mjs /pkg "$HARBOR_VERSION" /opt/models \
  && mkdir /out && cd /pkg && npm pack --pack-destination /out
 
@@ -102,7 +103,7 @@ FROM scratch AS server
 COPY --from=server-build /out/ /
 
 # ---------- runner ----------
-FROM node:22-bookworm-slim AS runner
+FROM node:22-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS runner
 WORKDIR /app
 
 RUN apt-get update \
@@ -117,16 +118,16 @@ RUN npm pkg delete scripts.prepare && { npm ci --omit=dev || { echo "npm ci fail
 
 # The local edition's embedding model, so search by meaning needs no key and no
 # network (packages/ai/src/lib/local-embeddings.ts says why this model). The
-# runtime is installed on its own, outside the workspace's lockfile, because
-# only this image needs it. Only its `@huggingface`
+# runtime is installed on its own, from its own lockfile (docker/local/embed/),
+# because only this image needs it. Only its `@huggingface`
 # folder is linked into node_modules; its own dependencies resolve from its
 # real path. The model is fetched once, here, and never at run time
 # (HARBOR_EMBED_MODEL_DIR turns remote models off). Dropped, about 210 MB:
 # ONNX Runtime's builds for other systems and CPUs, and its browser runtime,
 # which Node never loads.
 ENV HARBOR_EMBED_MODEL_DIR=/app/models
-RUN mkdir -p /opt/embed && cd /opt/embed && npm init -y >/dev/null \
- && npm install --omit=dev --no-audit --no-fund @huggingface/transformers@4.3.2 \
+COPY docker/local/embed/package.json docker/local/embed/package-lock.json /opt/embed/
+RUN cd /opt/embed && npm ci --omit=dev --no-audit --no-fund \
  && npm cache clean --force \
  && rm -rf node_modules/onnxruntime-web node_modules/onnxruntime-node/bin/napi-v*/darwin node_modules/onnxruntime-node/bin/napi-v*/win32 \
  && case "$(uname -m)" in aarch64) rm -rf node_modules/onnxruntime-node/bin/napi-v*/linux/x64 ;; x86_64) rm -rf node_modules/onnxruntime-node/bin/napi-v*/linux/arm64 ;; esac \

@@ -31,10 +31,15 @@ const app = process.cwd();
 const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'));
 const lock = readJson(join(app, 'package-lock.json'));
 
-/** Added on top of the workspaces' own: what only the native edition runs. */
+/**
+ * Added on top of the workspaces' own: what only the native edition runs. The
+ * embedding runtime's version comes from the image's own pin
+ * (docker/local/embed/package.json), so the image and this package cannot drift.
+ */
+const EMBED_DEPENDENCIES = readJson(join(here, '..', 'embed', 'package.json')).dependencies;
 const NATIVE_DEPENDENCIES = {
   'embedded-postgres': '17.12.0-beta.19',
-  '@huggingface/transformers': '4.3.2',
+  '@huggingface/transformers': EMBED_DEPENDENCIES['@huggingface/transformers'],
 };
 
 function installedVersion(workspace, name) {
