@@ -126,6 +126,8 @@ export function patternFromSearchArgv(program, argv) {
       continue;
     }
     if (tok.startsWith('--')) {
+      // `--recursive` makes a grep a file search as `-r` does, and only this branch sees it.
+      if (GREP_RECURSIVE.test(tok)) recursive = true;
       const eq = tok.indexOf('=');
       const flag = eq > 0 ? tok.slice(0, eq) : tok;
       if (flag === '--regexp') {
