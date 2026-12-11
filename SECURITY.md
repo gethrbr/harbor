@@ -3,11 +3,13 @@
 ## Reporting a problem
 
 Please do not open a public issue for a security problem. Report it privately
-from this repo's Security tab ("Report a vulnerability"). Say what you found,
+from this repo's Security tab ("Report a vulnerability"), or straight at
+<https://github.com/gethrbr/harbor/security/advisories/new>. Say what you found,
 how to reproduce it, and which version you ran (`harbor --version`).
 
-You will get a reply within a few days. Once a fix ships, the advisory is
-published with credit to you, unless you would rather stay unnamed.
+You will get a reply within a few days. Disclosure is coordinated: the
+vulnerability stays private until a fix ships, then the advisory is published
+with credit to you, unless you would rather stay unnamed.
 
 ## Supported versions
 

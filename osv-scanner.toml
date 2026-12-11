@@ -1,0 +1,54 @@
+# Advisories OSV reports for this repo that do not reach Harbor, each with why.
+# OpenSSF Scorecard's Vulnerabilities check reads this file. A dismissal on
+# GitHub's Dependabot tab does not.
+#
+# Dev-only and unreachable entries expire, so they get looked at again.
+
+# xlsx: the backend installs 0.20.3 from SheetJS's own CDN
+# (packages/backend/package.json). The npm registry copy stopped at 0.18.5, so
+# OSV marks every version affected, but both fixes are in 0.20.3
+# (prototype pollution fixed in 0.19.3, ReDoS in 0.20.2).
+[[IgnoredVulns]]
+id = "GHSA-4r6h-8v6p-xvw6"
+reason = "xlsx 0.20.3 from cdn.sheetjs.com has the fix (0.19.3); OSV has no fixed npm version"
+
+[[IgnoredVulns]]
+id = "GHSA-5pgg-2g8v-p4x9"
+reason = "xlsx 0.20.3 from cdn.sheetjs.com has the fix (0.20.2); OSV has no fixed npm version"
+
+# css-what 6, under node-html-parser -> css-select 5, in the backend. All three
+# need an attacker to write the CSS selector. Harbor only parses its own
+# constant selectors (packages/backend/src/lib/knowledge/html-to-text.ts). The
+# fix is css-what 8, which is ESM-only, under the CommonJS css-select 5.
+[[IgnoredVulns]]
+id = "GHSA-2xp8-p559-r942"
+ignoreUntil = 2027-06-11
+reason = "css-what only parses Harbor's own constant selectors; no user-written selector reaches it"
+
+[[IgnoredVulns]]
+id = "GHSA-4x64-245j-54h4"
+ignoreUntil = 2027-06-11
+reason = "css-what only parses Harbor's own constant selectors; no user-written selector reaches it"
+
+[[IgnoredVulns]]
+id = "GHSA-9j36-46c5-8qff"
+ignoreUntil = 2027-06-11
+reason = "css-what only parses Harbor's own constant selectors; no user-written selector reaches it"
+
+# glob 7 and minimatch 3/9/10: dev tools only (jest, eslint, @electron/asar,
+# electron-builder), never shipped, and every pattern is ours. The fixes are
+# majors those tools do not support.
+[[IgnoredVulns]]
+id = "GHSA-c6wh-w8c3-cv3g"
+ignoreUntil = 2027-06-11
+reason = "glob 7 in dev tools only (jest, asar); patterns are the repo's own"
+
+[[IgnoredVulns]]
+id = "GHSA-c859-jr93-m5j4"
+ignoreUntil = 2027-06-11
+reason = "minimatch in dev tools only (eslint, electron-builder); patterns are the repo's own"
+
+[[IgnoredVulns]]
+id = "GHSA-g3hv-75wg-m249"
+ignoreUntil = 2027-06-11
+reason = "minimatch in dev tools only (eslint, electron-builder); patterns are the repo's own"
