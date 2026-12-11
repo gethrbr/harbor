@@ -266,8 +266,30 @@ export function skillText(
 }
 
 /**
+ * One frontmatter value as YAML reads it, the same way as the CLI's
+ * `readFrontmatter`. A double-quoted value has its escapes read (`yamlLine`
+ * writes `"it's \"x\""` for a description holding both quotes); a single-quoted
+ * one turns `''` back into `'`. Anything else has its outer quotes dropped.
+ */
+function unquoted(raw: string): string {
+  const value = raw.trim();
+  if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) {
+    try {
+      const parsed: unknown = JSON.parse(value);
+      if (typeof parsed === 'string') return parsed;
+    } catch {
+      // A YAML escape JSON lacks (`\x41`): read it as before, quotes dropped.
+    }
+  }
+  if (value.length >= 2 && value.startsWith("'") && value.endsWith("'")) {
+    return value.slice(1, -1).replace(/''/g, "'");
+  }
+  return value.replace(/^["']|["']$/g, '');
+}
+
+/**
  * The name and description in a SKILL.md's frontmatter, read the way the
- * scanner reads them: one line each, outer quotes dropped.
+ * scanner reads them: one line each, quoted values unquoted.
  */
 export function frontmatterOf(text: string): {
   name: string;
@@ -278,10 +300,7 @@ export function frontmatterOf(text: string): {
   const end = trimmed.indexOf('\n---', 3);
   const block = end === -1 ? trimmed : trimmed.slice(0, end);
   const scalar = (key: string): string =>
-    new RegExp(`^${key}:\\s*(.*)$`, 'm')
-      .exec(block)?.[1]
-      ?.trim()
-      .replace(/^["']|["']$/g, '') ?? '';
+    unquoted(new RegExp(`^${key}:\\s*(.*)$`, 'm').exec(block)?.[1] ?? '');
   return { name: scalar('name'), description: scalar('description') };
 }
 
