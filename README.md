@@ -654,6 +654,12 @@ logs | status`).
 Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md), and
 [SECURITY.md](SECURITY.md) to report a vulnerability privately.
 
+- [Code of Conduct](CODE_OF_CONDUCT.md)
+- [Governance](GOVERNANCE.md): who maintains Harbor and how decisions are made
+- [Architecture](docs/ARCHITECTURE.md): the packages, processes and request flows
+- [Security model](docs/SECURITY_MODEL.md): what Harbor protects against, and what it does not
+- [Roadmap](docs/ROADMAP.md)
+
 ## License
 
 [MIT](LICENSE)
