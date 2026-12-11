@@ -16,7 +16,7 @@ import type { ObjectStorage } from './storage/object-storage';
 
 export class ServiceRegistry {
   private static instance: ServiceRegistry;
-  private services: Map<string, any> = new Map();
+  private services: Map<string, unknown> = new Map();
   private cleanupTimer: NodeJS.Timeout | null = null;
 
   private constructor() {
@@ -165,16 +165,22 @@ export class ServiceRegistry {
 
   // Singleton getters for commonly used services
 
-  getSpaceService() {
-    return serviceFactory.getService('SpaceService');
+  getSpaceService(): import('./space.service').SpaceService {
+    return serviceFactory.getService(
+      'SpaceService'
+    ) as import('./space.service').SpaceService;
   }
 
-  getUserService() {
-    return serviceFactory.getService('UserService');
+  getUserService(): import('./user.service').UserService {
+    return serviceFactory.getService(
+      'UserService'
+    ) as import('./user.service').UserService;
   }
 
-  getWorkspaceService() {
-    return serviceFactory.getService('WorkspaceService');
+  getWorkspaceService(): import('./workspace.service').WorkspaceService {
+    return serviceFactory.getService(
+      'WorkspaceService'
+    ) as import('./workspace.service').WorkspaceService;
   }
 
   getTextExtractionService(): import('./text-extraction.service').TextExtractionService {

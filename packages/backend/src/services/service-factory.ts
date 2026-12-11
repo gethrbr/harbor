@@ -4,12 +4,12 @@
 
 import logger from '@/lib/utils/logger';
 
-type ServiceCreator<T = any> = () => T;
+type ServiceCreator<T = unknown> = () => T;
 
 class ServiceFactory {
   private static instance: ServiceFactory;
   private creators: Map<string, ServiceCreator> = new Map();
-  private instances: Map<string, any> = new Map();
+  private instances: Map<string, unknown> = new Map();
   private cleanupTimer: NodeJS.Timeout | null = null;
 
   private constructor() {
@@ -44,7 +44,7 @@ class ServiceFactory {
     this.creators.set(serviceName, creator);
   }
 
-  getService<T = any>(serviceName: string): T | undefined {
+  getService<T = unknown>(serviceName: string): T | undefined {
     // Return cached instance if available
     if (this.instances.has(serviceName)) {
       return this.instances.get(serviceName) as T;
