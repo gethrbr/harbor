@@ -56,6 +56,10 @@ describe('gh', () => {
     ['gh secret set TOKEN', ['secrets']],
     ['gh auth token', ['secrets']],
     ['gh pr create --help', []],
+    ['gh help pr', []],
+    // A `help` that is data, not the subcommand, takes the action.
+    ['gh pr create --title x help', ['push-merge']],
+    ['gh issue comment 4 help', ['send-outside']],
     ['gh api repos/a/b/pulls/3/merge -X PUT', ['push-merge']],
     ['gh api repos/a/b/pulls -f title=x', ['push-merge']],
     ['gh api repos/a/b/git/refs --method POST', ['push-merge']],
@@ -87,6 +91,8 @@ describe('aws', () => {
     ['aws logs put-retention-policy --log-group-name g', []],
     ['aws ec2 describe-instances', []],
     ['aws ecs update-service --dry-run', []],
+    ['aws s3 rm help', []],
+    ['aws ec2 help', []],
   ])('%s', (command, expected) => {
     expect(acts(command)).toEqual(expected);
   });
@@ -110,6 +116,17 @@ describe('infrastructure and deploy hosts', () => {
     ['helm upgrade app chart', ['deploy']],
     ['helm uninstall app', ['deploy', 'delete-data']],
     ['kubectl apply --dry-run=client -f x.yaml', []],
+    ['kubectl apply --dry-run=server -f x.yaml', []],
+    ['kubectl apply --dry-run=true -f x.yaml', []],
+    ['helm upgrade x chart --dry-run', []],
+    // `none` and `false` run the real thing.
+    ['kubectl apply -f x.yaml --dry-run=none', ['deploy']],
+    ['kubectl apply -f x.yaml --dry-run=false', ['deploy']],
+    ['helm upgrade x chart --dry-run=false', ['deploy']],
+    // `help` is help only as the subcommand.
+    ['kubectl help delete', []],
+    ['kubectl delete pod help', ['deploy', 'delete-data']],
+    ['kubectl delete pod x --help', []],
     ['kubectl get pods', []],
     ['vercel', ['deploy']],
     ['vercel --prod', ['deploy']],
@@ -119,6 +136,8 @@ describe('infrastructure and deploy hosts', () => {
     ['heroku config:set A=1', ['deploy']],
     ['heroku logs --tail', []],
     ['wrangler publish', ['deploy']],
+    ['fly help deploy', []],
+    ['fly deploy help', ['deploy']],
   ])('%s', (command, expected) => {
     expect(acts(command)).toEqual(expected);
   });
@@ -187,6 +206,8 @@ describe('package launchers and publishers', () => {
     ['vsce publish', ['publish-release']],
     ['cargo publish', ['publish-release']],
     ['cargo publish --dry-run', []],
+    ['npm publish help', ['publish-release']],
+    ['cargo publish help', ['publish-release']],
     ['cargo build', []],
   ])('%s', (command, expected) => {
     expect(acts(command)).toEqual(expected);
@@ -218,6 +239,8 @@ describe('shell tools', () => {
     ['./scripts/deploy.sh', ['deploy']],
     ['node scripts/publish-release.mjs', ['publish-release']],
     ['python3 deploy.py --dry-run', []],
+    // A script's arguments are its own: `help` there is no dry run.
+    ['./scripts/deploy.sh help', ['deploy']],
     ['bash build.sh', []],
   ])('%s', (command, expected) => {
     expect(acts(command)).toEqual(expected);

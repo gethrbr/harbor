@@ -435,7 +435,18 @@ function cdPlaces(command, start, hits, step, regions = []) {
 export const ACTIONS = ['spend', 'deploy', 'db-change', 'push-merge', 'delete-data', 'publish-release', 'send-outside', 'secrets'];
 
 const DRY = new Set(['--dry-run', '--dryrun', '-n', '--help', '-h', '--plan', '--check', '--what-if', '--noop']);
-const isDry = (argv) => argv.some((a) => DRY.has(a) || a === 'help');
+/**
+ * Whether a call only asks for help or a dry run. `help` counts only as the subcommand
+ * (`gh help pr`, `fly help deploy`): the first of `words`, the call's non-flag words. Anywhere
+ * else it is data, and `gh pr create --title x help` still creates. Pass `[]` where the tool
+ * has no help subcommand of its own (a script's arguments are the script's).
+ */
+const isDry = (argv, words = verbs(argv)) => argv.some((a) => DRY.has(a)) || words[0] === 'help';
+/**
+ * kubectl's and helm's dry runs: `--dry-run` alone or set to `client`, `server` or `true`.
+ * `--dry-run=none` and `--dry-run=false` run the real thing.
+ */
+const KUBE_DRY_RUN = /^--dry-run(?:=(?:client|server|true))?$/;
 
 /** The first argument that is not a flag (and, for git, not a `-C dir` / `-c k=v` pair). */
 function verbs(argv, flagsWithValue = new Set()) {
@@ -501,8 +512,8 @@ function gitActions(argv, found) {
 }
 
 function ghActions(argv, found) {
-  if (isDry(argv)) return;
   const v = verbs(argv, new Set(['--repo', '-R', '--title', '-t', '--body', '-b', '--base', '-B', '--head', '-H', '--json', '--jq', '-q', '-F', '-f', '--field', '--raw-field', '-X', '--method', '--label', '-l']));
+  if (isDry(argv, v)) return;
   const [area, verb] = v;
   if (area === 'pr' && ['create', 'merge', 'ready', 'reopen'].includes(verb)) return add(found, 'push-merge', `gh pr ${verb}`);
   if (area === 'pr' && verb === 'review' && argv.includes('--approve')) return add(found, 'push-merge', 'gh pr review --approve');
@@ -528,8 +539,9 @@ function ghActions(argv, found) {
 }
 
 function awsActions(argv, found) {
-  if (isDry(argv)) return;
   const v = verbs(argv, new Set(['--region', '--profile', '--output', '--query', '--cluster', '--service', '--name', '--names', '--bucket', '--key']));
+  // The aws CLI takes `help` at each command level: `aws help`, `aws s3 help`, `aws s3 rm help`.
+  if (isDry(argv, []) || v.slice(0, 3).includes('help')) return;
   const [svc, op = ''] = v;
   if (/^delete-|^remove-|^terminate-|^deregister-/.test(op) || (svc === 's3' && (op === 'rm' || op === 'rb'))) {
     add(found, 'delete-data', `aws ${svc} ${op}`);
@@ -703,8 +715,9 @@ function callActions({ program, argv, via = 'direct' }, command, found, base = n
   }
   if (p === 'kubectl' || p === 'helm') {
     const [sub] = verbs(argv, new Set(['-n', '--namespace', '--context', '-f', '--filename']));
-    // `-n` is the namespace here, not a dry run: `kubectl delete pod x -n prod` deletes.
-    if (argv.some((a) => (DRY.has(a) && a !== '-n') || a === 'help' || /^--dry-run/.test(a))) return;
+    // `-n` is the namespace here, not a dry run: `kubectl delete pod x -n prod` deletes. And
+    // `help` is help only as the subcommand: `kubectl delete pod help` deletes a pod named help.
+    if (sub === 'help' || argv.some((a) => (DRY.has(a) && a !== '-n' && a !== '--dry-run') || KUBE_DRY_RUN.test(a))) return;
     if (['apply', 'rollout', 'set', 'scale', 'patch', 'create', 'replace', 'install', 'upgrade', 'rollback', 'edit', 'annotate', 'label'].includes(sub)) return add(found, 'deploy', `${p} ${sub}`);
     if (['delete', 'uninstall', 'drain'].includes(sub)) {
       add(found, 'deploy', `${p} ${sub}`);
@@ -752,7 +765,7 @@ function callActions({ program, argv, via = 'direct' }, command, found, base = n
   }
   if (LAUNCH.has(p)) {
     const v = verbs(argv, new Set(['--prefix', '-C', '--cwd', '--dir', '--filter', '-w', '--workspace', '--tag', '--access', '--otp', '--registry']));
-    if (v[0] === 'publish' && !isDry(argv)) return add(found, 'publish-release', `${p} publish`);
+    if (v[0] === 'publish' && !isDry(argv, v)) return add(found, 'publish-release', `${p} publish`);
     if (v[0] === 'unpublish' || v[0] === 'deprecate') {
       add(found, 'publish-release', `${p} ${v[0]}`);
       return add(found, 'delete-data', `${p} ${v[0]}`);
@@ -806,7 +819,7 @@ function callActions({ program, argv, via = 'direct' }, command, found, base = n
   if ((p === 'echo' || p === 'printf') && argv.some((a) => SECRET_VAR.test(a))) return add(found, 'secrets', `${p} of a secret variable`);
   // A script named for what it does: `scripts/deploy.sh`, `node scripts/publish-release.mjs`.
   const script = /\.(?:sh|m?[jt]s|cjs|py)$/.test(p) ? p : ['node', 'tsx', 'bash', 'sh', 'zsh', 'python', 'python3', 'bun', 'deno'].includes(p) ? basename(verbs(argv)[0] ?? '') : '';
-  if (script && !isDry(argv)) {
+  if (script && !isDry(argv, [])) {
     const stem = script.replace(/\.(?:sh|m?[jt]s|cjs|py)$/, '');
     if (DEPLOY_SCRIPT.test(stem)) add(found, 'deploy', `runs ${script}`);
     if (RELEASE_SCRIPT.test(stem)) add(found, 'publish-release', `runs ${script}`);
