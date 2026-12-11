@@ -49,7 +49,7 @@ module.exports = [
         varsIgnorePattern: '^_',
         caughtErrorsIgnorePattern: '^_'
       }],
-      '@typescript-eslint/no-explicit-any': 'warn',
+      '@typescript-eslint/no-explicit-any': 'error',
       '@typescript-eslint/no-unused-expressions': [
         'error',
         {
@@ -191,8 +191,7 @@ module.exports = [
           caughtErrorsIgnorePattern: '^_',
         },
       ],
-      // A gate is allowed to shape raw query rows; it is not allowed to rot.
-      '@typescript-eslint/no-explicit-any': 'off',
+      '@typescript-eslint/no-explicit-any': 'error',
       '@typescript-eslint/no-require-imports': 'off',
       'no-console': 'off',
       'no-undef': 'off', // TypeScript handles this; typecheck:scripts is the gate

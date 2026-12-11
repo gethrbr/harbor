@@ -103,8 +103,6 @@ export const approveHowToRevisionHandler = asyncHandler(
     await curate(req, res, async (userId, howTo) => {
       const movedTo =
         spaceId && spaceId !== howTo.spaceId ? spaceId : undefined;
-      if (movedTo) {
-      }
       await approveHowToRevision(prisma, {
         howToId,
         version,

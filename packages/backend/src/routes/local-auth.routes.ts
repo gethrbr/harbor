@@ -12,6 +12,12 @@ import {
 } from '@/lib/auth/local-session';
 import { mintRunnerToken } from '@/lib/auth/mint-runner-token';
 import logger from '@/lib/utils/logger';
+import { emptyBodySchema } from '@/lib/validations/common.validation';
+import {
+  localSessionQuerySchema,
+  localTokenBodySchema,
+} from '@/lib/validations/local-auth.validation';
+import { validateSchema } from '@/lib/validations/validate-schema';
 import { turnOnLocalWebPage } from '@/middleware/local-web-app';
 import { tokenExchangeLimiter } from '@/middleware/security';
 import type { SignedInRequest } from '@/middleware/signed-in-request';
@@ -60,6 +66,7 @@ function secretMatches(given: string, expected: string): boolean {
 router.post(
   '/local-token',
   tokenExchangeLimiter,
+  validateSchema(localTokenBodySchema, 'body'),
   async (req: Request, res: Response) => {
     const expected = process.env.HARBOR_INSTALL_SECRET;
     if (!expected) {
@@ -94,66 +101,78 @@ router.post(
   }
 );
 
-router.post('/local-browser-link', (req: Request, res: Response) => {
-  // `localEditionGate` signed the caller in; only the local user exists.
-  const userId = (req as SignedInRequest).user?.id;
-  if (!userId) {
-    res.status(401).json({ error: 'Not signed in' });
-    return;
+router.post(
+  '/local-browser-link',
+  validateSchema(emptyBodySchema, 'body'),
+  (req: Request, res: Response) => {
+    // `localEditionGate` signed the caller in; only the local user exists.
+    const userId = (req as SignedInRequest).user?.id;
+    if (!userId) {
+      res.status(401).json({ error: 'Not signed in' });
+      return;
+    }
+    turnOnLocalWebPage();
+    const now = Date.now();
+    sweepExpired(now);
+    const code = randomBytes(32).toString('base64url');
+    browserCodes.set(code, {
+      userId,
+      expiresAt: now + LOCAL_BROWSER_LINK_TTL_MS,
+    });
+    // The gate allowed only a loopback Host, so this names this machine.
+    const url = `${req.protocol}://${req.get('host')}/v1/auth/local-session?code=${code}`;
+    res.json({ url, expiresInMs: LOCAL_BROWSER_LINK_TTL_MS });
   }
-  turnOnLocalWebPage();
-  const now = Date.now();
-  sweepExpired(now);
-  const code = randomBytes(32).toString('base64url');
-  browserCodes.set(code, {
-    userId,
-    expiresAt: now + LOCAL_BROWSER_LINK_TTL_MS,
-  });
-  // The gate allowed only a loopback Host, so this names this machine.
-  const url = `${req.protocol}://${req.get('host')}/v1/auth/local-session?code=${code}`;
-  res.json({ url, expiresInMs: LOCAL_BROWSER_LINK_TTL_MS });
-});
+);
 
-router.get('/local-session', (req: Request, res: Response) => {
-  const code = typeof req.query.code === 'string' ? req.query.code : '';
-  const entry = browserCodes.get(code);
-  // Spent on first sight, valid or not, so a code cannot be tried twice.
-  browserCodes.delete(code);
-  if (!entry || entry.expiresAt <= Date.now()) {
-    res
-      .status(401)
-      .type('text/plain')
-      .send(
-        'This sign-in link has expired or was already used. Run `harbor open` again.'
-      );
-    return;
+router.get(
+  '/local-session',
+  validateSchema(localSessionQuerySchema, 'query'),
+  (req: Request, res: Response) => {
+    const code = typeof req.query.code === 'string' ? req.query.code : '';
+    const entry = browserCodes.get(code);
+    // Spent on first sight, valid or not, so a code cannot be tried twice.
+    browserCodes.delete(code);
+    if (!entry || entry.expiresAt <= Date.now()) {
+      res
+        .status(401)
+        .type('text/plain')
+        .send(
+          'This sign-in link has expired or was already used. Run `harbor open` again.'
+        );
+      return;
+    }
+    const key = newLocalSessionKey();
+    res.cookie(LOCAL_SESSION_COOKIE, signLocalSession(entry.userId, key), {
+      httpOnly: true,
+      sameSite: 'strict',
+      path: '/',
+      maxAge: LOCAL_SESSION_MAX_AGE_S * 1000,
+      // Plain http on loopback. `secure` would make the browser drop it.
+      secure: false,
+    });
+    // The fragment stays in the browser: no server, this one included, sees it.
+    res.redirect(
+      303,
+      `${localWebOrigins()[0]}/#${LOCAL_SESSION_KEY_FRAGMENT}=${key}`
+    );
   }
-  const key = newLocalSessionKey();
-  res.cookie(LOCAL_SESSION_COOKIE, signLocalSession(entry.userId, key), {
-    httpOnly: true,
-    sameSite: 'strict',
-    path: '/',
-    maxAge: LOCAL_SESSION_MAX_AGE_S * 1000,
-    // Plain http on loopback. `secure` would make the browser drop it.
-    secure: false,
-  });
-  // The fragment stays in the browser: no server, this one included, sees it.
-  res.redirect(
-    303,
-    `${localWebOrigins()[0]}/#${LOCAL_SESSION_KEY_FRAGMENT}=${key}`
-  );
-});
+);
 
-router.post('/local-sign-out', (_req: Request, res: Response) => {
-  // Same attributes as when it was set, or the browser keeps the old one.
-  res.clearCookie(LOCAL_SESSION_COOKIE, {
-    httpOnly: true,
-    sameSite: 'strict',
-    path: '/',
-    secure: false,
-  });
-  res.status(204).end();
-});
+router.post(
+  '/local-sign-out',
+  validateSchema(emptyBodySchema, 'body'),
+  (_req: Request, res: Response) => {
+    // Same attributes as when it was set, or the browser keeps the old one.
+    res.clearCookie(LOCAL_SESSION_COOKIE, {
+      httpOnly: true,
+      sameSite: 'strict',
+      path: '/',
+      secure: false,
+    });
+    res.status(204).end();
+  }
+);
 
 /** For tests: forget every pending browser link. */
 export function resetLocalBrowserCodes(): void {

@@ -6,6 +6,8 @@ import jwt from 'jsonwebtoken';
 
 import { prisma } from '@/lib/utils/db';
 import logger from '@/lib/utils/logger';
+import { emptyBodySchema } from '@/lib/validations/common.validation';
+import { validateSchema } from '@/lib/validations/validate-schema';
 import { runnerAuthMiddleware } from '@/middleware/runner-auth.middleware';
 import { loginLimiter, runnerTokenRefreshLimiter } from '@/middleware/security';
 
@@ -73,55 +75,62 @@ export async function isRunnerTokenRevoked(jti: string): Promise<boolean> {
  * Revokes the current runner token by blacklisting its jti.
  * Requires a valid runner token in the Authorization header.
  */
-router.post('/revoke', loginLimiter, async (req: Request, res: Response) => {
-  try {
-    const authHeader = req.headers.authorization;
-    if (!authHeader?.startsWith('Bearer ')) {
-      res.status(401).json({ error: 'Bearer token required' });
-      return;
+router.post(
+  '/revoke',
+  loginLimiter,
+  validateSchema(emptyBodySchema, 'body'),
+  async (req: Request, res: Response) => {
+    try {
+      const authHeader = req.headers.authorization;
+      if (!authHeader?.startsWith('Bearer ')) {
+        res.status(401).json({ error: 'Bearer token required' });
+        return;
+      }
+
+      const token = authHeader.slice(7);
+      const jwtSecret = process.env.JWT_SECRET;
+      if (!jwtSecret) {
+        res.status(500).json({ error: 'Server configuration error' });
+        return;
+      }
+
+      const decoded = jwt.verify(token, jwtSecret, {
+        algorithms: ['HS256'],
+      }) as {
+        sub?: string;
+        type?: string;
+        jti?: string;
+      };
+
+      if (!decoded.sub || decoded.type !== 'runner') {
+        res.status(401).json({ error: 'Invalid runner token' });
+        return;
+      }
+
+      if (decoded.jti) {
+        // `createdAt: now` replaces a pending rotation row, so revoking a token
+        // inside its refresh grace ends it at once rather than 30 s later.
+        const now = new Date();
+        await prisma.revokedRunnerToken.upsert({
+          where: { jti: decoded.jti },
+          update: { createdAt: now },
+          create: {
+            jti: decoded.jti,
+            createdAt: now,
+            expiresAt: new Date(Date.now() + RUNNER_TOKEN_MAX_MS),
+          },
+        });
+        logger.info(
+          `Runner token revoked for user ${decoded.sub} (jti: ${decoded.jti.slice(0, 8)}...)`
+        );
+      }
+
+      res.json({ revoked: true });
+    } catch {
+      res.status(401).json({ error: 'Invalid token' });
     }
-
-    const token = authHeader.slice(7);
-    const jwtSecret = process.env.JWT_SECRET;
-    if (!jwtSecret) {
-      res.status(500).json({ error: 'Server configuration error' });
-      return;
-    }
-
-    const decoded = jwt.verify(token, jwtSecret, { algorithms: ['HS256'] }) as {
-      sub?: string;
-      type?: string;
-      jti?: string;
-    };
-
-    if (!decoded.sub || decoded.type !== 'runner') {
-      res.status(401).json({ error: 'Invalid runner token' });
-      return;
-    }
-
-    if (decoded.jti) {
-      // `createdAt: now` replaces a pending rotation row, so revoking a token
-      // inside its refresh grace ends it at once rather than 30 s later.
-      const now = new Date();
-      await prisma.revokedRunnerToken.upsert({
-        where: { jti: decoded.jti },
-        update: { createdAt: now },
-        create: {
-          jti: decoded.jti,
-          createdAt: now,
-          expiresAt: new Date(Date.now() + RUNNER_TOKEN_MAX_MS),
-        },
-      });
-      logger.info(
-        `Runner token revoked for user ${decoded.sub} (jti: ${decoded.jti.slice(0, 8)}...)`
-      );
-    }
-
-    res.json({ revoked: true });
-  } catch {
-    res.status(401).json({ error: 'Invalid token' });
   }
-});
+);
 
 interface RefreshClaims {
   sub?: string;
@@ -321,6 +330,9 @@ router.post(
   runnerTokenRefreshLimiter,
   endChainOnReusedRefresh,
   runnerAuthMiddleware,
+  // After the token checks, so a reused refresh still ends its chain
+  // whatever body it came with.
+  validateSchema(emptyBodySchema, 'body'),
   async (req: Request, res: Response) => {
     try {
       const jwtSecret = process.env.JWT_SECRET;

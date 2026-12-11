@@ -10,7 +10,6 @@ import {
 import { Response } from 'express';
 
 import { visibleSpaceIds } from '@/lib/authz/knowledge-scope';
-import { scopeTouched } from '@/lib/authz/scope-targets';
 import { AuthRequest } from '@/lib/types/auth';
 import { logError } from '@/lib/utils/promise-safety';
 import { normalizeBulkRescope } from '@/lib/utils/scope-normalize';
@@ -112,22 +111,6 @@ export const updateFact = asyncHandler(
       const existing = await serviceRegistry
         .getFactService()
         .getById(memoryId, workspaceId);
-
-      /**
-       * ...and, when the scope is being changed, its destination too.
-       *
-       * `scopeTouched` fires on `spaceId` alone as well: `scopeLevel` is
-       * optional, so `PATCH {"spaceId": "<other Space>"}` would otherwise
-       * move the memory into a Space the caller holds nothing at. Conventions
-       * and skills share the same predicate.
-       *
-       * The fallback is the stored level, not WORKSPACE: that is what the
-       * service resolves the write against, and defaulting to WORKSPACE here
-       * would ask a Space curator for workspace rights to edit inside their own
-       * Space. See `readScopeTargets`.
-       */
-      if (scopeTouched(req.body)) {
-      }
 
       // See convention.controller.updateConvention.
       const ownerIdRequested =

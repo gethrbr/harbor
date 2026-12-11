@@ -211,7 +211,7 @@ describe('init binds the repo into a Space', () => {
     const { result, out } = await run();
 
     expect(result.elapsedMs).toBeGreaterThanOrEqual(0);
-    expect(out).toMatch(/\n  took {8}\d+\.\d s/);
+    expect(out).toMatch(/\n {2}took {8}\d+\.\d s/);
   });
 });
 

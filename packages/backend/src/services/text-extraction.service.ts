@@ -1,6 +1,8 @@
 import fs from 'fs/promises';
 import path from 'path';
 
+import type { RtfDocument, RtfNode } from 'rtf-parser';
+
 import { sheetsToText, slidesToText } from '@/lib/knowledge/office-text';
 import { readImageHeader } from '@/lib/utils/image-header';
 import {
@@ -10,6 +12,12 @@ import {
 import logger from '@/lib/utils/logger';
 
 import { BaseService } from './base.service';
+
+/** The text under one node of a parsed RTF tree, spans in reading order. */
+function rtfNodeText(node: RtfNode): string {
+  if (typeof node.value === 'string') return node.value;
+  return (node.content ?? []).map(rtfNodeText).join('');
+}
 
 // Note: This service requires additional packages to be installed:
 // npm install tesseract.js pdf-parse mammoth
@@ -278,7 +286,8 @@ export class TextExtractionService extends BaseService {
         return { success: false, error: refusal };
       }
 
-      const Tesseract = require('tesseract.js');
+      // Loaded on first use: the OCR engine is heavy and most uploads are not images.
+      const Tesseract = await import('tesseract.js');
 
       const {
         data: { text, confidence },
@@ -371,20 +380,21 @@ export class TextExtractionService extends BaseService {
   }
 
   /**
-   * Extract text from RTF documents
-   * Requires: npm install rtf-parser
+   * Extract text from an RTF document: a line per paragraph.
    */
   private async extractFromRTF(
     filePath: string
   ): Promise<TextExtractionResult> {
     try {
-      const { RTFParser } = require('rtf-parser');
-      const rtfBuffer = await fs.readFile(filePath);
+      const parseRtf = await import('rtf-parser');
+      const rtf = await fs.readFile(filePath, 'utf-8');
 
-      const rtfDoc = RTFParser.parse(rtfBuffer);
-      const text = rtfDoc.content
-        .map((item: { value?: string }) => item.value || '')
-        .join('');
+      const rtfDoc = await new Promise<RtfDocument>((resolve, reject) => {
+        parseRtf.string(rtf, (error, document) =>
+          error ? reject(error) : resolve(document)
+        );
+      });
+      const text = rtfDoc.content.map(rtfNodeText).join('\n');
 
       return {
         success: true,

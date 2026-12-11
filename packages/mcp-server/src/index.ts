@@ -258,12 +258,12 @@ const sdkBearer = await import(
 // Bearer auth middleware for /mcp routes
 // ---------------------------------------------------------------------------
 
-// Loaded dynamically to sidestep dual @types/express in the monorepo.
-// eslint-disable-next-line @typescript-eslint/no-unsafe-call -- the SDK is typed against a second copy of @types/express
-const bearerAuth = (sdkBearer.requireBearerAuth as Function)({
+// Loaded dynamically to sidestep dual @types/express in the monorepo: the SDK
+// returns the handler typed against its own copy, so it is cast to this one's.
+const bearerAuth = sdkBearer.requireBearerAuth({
   verifier: harborBearerVerifier,
   requiredScopes: [],
-}) as express.RequestHandler;
+}) as unknown as express.RequestHandler;
 
 /** The auth step on every `/mcp` route: the bearer check. */
 const mcpAuth: express.RequestHandler = bearerAuth;

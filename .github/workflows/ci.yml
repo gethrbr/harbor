@@ -65,8 +65,8 @@ jobs:
 
       - name: Lint
         run: |
-          for pkg in ai backend frontend; do
-            npm run lint --if-present -w "packages/$pkg"
+          for pkg in ai backend mcp-server cli frontend; do
+            npm run lint -w "packages/$pkg"
           done
 
       - name: Test

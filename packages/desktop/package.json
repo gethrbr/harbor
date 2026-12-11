@@ -12,7 +12,7 @@
     "postinstall": "node scripts/dev-name.mjs",
     "start": "npm run build && node scripts/dev-name.mjs && electron .",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint src scripts",
+    "lint": "eslint src scripts --max-warnings 0",
     "test": "vitest run",
     "e2e": "playwright test -c e2e/playwright.config.ts",
     "dist:mac": "npm run build && electron-builder --mac --arm64 --x64 && node scripts/checksums.mjs release",

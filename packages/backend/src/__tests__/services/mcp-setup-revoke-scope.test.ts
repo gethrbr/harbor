@@ -64,8 +64,8 @@ jest.mock('@/lib/utils/db', () => ({
   },
 }));
 
-const { McpSetupService } =
-  require('@/services/mcp-setup.service') as typeof import('@/services/mcp-setup.service');
+// ts-jest lifts `jest.mock` above every import, so this loads against the fake.
+import { McpSetupService } from '@/services/mcp-setup.service';
 
 const connection = (over: Partial<ConnectionRow> = {}): ConnectionRow => ({
   tokenJti: 'jti_default',

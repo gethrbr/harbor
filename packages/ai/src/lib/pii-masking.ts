@@ -262,7 +262,7 @@ function applyCompiled(text: string, compiled: CompiledForms | null): string {
  * no text in them to mask.
  */
 function isPlainObject(value: object): boolean {
-  const proto = Object.getPrototypeOf(value);
+  const proto: unknown = Object.getPrototypeOf(value);
   return proto === Object.prototype || proto === null;
 }
 
