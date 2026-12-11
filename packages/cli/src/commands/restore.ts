@@ -25,7 +25,7 @@ import {
   type Version,
 } from '../knowledge/versions.js';
 import type { Endpoints } from '../endpoints.js';
-import { printable, printableLines } from '../printable.js';
+import { printableLines } from '../printable.js';
 import type { SpacePromptIo } from '../space-choice.js';
 
 export const RESTORE_USAGE = [
@@ -249,7 +249,7 @@ export async function runRestore(opts: RestoreOptions): Promise<RestoreResult> {
 }
 
 export function renderRestore(result: RestoreResult, options: { readonly all?: boolean } = {}): string {
-  if (result.action === 'restore') return printable(result.message);
+  if (result.action === 'restore') return printableLines(result.message);
   if (result.versions.length === 0) {
     return result.file === null
       ? 'Harbor has kept no versions yet. It keeps one before every change it makes to an agent file.'
@@ -261,7 +261,7 @@ export function renderRestore(result: RestoreResult, options: { readonly all?: b
     (version) =>
       `  ${shortVersion(version)}  ${age(version.at).padEnd(ageWidth)}  ${result.file === null ? `${version.path}  ` : ''}${kindWords(version)}  ${version.reason}`
   );
-  return printable(
+  return printableLines(
     [
       `${plural(result.versions.length, 'version')}${result.file === null ? '' : ` of ${result.file}`}, newest first.`,
       '',
