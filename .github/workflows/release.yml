@@ -498,18 +498,18 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: harbor-desktop
           path: ${{ runner.temp }}/desktop
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: needs.mode.outputs.linux == 'true'
         with:
           name: harbor-desktop-linux
           path: ${{ runner.temp }}/desktop-linux
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: needs.mode.outputs.windows == 'true'
         with:
           name: harbor-desktop-windows
@@ -568,7 +568,7 @@ jobs:
       - name: npm 11
         run: npm install -g npm@11.21.3 && npm --version
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: harborloop-server
           path: ${{ runner.temp }}/handoff
@@ -673,7 +673,7 @@ jobs:
       - name: npm 11
         run: npm install -g npm@11.21.3 && npm --version
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: harborloop-binaries
           path: ${{ runner.temp }}/handoff
@@ -742,18 +742,18 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: harbor-desktop
           path: ${{ runner.temp }}/desktop
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: needs.mode.outputs.linux == 'true'
         with:
           name: harbor-desktop-linux
           path: ${{ runner.temp }}/desktop-linux
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: needs.mode.outputs.windows == 'true'
         with:
           name: harbor-desktop-windows
@@ -807,12 +807,12 @@ jobs:
       - name: npm 11
         run: npm install -g npm@11.21.3 && npm --version
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: harborloop-server
           path: ${{ runner.temp }}/server-handoff
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: harborloop-binaries
           path: ${{ runner.temp }}/handoff
