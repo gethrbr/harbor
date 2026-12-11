@@ -29,6 +29,13 @@ repo's Security tab ("Report a vulnerability").
 Every pull request is reviewed by hand and needs CI to pass. Small, focused pull
 requests land fastest.
 
+### Tests come with the change
+
+A pull request that adds a feature adds tests for it, and a bug fix adds a test
+that fails without the fix. Put them beside the package's other tests
+(`src/__tests__/` in most packages). A pull request that changes behaviour with no
+test is sent back unless it says why none can be written.
+
 ## Releasing
 
 Maintainers release from this repo:
