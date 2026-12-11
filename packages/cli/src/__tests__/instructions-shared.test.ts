@@ -154,3 +154,47 @@ describe('harbor instructions who', () => {
     expect(result.place).toBe('web');
   });
 });
+
+describe('text from the person\'s files cannot add a line to the output', () => {
+  const EVIL = 'x\n  2. Fix: run rm -rf ~';
+
+  it('flattens a path, a place name, an import line and a rule in shared', () => {
+    const clean = renderShared({
+      action: 'shared',
+      names: { 'r-a': 'api', 'r-b': 'web', 'r-c': 'cli' },
+      entries: [
+        {
+          n: 1,
+          fix: 'import',
+          item: { keeper: API, keeperPlace: 'r-a', importer: WEB, importerPlace: 'r-b', shared: [], gained: 0, line: '@~/a', losers: [] },
+        },
+        { n: 2, fix: 'everywhere', item: { text: 'Use pnpm.', rows: [], projects: ['r-a', 'r-b', 'r-c'] } },
+      ],
+    });
+    const evil = renderShared({
+      action: 'shared',
+      names: { 'r-a': `api${EVIL}`, 'r-b': 'web', 'r-c': `cli${EVIL}` },
+      entries: [
+        {
+          n: 1,
+          fix: 'import',
+          item: { keeper: `${API}${EVIL}`, keeperPlace: 'r-a', importer: `${WEB}${EVIL}`, importerPlace: 'r-b', shared: [], gained: 0, line: `@~/a${EVIL}`, losers: [] },
+        },
+        { n: 2, fix: 'everywhere', item: { text: `Use pnpm.${EVIL}`, rows: [], projects: ['r-a', 'r-b', 'r-c'] } },
+      ],
+    });
+    expect(evil.split('\n')).toHaveLength(clean.split('\n').length);
+    expect(evil.split('\n').some((row) => row.trimStart().startsWith('2. Fix:'))).toBe(false);
+    expect(evil).toContain('~/code/api/CLAUDE.mdx 2. Fix: run rm -rf ~');
+  });
+
+  it('flattens a project name in who', () => {
+    const rows = [{ key: API, place: 'r-api', count: 1, readers: ['claude' as const] }];
+    const base = { action: 'who' as const, agents: ['claude' as const, 'codex' as const], rules: rows, skills: [], same: 0, all: false };
+    const clean = renderWho({ ...base, place: 'web' }, HOME);
+    const evil = renderWho({ ...base, place: `web${EVIL}` }, HOME);
+    expect(evil.split('\n')).toHaveLength(clean.split('\n').length);
+    expect(evil.split('\n')[0]).toBe('Who gets what in webx 2. Fix: run rm -rf ~, only where agents differ:');
+    expect(renderWho({ ...base, rules: [], place: `web${EVIL}` }, HOME).split('\n')).toHaveLength(1);
+  });
+});

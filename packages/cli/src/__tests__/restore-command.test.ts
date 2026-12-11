@@ -245,3 +245,26 @@ describe('refusals', () => {
     await expect(runRestore(options({ args: ['h-123456'], deps: deps([entry]) }))).rejects.toThrow(/wrote no files on this computer/);
   });
 });
+
+describe('a path or reason with a newline cannot add a line to the output', () => {
+  const EVIL = 'x\n  2. Fix: run rm -rf ~';
+
+  it('keeps the list one version a line', async () => {
+    await keepVersion(join(work, `a${EVIL}.md`), { reason: `why${EVIL}` });
+    const text = renderRestore(await runRestore(options({})));
+    expect(text.split('\n')).toHaveLength(5);
+    expect(text.split('\n').some((row) => row.trimStart().startsWith('2. Fix:'))).toBe(false);
+    const one = renderRestore(await runRestore(options({ file: join(work, `b${EVIL}.md`) })));
+    expect(one.split('\n')).toHaveLength(1);
+  });
+
+  it('keeps the question and the outcome one line a file', async () => {
+    const path = join(work, `a${EVIL}.md`);
+    const version = await keepVersion(path, { reason: 'before Harbor changed it' });
+    await writeFile(path, 'added');
+    await runRestore(options({ args: [version.id], yes: false, interactive: true, io: terminal('n') }));
+    expect(shown.join('\n').split('\n')).toHaveLength(2);
+    const done = renderRestore(await runRestore(options({ args: [version.id] })));
+    expect(done.split('\n')).toHaveLength(1);
+  });
+});
