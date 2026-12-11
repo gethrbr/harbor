@@ -22,7 +22,10 @@ afterAll(async () => {
   await app.close();
 });
 
-async function proposal(body: string, type: 'CONVENTION' | 'FACT' = 'CONVENTION'): Promise<string> {
+async function proposal(
+  body: string,
+  type: 'CONVENTION' | 'FACT' = 'CONVENTION'
+): Promise<string> {
   const row = await prisma.recommendation.create({
     data: {
       workspaceId: app.workspaceId,
@@ -40,7 +43,9 @@ async function proposal(body: string, type: 'CONVENTION' | 'FACT' = 'CONVENTION'
 
 describe('the review queue', () => {
   it('lists and counts what waits for review, and reads one', async () => {
-    const id = await proposal('Run the linter before every commit so CI stays green.');
+    const id = await proposal(
+      'Run the linter before every commit so CI stays green.'
+    );
 
     const list = await app.get(`${base}?status=PENDING`);
     expect(list.status).toBe(200);
@@ -69,7 +74,9 @@ describe('the review queue', () => {
     });
 
     expect(res.status).toBe(200);
-    const row = await prisma.recommendation.findUniqueOrThrow({ where: { id } });
+    const row = await prisma.recommendation.findUniqueOrThrow({
+      where: { id },
+    });
     expect(row.status).toBe('APPROVED');
     const rule = await prisma.convention.findFirst({
       where: { workspaceId: app.workspaceId, body: { contains: 'never npm' } },
@@ -82,7 +89,9 @@ describe('the review queue', () => {
 
     const res = await app.post(`${base}/${id}/dismiss`, {});
     expect(res.status).toBe(200);
-    const row = await prisma.recommendation.findUniqueOrThrow({ where: { id } });
+    const row = await prisma.recommendation.findUniqueOrThrow({
+      where: { id },
+    });
     expect(row.status).toBe('DISMISSED');
 
     const again = await app.post(`${base}/${id}/approve`, {});
@@ -95,32 +104,47 @@ describe('the review queue', () => {
     const missing = randomUUID();
 
     const res = await app.post(`${base}/bulk-approve`, {
-      items: [{ recommendationId: first }, { recommendationId: second }, { recommendationId: missing }],
+      items: [
+        { recommendationId: first },
+        { recommendationId: second },
+        { recommendationId: missing },
+      ],
     });
 
     expect(res.status).toBe(200);
     expect(res.body.data.approved).toBe(2);
     expect(res.body.data.failed).toBe(1);
-    const failed = (res.body.data.results as Array<{ recommendationId: string; ok: boolean; status?: number }>).find(
-      (r) => !r.ok
-    );
+    const failed = (
+      res.body.data.results as Array<{
+        recommendationId: string;
+        ok: boolean;
+        status?: number;
+      }>
+    ).find((r) => !r.ok);
     expect(failed).toMatchObject({ recommendationId: missing, status: 404 });
   });
 
   it('bulk-dismisses, the same way', async () => {
     const first = await proposal('Always squash before merging.');
 
-    const res = await app.post(`${base}/bulk-dismiss`, { recommendationIds: [first, randomUUID()] });
+    const res = await app.post(`${base}/bulk-dismiss`, {
+      recommendationIds: [first, randomUUID()],
+    });
 
     expect(res.status).toBe(200);
     expect(res.body.data).toMatchObject({ dismissed: 1, failed: 1 });
-    const row = await prisma.recommendation.findUniqueOrThrow({ where: { id: first } });
+    const row = await prisma.recommendation.findUniqueOrThrow({
+      where: { id: first },
+    });
     expect(row.status).toBe('DISMISSED');
   });
 
   it('checks a rule proposal for contradictions, and says a fact is not checked', async () => {
     const rule = await proposal('Deploy only on weekdays before noon.');
-    const fact = await proposal('The staging database lives in eu-west-1.', 'FACT');
+    const fact = await proposal(
+      'The staging database lives in eu-west-1.',
+      'FACT'
+    );
 
     const checked = await app.get(`${base}/${rule}/contradictions`);
     expect(checked.status).toBe(200);
@@ -128,17 +152,29 @@ describe('the review queue', () => {
 
     const skipped = await app.get(`${base}/${fact}/contradictions`);
     expect(skipped.status).toBe(200);
-    expect(skipped.body.data).toEqual({ candidates: [], usedLlm: false, supported: false });
+    expect(skipped.body.data).toEqual({
+      candidates: [],
+      usedLlm: false,
+      supported: false,
+    });
   });
 
   it('routes nothing when the rule it names does not exist', async () => {
     const id = await proposal('Pin every dependency to an exact version.');
 
-    const res = await app.post(`${base}/${id}/route-to-owner`, { incumbentId: randomUUID() });
+    const res = await app.post(`${base}/${id}/route-to-owner`, {
+      incumbentId: randomUUID(),
+    });
 
     expect(res.status).toBe(200);
-    expect(res.body.data).toEqual({ routed: false, conflictId: null, resolution: null });
-    const row = await prisma.recommendation.findUniqueOrThrow({ where: { id } });
+    expect(res.body.data).toEqual({
+      routed: false,
+      conflictId: null,
+      resolution: null,
+    });
+    const row = await prisma.recommendation.findUniqueOrThrow({
+      where: { id },
+    });
     expect(row.status).toBe('PENDING');
   });
 });

@@ -55,16 +55,21 @@ describe('the rules library', () => {
       status: 'ACTIVE',
       scopeLevel: 'WORKSPACE',
     });
-    const row = await prisma.convention.findUniqueOrThrow({ where: { id: rule.id } });
+    const row = await prisma.convention.findUniqueOrThrow({
+      where: { id: rule.id },
+    });
     expect(row.workspaceId).toBe(app.workspaceId);
     expect(row.createdById).toBe(app.userId);
   });
 
   it('creates a rule scoped to a Space', async () => {
-    const rule = await create('Run the API tests with the docker database up.', {
-      scopeLevel: 'PROJECT',
-      spaceIds: [app.spaceId],
-    });
+    const rule = await create(
+      'Run the API tests with the docker database up.',
+      {
+        scopeLevel: 'PROJECT',
+        spaceIds: [app.spaceId],
+      }
+    );
 
     expect(rule.scopeLevel).toBe('PROJECT');
     expect(rule.spaceId).toBe(app.spaceId);
@@ -83,7 +88,9 @@ describe('the rules library', () => {
 
     const drafts = await app.get(`${base}?status=DRAFT&category=ARCHITECTURE`);
     expect(drafts.status).toBe(200);
-    expect((drafts.body.data as RuleRow[]).map((r) => r.id)).toEqual([draft.id]);
+    expect((drafts.body.data as RuleRow[]).map((r) => r.id)).toEqual([
+      draft.id,
+    ]);
   });
 
   it('reads one rule and answers 404 for an id it does not hold', async () => {
@@ -114,8 +121,12 @@ describe('the rules library', () => {
     });
 
     expect(res.status).toBe(200);
-    const row = await prisma.convention.findUniqueOrThrow({ where: { id: rule.id } });
-    expect(row.body).toBe('Write commit messages in the imperative mood, under 72 chars.');
+    const row = await prisma.convention.findUniqueOrThrow({
+      where: { id: rule.id },
+    });
+    expect(row.body).toBe(
+      'Write commit messages in the imperative mood, under 72 chars.'
+    );
     expect(row.status).toBe('DRAFT');
   });
 
@@ -134,7 +145,9 @@ describe('the rules library', () => {
     const res = await app.del(`${base}/${rule.id}`);
 
     expect(res.status).toBe(200);
-    const row = await prisma.convention.findUniqueOrThrow({ where: { id: rule.id } });
+    const row = await prisma.convention.findUniqueOrThrow({
+      where: { id: rule.id },
+    });
     expect(row.status).toBe('ARCHIVED');
   });
 
@@ -148,7 +161,9 @@ describe('the rules library', () => {
     });
     expect(archived.status).toBe(200);
     expect(archived.body.data.updated).toBe(2);
-    const rows = await prisma.convention.findMany({ where: { id: { in: [one.id, two.id] } } });
+    const rows = await prisma.convention.findMany({
+      where: { id: { in: [one.id, two.id] } },
+    });
     expect(rows.map((r) => r.status)).toEqual(['ARCHIVED', 'ARCHIVED']);
 
     const restored = await app.patch(`${base}/bulk-status`, {
@@ -159,7 +174,9 @@ describe('the rules library', () => {
   });
 
   it('moves several rules into a Space and counts only the ones that moved', async () => {
-    const one = await create('Prefer composition over inheritance in services.');
+    const one = await create(
+      'Prefer composition over inheritance in services.'
+    );
     const two = await create('Every queue job is idempotent on retry.', {
       scopeLevel: 'PROJECT',
       spaceIds: [app.spaceId],
@@ -173,7 +190,9 @@ describe('the rules library', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.data.rescoped).toBe(1);
-    const moved = await prisma.convention.findUniqueOrThrow({ where: { id: one.id } });
+    const moved = await prisma.convention.findUniqueOrThrow({
+      where: { id: one.id },
+    });
     expect(moved.scopeLevel).toBe('PROJECT');
     expect(moved.spaceId).toBe(app.spaceId);
   });
@@ -185,7 +204,12 @@ describe('the rules library', () => {
     expect((await app.post(`${missing}/review`)).status).toBe(404);
     expect((await app.del(missing)).status).toBe(404);
     expect(
-      (await app.patch(`${base}/bulk-status`, { ids: ['clmissingrule0000000000000'], status: 'ARCHIVED' })).status
+      (
+        await app.patch(`${base}/bulk-status`, {
+          ids: ['clmissingrule0000000000000'],
+          status: 'ARCHIVED',
+        })
+      ).status
     ).toBe(404);
     expect(
       (

@@ -37,7 +37,8 @@ async function paste(name: string, extra: object = {}): Promise<SourceRow> {
   const res = await app.post(base, {
     name,
     sourceType: 'FILE',
-    content: '# Release\n\n1. Tag the commit.\n2. Push the tag.\n3. Watch the release job.',
+    content:
+      '# Release\n\n1. Tag the commit.\n2. Push the tag.\n3. Watch the release job.',
     tags: ['release'],
     ...extra,
   });
@@ -49,8 +50,14 @@ describe('documents', () => {
   it('stores a pasted document with its text and tags', async () => {
     const source = await paste('Release checklist');
 
-    expect(source).toMatchObject({ name: 'Release checklist', sourceType: 'FILE', tags: ['release'] });
-    const row = await prisma.knowledgeSource.findUniqueOrThrow({ where: { id: source.id } });
+    expect(source).toMatchObject({
+      name: 'Release checklist',
+      sourceType: 'FILE',
+      tags: ['release'],
+    });
+    const row = await prisma.knowledgeSource.findUniqueOrThrow({
+      where: { id: source.id },
+    });
     expect(row.workspaceId).toBe(app.workspaceId);
     expect(row.content).toContain('Tag the commit.');
   });
@@ -66,7 +73,9 @@ describe('documents', () => {
 
     const list = await app.get(base);
     expect(list.status).toBe(200);
-    expect((list.body.data as SourceRow[]).map((s) => s.id)).toContain(source.id);
+    expect((list.body.data as SourceRow[]).map((s) => s.id)).toContain(
+      source.id
+    );
 
     const one = await app.get(`${base}/${source.id}`);
     expect(one.status).toBe(200);
@@ -84,10 +93,15 @@ describe('documents', () => {
   it('renames and pauses a document', async () => {
     const source = await paste('Rename me please');
 
-    const res = await app.patch(`${base}/${source.id}`, { name: 'Renamed document', status: 'PAUSED' });
+    const res = await app.patch(`${base}/${source.id}`, {
+      name: 'Renamed document',
+      status: 'PAUSED',
+    });
 
     expect(res.status).toBe(200);
-    const row = await prisma.knowledgeSource.findUniqueOrThrow({ where: { id: source.id } });
+    const row = await prisma.knowledgeSource.findUniqueOrThrow({
+      where: { id: source.id },
+    });
     expect(row.name).toBe('Renamed document');
     expect(row.status).toBe('PAUSED');
   });
@@ -108,9 +122,13 @@ describe('documents', () => {
     const res = await app.del(`${base}/${source.id}`);
 
     expect(res.status).toBe(200);
-    const row = await prisma.knowledgeSource.findUniqueOrThrow({ where: { id: source.id } });
+    const row = await prisma.knowledgeSource.findUniqueOrThrow({
+      where: { id: source.id },
+    });
     expect(row.status).toBe('PAUSED');
-    const ruleRow = await prisma.convention.findUniqueOrThrow({ where: { id: rule.id } });
+    const ruleRow = await prisma.convention.findUniqueOrThrow({
+      where: { id: rule.id },
+    });
     expect(ruleRow.status).toBe('ARCHIVED');
   });
 
@@ -119,13 +137,20 @@ describe('documents', () => {
       .post(`${base}/upload`)
       .set('Authorization', app.auth)
       .field('tags', ' ops , deploy ,, ')
-      .attach('file', Buffer.from('Deploys go out on Tuesdays after the standup.'), {
-        filename: 'deploy-notes.txt',
-        contentType: 'text/plain',
-      });
+      .attach(
+        'file',
+        Buffer.from('Deploys go out on Tuesdays after the standup.'),
+        {
+          filename: 'deploy-notes.txt',
+          contentType: 'text/plain',
+        }
+      );
 
     expect(res.status).toBe(201);
-    expect(res.body.data).toMatchObject({ name: 'deploy-notes', tags: ['ops', 'deploy'] });
+    expect(res.body.data).toMatchObject({
+      name: 'deploy-notes',
+      tags: ['ops', 'deploy'],
+    });
   });
 
   it('refuses an upload with no file', async () => {
@@ -140,7 +165,9 @@ describe('documents', () => {
 
   it('answers 404 for a document that does not exist', async () => {
     expect((await app.get(`${base}/${MISSING}`)).status).toBe(404);
-    expect((await app.patch(`${base}/${MISSING}`, { name: 'Nobody home' })).status).toBe(404);
+    expect(
+      (await app.patch(`${base}/${MISSING}`, { name: 'Nobody home' })).status
+    ).toBe(404);
     expect((await app.del(`${base}/${MISSING}`)).status).toBe(404);
     expect((await app.post(`${base}/${MISSING}/extract`)).status).toBe(404);
   });

@@ -48,9 +48,12 @@ function runnerToken(userId: string, email: string): string {
   )}`;
 }
 
-async function seedPerson(
-  label: string
-): Promise<{ userId: string; workspaceId: string; spaceId: string; auth: string }> {
+async function seedPerson(label: string): Promise<{
+  userId: string;
+  workspaceId: string;
+  spaceId: string;
+  auth: string;
+}> {
   const { prisma } = await import('@/lib/utils/db');
   const email = `${label}-${randomUUID()}@example.test`;
   const user = await prisma.user.create({
@@ -114,7 +117,10 @@ export async function signedInApp(label = 'tester'): Promise<SignedInApp> {
     put: (path, body) =>
       send(request(server).put(path).set('Authorization', person.auth), body),
     del: (path, body) =>
-      send(request(server).delete(path).set('Authorization', person.auth), body),
+      send(
+        request(server).delete(path).set('Authorization', person.auth),
+        body
+      ),
     close: async () => {
       await closed(server);
       for (const [key, value] of Object.entries(saved)) {

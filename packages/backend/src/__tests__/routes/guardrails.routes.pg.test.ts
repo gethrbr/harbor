@@ -31,8 +31,17 @@ interface GuardrailRow {
 const MISSING = 'clmissingguard000000000000';
 const ORIGIN = 'https://github.com/example/guarded-repo';
 
-async function createRule(title: string, command: string, extra: object = {}): Promise<GuardrailRow> {
-  const res = await app.post(base, { title, command, origin: 'AUTHORED', ...extra });
+async function createRule(
+  title: string,
+  command: string,
+  extra: object = {}
+): Promise<GuardrailRow> {
+  const res = await app.post(base, {
+    title,
+    command,
+    origin: 'AUTHORED',
+    ...extra,
+  });
   expect(res.status).toBe(201);
   return res.body.data as GuardrailRow;
 }
@@ -43,7 +52,9 @@ describe('guardrails', () => {
 
     expect(rule.title).toBe('No force pushes');
     expect(rule.matcher.program).toBe('git');
-    const row = await prisma.guardrail.findUniqueOrThrow({ where: { id: rule.id } });
+    const row = await prisma.guardrail.findUniqueOrThrow({
+      where: { id: rule.id },
+    });
     expect(row.workspaceId).toBe(app.workspaceId);
   });
 
@@ -52,7 +63,9 @@ describe('guardrails', () => {
 
     const list = await app.get(base);
     expect(list.status).toBe(200);
-    expect((list.body.data as GuardrailRow[]).map((g) => g.id)).toContain(rule.id);
+    expect((list.body.data as GuardrailRow[]).map((g) => g.id)).toContain(
+      rule.id
+    );
 
     const one = await app.get(`${base}/${rule.id}`);
     expect(one.status).toBe(200);
@@ -64,10 +77,15 @@ describe('guardrails', () => {
   it('renames a rule and changes what it catches', async () => {
     const rule = await createRule('No drop database', 'dropdb production');
 
-    const res = await app.patch(`${base}/${rule.id}`, { title: 'Never drop a database', command: 'dropdb' });
+    const res = await app.patch(`${base}/${rule.id}`, {
+      title: 'Never drop a database',
+      command: 'dropdb',
+    });
 
     expect(res.status).toBe(200);
-    const row = await prisma.guardrail.findUniqueOrThrow({ where: { id: rule.id } });
+    const row = await prisma.guardrail.findUniqueOrThrow({
+      where: { id: rule.id },
+    });
     expect(row.title).toBe('Never drop a database');
   });
 
@@ -76,13 +94,23 @@ describe('guardrails', () => {
       remedy: { run: 'trash ~/thing', does: 'Moves it to the bin instead.' },
     });
 
-    const blocked = await app.patch(`${base}/${rule.id}/mode`, { mode: 'BLOCK' });
+    const blocked = await app.patch(`${base}/${rule.id}/mode`, {
+      mode: 'BLOCK',
+    });
     expect(blocked.status).toBe(200);
-    expect((await prisma.guardrail.findUniqueOrThrow({ where: { id: rule.id } })).mode).toBe('BLOCK');
+    expect(
+      (await prisma.guardrail.findUniqueOrThrow({ where: { id: rule.id } }))
+        .mode
+    ).toBe('BLOCK');
 
-    const observed = await app.patch(`${base}/${rule.id}/mode`, { mode: 'OBSERVE' });
+    const observed = await app.patch(`${base}/${rule.id}/mode`, {
+      mode: 'OBSERVE',
+    });
     expect(observed.status).toBe(200);
-    expect((await prisma.guardrail.findUniqueOrThrow({ where: { id: rule.id } })).mode).toBe('OBSERVE');
+    expect(
+      (await prisma.guardrail.findUniqueOrThrow({ where: { id: rule.id } }))
+        .mode
+    ).toBe('OBSERVE');
   });
 
   it('hands the CLI the sync set', async () => {
@@ -115,7 +143,9 @@ describe('guardrails', () => {
     expect(ingest.status).toBe(200);
     expect(ingest.body.success).toBe(true);
 
-    const fires = await app.get(`${base}/fires?candidateKey=${encodeURIComponent(rule.matcher.id)}`);
+    const fires = await app.get(
+      `${base}/fires?candidateKey=${encodeURIComponent(rule.matcher.id)}`
+    );
     expect(fires.status).toBe(200);
 
     const stats = await app.get(`${base}/stats`);
@@ -148,11 +178,16 @@ describe('guardrails', () => {
     const res = await app.get(`${base}/library`);
 
     expect(res.status).toBe(200);
-    expect(Array.isArray(res.body.data) || typeof res.body.data === 'object').toBe(true);
+    expect(
+      Array.isArray(res.body.data) || typeof res.body.data === 'object'
+    ).toBe(true);
   });
 
   it('turns repo facts into suggestions, then dismisses one', async () => {
-    const bound = await app.post(`/v1/workspaces/${app.workspaceId}/context/repo-bindings`, { originUrl: ORIGIN });
+    const bound = await app.post(
+      `/v1/workspaces/${app.workspaceId}/context/repo-bindings`,
+      { originUrl: ORIGIN }
+    );
     expect(bound.status).toBe(201);
     const facts = await app.put(`${base}/repo-facts`, {
       originUrl: ORIGIN,
@@ -163,16 +198,25 @@ describe('guardrails', () => {
     const list = await app.get(`${base}/suggestions`);
     expect(list.status).toBe(200);
 
-    const dismissed = await app.post(`${base}/suggestions/dismiss`, { key: 'rm-recursive', note: 'Not for us' });
+    const dismissed = await app.post(`${base}/suggestions/dismiss`, {
+      key: 'rm-recursive',
+      note: 'Not for us',
+    });
     expect([200, 404]).toContain(dismissed.status);
   });
 
   it('turns a library entry on as a blocking rule', async () => {
-    const res = await app.post(`${base}/suggestions/accept`, { keys: ['rm-recursive'] });
+    const res = await app.post(`${base}/suggestions/accept`, {
+      keys: ['rm-recursive'],
+    });
 
     expect(res.status).toBe(201);
-    const rows = await prisma.guardrail.findMany({ where: { workspaceId: app.workspaceId } });
-    expect(rows.some((row) => (row.matcher as { id?: string }).id === 'rm-recursive')).toBe(true);
+    const rows = await prisma.guardrail.findMany({
+      where: { workspaceId: app.workspaceId },
+    });
+    expect(
+      rows.some((row) => (row.matcher as { id?: string }).id === 'rm-recursive')
+    ).toBe(true);
   });
 
   it('asks the drafter about pending suggestions without failing when there are none', async () => {
@@ -183,7 +227,9 @@ describe('guardrails', () => {
   });
 
   it('answers 404 when asked to draft a guardrail from a rule that does not exist', async () => {
-    const res = await app.post(`${base}/draft`, { conventionId: 'clmissingrule0000000000000' });
+    const res = await app.post(`${base}/draft`, {
+      conventionId: 'clmissingrule0000000000000',
+    });
 
     expect(res.status).toBe(404);
   });
@@ -192,10 +238,14 @@ describe('guardrails', () => {
     const before = await app.get(`${base}/approved-servers`);
     expect(before.status).toBe(200);
 
-    const added = await app.post(`${base}/approved-servers`, { add: 'npx -y @modelcontextprotocol/server-filesystem' });
+    const added = await app.post(`${base}/approved-servers`, {
+      add: 'npx -y @modelcontextprotocol/server-filesystem',
+    });
     expect(added.status).toBe(200);
 
-    const removed = await app.post(`${base}/approved-servers`, { remove: 'npx -y @modelcontextprotocol/server-filesystem' });
+    const removed = await app.post(`${base}/approved-servers`, {
+      remove: 'npx -y @modelcontextprotocol/server-filesystem',
+    });
     expect(removed.status).toBe(200);
   });
 
@@ -207,8 +257,12 @@ describe('guardrails', () => {
     const row = await prisma.guardrail.findUnique({ where: { id: rule.id } });
     expect(row === null || row.archivedAt !== null).toBe(true);
 
-    expect((await app.patch(`${base}/${MISSING}`, { title: 'Nothing' })).status).toBe(404);
-    expect((await app.patch(`${base}/${MISSING}/mode`, { mode: 'BLOCK' })).status).toBe(404);
+    expect(
+      (await app.patch(`${base}/${MISSING}`, { title: 'Nothing' })).status
+    ).toBe(404);
+    expect(
+      (await app.patch(`${base}/${MISSING}/mode`, { mode: 'BLOCK' })).status
+    ).toBe(404);
     expect((await app.del(`${base}/${MISSING}`)).status).toBe(404);
   });
 });

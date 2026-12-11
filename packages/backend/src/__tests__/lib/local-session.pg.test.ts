@@ -23,7 +23,10 @@ beforeAll(async () => {
   savedSecret = process.env.JWT_SECRET;
   process.env.JWT_SECRET = SECRET;
   const user = await prisma.user.create({
-    data: { email: `local-session-${randomUUID()}@example.test`, name: 'Local Session' },
+    data: {
+      email: `local-session-${randomUUID()}@example.test`,
+      name: 'Local Session',
+    },
   });
   userId = user.id;
 });
@@ -55,8 +58,14 @@ describe('local web sessions', () => {
 
   it('refuses a token of another type, a forged one, and a garbled one', async () => {
     const key = newLocalSessionKey();
-    const runner = jwt.sign({ sub: userId, type: 'runner' }, SECRET, { algorithm: 'HS256' });
-    const forged = jwt.sign({ sub: userId, type: 'local-session' }, 'another-secret', { algorithm: 'HS256' });
+    const runner = jwt.sign({ sub: userId, type: 'runner' }, SECRET, {
+      algorithm: 'HS256',
+    });
+    const forged = jwt.sign(
+      { sub: userId, type: 'local-session' },
+      'another-secret',
+      { algorithm: 'HS256' }
+    );
 
     expect(await verifyLocalSession(runner, key)).toBeNull();
     expect(await verifyLocalSession(forged, key)).toBeNull();
@@ -65,19 +74,31 @@ describe('local web sessions', () => {
 
   it('refuses a session for a user who was blocked or no longer exists', async () => {
     const key = newLocalSessionKey();
-    await prisma.user.update({ where: { id: userId }, data: { isBlocked: true } });
+    await prisma.user.update({
+      where: { id: userId },
+      data: { isBlocked: true },
+    });
     try {
-      expect(await verifyLocalSession(signLocalSession(userId, key), key)).toBeNull();
+      expect(
+        await verifyLocalSession(signLocalSession(userId, key), key)
+      ).toBeNull();
     } finally {
-      await prisma.user.update({ where: { id: userId }, data: { isBlocked: false } });
+      await prisma.user.update({
+        where: { id: userId },
+        data: { isBlocked: false },
+      });
     }
-    expect(await verifyLocalSession(signLocalSession(randomUUID(), key), key)).toBeNull();
+    expect(
+      await verifyLocalSession(signLocalSession(randomUUID(), key), key)
+    ).toBeNull();
   });
 
   it('will not sign without a configured secret', () => {
     delete process.env.JWT_SECRET;
     try {
-      expect(() => signLocalSession(userId, 'key')).toThrow('JWT_SECRET not configured');
+      expect(() => signLocalSession(userId, 'key')).toThrow(
+        'JWT_SECRET not configured'
+      );
     } finally {
       process.env.JWT_SECRET = SECRET;
     }
@@ -91,7 +112,9 @@ describe('local web sessions', () => {
 
 describe('readCookie', () => {
   it('finds a named cookie among others and decodes it', () => {
-    expect(readCookie('a=1; harbor_local_session=x%20y; b=2', 'harbor_local_session')).toBe('x y');
+    expect(
+      readCookie('a=1; harbor_local_session=x%20y; b=2', 'harbor_local_session')
+    ).toBe('x y');
   });
 
   it('answers undefined for no header, no such cookie, a part with no value sign, or bad encoding', () => {

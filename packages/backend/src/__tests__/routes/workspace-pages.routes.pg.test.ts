@@ -27,11 +27,17 @@ describe('the signed-in person', () => {
 
     const renamed = await app.patch('/v1/users/me', { name: 'Dana Example' });
     expect(renamed.status).toBe(200);
-    expect((await prisma.user.findUniqueOrThrow({ where: { id: app.userId } })).name).toBe('Dana Example');
+    expect(
+      (await prisma.user.findUniqueOrThrow({ where: { id: app.userId } })).name
+    ).toBe('Dana Example');
 
-    const prefs = await app.patch('/v1/users/me/preferences', { preferences: { theme: 'night' } });
+    const prefs = await app.patch('/v1/users/me/preferences', {
+      preferences: { theme: 'night' },
+    });
     expect(prefs.status).toBe(200);
-    const stored = (await prisma.user.findUniqueOrThrow({ where: { id: app.userId } })).preferences;
+    const stored = (
+      await prisma.user.findUniqueOrThrow({ where: { id: app.userId } })
+    ).preferences;
     expect(stored).toMatchObject({ theme: 'night' });
   });
 
@@ -45,7 +51,9 @@ describe('the signed-in person', () => {
 
 describe('context budget', () => {
   it('saves a character budget and reads it back', async () => {
-    const put = await app.put(`${ws}/context/overview/char-budget`, { budget: 4000 });
+    const put = await app.put(`${ws}/context/overview/char-budget`, {
+      budget: 4000,
+    });
     expect(put.status).toBe(200);
 
     const get = await app.get(`${ws}/context/overview/char-budget`);
@@ -54,19 +62,24 @@ describe('context budget', () => {
   });
 
   it('refuses a budget below the floor', async () => {
-    const res = await app.put(`${ws}/context/overview/char-budget`, { budget: 10 });
+    const res = await app.put(`${ws}/context/overview/char-budget`, {
+      budget: 10,
+    });
 
     expect(res.status).toBe(400);
   });
 });
 
 describe('the overview reads', () => {
-  it.each(['cite-rate', 'atom-usage', 'events', 'review-catches'])('GET /context/overview/%s answers', async (path) => {
-    const res = await app.get(`${ws}/context/overview/${path}`);
+  it.each(['cite-rate', 'atom-usage', 'events', 'review-catches'])(
+    'GET /context/overview/%s answers',
+    async (path) => {
+      const res = await app.get(`${ws}/context/overview/${path}`);
 
-    expect(res.status).toBe(200);
-    expect(res.body.success).toBe(true);
-  });
+      expect(res.status).toBe(200);
+      expect(res.body.success).toBe(true);
+    }
+  );
 
   it("opens a Space's home page", async () => {
     const res = await app.get(`${ws}/context/overview/spaces/${app.spaceId}`);
@@ -78,7 +91,9 @@ describe('the overview reads', () => {
 
 describe('always-on rules', () => {
   it('adds one, lists it, and removes it', async () => {
-    const created = await app.post(`${ws}/context/always-on-rules`, { body: 'Answer in English.' });
+    const created = await app.post(`${ws}/context/always-on-rules`, {
+      body: 'Answer in English.',
+    });
     expect(created.status).toBe(201);
     const id = created.body.data.id as string;
 
@@ -93,7 +108,9 @@ describe('always-on rules', () => {
 
 describe('outside repos', () => {
   it('sends work outside a repo to a Space, then turns it off', async () => {
-    const on = await app.put(`${ws}/context/outside-repos`, { spaceId: app.spaceId });
+    const on = await app.put(`${ws}/context/outside-repos`, {
+      spaceId: app.spaceId,
+    });
     expect(on.status).toBe(200);
     const read = await app.get(`${ws}/context/outside-repos`);
     expect(JSON.stringify(read.body.data)).toContain(app.spaceId);
@@ -107,23 +124,32 @@ describe('outside repos', () => {
 
 describe('agent settings', () => {
   it('saves the capture mode and reads it back', async () => {
-    const put = await app.put(`${ws}/agent-settings`, { reviewPolicy: 'all', unusedRuleRetireDays: 90 });
+    const put = await app.put(`${ws}/agent-settings`, {
+      reviewPolicy: 'all',
+      unusedRuleRetireDays: 90,
+    });
     expect(put.status).toBe(200);
 
     const get = await app.get(`${ws}/agent-settings`);
     expect(get.status).toBe(200);
     expect(JSON.stringify(get.body.data)).toContain('"reviewPolicy":"all"');
 
-    const preview = await app.get(`${ws}/agent-settings/unused-retire-preview?days=90`);
+    const preview = await app.get(
+      `${ws}/agent-settings/unused-retire-preview?days=90`
+    );
     expect(preview.status).toBe(200);
   });
 });
 
 describe('connecting an agent', () => {
   it('mints an MCP key, shows its status, and revokes it', async () => {
-    const minted = await app.post(`${ws}/context/setup/token`, { provider: 'claude_code' });
+    const minted = await app.post(`${ws}/context/setup/token`, {
+      provider: 'claude_code',
+    });
     expect([200, 201]).toContain(minted.status);
-    const rows = await prisma.mcpConnection.findMany({ where: { workspaceId: app.workspaceId } });
+    const rows = await prisma.mcpConnection.findMany({
+      where: { workspaceId: app.workspaceId },
+    });
     expect(rows.length).toBeGreaterThan(0);
 
     const status = await app.get(`${ws}/context/setup/status`);
@@ -178,7 +204,9 @@ describe('the remaining reads', () => {
   });
 
   it('records that the person saw the Spaces step', async () => {
-    const res = await app.post(`${ws}/context/getting-started/spaces-acknowledged`);
+    const res = await app.post(
+      `${ws}/context/getting-started/spaces-acknowledged`
+    );
 
     expect([200, 204]).toContain(res.status);
   });

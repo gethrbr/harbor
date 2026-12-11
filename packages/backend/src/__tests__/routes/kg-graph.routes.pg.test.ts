@@ -18,13 +18,16 @@ let app: SignedInApp;
 
 beforeAll(async () => {
   app = await signedInApp('kg-graph');
-  const created = await app.post(`/v1/workspaces/${app.workspaceId}/context/conventions`, {
-    body: 'Every graph node links back to the rule that made it.',
-    category: 'WORKFLOW',
-    status: 'ACTIVE',
-    scopeLevel: 'PROJECT',
-    spaceId: app.spaceId,
-  });
+  const created = await app.post(
+    `/v1/workspaces/${app.workspaceId}/context/conventions`,
+    {
+      body: 'Every graph node links back to the rule that made it.',
+      category: 'WORKFLOW',
+      status: 'ACTIVE',
+      scopeLevel: 'PROJECT',
+      spaceId: app.spaceId,
+    }
+  );
   expect(created.status).toBe(201);
   // Write the rule into the knowledge graph, as the outbox worker does.
   for (let tick = 0; tick < 200; tick++) {
@@ -46,9 +49,13 @@ describe('the Graph page reads', () => {
     const res = await app.get('/v1/kg/spaces');
 
     expect(res.status).toBe(200);
-    const mine = (res.body.spaces as Array<{ id: string; hasManifest: boolean; atomCount: number | null }>).find(
-      (space) => space.id === app.spaceId
-    );
+    const mine = (
+      res.body.spaces as Array<{
+        id: string;
+        hasManifest: boolean;
+        atomCount: number | null;
+      }>
+    ).find((space) => space.id === app.spaceId);
     expect(mine).toMatchObject({ hasManifest: true });
     expect(mine?.atomCount).toBeGreaterThan(0);
   });
@@ -58,8 +65,13 @@ describe('the Graph page reads', () => {
     const alias = await app.get(`/v1/kg/projects/${app.spaceId}/manifest`);
 
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ spaceId: app.spaceId, workspaceId: app.workspaceId });
-    expect((res.body as ManifestBody).manifest?.atoms.length).toBeGreaterThan(0);
+    expect(res.body).toMatchObject({
+      spaceId: app.spaceId,
+      workspaceId: app.workspaceId,
+    });
+    expect((res.body as ManifestBody).manifest?.atoms.length).toBeGreaterThan(
+      0
+    );
     expect(alias.status).toBe(200);
     expect(alias.body.spaceId).toBe(app.spaceId);
   });
@@ -84,7 +96,9 @@ describe('the Graph page reads', () => {
     process.env.KG_PG_SOURCE_OF_TRUTH = 'false';
 
     const space = await app.get(`/v1/kg/spaces/${app.spaceId}/manifest`);
-    const workspace = await app.get(`/v1/kg/workspaces/${app.workspaceId}/manifest`);
+    const workspace = await app.get(
+      `/v1/kg/workspaces/${app.workspaceId}/manifest`
+    );
 
     expect(space.status).toBe(200);
     expect(space.body.spaceId).toBe(app.spaceId);

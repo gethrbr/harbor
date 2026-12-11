@@ -21,22 +21,34 @@ jest.mock('node-cron', () => {
     default: {
       validate: actual.validate,
       schedule: jest.fn(
-        (expression: string, handler: () => Promise<void>, options: Scheduled['options']) => {
+        (
+          expression: string,
+          handler: () => Promise<void>,
+          options: Scheduled['options']
+        ) => {
           scheduled.push({ expression, handler, options });
           return { stop: stopTask };
         }
       ),
-      getTasks: jest.fn(() => new Map([['a', { stop: stopTask }], ['b', { stop: stopTask }]])),
+      getTasks: jest.fn(
+        () =>
+          new Map([
+            ['a', { stop: stopTask }],
+            ['b', { stop: stopTask }],
+          ])
+      ),
     },
   };
 });
 
 const leaderKeys: string[] = [];
 jest.mock('@/lib/cron/leader-lock', () => ({
-  withLeaderLock: jest.fn(async (key: string, _ttl: number, fn: () => Promise<void>) => {
-    leaderKeys.push(key);
-    await fn();
-  }),
+  withLeaderLock: jest.fn(
+    async (key: string, _ttl: number, fn: () => Promise<void>) => {
+      leaderKeys.push(key);
+      await fn();
+    }
+  ),
 }));
 
 jest.mock('@/lib/utils/db', () => ({ prisma: { marker: 'prisma' } }));
@@ -69,32 +81,70 @@ const jobs = {
   runKgActionGuardSweepJob: jest.fn(),
 };
 
-jest.mock('@/jobs/knowledge-reconciliation.job', () => ({ runKnowledgeReconciliationJob: jobs.runKnowledgeReconciliationJob }));
-jest.mock('@/jobs/staging-corroboration.job', () => ({ runStagingCorroborationJob: jobs.runStagingCorroborationJob }));
-jest.mock('@/jobs/context-outbox-requeue.job', () => ({ runContextOutboxRequeueJob: jobs.runContextOutboxRequeueJob }));
-jest.mock('@/jobs/context-atom-reconciliation.job', () => ({ runContextAtomReconciliationJob: jobs.runContextAtomReconciliationJob }));
-jest.mock('@/jobs/kg-pg-reconcile.job', () => ({ runKgPgReconcileJob: jobs.runKgPgReconcileJob }));
-jest.mock('@/jobs/recommendation-dedup.job', () => ({ runRecommendationDedupJob: jobs.runRecommendationDedupJob }));
-jest.mock('@/jobs/citation-observation.job', () => ({ runCitationObservationJob: jobs.runCitationObservationJob }));
+jest.mock('@/jobs/knowledge-reconciliation.job', () => ({
+  runKnowledgeReconciliationJob: jobs.runKnowledgeReconciliationJob,
+}));
+jest.mock('@/jobs/staging-corroboration.job', () => ({
+  runStagingCorroborationJob: jobs.runStagingCorroborationJob,
+}));
+jest.mock('@/jobs/context-outbox-requeue.job', () => ({
+  runContextOutboxRequeueJob: jobs.runContextOutboxRequeueJob,
+}));
+jest.mock('@/jobs/context-atom-reconciliation.job', () => ({
+  runContextAtomReconciliationJob: jobs.runContextAtomReconciliationJob,
+}));
+jest.mock('@/jobs/kg-pg-reconcile.job', () => ({
+  runKgPgReconcileJob: jobs.runKgPgReconcileJob,
+}));
+jest.mock('@/jobs/recommendation-dedup.job', () => ({
+  runRecommendationDedupJob: jobs.runRecommendationDedupJob,
+}));
+jest.mock('@/jobs/citation-observation.job', () => ({
+  runCitationObservationJob: jobs.runCitationObservationJob,
+}));
 jest.mock('@/services/retrieval-query-sample.service', () => ({
   archiveRetrievalQuerySamples: jobs.archiveRetrievalQuerySamples,
   pruneRetrievalQuerySamples: jobs.pruneRetrievalQuerySamples,
 }));
-jest.mock('@/jobs/serve-ledger-rollup.job', () => ({ runServeLedgerRollupJob: jobs.runServeLedgerRollupJob }));
+jest.mock('@/jobs/serve-ledger-rollup.job', () => ({
+  runServeLedgerRollupJob: jobs.runServeLedgerRollupJob,
+}));
 jest.mock('@/services/session-retrieval-log.service', () => ({
   pruneStaleSessionRetrievals: jobs.pruneStaleSessionRetrievals,
 }));
-jest.mock('@/jobs/settle-conflicts.job', () => ({ runSettleConflictsJob: jobs.runSettleConflictsJob }));
-jest.mock('@/jobs/knowledge-source-retry.job', () => ({ runKnowledgeSourceRetryJob: jobs.runKnowledgeSourceRetryJob }));
-jest.mock('@/jobs/knowledge-site-recheck.job', () => ({ runKnowledgeSiteRecheckJob: jobs.runKnowledgeSiteRecheckJob }));
-jest.mock('@/services/handoff.service', () => ({ purgeOldHandoffs: jobs.purgeOldHandoffs }));
-jest.mock('@/jobs/knowledge-decay.job', () => ({ runKnowledgeDecayJob: jobs.runKnowledgeDecayJob }));
-jest.mock('@/jobs/knowledge-provisional-decay.job', () => ({ runProvisionalDecayJob: jobs.runProvisionalDecayJob }));
-jest.mock('@/jobs/unused-rule-retirement.job', () => ({ runUnusedRuleRetirementJob: jobs.runUnusedRuleRetirementJob }));
-jest.mock('@/jobs/kg-path-anchor-sweep.job', () => ({ runKgPathAnchorSweepJob: jobs.runKgPathAnchorSweepJob }));
-jest.mock('@/jobs/kg-help-kind-sweep.job', () => ({ runKgHelpKindSweepJob: jobs.runKgHelpKindSweepJob }));
-jest.mock('@/jobs/kg-rule-card-sweep.job', () => ({ runKgRuleCardSweepJob: jobs.runKgRuleCardSweepJob }));
-jest.mock('@/jobs/kg-action-guard-sweep.job', () => ({ runKgActionGuardSweepJob: jobs.runKgActionGuardSweepJob }));
+jest.mock('@/jobs/settle-conflicts.job', () => ({
+  runSettleConflictsJob: jobs.runSettleConflictsJob,
+}));
+jest.mock('@/jobs/knowledge-source-retry.job', () => ({
+  runKnowledgeSourceRetryJob: jobs.runKnowledgeSourceRetryJob,
+}));
+jest.mock('@/jobs/knowledge-site-recheck.job', () => ({
+  runKnowledgeSiteRecheckJob: jobs.runKnowledgeSiteRecheckJob,
+}));
+jest.mock('@/services/handoff.service', () => ({
+  purgeOldHandoffs: jobs.purgeOldHandoffs,
+}));
+jest.mock('@/jobs/knowledge-decay.job', () => ({
+  runKnowledgeDecayJob: jobs.runKnowledgeDecayJob,
+}));
+jest.mock('@/jobs/knowledge-provisional-decay.job', () => ({
+  runProvisionalDecayJob: jobs.runProvisionalDecayJob,
+}));
+jest.mock('@/jobs/unused-rule-retirement.job', () => ({
+  runUnusedRuleRetirementJob: jobs.runUnusedRuleRetirementJob,
+}));
+jest.mock('@/jobs/kg-path-anchor-sweep.job', () => ({
+  runKgPathAnchorSweepJob: jobs.runKgPathAnchorSweepJob,
+}));
+jest.mock('@/jobs/kg-help-kind-sweep.job', () => ({
+  runKgHelpKindSweepJob: jobs.runKgHelpKindSweepJob,
+}));
+jest.mock('@/jobs/kg-rule-card-sweep.job', () => ({
+  runKgRuleCardSweepJob: jobs.runKgRuleCardSweepJob,
+}));
+jest.mock('@/jobs/kg-action-guard-sweep.job', () => ({
+  runKgActionGuardSweepJob: jobs.runKgActionGuardSweepJob,
+}));
 
 import { setupCronJobs, stopCronJobs } from '@/jobs/setup-cron';
 
@@ -125,7 +175,10 @@ describe('setupCronJobs', () => {
     leaderKeys.length = 0;
     jest.clearAllMocks();
     for (const job of Object.values(jobs)) job.mockResolvedValue(undefined);
-    jobs.archiveRetrievalQuerySamples.mockResolvedValue({ scanned: 4, archived: 3 });
+    jobs.archiveRetrievalQuerySamples.mockResolvedValue({
+      scanned: 4,
+      archived: 3,
+    });
     jobs.pruneRetrievalQuerySamples.mockResolvedValue(2);
     jobs.pruneStaleSessionRetrievals.mockResolvedValue(5);
     jobs.purgeOldHandoffs.mockResolvedValue(1);
@@ -152,7 +205,9 @@ describe('setupCronJobs', () => {
 
     setupCronJobs();
 
-    expect(new Set(scheduled.map((t) => t.options.timezone))).toEqual(new Set(['Asia/Jerusalem']));
+    expect(new Set(scheduled.map((t) => t.options.timezone))).toEqual(
+      new Set(['Asia/Jerusalem'])
+    );
   });
 
   it('every handler runs its job exactly once', async () => {
@@ -161,15 +216,27 @@ describe('setupCronJobs', () => {
 
     for (const [name, job] of Object.entries(jobs)) {
       const expected = name === 'runKgPgReconcileJob' ? 2 : 1;
-      expect({ name, calls: job.mock.calls.length }).toEqual({ name, calls: expected });
+      expect({ name, calls: job.mock.calls.length }).toEqual({
+        name,
+        calls: expected,
+      });
     }
-    expect(jobs.runKgPgReconcileJob.mock.calls).toEqual([['rolling'], ['full']]);
-    expect(jobs.archiveRetrievalQuerySamples).toHaveBeenCalledWith({ marker: 'prisma' });
+    expect(jobs.runKgPgReconcileJob.mock.calls).toEqual([
+      ['rolling'],
+      ['full'],
+    ]);
+    expect(jobs.archiveRetrievalQuerySamples).toHaveBeenCalledWith({
+      marker: 'prisma',
+    });
     expect(logger.info).toHaveBeenCalledWith(
       '[CronSetup] Retrieval query sample: scanned 4, archived 3, pruned 2'
     );
-    expect(logger.info).toHaveBeenCalledWith('[CronSetup] Pruned 5 stale session-retrieval row(s)');
-    expect(logger.info).toHaveBeenCalledWith('[handoff-purge] complete', { deleted: 1 });
+    expect(logger.info).toHaveBeenCalledWith(
+      '[CronSetup] Pruned 5 stale session-retrieval row(s)'
+    );
+    expect(logger.info).toHaveBeenCalledWith('[handoff-purge] complete', {
+      deleted: 1,
+    });
     expect(logger.error).not.toHaveBeenCalled();
   });
 
@@ -185,8 +252,12 @@ describe('setupCronJobs', () => {
     setupCronJobs();
     await runAll();
 
-    const lines = logger.info.mock.calls.map((call: unknown[]) => String(call[0]));
-    expect(lines.some((line) => line.includes('stale session-retrieval row'))).toBe(false);
+    const lines = logger.info.mock.calls.map((call: unknown[]) =>
+      String(call[0])
+    );
+    expect(
+      lines.some((line) => line.includes('stale session-retrieval row'))
+    ).toBe(false);
   });
 
   it('a job that throws is logged and never escapes the handler', async () => {
@@ -198,8 +269,14 @@ describe('setupCronJobs', () => {
       await expect(task.handler()).resolves.toBeUndefined();
     }
     expect(logger.error).toHaveBeenCalledTimes(22);
-    expect(logger.error).toHaveBeenCalledWith('[CronSetup] Handoff purge failed:', { error: boom });
-    expect(logger.error).toHaveBeenCalledWith('[CronSetup] KG PG reconcile (full) failed:', boom);
+    expect(logger.error).toHaveBeenCalledWith(
+      '[CronSetup] Handoff purge failed:',
+      { error: boom }
+    );
+    expect(logger.error).toHaveBeenCalledWith(
+      '[CronSetup] KG PG reconcile (full) failed:',
+      boom
+    );
   });
 });
 

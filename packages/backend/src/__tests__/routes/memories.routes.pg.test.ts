@@ -47,36 +47,60 @@ describe('memories', () => {
     const memory = await create('Billing service owner');
 
     // A memory with no status given starts as a draft.
-    expect(memory).toMatchObject({ status: 'DRAFT', scopeLevel: 'WORKSPACE', spaceId: null });
+    expect(memory).toMatchObject({
+      status: 'DRAFT',
+      scopeLevel: 'WORKSPACE',
+      spaceId: null,
+    });
     const list = await app.get(base);
     expect(list.status).toBe(200);
-    expect((list.body.data as MemoryRow[]).map((m) => m.id)).toContain(memory.id);
+    expect((list.body.data as MemoryRow[]).map((m) => m.id)).toContain(
+      memory.id
+    );
   });
 
   it('creates a memory inside a Space and filters the list by it', async () => {
-    const memory = await create('Space-only memory', { scopeLevel: 'PROJECT', spaceId: app.spaceId });
+    const memory = await create('Space-only memory', {
+      scopeLevel: 'PROJECT',
+      spaceId: app.spaceId,
+    });
 
     expect(memory.spaceId).toBe(app.spaceId);
-    const list = await app.get(`${base}?scopeLevel=PROJECT&spaceId=${app.spaceId}`);
-    expect((list.body.data as MemoryRow[]).map((m) => m.id)).toEqual([memory.id]);
+    const list = await app.get(
+      `${base}?scopeLevel=PROJECT&spaceId=${app.spaceId}`
+    );
+    expect((list.body.data as MemoryRow[]).map((m) => m.id)).toEqual([
+      memory.id,
+    ]);
   });
 
   it('edits a memory and records the edit', async () => {
     const memory = await create('Deploy window');
 
-    const res = await app.patch(`${base}/${memory.id}`, { name: 'Deploy window (Tuesdays)' });
+    const res = await app.patch(`${base}/${memory.id}`, {
+      name: 'Deploy window (Tuesdays)',
+    });
 
     expect(res.status).toBe(200);
-    const row = await prisma.fact.findUniqueOrThrow({ where: { id: memory.id } });
+    const row = await prisma.fact.findUniqueOrThrow({
+      where: { id: memory.id },
+    });
     expect(row.name).toBe('Deploy window (Tuesdays)');
   });
 
   it('refuses to activate a draft whose proposal still waits in Review', async () => {
     const memory = await create('Pending proposal memory', { status: 'DRAFT' });
     const proposal = await prisma.recommendation.create({
-      data: { workspaceId: app.workspaceId, body: 'Pending proposal memory', status: 'PENDING' },
+      data: {
+        workspaceId: app.workspaceId,
+        body: 'Pending proposal memory',
+        status: 'PENDING',
+      },
     });
-    await prisma.fact.update({ where: { id: memory.id }, data: { recommendationId: proposal.id } });
+    await prisma.fact.update({
+      where: { id: memory.id },
+      data: { recommendationId: proposal.id },
+    });
 
     const res = await app.patch(`${base}/${memory.id}`, { status: 'ACTIVE' });
 
@@ -90,7 +114,9 @@ describe('memories', () => {
     const res = await app.del(`${base}/${memory.id}`);
 
     expect(res.status).toBe(200);
-    const row = await prisma.fact.findUniqueOrThrow({ where: { id: memory.id } });
+    const row = await prisma.fact.findUniqueOrThrow({
+      where: { id: memory.id },
+    });
     expect(row.status).toBe('ARCHIVED');
   });
 
@@ -98,7 +124,10 @@ describe('memories', () => {
     const one = await create('Bulk one memory');
     const two = await create('Bulk two memory');
 
-    const archived = await app.patch(`${base}/bulk-status`, { ids: [one.id, two.id], status: 'ARCHIVED' });
+    const archived = await app.patch(`${base}/bulk-status`, {
+      ids: [one.id, two.id],
+      status: 'ARCHIVED',
+    });
     expect(archived.status).toBe(200);
     expect(archived.body.data.updated).toBe(2);
 
@@ -108,16 +137,32 @@ describe('memories', () => {
       spaceId: app.spaceId,
     });
     expect(moved.status).toBe(200);
-    const rows = await prisma.fact.findMany({ where: { id: { in: [one.id, two.id] } } });
+    const rows = await prisma.fact.findMany({
+      where: { id: { in: [one.id, two.id] } },
+    });
     expect(rows.every((r) => r.spaceId === app.spaceId)).toBe(true);
   });
 
   it('answers 404 for writes to a memory that does not exist', async () => {
-    expect((await app.patch(`${base}/${MISSING}`, { name: 'Nothing here' })).status).toBe(404);
-    expect((await app.del(`${base}/${MISSING}`)).status).toBe(404);
-    expect((await app.patch(`${base}/bulk-status`, { ids: [MISSING], status: 'ACTIVE' })).status).toBe(404);
     expect(
-      (await app.patch(`${base}/bulk-rescope`, { ids: [MISSING], scopeLevel: 'WORKSPACE' })).status
+      (await app.patch(`${base}/${MISSING}`, { name: 'Nothing here' })).status
+    ).toBe(404);
+    expect((await app.del(`${base}/${MISSING}`)).status).toBe(404);
+    expect(
+      (
+        await app.patch(`${base}/bulk-status`, {
+          ids: [MISSING],
+          status: 'ACTIVE',
+        })
+      ).status
+    ).toBe(404);
+    expect(
+      (
+        await app.patch(`${base}/bulk-rescope`, {
+          ids: [MISSING],
+          scopeLevel: 'WORKSPACE',
+        })
+      ).status
     ).toBe(404);
   });
 });

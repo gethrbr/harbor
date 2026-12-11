@@ -12,9 +12,13 @@ const prismaFake = {
   $transaction: async (fn: (tx: unknown) => Promise<unknown>) =>
     fn({
       $queryRaw: (...a: unknown[]) => queryRaw(...a),
-      knowledgeSource: { updateMany: (...a: unknown[]) => updateManySources(...a) },
+      knowledgeSource: {
+        updateMany: (...a: unknown[]) => updateManySources(...a),
+      },
     }),
-  workspaceAgentSettings: { findMany: (...a: unknown[]) => findManySettings(...a) },
+  workspaceAgentSettings: {
+    findMany: (...a: unknown[]) => findManySettings(...a),
+  },
   space: { findMany: (...a: unknown[]) => findManySpaces(...a) },
 };
 jest.mock('@/lib/utils/db', () => ({ prisma: prismaFake }));
@@ -34,7 +38,9 @@ jest.mock('@/services/service-registry', () => ({
 
 const sweepWorkspace = jest.fn();
 jest.mock('@/services/unused-rule-retirement.service', () => ({
-  unusedRuleRetirementService: { sweepWorkspace: (...a: unknown[]) => sweepWorkspace(...a) },
+  unusedRuleRetirementService: {
+    sweepWorkspace: (...a: unknown[]) => sweepWorkspace(...a),
+  },
 }));
 
 const rollUpServeLedger = jest.fn();
@@ -58,7 +64,11 @@ beforeEach(() => {
 
 describe('runKgPathAnchorSweepJob', () => {
   it('labels each workspace with unanchored rules and adds up the counts', async () => {
-    queryRaw.mockResolvedValue([{ workspaceId: 'w1' }, { workspaceId: 'w2' }, { workspaceId: 'w3' }]);
+    queryRaw.mockResolvedValue([
+      { workspaceId: 'w1' },
+      { workspaceId: 'w2' },
+      { workspaceId: 'w3' },
+    ]);
     kg.labelWorkspacePathAnchors
       .mockResolvedValueOnce({ anchored: 4, withPaths: 2 })
       .mockRejectedValueOnce(new Error('store down'))
@@ -66,8 +76,15 @@ describe('runKgPathAnchorSweepJob', () => {
 
     const summary = await runKgPathAnchorSweepJob();
 
-    expect(summary).toMatchObject({ workspacesWithWork: 3, workspacesFailed: 1, totalAnchored: 5, totalWithPaths: 3 });
-    expect(kg.labelWorkspacePathAnchors.mock.calls.map((c: [string]) => c[0])).toEqual(['w1', 'w2', 'w3']);
+    expect(summary).toMatchObject({
+      workspacesWithWork: 3,
+      workspacesFailed: 1,
+      totalAnchored: 5,
+      totalWithPaths: 3,
+    });
+    expect(
+      kg.labelWorkspacePathAnchors.mock.calls.map((c: [string]) => c[0])
+    ).toEqual(['w1', 'w2', 'w3']);
   });
 
   it('logs nothing when no workspace needs work', async () => {
@@ -83,11 +100,17 @@ describe('runKgPathAnchorSweepJob', () => {
 describe('runKgActionGuardSweepJob', () => {
   it('labels each workspace and counts a failure without stopping', async () => {
     queryRaw.mockResolvedValue([{ workspaceId: 'w1' }, { workspaceId: 'w2' }]);
-    kg.labelWorkspaceActionGuards.mockRejectedValueOnce(new Error('boom')).mockResolvedValueOnce({ labelled: 6 });
+    kg.labelWorkspaceActionGuards
+      .mockRejectedValueOnce(new Error('boom'))
+      .mockResolvedValueOnce({ labelled: 6 });
 
     const summary = await runKgActionGuardSweepJob();
 
-    expect(summary).toMatchObject({ workspacesWithWork: 2, workspacesFailed: 1, totalLabelled: 6 });
+    expect(summary).toMatchObject({
+      workspacesWithWork: 2,
+      workspacesFailed: 1,
+      totalLabelled: 6,
+    });
   });
 });
 
@@ -105,8 +128,16 @@ describe('runKnowledgeDecayJob', () => {
 
     const result = await runKnowledgeDecayJob();
 
-    expect(result).toEqual({ spacesProcessed: 2, spacesSkipped: 1, totalDecayed: 5, totalPruned: 1 });
-    expect(kg.runDecayForSpace).toHaveBeenCalledWith({ workspaceId: 'w2', spaceId: 's3' });
+    expect(result).toEqual({
+      spacesProcessed: 2,
+      spacesSkipped: 1,
+      totalDecayed: 5,
+      totalPruned: 1,
+    });
+    expect(kg.runDecayForSpace).toHaveBeenCalledWith({
+      workspaceId: 'w2',
+      spaceId: 's3',
+    });
   });
 });
 
@@ -120,8 +151,22 @@ describe('runUnusedRuleRetirementJob', () => {
     ]);
     sweepWorkspace.mockImplementation(async (workspaceId: string) => {
       if (workspaceId === 'wFail') throw new Error('sweep failed');
-      if (workspaceId === 'w60') return { workspaceId, retired: 3, held: 1, outcome: 'retired', eligible: 4 };
-      return { workspaceId, retired: 0, held: 0, outcome: 'spike-hold', eligible: 40, previousEligible: 2 };
+      if (workspaceId === 'w60')
+        return {
+          workspaceId,
+          retired: 3,
+          held: 1,
+          outcome: 'retired',
+          eligible: 4,
+        };
+      return {
+        workspaceId,
+        retired: 0,
+        held: 0,
+        outcome: 'spike-hold',
+        eligible: 40,
+        previousEligible: 2,
+      };
     });
     const now = new Date('2026-12-13T05:10:00Z');
 
@@ -138,8 +183,15 @@ describe('runUnusedRuleRetirementJob', () => {
       spikeHolds: 1,
       notMeasured: 0,
     });
-    expect(sweepWorkspace).toHaveBeenCalledWith('w60', 60, { now, dryRun: true });
-    expect(sweepWorkspace).not.toHaveBeenCalledWith('wBad', expect.anything(), expect.anything());
+    expect(sweepWorkspace).toHaveBeenCalledWith('w60', 60, {
+      now,
+      dryRun: true,
+    });
+    expect(sweepWorkspace).not.toHaveBeenCalledWith(
+      'wBad',
+      expect.anything(),
+      expect.anything()
+    );
     expect(logger.warn).toHaveBeenCalledWith('[UnusedRetire] spike hold', {
       workspaceId: 'w90',
       eligible: 40,
@@ -153,7 +205,9 @@ describe('runUnusedRuleRetirementJob', () => {
     const summary = await runUnusedRuleRetirementJob({ workspaceId: 'w-only' });
 
     expect(findManySettings).toHaveBeenCalledWith(
-      expect.objectContaining({ where: expect.objectContaining({ workspaceId: 'w-only' }) })
+      expect.objectContaining({
+        where: expect.objectContaining({ workspaceId: 'w-only' }),
+      })
     );
     expect(summary.dryRun).toBe(false);
   });
@@ -165,13 +219,23 @@ describe('runKnowledgeSourceRetryJob', () => {
       { id: 'src-1', workspaceId: 'w1' },
       { id: 'src-2', workspaceId: 'w1' },
     ]);
-    sources.triggerExtraction.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('model down'));
+    sources.triggerExtraction
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error('model down'));
     const now = new Date('2026-12-11T10:00:00Z');
 
     const summary = await runKnowledgeSourceRetryJob(now);
 
-    expect(summary).toMatchObject({ claimed: 2, succeeded: 1, failedAgain: 1, deferred: 0 });
-    const update = updateManySources.mock.calls[0][0] as { where: unknown; data: { nextRetryAt: Date } };
+    expect(summary).toMatchObject({
+      claimed: 2,
+      succeeded: 1,
+      failedAgain: 1,
+      deferred: 0,
+    });
+    const update = updateManySources.mock.calls[0][0] as {
+      where: unknown;
+      data: { nextRetryAt: Date };
+    };
     expect(update.where).toEqual({ id: { in: ['src-1', 'src-2'] } });
     expect(update.data.nextRetryAt.getTime()).toBeGreaterThan(now.getTime());
   });
@@ -197,8 +261,16 @@ describe('runServeLedgerRollupJob', () => {
       processed: 2,
       failed: 1,
       results: [
-        { workspaceId: 'w1', state: 'steady', trackingSince: new Date('2026-01-01T00:00:00Z') },
-        { workspaceId: 'w2', state: 'warming', trackingSince: new Date('2026-12-01T00:00:00Z') },
+        {
+          workspaceId: 'w1',
+          state: 'steady',
+          trackingSince: new Date('2026-01-01T00:00:00Z'),
+        },
+        {
+          workspaceId: 'w2',
+          state: 'warming',
+          trackingSince: new Date('2026-12-01T00:00:00Z'),
+        },
       ],
     });
 
@@ -208,7 +280,9 @@ describe('runServeLedgerRollupJob', () => {
     expect(logger.info).toHaveBeenCalledWith(
       '[ServeLedger] 4 rule(s), 2 memory clock(s) and 1 Space clock(s) advanced across 2 workspace(s), 1 failed'
     );
-    expect(logger.info).toHaveBeenCalledWith('[ServeLedger] w2: warming, tracking from 2026-12-01T00:00:00.000Z');
+    expect(logger.info).toHaveBeenCalledWith(
+      '[ServeLedger] w2: warming, tracking from 2026-12-01T00:00:00.000Z'
+    );
   });
 
   it('returns quietly when capture is off', async () => {
@@ -224,6 +298,9 @@ describe('runServeLedgerRollupJob', () => {
     rollUpServeLedger.mockRejectedValue(new Error('db gone'));
 
     expect(await runServeLedgerRollupJob()).toBeNull();
-    expect(logger.error).toHaveBeenCalledWith('[ServeLedger] roll-up failed:', expect.any(Error));
+    expect(logger.error).toHaveBeenCalledWith(
+      '[ServeLedger] roll-up failed:',
+      expect.any(Error)
+    );
   });
 });

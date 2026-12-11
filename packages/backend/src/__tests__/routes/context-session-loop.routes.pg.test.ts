@@ -13,7 +13,11 @@ import request from 'supertest';
 import { runContextOutboxTick } from '@/jobs/context-outbox.worker';
 import { prisma } from '@/lib/utils/db';
 
-import { TEST_JWT_SECRET, signedInApp, type SignedInApp } from '../helpers/signed-in-app';
+import {
+  TEST_JWT_SECRET,
+  signedInApp,
+  type SignedInApp,
+} from '../helpers/signed-in-app';
 
 let app: SignedInApp;
 const ORIGIN = 'https://github.com/example/loop-repo';
@@ -21,25 +25,34 @@ const SESSION = `sess-loop-${randomUUID()}`;
 
 beforeAll(async () => {
   app = await signedInApp('loop');
-  const bound = await app.post(`/v1/workspaces/${app.workspaceId}/context/repo-bindings`, {
-    originUrl: ORIGIN,
-    spaceId: app.spaceId,
-  });
+  const bound = await app.post(
+    `/v1/workspaces/${app.workspaceId}/context/repo-bindings`,
+    {
+      originUrl: ORIGIN,
+      spaceId: app.spaceId,
+    }
+  );
   expect(bound.status).toBe(201);
   for (const body of [
     'Run database migrations with the deploy script, never by hand.',
     'Every API handler returns the success envelope with a data field.',
   ]) {
-    const created = await app.post(`/v1/workspaces/${app.workspaceId}/context/conventions`, {
-      body,
-      category: 'WORKFLOW',
-      status: 'ACTIVE',
-    });
+    const created = await app.post(
+      `/v1/workspaces/${app.workspaceId}/context/conventions`,
+      {
+        body,
+        category: 'WORKFLOW',
+        status: 'ACTIVE',
+      }
+    );
     expect(created.status).toBe(201);
   }
-  const alwaysOn = await app.post(`/v1/workspaces/${app.workspaceId}/context/always-on-rules`, {
-    body: 'Answer the person in English.',
-  });
+  const alwaysOn = await app.post(
+    `/v1/workspaces/${app.workspaceId}/context/always-on-rules`,
+    {
+      body: 'Answer the person in English.',
+    }
+  );
   expect(alwaysOn.status).toBe(201);
   // Write the rules into the knowledge graph, as the outbox worker does.
   // Other files' rows share the outbox, so drain it rather than tick a fixed count.
@@ -69,16 +82,23 @@ function bearer(claims: Record<string, unknown> = {}): string {
 }
 
 function post(path: string, body: object, auth = bearer()): request.Test {
-  return request(app.server).post(`/v1/context${path}`).set('Authorization', auth).send(body);
+  return request(app.server)
+    .post(`/v1/context${path}`)
+    .set('Authorization', auth)
+    .send(body);
 }
 
 function get(path: string, auth = bearer()): request.Test {
-  return request(app.server).get(`/v1/context${path}`).set('Authorization', auth);
+  return request(app.server)
+    .get(`/v1/context${path}`)
+    .set('Authorization', auth);
 }
 
 describe('the session bundle', () => {
   it('turns away a call with no MCP bearer', async () => {
-    const res = await request(app.server).post('/v1/context/session-bundle').send({ taskContext: 'x', sessionId: 's' });
+    const res = await request(app.server)
+      .post('/v1/context/session-bundle')
+      .send({ taskContext: 'x', sessionId: 's' });
 
     expect(res.status).toBe(401);
   });
@@ -106,13 +126,16 @@ describe('the session bundle', () => {
     });
 
     expect([200, 204]).toContain(res.status);
-    expect(JSON.stringify(res.body ?? {})).not.toContain('Answer the person in English.');
+    expect(JSON.stringify(res.body ?? {})).not.toContain(
+      'Answer the person in English.'
+    );
   });
 
   it('answers a thin prompt with the turn before it to search on', async () => {
     const res = await post('/session-bundle', {
       taskContext: 'continue',
-      conversation: 'We were about to run the database migrations with the deploy script.',
+      conversation:
+        'We were about to run the database migrations with the deploy script.',
       thinPrompt: true,
       sessionId: SESSION,
       originUrl: ORIGIN,
@@ -176,7 +199,10 @@ describe('the session report', () => {
   });
 
   it('takes an interim report for a session that served nothing', async () => {
-    const res = await post('/session-report', { sessionId: `sess-none-${randomUUID()}`, interim: true });
+    const res = await post('/session-report', {
+      sessionId: `sess-none-${randomUUID()}`,
+      interim: true,
+    });
 
     expect(res.status).toBeLessThan(300);
   });
@@ -206,14 +232,18 @@ describe('corrections, metrics and guardrails', () => {
   });
 
   it('reads the loop metrics for the repo', async () => {
-    const res = await get(`/loop-metrics?originUrl=${encodeURIComponent(ORIGIN)}`);
+    const res = await get(
+      `/loop-metrics?originUrl=${encodeURIComponent(ORIGIN)}`
+    );
 
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
   });
 
   it("hands the agent the workspace's guardrails", async () => {
-    const res = await get(`/guardrails?originUrl=${encodeURIComponent(ORIGIN)}`);
+    const res = await get(
+      `/guardrails?originUrl=${encodeURIComponent(ORIGIN)}`
+    );
 
     expect(res.status).toBe(200);
   });
@@ -234,7 +264,9 @@ describe('agent session events', () => {
       expect(res.status).toBeLessThan(300);
     }
 
-    const rows = await prisma.agentSession.findMany({ where: { workspaceId: app.workspaceId } });
+    const rows = await prisma.agentSession.findMany({
+      where: { workspaceId: app.workspaceId },
+    });
     expect(rows.length).toBeGreaterThan(0);
   });
 });

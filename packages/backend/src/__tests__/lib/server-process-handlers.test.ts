@@ -30,7 +30,9 @@ type Listener = (...args: unknown[]) => void;
 /** Logged lines, flattened to one string per call, for `toContain` checks. */
 function logged(fn: jest.Mock): string[] {
   return fn.mock.calls.map((call: unknown[]) =>
-    call.map((part) => (typeof part === 'string' ? part : JSON.stringify(part))).join(' ')
+    call
+      .map((part) => (typeof part === 'string' ? part : JSON.stringify(part)))
+      .join(' ')
   );
 }
 
@@ -43,7 +45,10 @@ describe('setupProcessHandlers', () => {
 
   beforeAll(() => {
     jest.useFakeTimers();
-    onSpy = jest.spyOn(process, 'on').mockImplementation(((event: string, listener: Listener) => {
+    onSpy = jest.spyOn(process, 'on').mockImplementation(((
+      event: string,
+      listener: Listener
+    ) => {
       listeners.set(event, listener);
       return process;
     }) as typeof process.on);
@@ -52,8 +57,12 @@ describe('setupProcessHandlers', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    exit = jest.spyOn(process, 'exit').mockImplementation((() => undefined) as typeof process.exit);
-    consoleError = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    exit = jest
+      .spyOn(process, 'exit')
+      .mockImplementation((() => undefined) as typeof process.exit);
+    consoleError = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
   });
 
   afterEach(() => {
@@ -68,22 +77,34 @@ describe('setupProcessHandlers', () => {
   });
 
   it('listens for rejections, exceptions and warnings', () => {
-    expect([...listeners.keys()].sort()).toEqual(['uncaughtException', 'unhandledRejection', 'warning']);
+    expect([...listeners.keys()].sort()).toEqual([
+      'uncaughtException',
+      'unhandledRejection',
+      'warning',
+    ]);
   });
 
   it('keeps running after an ordinary rejected promise', () => {
     listeners.get('unhandledRejection')!(new Error('a request failed'));
 
     expect(logged(logger.error)).toContain('Error Message: a request failed');
-    expect(logged(logger.warn)).toContain('Non-fatal error detected, server will continue running');
-    expect(logged(logger.info)).toContain('Server will continue running despite unhandled rejection');
+    expect(logged(logger.warn)).toContain(
+      'Non-fatal error detected, server will continue running'
+    );
+    expect(logged(logger.info)).toContain(
+      'Server will continue running despite unhandled rejection'
+    );
     expect(exit).not.toHaveBeenCalled();
   });
 
   it('names a fatal rejection but does not exit on one alone', () => {
-    listeners.get('unhandledRejection')!(new Error('ENOSPC: no space left on device'));
+    listeners.get('unhandledRejection')!(
+      new Error('ENOSPC: no space left on device')
+    );
 
-    expect(logged(logger.error)).toContain('SYSTEM FATAL ERROR DETECTED - This is a critical system failure');
+    expect(logged(logger.error)).toContain(
+      'SYSTEM FATAL ERROR DETECTED - This is a critical system failure'
+    );
     expect(exit).not.toHaveBeenCalled();
   });
 
@@ -104,41 +125,63 @@ describe('setupProcessHandlers', () => {
 
     listeners.get('unhandledRejection')!(circular);
 
-    expect(logged(logger.error)).toContain('Non-Error rejection value (unstringifiable): [object Object]');
+    expect(logged(logger.error)).toContain(
+      'Non-Error rejection value (unstringifiable): [object Object]'
+    );
   });
 
   it('warns after ten rejections in a row and keeps running', () => {
-    for (let i = 0; i < 10; i++) listeners.get('unhandledRejection')!(new Error(`failure ${i}`));
+    for (let i = 0; i < 10; i++)
+      listeners.get('unhandledRejection')!(new Error(`failure ${i}`));
 
-    expect(logged(logger.error).some((line) => line.startsWith('Too many consecutive errors'))).toBe(true);
+    expect(
+      logged(logger.error).some((line) =>
+        line.startsWith('Too many consecutive errors')
+      )
+    ).toBe(true);
     expect(exit).not.toHaveBeenCalled();
   });
 
   it('carries on after an ordinary uncaught exception', () => {
-    listeners.get('uncaughtException')!(new Error('a handler threw'), 'uncaughtException');
+    listeners.get('uncaughtException')!(
+      new Error('a handler threw'),
+      'uncaughtException'
+    );
 
-    expect(logged(logger.warn)).toContain('Non-fatal uncaught exception, attempting to continue');
+    expect(logged(logger.warn)).toContain(
+      'Non-fatal uncaught exception, attempting to continue'
+    );
     expect(exit).not.toHaveBeenCalled();
   });
 
   it('exits on a fatal uncaught exception', () => {
-    listeners.get('uncaughtException')!(new Error('JavaScript heap out of memory'), 'uncaughtException');
+    listeners.get('uncaughtException')!(
+      new Error('JavaScript heap out of memory'),
+      'uncaughtException'
+    );
 
     expect(exit).toHaveBeenCalledWith(1);
   });
 
   it('logs a process warning, and calls out a listener leak', () => {
-    const warning = Object.assign(new Error('11 listeners added'), { name: 'MaxListenersExceededWarning' });
+    const warning = Object.assign(new Error('11 listeners added'), {
+      name: 'MaxListenersExceededWarning',
+    });
 
     listeners.get('warning')!(warning);
 
-    expect(logged(logger.warn)).toContain('Memory leak warning: Too many event listeners detected');
+    expect(logged(logger.warn)).toContain(
+      'Memory leak warning: Too many event listeners detected'
+    );
   });
 
   it('logs a memory line every minute', () => {
     jest.advanceTimersByTime(60_000);
 
-    expect(logger.info).toHaveBeenCalledWith('[memory]', expect.objectContaining({ rssMb: expect.any(Number) }));
+    expect(logger.info).toHaveBeenCalledWith(
+      '[memory]',
+      expect.objectContaining({ rssMb: expect.any(Number) })
+    );
   });
 
   it('warns once when system memory runs high, and again only after it recovers', () => {
@@ -147,14 +190,20 @@ describe('setupProcessHandlers', () => {
     try {
       jest.advanceTimersByTime(300_000);
       jest.advanceTimersByTime(300_000);
-      const high = logged(logger.warn).filter((line) => line.startsWith('High memory usage detected'));
+      const high = logged(logger.warn).filter((line) =>
+        line.startsWith('High memory usage detected')
+      );
       expect(high).toEqual(['High memory usage detected: 95.00%']);
 
       free.mockReturnValue(90);
       jest.advanceTimersByTime(300_000);
       free.mockReturnValue(5);
       jest.advanceTimersByTime(300_000);
-      expect(logged(logger.warn).filter((line) => line.startsWith('High memory usage detected'))).toHaveLength(2);
+      expect(
+        logged(logger.warn).filter((line) =>
+          line.startsWith('High memory usage detected')
+        )
+      ).toHaveLength(2);
     } finally {
       total.mockRestore();
       free.mockRestore();
@@ -192,7 +241,9 @@ describe('startServer and shutdownTransportsAndDb', () => {
 
     const address = server.address();
     expect(typeof address === 'object' && address?.address).toBe('127.0.0.1');
-    expect(logged(logger.info)).toContain('Database connection established successfully');
+    expect(logged(logger.info)).toContain(
+      'Database connection established successfully'
+    );
 
     await shutdownTransportsAndDb(server);
 
@@ -222,7 +273,9 @@ describe('startServer and shutdownTransportsAndDb', () => {
 
     disconnect.mockRejectedValue(new Error('already closed'));
     await shutdownTransportsAndDb(server);
-    expect(logged(logger.error)).toContain('Error closing database connections: {}');
+    expect(logged(logger.error)).toContain(
+      'Error closing database connections: {}'
+    );
   });
 
   it('reports a close error and still disconnects', async () => {
@@ -232,7 +285,10 @@ describe('startServer and shutdownTransportsAndDb', () => {
     // Never listened: close reports ERR_SERVER_NOT_RUNNING.
     await shutdownTransportsAndDb(server);
 
-    expect(logger.warn).toHaveBeenCalledWith('HTTP server close reported an error:', expect.objectContaining({ message: 'Server is not running.' }));
+    expect(logger.warn).toHaveBeenCalledWith(
+      'HTTP server close reported an error:',
+      expect.objectContaining({ message: 'Server is not running.' })
+    );
     expect(disconnect).toHaveBeenCalledTimes(1);
   });
 });

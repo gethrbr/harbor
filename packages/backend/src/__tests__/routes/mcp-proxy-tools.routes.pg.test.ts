@@ -12,7 +12,11 @@ import request from 'supertest';
 
 import { prisma } from '@/lib/utils/db';
 
-import { TEST_JWT_SECRET, signedInApp, type SignedInApp } from '../helpers/signed-in-app';
+import {
+  TEST_JWT_SECRET,
+  signedInApp,
+  type SignedInApp,
+} from '../helpers/signed-in-app';
 
 const MCP_SECRET = 'mcp-proxy-tools-test-secret';
 
@@ -60,10 +64,13 @@ function post(path: string, body: object, bearer = mcpBearer()): request.Test {
 const ORIGIN = 'https://github.com/example/mcp-tools-repo';
 
 beforeAll(async () => {
-  const bound = await app.post(`/v1/workspaces/${app.workspaceId}/context/repo-bindings`, {
-    originUrl: ORIGIN,
-    spaceId: app.spaceId,
-  });
+  const bound = await app.post(
+    `/v1/workspaces/${app.workspaceId}/context/repo-bindings`,
+    {
+      originUrl: ORIGIN,
+      spaceId: app.spaceId,
+    }
+  );
   expect(bound.status).toBe(201);
 });
 
@@ -77,14 +84,22 @@ describe('the bearer check', () => {
   });
 
   it('turns away a bearer it cannot verify', async () => {
-    const res = await post('/session-learnings/record', { sessionId: 's' }, 'Bearer not-a-jwt');
+    const res = await post(
+      '/session-learnings/record',
+      { sessionId: 's' },
+      'Bearer not-a-jwt'
+    );
 
     expect(res.status).toBe(401);
     expect(res.body.error).toBe('Invalid or expired token');
   });
 
   it('turns away a runner token, which is not an MCP token', async () => {
-    const res = await post('/session-learnings/record', { sessionId: 's' }, app.auth);
+    const res = await post(
+      '/session-learnings/record',
+      { sessionId: 's' },
+      app.auth
+    );
 
     expect(res.status).toBe(401);
     expect(res.body.error).toBe('Not an MCP token');
@@ -131,11 +146,17 @@ describe('session learnings', () => {
     const shortId = recorded.body.chunk?.shortId as string;
     expect(shortId).toMatch(/^lrn_/);
 
-    const revoked = await post('/session-learnings/revoke', { sessionId: 'sess-proxy-1', id: shortId });
+    const revoked = await post('/session-learnings/revoke', {
+      sessionId: 'sess-proxy-1',
+      id: shortId,
+    });
     expect(revoked.status).toBe(200);
     expect(revoked.body.ok).toBe(true);
 
-    const again = await post('/session-learnings/revoke', { sessionId: 'sess-proxy-1', id: shortId });
+    const again = await post('/session-learnings/revoke', {
+      sessionId: 'sess-proxy-1',
+      id: shortId,
+    });
     expect(again.body).toMatchObject({ ok: true, alreadyRevoked: true });
   });
 
@@ -159,13 +180,24 @@ describe('how-tos and recall', () => {
       originUrl: ORIGIN,
     });
     expect(saved.status).toBe(200);
-    expect(saved.body.data).toMatchObject({ created: true, live: true, version: 1 });
+    expect(saved.body.data).toMatchObject({
+      created: true,
+      live: true,
+      version: 1,
+    });
 
-    const recall = await post('/get-knowledge', { taskContext: 'release the api to production', originUrl: ORIGIN });
+    const recall = await post('/get-knowledge', {
+      taskContext: 'release the api to production',
+      originUrl: ORIGIN,
+    });
     expect(recall.status).toBe(200);
     expect(JSON.stringify(recall.body)).toContain('Release the API');
 
-    const opened = await post('/get-knowledge', { taskContext: 'open it', howTo: 'Release the API', originUrl: ORIGIN });
+    const opened = await post('/get-knowledge', {
+      taskContext: 'open it',
+      howTo: 'Release the API',
+      originUrl: ORIGIN,
+    });
     expect(opened.status).toBe(200);
     expect(opened.body.context).toContain('Run the deploy job');
   });
@@ -179,12 +211,18 @@ describe('how-tos and recall', () => {
     });
 
     expect(res.status).toBe(200);
-    const row = await prisma.howTo.findUniqueOrThrow({ where: { id: res.body.data.id as string } });
+    const row = await prisma.howTo.findUniqueOrThrow({
+      where: { id: res.body.data.id as string },
+    });
     expect(row.spaceId).toBe(app.spaceId);
   });
 
   it('answers when the named how-to does not exist', async () => {
-    const res = await post('/get-knowledge', { taskContext: 'x', howTo: 'No such page title', originUrl: ORIGIN });
+    const res = await post('/get-knowledge', {
+      taskContext: 'x',
+      howTo: 'No such page title',
+      originUrl: ORIGIN,
+    });
 
     expect(res.status).toBe(200);
     expect(JSON.stringify(res.body)).toContain('No such page title');
