@@ -2717,8 +2717,10 @@ function sedScripts(argv, cwd, scene) {
   const words = argv.filter((a) => !a.startsWith('-'));
   const command = String(scene?.command ?? '');
   const home = homeNow();
+  // The script file as it is now. Read even when sed is not the whole command, since a
+  // file already there that writes Harbor's setup is the plainest case; then the words are
+  // taken as well (`unsure`), for a file the command may write or move first.
   const fileBody = (file) => {
-    if (!scene?.alone) return null;
     const path = home !== '' ? file.replace(/^~(?=\/|$)/, home) : file;
     if (path.startsWith('~')) return null;
     return scriptFileText(path, cwd);
@@ -2736,8 +2738,8 @@ function sedScripts(argv, cwd, scene) {
       else if (isExpression) scripts.push(text);
       else {
         const body = fileBody(text);
-        if (body === null) unsure = true;
-        else scripts.push(body);
+        if (body !== null) scripts.push(body);
+        if (body === null || !scene?.alone) unsure = true;
       }
       given = true;
       continue;
@@ -2758,8 +2760,8 @@ function sedScripts(argv, cwd, scene) {
       else if (c === 'e') scripts.push(text);
       else {
         const body = fileBody(text);
-        if (body === null) unsure = true;
-        else scripts.push(body);
+        if (body !== null) scripts.push(body);
+        if (body === null || !scene?.alone) unsure = true;
       }
       break;
     }
