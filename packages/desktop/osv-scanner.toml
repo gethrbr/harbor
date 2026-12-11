@@ -1,0 +1,22 @@
+# Advisories OSV reports for the desktop app's own lockfile that do not reach
+# Harbor, each with why. OSV-Scanner (and so OpenSSF Scorecard) reads the
+# osv-scanner.toml nearest to each lockfile, so the root file does not cover
+# this one. They expire, so they get looked at again.
+
+# glob 7 and minimatch 3/9/10: build tools only (eslint, @electron/asar,
+# electron-builder), never shipped in the app, and every pattern is ours. The
+# fixes are majors those tools do not support.
+[[IgnoredVulns]]
+id = "GHSA-c6wh-w8c3-cv3g"
+ignoreUntil = 2027-06-11
+reason = "glob 7 in build tools only (asar, rimraf); patterns are the repo's own"
+
+[[IgnoredVulns]]
+id = "GHSA-c859-jr93-m5j4"
+ignoreUntil = 2027-06-11
+reason = "minimatch in build tools only (eslint, electron-builder); patterns are the repo's own"
+
+[[IgnoredVulns]]
+id = "GHSA-g3hv-75wg-m249"
+ignoreUntil = 2027-06-11
+reason = "minimatch in build tools only (eslint, electron-builder); patterns are the repo's own"
