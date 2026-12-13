@@ -25,6 +25,15 @@ Claude Code once, and Codex follows the same rule in its next chat.
 It works with Claude Code, Codex, Cursor, GitHub Copilot, Gemini CLI and OpenCode. If an agent is
 set up on your computer, Harbor connects it.
 
+<p align="center">
+  <img src="docs/images/agents/claude-code.svg" width="22" alt="Claude Code">&nbsp;&nbsp;
+  <img src="docs/images/agents/codex.svg" width="22" alt="Codex">&nbsp;&nbsp;
+  <img src="docs/images/agents/cursor.svg" width="22" alt="Cursor">&nbsp;&nbsp;
+  <img src="docs/images/agents/copilot.svg" width="22" alt="GitHub Copilot">&nbsp;&nbsp;
+  <img src="docs/images/agents/gemini-cli.svg" width="22" alt="Gemini CLI">&nbsp;&nbsp;
+  <img src="docs/images/agents/opencode.svg" width="22" alt="OpenCode">
+</p>
+
 ## What you get
 
 - **One memory for all of them.** A rule you teach one agent reaches the others, and what an agent
@@ -70,6 +79,57 @@ your browser, and `harbor doctor` checks every part and names the fix for anythi
 `harbor local` installs the app once (a few hundred MB), starts it with its own Postgres on
 `127.0.0.1:4100`, connects the agents it finds, and turns Harbor on in the repo you are in. To run
 it in Docker instead, use `harbor local --docker`.
+
+## How it works
+
+1. **`harbor local` connects your agents.** Each one gets Harbor's hooks and an MCP server in its
+   own settings, and Harbor brings in the rules your repos already wrote (CLAUDE.md, AGENTS.md,
+   Cursor rules) for you to approve.
+2. **Before each prompt, the agent gets the rules that fit.** Harbor hands it the few rules that
+   fit the task, and nothing when none does, so a rule taught in one agent reaches all of them.
+3. **Before each command, the guardrails check it.** A blocked command never runs, a held one
+   asks you first, and the agent is told why.
+4. **When a session ends, what it learned waits for you.** Keep it and every agent gets it next
+   time, or drop it.
+
+More in [How it works](docs/how-it-works.md).
+
+## Benchmark
+
+<p align="center">
+  <img src="docs/images/bench-public-repos.svg" alt="Harbor against mem0, basic-memory, claude-mem and keyword search on 122 merged pull requests from 15 public repos. Harbor finds a needed rule on 48 of 117, mem0 44, basic-memory 43, claude-mem 41, BM25 40." width="860">
+</p>
+
+Does the agent get the rule it needs, and only that? We tested it on the real rule files of 15
+public repos (axios, deno, angular, vllm, uv and more) and 122 pull requests people merged after
+those rules existed, frozen before any system ran.
+
+| System | Found a needed rule | Relevant share of what it served | Quiet when no rule applied |
+|---|---|---|---|
+| **Harbor** | **48 / 117** | **37%** | **2 / 5** |
+| mem0 | 44 / 117 | 33% | 0 / 5 |
+| basic-memory | 43 / 117 | 30% | 0 / 5 |
+| claude-mem | 41 / 117 | 30% | 0 / 5 |
+| Keyword search (BM25) | 40 / 117 | 28% | 0 / 5 |
+
+Harbor leads this held-out set. On the two sets it was tuned on, it ties mem0 on one and is fourth
+on the other; [all three sets and how to rerun them](docs/how-it-works.md#benchmark).
+
+## Every page is also a command
+
+The app is a view of the `harbor` command, with the same code behind both.
+
+| In the app | In the terminal |
+|---|---|
+| Threads | `harbor threads` |
+| To fix | `harbor fix` |
+| Rules files | `harbor instructions` |
+| Agent memory | `harbor memory` |
+| Skills | `harbor skills` |
+| Blocked commands | `harbor blocked`, `harbor check "<cmd>"` |
+| Changes | `harbor changes`, `harbor restore` |
+
+All of them in the [Guide](docs/guide.md#the-harbor-command).
 
 ## What Harbor sends
 
