@@ -179,6 +179,10 @@ if (text === 'reply') {
   say({ type: 'thread.started', thread_id: 'from-codex' });
   say({ type: 'error', message: 'Reconnecting... 1/5' });
   say({ type: 'turn.failed', error: { message: 'You exceeded your current quota.' } });
+} else if (text === 'hang') {
+  say({ type: 'thread.started', thread_id: 'from-codex' });
+  say({ type: 'item.completed', item: { id: 'item_0', type: 'agent_message', text: 'Working.' } });
+  setInterval(() => undefined, 1000);
 } else if (text === 'error then exit') {
   say({ type: 'error', message: 'stream disconnected before completion' });
   process.stderr.write('some log line\\n');
@@ -1066,6 +1070,31 @@ describe('a message to Codex', () => {
       error: 'Codex is still answering in this chat.',
     });
     await pending;
+  });
+
+  it("knows a new Codex chat's first answer by the id Codex gave it: no second agent in it, and a page there sees the answer", async () => {
+    const runs = new ThreadRuns({ env: env() });
+    const draft: ThreadRunEvent[] = [];
+    const reply = runs.send(request('hang', codex({ id: NEW_ID, newChat: true })), (event) => draft.push(event));
+    if (!reply.ok) throw new Error(reply.error);
+    await expect.poll(() => draft.some((event) => event.kind === 'text')).toBe(true);
+    // The chat shows in the list under Codex's id while it answers: a send there
+    // must not start a second Codex in the same chat.
+    expect(runs.isRunning('from-codex')).toBe(true);
+    expect(runs.send(request('again', codex({ id: 'from-codex' })), () => undefined)).toEqual({
+      ok: false,
+      error: 'Codex is still answering in this chat.',
+    });
+    // The page open on that chat gets the answer, under the id it knows.
+    const there: ThreadRunEvent[] = [];
+    const running = runs.rejoin('from-codex', (event) => there.push(event));
+    expect(running?.runId).toBe(reply.runId);
+    expect(running?.events.map((event) => event.threadId)).toEqual(['from-codex', 'from-codex']);
+    runs.stop('from-codex');
+    expect(there.at(-1)).toMatchObject({ threadId: 'from-codex', kind: 'done', error: STOPPED });
+    // The New chat page that sent it hears the end too.
+    expect(draft.at(-1)).toMatchObject({ threadId: NEW_ID, kind: 'done', error: STOPPED });
+    await expect.poll(() => runs.isRunning('from-codex')).toBe(false);
   });
 });
 

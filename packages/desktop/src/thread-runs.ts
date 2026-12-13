@@ -937,6 +937,13 @@ interface Run {
   /** What a page that lost the run gets back (`rejoin`): the send, and the events so far. */
   sent: Omit<ThreadRunning, 'runId' | 'vendor' | 'events'>;
   events: ThreadRunEvent[];
+  /**
+   * A new chat's own id, once its agent said one other than the page's (Codex, Cursor,
+   * OpenCode): the list shows the chat under it while the first answer runs.
+   */
+  sessionId: string | null;
+  /** A page open on the chat under `sessionId` that rejoined the run: it hears each event under that id too. */
+  alias: { id: string; emit: ThreadEventSink } | null;
 }
 
 /** The most events a run keeps for a page that rejoins it; the oldest go first past this. */
@@ -1073,7 +1080,7 @@ export class ThreadRuns {
    */
   async waitForExit(threadId: unknown): Promise<void> {
     if (typeof threadId !== 'string') return;
-    const run = this.runs.get(threadId);
+    const run = this.runOf(threadId);
     if (run === undefined || !run.finished) return;
     const exited = await Promise.race([
       run.exited.then(() => true),
@@ -1083,13 +1090,24 @@ export class ThreadRuns {
     // Its answer ended but its agent never exited (a Mac that slept mid-turn): it answers no
     // more, so it is killed and the chat freed. Kept, it turned every send away as "still
     // answering" while `rejoin` found nothing to show, and the page re-sent forever.
-    if (this.runs.get(threadId) === run) this.runs.delete(threadId);
+    if (this.runs.get(run.threadId) === run) this.runs.delete(run.threadId);
     this.end(run, STOPPED);
+  }
+
+  /**
+   * The run going in this thread: by the id the page sent it under, or by the id a new
+   * chat's agent gave it. The list shows a new Codex chat under Codex's id while its
+   * first answer runs; known only by the page's id, a send there started a second
+   * agent in the same chat, and the chat showed no answer running. Under the agent's
+   * id only while it answers: once it ended, the chat goes on there.
+   */
+  private runOf(threadId: string): Run | undefined {
+    return this.runs.get(threadId) ?? [...this.runs.values()].find((run) => !run.finished && run.sessionId === threadId);
   }
 
   /** Whether a run is going in this thread. */
   isRunning(threadId: string): boolean {
-    return this.runs.has(threadId);
+    return this.runOf(threadId) !== undefined;
   }
 
   /**
@@ -1099,10 +1117,22 @@ export class ThreadRuns {
    */
   rejoin(threadId: unknown, emit: ThreadEventSink): ThreadRunning | null {
     if (typeof threadId !== 'string') return null;
-    const run = this.runs.get(threadId);
+    const run = this.runOf(threadId);
     if (run === undefined || run.finished) return null;
-    run.emit = emit;
-    return { runId: run.runId, vendor: run.vendor, ...run.sent, events: [...run.events] };
+    if (run.threadId === threadId) {
+      run.emit = emit;
+      return { runId: run.runId, vendor: run.vendor, ...run.sent, events: [...run.events] };
+    }
+    // A page on the chat under the agent's own id: it hears the run under that id, and
+    // the page that sent it (its New chat page) still hears it under its own.
+    run.alias = { id: threadId, emit };
+    return { runId: run.runId, vendor: run.vendor, ...run.sent, events: run.events.map((event) => ({ ...event, threadId })) };
+  }
+
+  /** One event to the run's page, and under the agent's id to a page that rejoined it there. */
+  private emitTo(run: Run, event: ThreadRunEvent): void {
+    run.emit(event);
+    run.alias?.emit({ ...event, threadId: run.alias.id });
   }
 
   /** One event of a run to its page, kept for a page that rejoins it later (`rejoin`). */
@@ -1116,7 +1146,7 @@ export class ThreadRuns {
       run.events.push(event);
       if (run.events.length > MAX_REJOIN_EVENTS) run.events.splice(0, run.events.length - MAX_REJOIN_EVENTS);
     }
-    run.emit(event);
+    this.emitTo(run, event);
   }
 
   /**
@@ -1132,7 +1162,7 @@ export class ThreadRuns {
       const name = agentName(vendor);
       return { ok: false, error: `Writing to ${name} from Harbor is not built yet. Open the chat in ${name} to carry on.` };
     }
-    if (this.runs.has(id)) return { ok: false, error: stillAnswering(vendor) };
+    if (this.isRunning(id)) return { ok: false, error: stillAnswering(vendor) };
     const binary = agent.find(this.env);
     if (binary === null) return { ok: false, error: agentMissing(vendor) };
 
@@ -1227,6 +1257,8 @@ export class ThreadRuns {
       live,
       sent: { startedAt, text: checked.text, mode: checked.mode, model: checked.model, effort: checked.effort ?? null },
       events: [],
+      sessionId: null,
+      alias: null,
     };
     this.runs.set(id, run);
     // Claude Code, Copilot and Gemini CLI take the page's id as their own for a new
@@ -1266,7 +1298,10 @@ export class ThreadRuns {
         }
         // A resumed chat keeps the id the page has; only a new one learns the agent's.
         if (event.kind === 'session' && !newChat) continue;
-        if (event.kind === 'session') chatId = event.sessionId;
+        if (event.kind === 'session') {
+          chatId = event.sessionId;
+          if (event.sessionId !== id) run.sessionId = event.sessionId;
+        }
         this.say(run, { runId, threadId: id, ...event });
       }
     };
@@ -1333,7 +1368,7 @@ export class ThreadRuns {
   /** Stop the run in this thread: the page hears "Stopped." at once. */
   stop(threadId: unknown): { ok: boolean } {
     if (typeof threadId !== 'string') return { ok: false };
-    const run = this.runs.get(threadId);
+    const run = this.runOf(threadId);
     if (run === undefined || run.finished) return { ok: false };
     this.end(run, STOPPED);
     return { ok: true };
@@ -1391,6 +1426,6 @@ export class ThreadRuns {
     }
     // Cards still waiting are a no, and the run's config file goes.
     run.gate?.close();
-    run.emit({ runId: run.runId, threadId: run.threadId, kind: 'done', ok, ...(ok || error === undefined ? {} : { error }) });
+    this.emitTo(run, { runId: run.runId, threadId: run.threadId, kind: 'done', ok, ...(ok || error === undefined ? {} : { error }) });
   }
 }

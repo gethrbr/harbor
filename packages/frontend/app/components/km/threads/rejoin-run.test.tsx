@@ -271,3 +271,52 @@ describe("a send that meets 'still answering'", () => {
     expect(result.current.queue).toBeNull();
   });
 });
+
+describe("a new chat's first answer, open under the agent's own id", () => {
+  it("ends on the New chat page too when the chat under Codex's id hears the end first", async () => {
+    const draft: RunTarget = {
+      id: "draft",
+      vendor: "codex",
+      cwd: "/w",
+      newChat: true,
+    };
+    const draftDone = vi.fn();
+    const sent = renderHook(() =>
+      useThreadRun(draft, "edits", null, draftDone),
+    );
+    await act(async () => {
+      await sent.result.current.send("start");
+    });
+    emit({
+      runId: "sent-1",
+      threadId: "draft",
+      kind: "session",
+      sessionId: "cx-1",
+    });
+    // The list shows the chat under Codex's id: opened there, the app hands the
+    // run over under that id, and says each event under both.
+    bridge.running = live({
+      runId: "sent-1",
+      vendor: "codex",
+      text: "start",
+      events: [
+        { runId: "sent-1", threadId: "cx-1", kind: "text", text: "On it." },
+      ],
+    });
+    const opened = renderHook(() =>
+      useThreadRun(
+        { id: "cx-1", vendor: "codex", cwd: "/w", newChat: false },
+        "edits",
+        null,
+        () => undefined,
+      ),
+    );
+    await waitFor(() => expect(opened.result.current.run?.running).toBe(true));
+    // The page there hears the end first (the sender's waits for the turn's checkpoint).
+    emit({ runId: "sent-1", threadId: "cx-1", kind: "done", ok: true });
+    emit({ runId: "sent-1", threadId: "draft", kind: "done", ok: true });
+    expect(opened.result.current.run?.running).toBe(false);
+    expect(sent.result.current.run?.running).toBe(false);
+    await waitFor(() => expect(draftDone).toHaveBeenCalledWith("cx-1"));
+  });
+});

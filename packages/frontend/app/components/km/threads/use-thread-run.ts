@@ -288,8 +288,15 @@ let nextQueued = 0;
  * The runs that ended, by id. A message sent right after one (Send now) has no
  * run id until the app answers, and an event of the ended run arriving then
  * was taken as the new run's: it ended it on the page while the agent worked on.
+ * By chat and run (`endedKey`): a new chat's first answer is said under its
+ * draft id and under the agent's own id (a page open there), and its end under
+ * one id must not swallow its end under the other.
  */
 const endedRuns = new Set<string>();
+
+function endedKey(event: ThreadRunEvent): string {
+  return `${event.threadId}\n${event.runId}`;
+}
 
 /**
  * Ties a learning the agent saved to the chat it was saved in. Harbor's MCP server
@@ -721,7 +728,7 @@ function onEvent(event: ThreadRunEvent): void {
     notePlan(event.plan);
     return;
   }
-  if (endedRuns.has(event.runId)) return;
+  if (endedRuns.has(endedKey(event))) return;
   const slot = slots.get(event.threadId);
   if (!slot) return;
   if (slot.runId !== null && event.runId !== slot.runId) return;
@@ -758,7 +765,7 @@ function onEvent(event: ThreadRunEvent): void {
   slot.run = event.ok
     ? { ...slot.run, running: false, error: null }
     : failedRun(slot.run, event.error ?? "The agent stopped without a reply.");
-  endedRuns.add(event.runId);
+  endedRuns.add(endedKey(event));
   slot.runId = null;
   // The chat the page will know it by: a new one goes by the agent's id.
   const knownAs = slot.newChat
