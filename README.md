@@ -5,10 +5,10 @@
   </picture>
 </p>
 
-<h3 align="center">Manage your AI agents' memory from one place.</h3>
+<h3 align="center">Every coding agent in one app, with one memory they all share.</h3>
 
 <p align="center">
-  Claude Code, Codex, Cursor, Copilot, Gemini CLI and OpenCode each read their own rules files.<br>
+  Chat with Claude Code, Codex, Cursor, Copilot, Gemini CLI and OpenCode in one window, and switch agents mid-chat.<br>
   Harbor shows every rule they read, fixes it once for all of them, and stops the commands you never want run.<br>
   Free and open source. Runs on your computer. No account.
 </p>
@@ -24,6 +24,7 @@
 
 <p align="center">
   <a href="#install">Install</a> ·
+  <a href="#harbor-code">Harbor Code</a> ·
   <a href="#the-harbor-app">The app</a> ·
   <a href="#every-page-is-also-a-command">Commands</a> ·
   <a href="#benchmark">Benchmark</a> ·
@@ -52,6 +53,9 @@ Your agent works out that this repo uses pnpm, then the session ends and it forg
 
 Harbor puts all of it in one place:
 
+- **Run every agent from one app.** Harbor Code lists every agent chat on your computer, starts
+  new ones with any agent, and moves a chat from one agent to another without losing it
+  ([Harbor Code](#harbor-code)).
 - **See every rule your agents read.** Harbor finds the rules files, memories and skills on your
   computer and shows which agent reads which, side by side.
 - **Fix it once, for every agent.** It points out the rules that repeat, disagree, go out of date or
@@ -109,6 +113,36 @@ is published on `127.0.0.1:4100` only, Postgres is published nowhere, and Docker
 reboot.
 
 </details>
+
+## Harbor Code
+
+Harbor Code is the Threads page of the Harbor app: your coding agents' chats, in one window, with
+Harbor's memory in every one of them.
+
+- **Every chat on this computer.** Claude Code, Codex, Cursor, Copilot, Gemini CLI and OpenCode
+  chats in one list, newest first, whether you started them in Harbor or in a terminal. Open one
+  to read it in full, with the tools the agent used and the files it changed.
+- **Start a chat with any agent.** Pick the agent, the model, the effort and the folder, and how
+  much it may do on its own: Look only, Plan first, Edit here, or Run anything. Harbor still stops
+  what your rules forbid, in every mode.
+- **Switch agents mid-chat.** Out of Claude credits, or want Codex's take? Move the chat to another
+  agent. The new agent gets the chat so far and the same rules, so it carries on where the last one
+  stopped. Or ask a second agent for a second opinion without leaving the chat.
+- **Approve from the chat.** When Claude Code asks to run a command or write a file, the question
+  shows as a card in the chat, with Allow once, Allow for this chat, or Deny.
+- **See what Harbor gave it.** Each reply shows which of your rules the agent got, and a rule you
+  write in the chat reaches every agent from then on.
+- **Work like you would in the terminal.** Worktrees for a chat of its own, the diff of every turn,
+  a terminal, your project's scripts, a pull request with its checks, dictation, images, and
+  messages you queue while the agent works.
+
+```sh
+harbor app       # open the app, then Threads in the sidebar
+harbor threads   # the same chats in the terminal (reads only)
+```
+
+The agents run on your computer as they always do, signed in with your own accounts. Harbor starts
+them and reads their chat files; it adds no AI of its own and sends nothing anywhere else.
 
 ## The Harbor app
 
@@ -181,6 +215,7 @@ code.
 
 | In the app | In the terminal |
 |---|---|
+| Threads | `harbor threads` |
 | To fix | `harbor fix` (`show <n>`, `fix <n> <choice>`, `skip <n>`) |
 | Rules files | `harbor instructions` (`edit`, `rm`, `move`, `give <id> to everyone`) |
 | Who gets what | `harbor instructions who` |
