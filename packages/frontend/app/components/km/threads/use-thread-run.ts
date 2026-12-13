@@ -736,6 +736,15 @@ function moveQueue(fromId: string, sessionId: string | null): string {
   }
   queues.delete(fromId);
   queue.target = { ...queue.target, id: sessionId, newChat: false };
+  // The chat may have a line of its own already (a Codex chat open from the
+  // list under its own id): the New chat page's messages go first, as sent first.
+  const there = queues.get(sessionId);
+  if (there) {
+    if (queue.next) clearTimeout(queue.next);
+    there.items = [...queue.items, ...there.items];
+    there.paused = there.paused ?? queue.paused;
+    return sessionId;
+  }
   queues.set(sessionId, queue);
   return sessionId;
 }

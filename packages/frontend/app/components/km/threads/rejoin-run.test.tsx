@@ -351,4 +351,73 @@ describe("a new chat's first answer, open under the agent's own id", () => {
     expect(sent.result.current.run?.running).toBe(false);
     await waitFor(() => expect(draftDone).toHaveBeenCalledWith("cx-1"));
   });
+
+  it("keeps what you sent under Codex's id when the New chat page's line moves there too", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const draft: RunTarget = {
+        id: "draft",
+        vendor: "codex",
+        cwd: "/w",
+        newChat: true,
+      };
+      const sent = renderHook(() =>
+        useThreadRun(draft, "edits", null, () => undefined),
+      );
+      await act(async () => {
+        await sent.result.current.send("start");
+      });
+      emit({
+        runId: "sent-1",
+        threadId: "draft",
+        kind: "session",
+        sessionId: "cx-1",
+      });
+      // One more on the New chat page while it answers.
+      await act(async () => {
+        await sent.result.current.send("from the new chat page");
+      });
+      bridge.running = live({
+        runId: "sent-1",
+        vendor: "codex",
+        text: "start",
+        events: [],
+      });
+      const opened = renderHook(() =>
+        useThreadRun(
+          { id: "cx-1", vendor: "codex", cwd: "/w", newChat: false },
+          "edits",
+          null,
+          () => undefined,
+        ),
+      );
+      await waitFor(() =>
+        expect(opened.result.current.run?.running).toBe(true),
+      );
+      // And one in the chat itself, open from the list.
+      await act(async () => {
+        await opened.result.current.send("from the chat");
+      });
+      emit({ runId: "sent-1", threadId: "cx-1", kind: "done", ok: true });
+      emit({ runId: "sent-1", threadId: "draft", kind: "done", ok: true });
+      expect(
+        opened.result.current.queue?.items.map((item) => item.text),
+      ).toEqual(["from the new chat page", "from the chat"]);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(HANDOVER_MS + 10);
+      });
+      expect(bridge.sent.at(-1)).toMatchObject({
+        id: "cx-1",
+        text: "from the new chat page",
+      });
+      expect(bridge.sent).toHaveLength(2);
+      // The rest waits for that answer, not paused.
+      expect(
+        opened.result.current.queue?.items.map((item) => item.text),
+      ).toEqual(["from the chat"]);
+      expect(opened.result.current.queue?.paused).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
