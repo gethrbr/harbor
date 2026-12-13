@@ -15,6 +15,8 @@ const bridge = vi.hoisted(() => ({
   sent: [] as Record<string, unknown>[],
   stopped: [] as string[],
   attached: [] as unknown[],
+  /** Replies to sends held back until released, as a busy app answers late. */
+  held: null as (() => void)[] | null,
 }));
 
 vi.mock("./model", async (original) => ({
@@ -22,7 +24,11 @@ vi.mock("./model", async (original) => ({
   threadsBridge: () => ({
     sendToThread: (request: Record<string, unknown>) => {
       bridge.sent.push(request);
-      return Promise.resolve({ ok: true, runId: `r${bridge.sent.length}` });
+      const reply = { ok: true, runId: `r${bridge.sent.length}` };
+      const held = bridge.held;
+      if (held)
+        return new Promise((resolve) => held.push(() => resolve(reply)));
+      return Promise.resolve(reply);
     },
     stopThread: (id: string) => {
       bridge.stopped.push(id);
@@ -83,6 +89,7 @@ describe("the queue while the agent answers", () => {
     vi.useFakeTimers();
     bridge.listeners.length = 0;
     bridge.sent.length = 0;
+    bridge.held = null;
     bridge.stopped.length = 0;
     bridge.attached.length = 0;
   });
@@ -185,6 +192,87 @@ describe("the queue while the agent answers", () => {
       "second",
     ]);
     expect(result.current.queue?.paused).toBeNull();
+  });
+
+  it("Send now keeps its answer live when an event of the stopped run comes after it", async () => {
+    const { result } = renderHook(() =>
+      useThreadRun(chat, "ask", null, () => undefined),
+    );
+    await act(() => result.current.send("first"));
+    await act(() => result.current.send("second"));
+    const second = result.current.queue?.items[0]?.id ?? "";
+    // The app answers the new send late (it waits for the stopped agent to exit).
+    bridge.held = [];
+    act(() => result.current.queue?.sendNow(second));
+    done("a", 1, false, "Stopped.");
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(result.current.run).toMatchObject({
+      prompt: "second",
+      running: true,
+    });
+    // Late words and a second done of the stopped run: neither is the new answer's.
+    emit({ runId: "r1", threadId: "a", kind: "text", text: "late" });
+    done("a", 1, false, "Stopped.");
+    expect(result.current.run).toMatchObject({
+      prompt: "second",
+      running: true,
+    });
+    expect(result.current.run?.parts).toEqual([]);
+    await act(async () => {
+      for (const release of bridge.held ?? []) release();
+      bridge.held = null;
+      await Promise.resolve();
+    });
+    done("a", 2);
+    expect(result.current.run?.running).toBe(false);
+  });
+
+  it("Send now on a message taken out of the line before the agent stopped pauses the rest, as a stop does", async () => {
+    const { result } = renderHook(() =>
+      useThreadRun(chat, "ask", null, () => undefined),
+    );
+    await act(() => result.current.send("first"));
+    await act(() => result.current.send("second"));
+    await act(() => result.current.send("third"));
+    const second = result.current.queue?.items[0]?.id ?? "";
+    act(() => result.current.queue?.sendNow(second));
+    // Changed your mind while the agent stops: the message goes.
+    act(() => result.current.queue?.remove(second));
+    done("a", 1, false, "Stopped.");
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(bridge.sent.map((sent) => sent.text)).toEqual(["first"]);
+    // What is left waits for you with Resume, never stuck with no way on.
+    expect(result.current.queue?.items.map((item) => item.text)).toEqual([
+      "third",
+    ]);
+    expect(result.current.queue?.paused).toBe("You stopped Claude Code.");
+  });
+
+  it("Stop pressed before the app has the run still stops it once the run starts", async () => {
+    const { result } = renderHook(() =>
+      useThreadRun(chat, "ask", null, () => undefined),
+    );
+    // The app answers the send late (it keeps the folder's state first), and a
+    // stop before then finds no run there to stop.
+    bridge.held = [];
+    await act(async () => {
+      void result.current.send("first");
+      await Promise.resolve();
+    });
+    expect(result.current.run?.running).toBe(true);
+    act(() => result.current.stop());
+    expect(bridge.stopped).toEqual(["a"]);
+    await act(async () => {
+      for (const release of bridge.held ?? []) release();
+      bridge.held = null;
+      await Promise.resolve();
+    });
+    // The run exists now: the page asks again, and this time the app has it.
+    expect(bridge.stopped).toEqual(["a", "a"]);
   });
 
   it("removes, edits and reorders what waits", async () => {

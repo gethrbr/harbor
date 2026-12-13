@@ -17,6 +17,7 @@ import {
   useSecondOpinion,
 } from "./second-opinion";
 import {
+  askOpinion,
   defaultOpinionAgent,
   lastTurn,
   OPINION_NOTE,
@@ -28,6 +29,7 @@ import {
   refusedModel,
   resetOpinions,
   saveOpinionChoice,
+  stopOpinion,
   withoutOpinions,
 } from "./second-opinion-model";
 import { ThreadView } from "./thread-view";
@@ -36,6 +38,8 @@ const bridge = vi.hoisted(() => ({
   listeners: [] as ((event: unknown) => void)[],
   sent: [] as Record<string, unknown>[],
   stops: [] as string[],
+  /** Replies to sends held back until released, as a busy app answers late. */
+  held: null as (() => void)[] | null,
 }));
 
 vi.mock("@/components/km/api", () => ({
@@ -73,7 +77,11 @@ vi.mock("./model", async (original) => ({
   threadsBridge: () => ({
     sendToThread: (request: Record<string, unknown>) => {
       bridge.sent.push(request);
-      return Promise.resolve({ ok: true, runId: "run-1" });
+      const reply = { ok: true, runId: "run-1" };
+      const held = bridge.held;
+      if (held)
+        return new Promise((resolve) => held.push(() => resolve(reply)));
+      return Promise.resolve(reply);
     },
     stopThread: (id: string) => {
       bridge.stops.push(id);
@@ -139,6 +147,7 @@ beforeEach(() => {
   bridge.listeners.length = 0;
   bridge.sent.length = 0;
   bridge.stops.length = 0;
+  bridge.held = null;
 });
 
 describe("what a second opinion asks", () => {
@@ -334,6 +343,50 @@ describe("the panel", () => {
     expect(
       screen.getByText(/Pick another Codex model above to ask again\./),
     ).toBeTruthy();
+  });
+
+  it("Stop pressed before the app has the run still stops it once the run starts", async () => {
+    // The app answers the send late (it keeps the folder's state first), and a
+    // stop before then finds no run there to stop.
+    bridge.held = [];
+    const asked = askOpinion({
+      chatId: "s1",
+      replyKey: "r",
+      vendor: "codex",
+      model: null,
+      cwd: "/Users/me/shop",
+      question: "is it right?",
+      text: "is it right?",
+    });
+    const pageId = String(bridge.sent[0]?.id);
+    stopOpinion("s1");
+    expect(bridge.stops).toEqual([pageId]);
+    for (const release of bridge.held) release();
+    bridge.held = null;
+    await asked;
+    // The run exists now: the page asks again, and this time the app has it.
+    expect(bridge.stops).toEqual([pageId, pageId]);
+  });
+
+  it("a new one asked before the app has the one before still stops that one", async () => {
+    bridge.held = [];
+    const ask = (question: string): Promise<string | null> =>
+      askOpinion({
+        chatId: "s1",
+        replyKey: "r",
+        vendor: "codex",
+        model: null,
+        cwd: "/Users/me/shop",
+        question,
+        text: question,
+      });
+    const first = ask("one");
+    const firstId = String(bridge.sent[0]?.id);
+    const second = ask("two");
+    for (const release of bridge.held) release();
+    bridge.held = null;
+    await Promise.all([first, second]);
+    expect(bridge.stops.filter((id) => id === firstId)).toHaveLength(2);
   });
 
   it("offers Stop while it answers, and no Keep", () => {

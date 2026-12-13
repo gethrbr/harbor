@@ -10,6 +10,7 @@ import {
   ThreadList,
   type ThreadRowActions,
 } from "./thread-list";
+import { resetSelection } from "./thread-selection";
 
 const NOW = new Date("2026-12-10T12:00:00.000Z");
 
@@ -279,5 +280,93 @@ describe("the row menu's keys", () => {
     fireEvent.keyDown(menu, { key: "x" });
     expect(actions.pin).not.toHaveBeenCalled();
     expect(screen.getByRole("menu")).toBeInTheDocument();
+  });
+});
+
+describe("picking many chats for one action", () => {
+  afterEach(() => resetSelection());
+
+  function renderPicking(onOpen = vi.fn()): {
+    actions: ThreadRowActions & {
+      archive: ReturnType<typeof vi.fn>;
+      pin: ReturnType<typeof vi.fn>;
+      markUnread: ReturnType<typeof vi.fn>;
+    };
+    onOpen: ReturnType<typeof vi.fn>;
+  } {
+    const actions = {
+      rename: vi.fn(),
+      pin: vi.fn(),
+      archive: vi.fn(),
+      markUnread: vi.fn(),
+    };
+    render(
+      <ThreadList
+        threads={THREADS}
+        total={THREADS.length}
+        openId="open"
+        onOpen={onOpen}
+        filter={{ query: "", repo: null, agent: null }}
+        onFilter={vi.fn()}
+        repos={[]}
+        agents={[]}
+        now={NOW}
+        actions={actions}
+      />,
+    );
+    return { actions, onOpen };
+  }
+
+  it("Cmd+click picks rows (the open one along) and marks them all done", () => {
+    const { actions, onOpen } = renderPicking();
+    fireEvent.click(row("still going"), { metaKey: true });
+    expect(onOpen).not.toHaveBeenCalled();
+    const bar = screen.getByRole("toolbar", { name: "2 chats picked" });
+    fireEvent.click(within(bar).getByRole("button", { name: "Mark as done" }));
+    expect(actions.archive.mock.calls.sort()).toEqual([
+      ["busy", true],
+      ["open", true],
+    ]);
+    // Done: the bar goes.
+    expect(screen.queryByRole("toolbar")).toBeNull();
+  });
+
+  it("Shift+click picks the run of rows from the open one, and pins them", () => {
+    const { actions } = renderPicking();
+    fireEvent.click(row("yesterday's"), { shiftKey: true });
+    const bar = screen.getByRole("toolbar", { name: "4 chats picked" });
+    fireEvent.click(within(bar).getByRole("button", { name: "Pin" }));
+    expect(actions.pin).toHaveBeenCalledTimes(4);
+  });
+
+  it("Cmd+click on a picked row takes it out; Esc lets go of all; a plain click opens", () => {
+    const { onOpen } = renderPicking();
+    fireEvent.click(row("still going"), { metaKey: true });
+    fireEvent.click(row("still going"), { metaKey: true });
+    expect(screen.getByRole("toolbar", { name: "1 chat picked" })).toBeTruthy();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("toolbar")).toBeNull();
+    fireEvent.click(row("still going"));
+    expect(onOpen).toHaveBeenCalledWith("busy");
+  });
+
+  it("Mark as read clears the dots of every picked chat", () => {
+    const { actions } = renderPicking();
+    fireEvent.click(row("still going"), { metaKey: true });
+    fireEvent.click(
+      within(screen.getByRole("toolbar")).getByRole("button", {
+        name: "Mark as read",
+      }),
+    );
+    expect(actions.markUnread.mock.calls.sort()).toEqual([
+      ["busy", false],
+      ["open", false],
+    ]);
+    const seen = JSON.parse(window.localStorage.getItem(SEEN_KEY) ?? "{}") as {
+      at: Record<string, string>;
+    };
+    expect(Object.keys(seen.at)).toEqual(
+      expect.arrayContaining(["busy", "open"]),
+    );
   });
 });

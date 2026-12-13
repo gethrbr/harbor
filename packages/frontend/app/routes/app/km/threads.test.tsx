@@ -42,6 +42,8 @@ const hoisted = vi.hoisted(() => ({
   drawn: [] as { id: string; reading: boolean; lines: number }[],
   /** Reads of "chat-late" that come back before its file has any messages. */
   emptyReads: 0,
+  /** The effort each chat's run would go with, by chat id, as the page last gave it. */
+  efforts: new Map<string, unknown>(),
 }));
 
 const api = (): Api => hoisted.api as Api;
@@ -80,7 +82,9 @@ vi.mock("@/components/km/threads/use-thread-run", async (importOriginal) => ({
     _mode: unknown,
     _model: unknown,
     onDone: OnDone,
+    effort: unknown,
   ) => {
+    if (thread) hoisted.efforts.set(thread.id, effort);
     useSyncExternalStore(
       (listener) => {
         hoisted.listeners.add(listener);
@@ -149,17 +153,28 @@ vi.mock("@/components/km/threads/thread-view", async (importOriginal) => ({
     thread,
     reading,
     lines,
+    composer,
   }: {
     thread: AgentThread;
     reading?: unknown;
     lines?: readonly unknown[];
+    composer?: {
+      controls?: readonly { key: string; node: React.ReactNode }[];
+    };
   }) => {
     hoisted.drawn.push({
       id: thread.id,
       reading: Boolean(reading),
       lines: lines?.length ?? 0,
     });
-    return <p data-testid="shown">chat {thread.id}</p>;
+    // The box's effort control, as the chat's footer shows it.
+    const effort = composer?.controls?.find((item) => item.key === "effort");
+    return (
+      <div>
+        <p data-testid="shown">chat {thread.id}</p>
+        {effort?.node}
+      </div>
+    );
   },
 }));
 
@@ -318,6 +333,7 @@ beforeEach(() => {
   hoisted.forgotten = [];
   hoisted.drawn = [];
   hoisted.emptyReads = 0;
+  hoisted.efforts.clear();
   listed = [
     thread("chat-a", "2026-12-13T09:00:00.000Z"),
     thread("chat-b", "2026-12-13T08:00:00.000Z"),
@@ -410,5 +426,47 @@ describe("A new chat's run ending", () => {
     expect(draws.length).toBeGreaterThan(0);
     expect(draws.filter((draw) => draw.lines === 0)).toEqual([]);
     expect(hoisted.emptyReads).toBe(0);
+  });
+});
+
+describe("Each chat's effort", () => {
+  function effortButton(): HTMLElement {
+    return screen.getByRole("button", { name: /^How hard the agent thinks/ });
+  }
+
+  async function openChat(id: string): Promise<void> {
+    fireEvent.click(screen.getByText(`Open ${id}`));
+    await waitFor(() =>
+      expect(screen.getByTestId("shown")).toHaveTextContent(`chat ${id}`),
+    );
+  }
+
+  it("stays with the chat it was picked in: High in one chat leaves the next on Default", async () => {
+    renderAt("/threads?thread=chat-a", [
+      { path: "/threads", element: <ThreadsPage /> },
+    ]);
+    await waitFor(() =>
+      expect(screen.getByTestId("shown")).toHaveTextContent("chat chat-a"),
+    );
+    fireEvent.click(effortButton());
+    fireEvent.click(await screen.findByRole("radio", { name: "High" }));
+    await waitFor(() =>
+      expect(effortButton()).toHaveAccessibleName(
+        "How hard the agent thinks: High",
+      ),
+    );
+    expect(hoisted.efforts.get("chat-a")).toBe("high");
+
+    await openChat("chat-b");
+    // Before, the level was kept per agent: chat-b showed and sent High too.
+    expect(effortButton()).toHaveAccessibleName(
+      "How hard the agent thinks: Default",
+    );
+    expect(hoisted.efforts.get("chat-b")).toBeNull();
+
+    await openChat("chat-a");
+    expect(effortButton()).toHaveAccessibleName(
+      "How hard the agent thinks: High",
+    );
   });
 });

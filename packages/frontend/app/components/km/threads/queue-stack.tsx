@@ -200,7 +200,11 @@ function QueueRow({
         <button
           type="button"
           onClick={() => queue.sendNow(item.id)}
-          title="Stop the agent and send this now"
+          title={
+            index === 0
+              ? "Stop the agent and send this now (Cmd+Shift+Enter)"
+              : "Stop the agent and send this now"
+          }
           className={cn(
             "ml-0.5 inline-flex h-6 flex-none items-center gap-1 rounded-md bg-text-primary/[0.06] px-1.5 text-2xs font-medium text-text-secondary transition-[background-color,color] duration-press",
             "hover:bg-text-primary hover:text-background motion-safe:active:scale-[0.96]",

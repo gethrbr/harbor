@@ -144,6 +144,23 @@ if (text === 'reply') {
   process.on('SIGTERM', () => undefined);
   assistant([{ type: 'text', text: 'Working.' }]);
   setInterval(() => undefined, 1000);
+} else if (text.startsWith('background ')) {
+  // Ends its answer with a task of its own still working (Claude Code's task events).
+  const kind = text.slice('background '.length);
+  const type = kind === 'shell' ? 'local_bash' : 'local_agent';
+  say({ type: 'system', subtype: 'task_started', task_id: 'bg1', task_type: type, is_backgrounded: true });
+  assistant([{ type: 'text', text: 'Researching in the background.' }]);
+  say({ type: 'result', subtype: 'success', is_error: false, result: 'Researching in the background.' });
+  setTimeout(() => {
+    if (kind === 'shell') return;
+    say({ type: 'system', subtype: 'task_notification', task_id: 'bg1', status: 'completed' });
+    if (kind === 'agent quiet') return;
+    // The turn Claude Code takes with what the agent found.
+    assistant([{ type: 'text', text: 'Found it.' }]);
+    say({ type: 'result', subtype: 'success', is_error: false, result: 'Found it.' });
+    process.exit(0);
+  }, 300);
+  setInterval(() => undefined, 1000);
 }
 `);
 
@@ -179,6 +196,10 @@ if (text === 'reply') {
   say({ type: 'thread.started', thread_id: 'from-codex' });
   say({ type: 'error', message: 'Reconnecting... 1/5' });
   say({ type: 'turn.failed', error: { message: 'You exceeded your current quota.' } });
+} else if (text === 'hang') {
+  say({ type: 'thread.started', thread_id: 'from-codex' });
+  say({ type: 'item.completed', item: { id: 'item_0', type: 'agent_message', text: 'Working.' } });
+  setInterval(() => undefined, 1000);
 } else if (text === 'error then exit') {
   say({ type: 'error', message: 'stream disconnected before completion' });
   process.stderr.write('some log line\\n');
@@ -663,6 +684,32 @@ describe('one run per thread', () => {
     runs.stopAll();
   });
 
+  it('keeps the answer going while an agent of its own works, and shows the turn Claude Code takes after it', async () => {
+    const runs = new ThreadRuns({ env: env(), killGraceMs: 50 });
+    const events = await runToEnd(runs, 'background agent');
+    const texts = events.filter((event) => event.kind === 'text').map((event) => (event as { text: string }).text);
+    // Before the fix the run ended at the first result and "Found it." never showed.
+    expect(texts).toEqual(['Researching in the background.', 'Found it.']);
+    expect(events.filter((event) => event.kind === 'done')).toEqual([expect.objectContaining({ kind: 'done', ok: true })]);
+    runs.stopAll();
+  });
+
+  it('ends the answer when the agent is done and Claude Code takes no further turn', async () => {
+    const runs = new ThreadRuns({ env: env(), killGraceMs: 50, settleMs: 200 });
+    const events = await runToEnd(runs, 'background agent quiet');
+    expect(events.filter((event) => event.kind === 'done')).toEqual([expect.objectContaining({ kind: 'done', ok: true })]);
+    runs.stopAll();
+  });
+
+  it('ends the answer at once when only a background shell (a dev server) still runs', async () => {
+    const runs = new ThreadRuns({ env: env(), killGraceMs: 50 });
+    const started = Date.now();
+    const events = await runToEnd(runs, 'background shell');
+    expect(events).toContainEqual(expect.objectContaining({ kind: 'done', ok: true }));
+    expect(Date.now() - started).toBeLessThan(5_000);
+    runs.stopAll();
+  });
+
   it('stop says "Stopped." once, kills the agent, and frees the thread', async () => {
     const runs = new ThreadRuns({ env: env() });
     const events: ThreadRunEvent[] = [];
@@ -1066,6 +1113,31 @@ describe('a message to Codex', () => {
       error: 'Codex is still answering in this chat.',
     });
     await pending;
+  });
+
+  it("knows a new Codex chat's first answer by the id Codex gave it: no second agent in it, and a page there sees the answer", async () => {
+    const runs = new ThreadRuns({ env: env() });
+    const draft: ThreadRunEvent[] = [];
+    const reply = runs.send(request('hang', codex({ id: NEW_ID, newChat: true })), (event) => draft.push(event));
+    if (!reply.ok) throw new Error(reply.error);
+    await expect.poll(() => draft.some((event) => event.kind === 'text')).toBe(true);
+    // The chat shows in the list under Codex's id while it answers: a send there
+    // must not start a second Codex in the same chat.
+    expect(runs.isRunning('from-codex')).toBe(true);
+    expect(runs.send(request('again', codex({ id: 'from-codex' })), () => undefined)).toEqual({
+      ok: false,
+      error: 'Codex is still answering in this chat.',
+    });
+    // The page open on that chat gets the answer, under the id it knows.
+    const there: ThreadRunEvent[] = [];
+    const running = runs.rejoin('from-codex', (event) => there.push(event));
+    expect(running?.runId).toBe(reply.runId);
+    expect(running?.events.map((event) => event.threadId)).toEqual(['from-codex', 'from-codex']);
+    runs.stop('from-codex');
+    expect(there.at(-1)).toMatchObject({ threadId: 'from-codex', kind: 'done', error: STOPPED });
+    // The New chat page that sent it hears the end too.
+    expect(draft.at(-1)).toMatchObject({ threadId: NEW_ID, kind: 'done', error: STOPPED });
+    await expect.poll(() => runs.isRunning('from-codex')).toBe(false);
   });
 });
 

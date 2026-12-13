@@ -254,6 +254,11 @@ interface Slot {
   images: readonly DraftImage[];
   /** Saves this run made being tied to the chat (`linkSaves`): the chat is read again once they land. */
   links?: Promise<unknown>[];
+  /**
+   * Stop was asked before the app had the run (its id not back yet): the app
+   * found nothing to stop then, so the page asks again once the run exists.
+   */
+  stopAsked?: boolean;
 }
 
 interface Queue {
@@ -279,6 +284,19 @@ const watchers = new Set<() => void>();
 let version = 0;
 let unlisten: (() => void) | null = null;
 let nextQueued = 0;
+/**
+ * The runs that ended, by id. A message sent right after one (Send now) has no
+ * run id until the app answers, and an event of the ended run arriving then
+ * was taken as the new run's: it ended it on the page while the agent worked on.
+ * By chat and run (`endedKey`): a new chat's first answer is said under its
+ * draft id and under the agent's own id (a page open there), and its end under
+ * one id must not swallow its end under the other.
+ */
+const endedRuns = new Set<string>();
+
+function endedKey(event: ThreadRunEvent): string {
+  return `${event.threadId}\n${event.runId}`;
+}
 
 /**
  * Ties a learning the agent saved to the chat it was saved in. Harbor's MCP server
@@ -528,14 +546,31 @@ async function startRun(
     ];
     queues.set(target.id, queue);
     changed();
-    // The answer ended meanwhile: the line goes now.
-    if (!(await rejoinRun(slot.target, onDone))) flush(target.id);
+    // The answer ended meanwhile: the line goes now. The words are taken
+    // already, so the send does not wait for the app to say.
+    void rejoinRun(slot.target, onDone).then((found) => {
+      if (!found) flush(target.id);
+    });
     return true;
   }
   if (!reply.ok) return fail(reply.error);
   // The run may have finished before its id came back.
-  if (slot.run.running) slot.runId = reply.runId;
+  if (slot.run.running) {
+    slot.runId = reply.runId;
+    if (slot.stopAsked) void bridge.stopThread?.(target.id);
+  }
   return true;
+}
+
+/**
+ * Stop the answer running in a chat. Before the app has the run (it answers a
+ * send only after keeping the folder's state) a stop finds nothing there, so
+ * it is asked again the moment the run's id comes back (`startRun`).
+ */
+function stopThreadRun(threadId: string): void {
+  const slot = slots.get(threadId);
+  if (slot?.run.running && slot.runId === null) slot.stopAsked = true;
+  void threadsBridge()?.stopThread?.(threadId);
 }
 
 /** The app turned a send away because the agent still answers in that chat (thread-runs.ts `stillAnswering`). */
@@ -543,8 +578,12 @@ export function stillAnswering(error: string): boolean {
   return / is still answering in this chat\.$/.test(error);
 }
 
-/** The chats being asked for their running answer now, so one is asked once at a time. */
-const rejoining = new Set<string>();
+/**
+ * The chats being asked for their running answer now, so one is asked once at
+ * a time. A second ask waits for the first: a send that met "still answering"
+ * while the chat's view was asking would otherwise find nothing and send again.
+ */
+const rejoining = new Map<string, Promise<boolean>>();
 
 /**
  * Show the answer the app is running in this chat when the page does not
@@ -553,24 +592,35 @@ const rejoining = new Set<string>();
  * ends the chat is read again and the line goes, as after any answer. True
  * when a run was found.
  */
-export async function rejoinRun(
+export function rejoinRun(
   target: RunTarget,
   onDone: (sessionId: string | null) => void,
 ): Promise<boolean> {
+  const asking = rejoining.get(target.id);
+  if (asking) return asking;
   const ask = threadsBridge()?.threadRunning;
+  if (!ask || slots.get(target.id)?.run.running) return Promise.resolve(false);
+  const rejoined: Promise<boolean> = showRunning(target, onDone, ask).finally(
+    () => {
+      if (rejoining.get(target.id) === rejoined) rejoining.delete(target.id);
+    },
+  );
+  rejoining.set(target.id, rejoined);
+  return rejoined;
+}
+
+async function showRunning(
+  target: RunTarget,
+  onDone: (sessionId: string | null) => void,
+  ask: (threadId: string) => Promise<ThreadRunning | null>,
+): Promise<boolean> {
   const threadId = target.id;
-  if (!ask || slots.get(threadId)?.run.running || rejoining.has(threadId)) {
-    return false;
-  }
-  rejoining.add(threadId);
   let found: ThreadRunning | null;
   try {
     found = await ask(threadId);
   } catch {
     // An app from before a page could ask: nothing to show.
     found = null;
-  } finally {
-    rejoining.delete(threadId);
   }
   // Nothing runs, or the page started an answer itself meanwhile.
   if (!found || slots.get(threadId)?.run.running) return false;
@@ -686,6 +736,15 @@ function moveQueue(fromId: string, sessionId: string | null): string {
   }
   queues.delete(fromId);
   queue.target = { ...queue.target, id: sessionId, newChat: false };
+  // The chat may have a line of its own already (a Codex chat open from the
+  // list under its own id): the New chat page's messages go first, as sent first.
+  const there = queues.get(sessionId);
+  if (there) {
+    if (queue.next) clearTimeout(queue.next);
+    there.items = [...queue.items, ...there.items];
+    there.paused = there.paused ?? queue.paused;
+    return sessionId;
+  }
   queues.set(sessionId, queue);
   return sessionId;
 }
@@ -696,6 +755,7 @@ function onEvent(event: ThreadRunEvent): void {
     notePlan(event.plan);
     return;
   }
+  if (endedRuns.has(endedKey(event))) return;
   const slot = slots.get(event.threadId);
   if (!slot) return;
   if (slot.runId !== null && event.runId !== slot.runId) return;
@@ -707,6 +767,8 @@ function onEvent(event: ThreadRunEvent): void {
   }
   if (event.kind === "session") {
     slot.sessionId = event.sessionId;
+    // The list may show a new chat under the agent's id now (`useRunningThreads`).
+    if (slot.newChat) changed();
     return;
   }
   if (event.kind === "plan") {
@@ -732,6 +794,7 @@ function onEvent(event: ThreadRunEvent): void {
   slot.run = event.ok
     ? { ...slot.run, running: false, error: null }
     : failedRun(slot.run, event.error ?? "The agent stopped without a reply.");
+  endedRuns.add(endedKey(event));
   slot.runId = null;
   // The chat the page will know it by: a new one goes by the agent's id.
   const knownAs = slot.newChat
@@ -785,10 +848,11 @@ function onEvent(event: ThreadRunEvent): void {
 
   const queue = queues.get(queueId);
   if (!queue || queue.items.length === 0) return;
-  if (slot.sendNow !== null) {
-    // "Send now": the run was stopped for this one.
-    const chosen = slot.sendNow;
-    slot.sendNow = null;
+  const chosen = slot.sendNow;
+  slot.sendNow = null;
+  // "Send now": the run was stopped for this one, unless you took it out of
+  // the line meanwhile; then the rest waits as after any stop.
+  if (chosen !== null && queue.items.some((each) => each.id === chosen)) {
     queue.paused = null;
     // Stopped for it, or the answer ended on its own first.
     sendQueued(queueId, chosen, !event.ok && slot.run.error === "Stopped.");
@@ -879,7 +943,12 @@ export function useRunningThreads(): ReadonlySet<string> {
   return useMemo(() => {
     void seen;
     const running = new Set<string>();
-    for (const [id, slot] of slots) if (slot.run.running) running.add(id);
+    for (const [id, slot] of slots) {
+      if (!slot.run.running) continue;
+      running.add(id);
+      // A new chat whose agent named it (Codex) is listed under that id while it answers.
+      if (slot.newChat && slot.sessionId) running.add(slot.sessionId);
+    }
     return running;
   }, [seen]);
 }
@@ -890,6 +959,8 @@ export function resetRuns(): void {
   slots.clear();
   queues.clear();
   doneFor.clear();
+  endedRuns.clear();
+  rejoining.clear();
   unlisten?.();
   unlisten = null;
   // `changed` also lets go of a redraw that waits for a frame.
@@ -945,7 +1016,7 @@ export function sendQueuedNow(threadId: string, id: string): void {
   if (slot?.run.running) {
     slot.sendNow = id;
     changed();
-    void threadsBridge()?.stopThread?.(threadId);
+    stopThreadRun(threadId);
     return;
   }
   sendQueued(threadId, id);
@@ -1282,8 +1353,7 @@ export function useThreadRun(
   );
 
   const stop = useCallback(() => {
-    if (!threadId) return;
-    void threadsBridge()?.stopThread?.(threadId);
+    if (threadId) stopThreadRun(threadId);
   }, [threadId]);
 
   const retry = useCallback(() => {

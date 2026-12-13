@@ -93,9 +93,11 @@ import {
   ComposerHelpContext,
 } from "@/components/km/threads/composer-help";
 import {
+  readChatEfforts,
   readEfforts,
   runEffortFor,
   runModeFor,
+  writeChatEffort,
   writeEffort,
 } from "@/components/km/threads/composer-options";
 import { openComposerPicker } from "@/components/km/threads/composer-pickers";
@@ -169,7 +171,7 @@ import {
   useRunEnds,
 } from "@/components/km/threads/run-ends";
 import { OPEN_THREAD_EVENT } from "@/components/km/threads/run-notice";
-import { readHoldsAnswer } from "@/components/km/threads/run-retire";
+import { readTakesOver } from "@/components/km/threads/run-retire";
 import { sendToChat } from "@/components/km/threads/scripts-model";
 import { useSecondOpinion } from "@/components/km/threads/second-opinion";
 import {
@@ -392,9 +394,6 @@ async function readBeforeOpening(
     return;
   }
 }
-
-/** A finished answer gives way to any read this long after the agent last printed (run-retire.ts). */
-const RETIRE_ANYWAY_MS = 15_000;
 
 async function readThreads(): Promise<AgentThread[]> {
   const read = threadsBridge()?.threads;
@@ -1079,11 +1078,17 @@ export default function ThreadsPage(): React.ReactElement {
     setModeState(next);
     window.localStorage.setItem(MODE_KEY, next);
   };
-  // How hard each agent thinks, kept per agent on this computer.
+  // How hard the agent thinks. New chat starts on the last level picked for its
+  // agent (or Settings' default); each chat then keeps its own, so High in one
+  // chat leaves the others as they were.
   const [efforts, setEfforts] =
     useState<Record<string, RunEffort>>(readEfforts);
   const setEffort = (vendor: string, effort: RunEffort | null): void =>
     setEfforts(writeEffort(vendor, effort));
+  const [chatEfforts, setChatEfforts] =
+    useState<Record<string, RunEffort>>(readChatEfforts);
+  const setChatEffort = (chatId: string, effort: RunEffort | null): void =>
+    setChatEfforts(writeChatEffort(chatId, effort));
   const folders = useMemo(() => recentFolders(threads), [threads]);
   const [newChoice, setNewChoice] = useState<{
     vendor: string;
@@ -1142,6 +1147,10 @@ export default function ThreadsPage(): React.ReactElement {
   switchDone.current = (sessionId) => {
     const done = agentSwitch.onDone(sessionId);
     if (!done) return false;
+    // The chat goes on under the new agent's id, at the level it had.
+    const kept = open ? (chatEfforts[open.id] ?? null) : null;
+    if (kept && done.sessionId !== open?.id)
+      setChatEffort(done.sessionId, kept);
     if (done.isNew && open) rename(done.sessionId, titleOf(open, marks));
     setThreadModel({ id: done.sessionId, model: done.model });
     void untilListed(client, done.sessionId)
@@ -1162,6 +1171,9 @@ export default function ThreadsPage(): React.ReactElement {
         return;
       }
       if (!sessionId) return;
+      // The new chat keeps the level its first message went with.
+      const sentEffort = newEffort.current;
+      if (sentEffort) setChatEffort(sessionId, sentEffort);
       // A fork keeps the link back, and is named by your words, not by the
       // earlier chat it carries in its first message.
       const forked = forkSent.current;
@@ -1189,6 +1201,15 @@ export default function ThreadsPage(): React.ReactElement {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- see above
     [startingNew, refreshChat, client, params, newId],
   );
+  // The level a new chat's first message goes with, for the chat it becomes.
+  const newEffort = useRef<RunEffort | null>(null);
+  // Kept after you leave New chat, as the first answer may end in another chat.
+  if (startingNew) {
+    newEffort.current = runEffortFor(
+      efforts[newChoice.vendor] ?? null,
+      newChoice.vendor,
+    );
+  }
   // The fork the new chat's first message went out with, for its link back.
   const forkSent = useRef<{
     origin: { fromId: string; title: string };
@@ -1202,7 +1223,14 @@ export default function ThreadsPage(): React.ReactElement {
     runModeFor(mode, runVendor),
     startingNew ? newChoice.model : (agentSwitch.pending?.model ?? openModel),
     onRunDone,
-    runEffortFor(runVendor ? (efforts[runVendor] ?? null) : null, runVendor),
+    runEffortFor(
+      startingNew
+        ? (efforts[newChoice.vendor] ?? null)
+        : open
+          ? (chatEfforts[open.id] ?? null)
+          : null,
+      runVendor,
+    ),
   );
   draftSent.current = startingNew && run !== null;
   // "Build this" on a plan card: Edit here, and the agent goes ahead.
@@ -1310,9 +1338,7 @@ export default function ThreadsPage(): React.ReactElement {
     // write the chat a moment late, and a read before that made the answer
     // vanish and come back (run-retire.ts). A reader that never shows it in a
     // way that check knows still takes over once the answer is long done.
-    const doneAt = finished.heardAt ?? Date.parse(finished.sentAt);
-    const longDone = Date.now() - doneAt > RETIRE_ANYWAY_MS;
-    if (readHoldsAnswer(chatRead, finished) || longDone) clear();
+    if (readTakesOver(chatRead, chatReadAt, finished, Date.now())) clear();
   }, [chatReadAt, chatRead, clear]);
   const canSend = Boolean(threadsBridge()?.sendToThread);
   // The agent the box writes to: the chat's own, or one picked for a switch.
@@ -1380,8 +1406,13 @@ export default function ThreadsPage(): React.ReactElement {
             node: (
               <EffortPicker
                 vendor={boxVendor}
-                effort={efforts[boxVendor] ?? null}
-                onEffort={(effort) => setEffort(boxVendor, effort)}
+                effort={runEffortFor(
+                  open ? (chatEfforts[open.id] ?? null) : null,
+                  boxVendor,
+                )}
+                onEffort={(effort) => {
+                  if (open) setChatEffort(open.id, effort);
+                }}
                 disabled={run?.running ?? false}
               />
             ),

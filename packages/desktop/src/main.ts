@@ -14,6 +14,7 @@ import { isAbsolute, join } from 'node:path';
 import {
   app,
   BrowserWindow,
+  clipboard,
   dialog,
   ipcMain,
   Menu,
@@ -138,6 +139,7 @@ import {
   type HarborHereReply,
 } from './folder-setup.js';
 import { trayIconFile } from './platform.js';
+import { opensInBrowser, pageMenu } from './page-menu.js';
 import { AgentCatalogReader } from './agent-catalog.js';
 import { KeptImages, ThreadAttachments } from './thread-attachments.js';
 import { RunUsage, withRunUsage } from './run-usage.js';
@@ -1566,7 +1568,7 @@ pre{margin:0;padding:16px;font:12px/1.5 ui-monospace,Menlo,monospace;white-space
     });
     // Links that leave the local app open in the browser, never in this window.
     win.webContents.setWindowOpenHandler(({ url }) => {
-      if (url.startsWith('https://')) void shell.openExternal(url);
+      if (opensInBrowser(url)) void shell.openExternal(url);
       return { action: 'deny' };
     });
     // The window stays on the local app: a link the page follows, and a redirect a
@@ -1582,10 +1584,29 @@ pre{margin:0;padding:16px;font:12px/1.5 ui-monospace,Menlo,monospace;white-space
       }
       if (target === state.origin) return;
       event.preventDefault();
-      if (url.startsWith('https://')) void shell.openExternal(url);
+      if (opensInBrowser(url)) void shell.openExternal(url);
     };
     win.webContents.on('will-navigate', (event, url) => stayOnTheApp(event, url));
     win.webContents.on('will-redirect', (event, url) => stayOnTheApp(event, url));
+    // Right-click: the Mac's own menu for a link, selected words or the box (page-menu.ts).
+    win.webContents.on('context-menu', (_event, params) => {
+      const items = pageMenu(
+        params,
+        {
+          openLink: (url) => {
+            void shell.openExternal(url);
+          },
+          copyText: (text) => {
+            void clipboard.writeText(text);
+          },
+          lookUp: () => {
+            void win.webContents.showDefinitionForSelection();
+          },
+        },
+        process.platform
+      );
+      if (items.length > 0) Menu.buildFromTemplate(items).popup({ window: win });
+    });
     // A reload or a closed window never leaves the microphone on.
     win.webContents.on('did-navigate', () => dictation.cancel());
     win.webContents.on('render-process-gone', () => dictation.cancel());

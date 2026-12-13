@@ -21,6 +21,7 @@ import {
   Activity,
   ChevronDown,
   ChevronRight,
+  CheckCheck,
   CircleCheck,
   CircleDot,
   Clock,
@@ -67,10 +68,18 @@ import {
   threadTitle,
 } from "./model";
 import { FADE, ROW_SPRING } from "./motion";
-import { hasNewActivity, useSeenThreads } from "./seen";
+import { hasNewActivity, markSeen, useSeenThreads } from "./seen";
 import { snoozeOptions, untilLabel } from "./snooze";
 import type { NeedsYouReason } from "./thread-inbox";
 import { NAME_LIMIT } from "./thread-marks";
+import {
+  clearSelection,
+  noteAnchor,
+  selectRange,
+  toggleSelected,
+  useSelected,
+  useSelection,
+} from "./thread-selection";
 import { inWorktree } from "./worktrees";
 
 /** A day's heading or a thread, in the one flat order the list draws. */
@@ -462,7 +471,112 @@ export function ThreadList({
           </AnimatePresence>
         </motion.div>
       )}
+      {actions && (
+        <SelectionBar
+          actions={actions}
+          pinned={pinned}
+          threads={threads}
+          done={done}
+        />
+      )}
     </section>
+  );
+}
+
+/**
+ * Under the list once chats are picked (Cmd+click, Shift+click): one action
+ * for all of them. Esc or the X lets go. Deleting stays one chat at a time.
+ */
+function SelectionBar({
+  actions,
+  pinned,
+  threads,
+  done,
+}: {
+  actions: ThreadRowActions;
+  pinned: ReadonlySet<string>;
+  threads: readonly AgentThread[];
+  done: readonly AgentThread[];
+}): React.ReactElement | null {
+  const picked = useSelection();
+  const count = picked.size;
+  useEffect(() => {
+    if (count === 0) return;
+    const letGo = (event: KeyboardEvent): void => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      event.preventDefault();
+      clearSelection();
+    };
+    window.addEventListener("keydown", letGo);
+    return () => window.removeEventListener("keydown", letGo);
+  }, [count]);
+  if (count === 0) return null;
+  const words = count === 1 ? "1 chat picked" : `${count} chats picked`;
+  const ids = [...picked];
+  const doneIds = new Set(done.map((thread) => thread.id));
+  const allDone = ids.every((id) => doneIds.has(id));
+  const allPinned = ids.every((id) => pinned.has(id));
+  const forAll = (act: (id: string) => void) => (): void => {
+    for (const id of ids) act(id);
+    clearSelection();
+  };
+  return (
+    <div
+      role="toolbar"
+      aria-label={words}
+      className="mx-1.5 mb-1.5 flex flex-col gap-1.5 rounded-lg border border-border bg-secondary p-2"
+    >
+      <div className="flex items-center justify-between gap-2 px-1">
+        <span className="text-xs font-medium text-text-primary">{words}</span>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="Let go of the picked chats (Esc)"
+          title="Let go (Esc)"
+          onClick={clearSelection}
+          className="size-5 rounded-md text-text-tertiary hover:text-text-primary [&_svg]:size-3.5"
+        >
+          <X />
+        </Button>
+      </div>
+      <div className="flex flex-wrap gap-1">
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={forAll((id) => actions.archive(id, !allDone))}
+          className="h-7 gap-1.5 px-2 text-xs [&_svg]:size-3.5"
+        >
+          {allDone ? <Undo2 aria-hidden /> : <CircleCheck aria-hidden />}
+          {allDone ? "Move out of Done" : "Mark as done"}
+        </Button>
+        {!allDone && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={forAll((id) => actions.pin(id, !allPinned))}
+            className="h-7 gap-1.5 px-2 text-xs [&_svg]:size-3.5"
+          >
+            {allPinned ? <PinOff aria-hidden /> : <Pin aria-hidden />}
+            {allPinned ? "Unpin" : "Pin"}
+          </Button>
+        )}
+        {!allDone && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              // The dot is new activity (seen.ts) or one you put back by hand.
+              markSeen(threads.filter((thread) => picked.has(thread.id)));
+              forAll((id) => actions.markUnread?.(id, false))();
+            }}
+            className="h-7 gap-1.5 px-2 text-xs [&_svg]:size-3.5"
+          >
+            <CheckCheck aria-hidden />
+            Mark as read
+          </Button>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -940,6 +1054,27 @@ function rowFor(from: HTMLElement, key: string): HTMLElement | null {
   return row && row !== from ? row : null;
 }
 
+/** The list a row sits in. */
+function listOf(row: HTMLElement): HTMLElement | null {
+  return row.closest<HTMLElement>('section[aria-label="Threads"]');
+}
+
+/** The chats the list shows, top to bottom (Shift+click picks a run of them). */
+function listedIds(row: HTMLElement): string[] {
+  const rows = listOf(row)?.querySelectorAll<HTMLElement>("[data-thread-id]");
+  return [...(rows ?? [])].flatMap((each) =>
+    each.dataset.threadId ? [each.dataset.threadId] : [],
+  );
+}
+
+/** The chat open now, as the list shows it. */
+function openIn(row: HTMLElement): string | null {
+  return (
+    listOf(row)?.querySelector<HTMLElement>("[data-thread-id][aria-current]")
+      ?.dataset.threadId ?? null
+  );
+}
+
 const ThreadRow = memo(function ThreadRow({
   thread,
   open,
@@ -978,6 +1113,7 @@ const ThreadRow = memo(function ThreadRow({
   const waiting = useWaitingThreads().has(thread.id);
   const [menuOpen, setMenuOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
+  const selected = useSelected(thread.id);
   const title = name ?? threadTitle(thread);
   // N on the page renames the open thread's row.
   useEffect(() => {
@@ -1018,8 +1154,14 @@ const ThreadRow = memo(function ThreadRow({
   // The open row's fill appears in place, as in Linear: a click lands on a row
   // the hover already lit, so nothing moves. A shared fill sliding between rows
   // crossed day headings and the scroll edge and read as lag (founder, 12-12).
-  const highlight = open && (
-    <span aria-hidden className="absolute inset-0 rounded-lg bg-secondary" />
+  const highlight = (open || selected) && (
+    <span
+      aria-hidden
+      className={cn(
+        "absolute inset-0 rounded-lg",
+        selected ? "bg-highlight" : "bg-secondary",
+      )}
+    />
   );
   return (
     <motion.div
@@ -1053,6 +1195,7 @@ const ThreadRow = memo(function ThreadRow({
           type="button"
           data-thread-id={thread.id}
           aria-current={open || undefined}
+          data-selected={selected || undefined}
           tabIndex={tabStop ? 0 : -1}
           onKeyDown={(event) => {
             const plain = !(
@@ -1082,7 +1225,23 @@ const ThreadRow = memo(function ThreadRow({
               setMenuOpen(true);
             }
           }}
-          onClick={() => {
+          onClick={(event) => {
+            // Cmd+click picks the row, Shift+click the rows up to it, for one
+            // action on all of them (the bar under the list); a plain click opens.
+            if (actions && (event.metaKey || event.ctrlKey)) {
+              toggleSelected(thread.id, openIn(event.currentTarget));
+              return;
+            }
+            if (actions && event.shiftKey) {
+              selectRange(
+                thread.id,
+                listedIds(event.currentTarget),
+                openIn(event.currentTarget),
+              );
+              return;
+            }
+            clearSelection();
+            noteAnchor(thread.id);
             noteListMove("pointer");
             onOpen(thread.id);
           }}

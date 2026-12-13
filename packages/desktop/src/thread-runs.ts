@@ -68,6 +68,12 @@ import { imageTypeOfPath, MAX_IMAGES } from './thread-attachments.js';
 
 /** The longest message the box may send, in characters. */
 export const MAX_SEND_TEXT = 20_000;
+/**
+ * After an answer ended with Claude Code's own agent still working and that agent is
+ * done, how long the run waits for the turn Claude Code takes with what it found.
+ */
+const SETTLE_MS = 30_000;
+
 /** A run that has not finished in this long is stopped. */
 export const RUN_TIMEOUT_MS = 30 * 60_000;
 /** How long a stopped agent gets to exit on SIGTERM before SIGKILL. */
@@ -93,7 +99,19 @@ const AGENT_NAME: Readonly<Record<string, string>> = {
 const RUN_MODES: readonly RunMode[] = ['ask', 'edits', 'full', 'plan'];
 
 /** The effort levels the page may ask for. */
-export const RUN_EFFORTS: readonly RunEffort[] = ['low', 'medium', 'high'];
+export const RUN_EFFORTS: readonly RunEffort[] = ['low', 'medium', 'high', 'xhigh', 'max'];
+
+/**
+ * The levels each agent's CLI takes (the page offers the same, composer-options.ts).
+ * Claude Code (`claude --help`) and Codex (every model `codex debug models` lists)
+ * take all five. Copilot's levels "depend on the model" and it lists none per model,
+ * so it gets the three every model takes.
+ */
+export function effortsFor(vendor: string): readonly RunEffort[] {
+  if (vendor === 'claude' || vendor === 'codex') return RUN_EFFORTS;
+  if (vendor === 'copilot') return ['low', 'medium', 'high'];
+  return [];
+}
 
 /** A fresh UUID v4, as the page makes for a new chat (and as `claude --session-id` needs). */
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -237,7 +255,11 @@ export function checkSendRequest(request: unknown, imageOwner?: ImageOwner): Che
     return { error: 'Harbor could not send this: that model name is not one Harbor can pass on.' };
   }
   if (effort !== undefined && effort !== null && !(RUN_EFFORTS as readonly unknown[]).includes(effort)) {
-    return { error: 'Harbor could not send this: choose how hard the agent thinks (low, medium or high).' };
+    return { error: 'Harbor could not send this: choose how hard the agent thinks (low, medium, high, extra high or max).' };
+  }
+  const levels: readonly string[] = effortsFor(vendor);
+  if (typeof effort === 'string' && levels.length > 0 && !levels.includes(effort)) {
+    return { error: `Harbor could not send this: ${agentName(vendor)} does not take that effort level. Choose low, medium or high.` };
   }
   // Images are paths Harbor wrote itself, never any file the page names.
   const images: string[] = [];
@@ -449,6 +471,12 @@ type LineEvent =
    * each only when the line carries it: a run with input still waiting goes on.
    */
   | { kind: 'done'; ok: boolean; error?: string; consumed?: string[]; queued?: number }
+  /**
+   * Claude Code started (`open`) or ended one of its own agents (`task_started`,
+   * `task_notification`). An answer that ends while one still works goes on: when it
+   * is done Claude Code takes another turn. Not shown in the chat.
+   */
+  | { kind: 'task'; id: string; open: boolean }
   /** Claude Code's init line: where its credential came from (`apiKeySource`). Not shown in the chat. */
   | { kind: 'account'; apiKeySource: unknown }
   /** Claude Code's `rate_limit_event`: its `rate_limit_info`, for the plan's limits. Not shown in the chat. */
@@ -476,6 +504,13 @@ function resultInput(parsed: Record<string, unknown>): { consumed?: string[]; qu
  * `rate_limit_event` (agent-plan.ts). Anything else (tool results, a line that is
  * not JSON) says nothing.
  */
+/**
+ * Claude Code's task types that are agents of its own: when one ends, Claude Code takes
+ * another turn with what it found. A background shell (`local_bash`, a dev server) is
+ * not one: it may never end, and no turn waits on it.
+ */
+const AGENT_TASKS: ReadonlySet<string> = new Set(['local_agent', 'remote_agent', 'local_workflow', 'in_process_teammate']);
+
 export function readStreamLine(line: string): LineEvent[] {
   let parsed: unknown;
   try {
@@ -521,6 +556,13 @@ export function readStreamLine(line: string): LineEvent[] {
     const subtype = typeof parsed['subtype'] === 'string' ? parsed['subtype'] : '';
     const error = result !== '' ? result : subtype !== '' ? `Claude Code stopped: ${subtype}.` : NO_REPLY;
     return [{ kind: 'done', ok: false, error, ...input }];
+  }
+  if (parsed['type'] === 'system' && typeof parsed['task_id'] === 'string' && parsed['task_id'] !== '') {
+    if (parsed['subtype'] === 'task_started' && typeof parsed['task_type'] === 'string' && AGENT_TASKS.has(parsed['task_type'])) {
+      return [{ kind: 'task', id: parsed['task_id'], open: true }];
+    }
+    if (parsed['subtype'] === 'task_notification') return [{ kind: 'task', id: parsed['task_id'], open: false }];
+    return [];
   }
   if (parsed['type'] === 'system' && parsed['subtype'] === 'init' && 'apiKeySource' in parsed) {
     return [{ kind: 'account', apiKeySource: parsed['apiKeySource'] }];
@@ -855,6 +897,8 @@ export interface ThreadRunsOptions {
   killGraceMs?: number;
   /** How often, at most, a run says it is still printing; `ALIVE_EVERY_MS` when left out. */
   aliveEveryMs?: number;
+  /** How long a run waits for Claude Code's next turn once its last own agent is done; `SETTLE_MS` when left out. */
+  settleMs?: number;
   newRunId?: () => string;
   /** Where the page's images are kept: a send takes only these, and a run's go when it ends. */
   attachments?: ImageOwner & { release(paths: readonly string[]): void };
@@ -937,6 +981,22 @@ interface Run {
   /** What a page that lost the run gets back (`rejoin`): the send, and the events so far. */
   sent: Omit<ThreadRunning, 'runId' | 'vendor' | 'events'>;
   events: ThreadRunEvent[];
+  /**
+   * A new chat's own id, once its agent said one other than the page's (Codex, Cursor,
+   * OpenCode): the list shows the chat under it while the first answer runs.
+   */
+  sessionId: string | null;
+  /** A page open on the chat under `sessionId` that rejoined the run: it hears each event under that id too. */
+  alias: { id: string; emit: ThreadEventSink } | null;
+  /** Claude Code's own agents still working (`task` events): an answer that ends while one works goes on. */
+  agents: Set<string>;
+  /**
+   * Set once an answer ended with an agent still working and the last one is done: if
+   * Claude Code takes no further turn by then, the run ends as it was.
+   */
+  settle: NodeJS.Timeout | null;
+  /** An answer ended while an agent of Claude Code's own still worked: the run went on. */
+  held: boolean;
 }
 
 /** The most events a run keeps for a page that rejoins it; the oldest go first past this. */
@@ -968,6 +1028,7 @@ export class ThreadRuns {
   private readonly timeoutMs: number;
   private readonly killGraceMs: number;
   private readonly aliveEveryMs: number;
+  private readonly settleMs: number;
   private readonly newRunId: () => string;
   private readonly attachments: ThreadRunsOptions['attachments'];
   private readonly approvals: ApprovalServer | undefined;
@@ -985,6 +1046,7 @@ export class ThreadRuns {
     this.timeoutMs = options.timeoutMs ?? RUN_TIMEOUT_MS;
     this.killGraceMs = options.killGraceMs ?? KILL_GRACE_MS;
     this.aliveEveryMs = options.aliveEveryMs ?? ALIVE_EVERY_MS;
+    this.settleMs = options.settleMs ?? SETTLE_MS;
     this.newRunId = options.newRunId ?? randomUUID;
     this.attachments = options.attachments;
     this.approvals = options.approvals;
@@ -1073,7 +1135,7 @@ export class ThreadRuns {
    */
   async waitForExit(threadId: unknown): Promise<void> {
     if (typeof threadId !== 'string') return;
-    const run = this.runs.get(threadId);
+    const run = this.runOf(threadId);
     if (run === undefined || !run.finished) return;
     const exited = await Promise.race([
       run.exited.then(() => true),
@@ -1083,13 +1145,24 @@ export class ThreadRuns {
     // Its answer ended but its agent never exited (a Mac that slept mid-turn): it answers no
     // more, so it is killed and the chat freed. Kept, it turned every send away as "still
     // answering" while `rejoin` found nothing to show, and the page re-sent forever.
-    if (this.runs.get(threadId) === run) this.runs.delete(threadId);
+    if (this.runs.get(run.threadId) === run) this.runs.delete(run.threadId);
     this.end(run, STOPPED);
+  }
+
+  /**
+   * The run going in this thread: by the id the page sent it under, or by the id a new
+   * chat's agent gave it. The list shows a new Codex chat under Codex's id while its
+   * first answer runs; known only by the page's id, a send there started a second
+   * agent in the same chat, and the chat showed no answer running. Under the agent's
+   * id only while it answers: once it ended, the chat goes on there.
+   */
+  private runOf(threadId: string): Run | undefined {
+    return this.runs.get(threadId) ?? [...this.runs.values()].find((run) => !run.finished && run.sessionId === threadId);
   }
 
   /** Whether a run is going in this thread. */
   isRunning(threadId: string): boolean {
-    return this.runs.has(threadId);
+    return this.runOf(threadId) !== undefined;
   }
 
   /**
@@ -1099,10 +1172,22 @@ export class ThreadRuns {
    */
   rejoin(threadId: unknown, emit: ThreadEventSink): ThreadRunning | null {
     if (typeof threadId !== 'string') return null;
-    const run = this.runs.get(threadId);
+    const run = this.runOf(threadId);
     if (run === undefined || run.finished) return null;
-    run.emit = emit;
-    return { runId: run.runId, vendor: run.vendor, ...run.sent, events: [...run.events] };
+    if (run.threadId === threadId) {
+      run.emit = emit;
+      return { runId: run.runId, vendor: run.vendor, ...run.sent, events: [...run.events] };
+    }
+    // A page on the chat under the agent's own id: it hears the run under that id, and
+    // the page that sent it (its New chat page) still hears it under its own.
+    run.alias = { id: threadId, emit };
+    return { runId: run.runId, vendor: run.vendor, ...run.sent, events: run.events.map((event) => ({ ...event, threadId })) };
+  }
+
+  /** One event to the run's page, and under the agent's id to a page that rejoined it there. */
+  private emitTo(run: Run, event: ThreadRunEvent): void {
+    run.emit(event);
+    run.alias?.emit({ ...event, threadId: run.alias.id });
   }
 
   /** One event of a run to its page, kept for a page that rejoins it later (`rejoin`). */
@@ -1116,7 +1201,7 @@ export class ThreadRuns {
       run.events.push(event);
       if (run.events.length > MAX_REJOIN_EVENTS) run.events.splice(0, run.events.length - MAX_REJOIN_EVENTS);
     }
-    run.emit(event);
+    this.emitTo(run, event);
   }
 
   /**
@@ -1132,7 +1217,7 @@ export class ThreadRuns {
       const name = agentName(vendor);
       return { ok: false, error: `Writing to ${name} from Harbor is not built yet. Open the chat in ${name} to carry on.` };
     }
-    if (this.runs.has(id)) return { ok: false, error: stillAnswering(vendor) };
+    if (this.isRunning(id)) return { ok: false, error: stillAnswering(vendor) };
     const binary = agent.find(this.env);
     if (binary === null) return { ok: false, error: agentMissing(vendor) };
 
@@ -1227,6 +1312,11 @@ export class ThreadRuns {
       live,
       sent: { startedAt, text: checked.text, mode: checked.mode, model: checked.model, effort: checked.effort ?? null },
       events: [],
+      sessionId: null,
+      alias: null,
+      agents: new Set(),
+      settle: null,
+      held: false,
     };
     this.runs.set(id, run);
     // Claude Code, Copilot and Gemini CLI take the page's id as their own for a new
@@ -1258,15 +1348,33 @@ export class ThreadRuns {
           continue;
         }
         if (run.finished) return;
+        if (event.kind === 'task') {
+          if (event.open) run.agents.add(event.id);
+          else if (run.agents.delete(event.id) && run.agents.size === 0 && run.held) this.settleLater(run);
+          continue;
+        }
+        // Anything else: Claude Code took its next turn.
+        if (run.settle !== null) {
+          clearTimeout(run.settle);
+          run.settle = null;
+        }
         if (event.kind === 'done') {
           // Words sent while it worked and not yet taken in: their turn follows, so the run goes on.
           if (this.moreToCome(run, event)) continue;
+          // An agent of its own still works: Claude Code takes another turn when it is done.
+          if (event.ok && run.agents.size > 0 && run.live?.open === true) {
+            run.held = true;
+            continue;
+          }
           this.finish(run, event.ok, event.error);
           return;
         }
         // A resumed chat keeps the id the page has; only a new one learns the agent's.
         if (event.kind === 'session' && !newChat) continue;
-        if (event.kind === 'session') chatId = event.sessionId;
+        if (event.kind === 'session') {
+          chatId = event.sessionId;
+          if (event.sessionId !== id) run.sessionId = event.sessionId;
+        }
         this.say(run, { runId, threadId: id, ...event });
       }
     };
@@ -1306,6 +1414,8 @@ export class ThreadRuns {
       if (this.runs.get(id) === run) this.runs.delete(id);
       gone();
       if (reader.exited !== undefined) deliver(reader.exited(code));
+      // An answer that ended well and went on for an agent stays a good answer.
+      if (run.held) this.finish(run, true);
       const tail = stderr.trim().slice(-STDERR_TAIL);
       this.finish(run, false, reader.lastError() || tail || noReply(vendor));
     });
@@ -1333,7 +1443,7 @@ export class ThreadRuns {
   /** Stop the run in this thread: the page hears "Stopped." at once. */
   stop(threadId: unknown): { ok: boolean } {
     if (typeof threadId !== 'string') return { ok: false };
-    const run = this.runs.get(threadId);
+    const run = this.runOf(threadId);
     if (run === undefined || run.finished) return { ok: false };
     this.end(run, STOPPED);
     return { ok: true };
@@ -1380,10 +1490,18 @@ export class ThreadRuns {
     return false;
   }
 
+  /** The last agent of an answer that went on is done: the run ends unless Claude Code takes its next turn soon. */
+  private settleLater(run: Run): void {
+    if (run.settle !== null) clearTimeout(run.settle);
+    run.settle = setTimeout(() => this.finish(run, true), this.settleMs);
+    run.settle.unref();
+  }
+
   /** The run's one done event. */
   private finish(run: Run, ok: boolean, error?: string): void {
     if (run.finished) return;
     run.finished = true;
+    if (run.settle !== null) clearTimeout(run.settle);
     // Nothing more goes to an agent that reads lines while it answers: closing its stdin lets it exit.
     if (run.live?.open === true) {
       run.live.open = false;
@@ -1391,6 +1509,6 @@ export class ThreadRuns {
     }
     // Cards still waiting are a no, and the run's config file goes.
     run.gate?.close();
-    run.emit({ runId: run.runId, threadId: run.threadId, kind: 'done', ok, ...(ok || error === undefined ? {} : { error }) });
+    this.emitTo(run, { runId: run.runId, threadId: run.threadId, kind: 'done', ok, ...(ok || error === undefined ? {} : { error }) });
   }
 }
