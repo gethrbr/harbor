@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -37,9 +37,12 @@ afterEach(() => {
  */
 const GIT_DIR = realpathSync(mkdtempSync(join(tmpdir(), 'harbor-git-path-')));
 symlinkSync(execFileSync('/usr/bin/which', ['git'], { encoding: 'utf8' }).trim(), join(GIT_DIR, 'git'));
+// By name, not existsSync: a broken link in /bin (a CI runner has some) reads as absent.
+const linked = new Set(['git', 'gh']);
 for (const dir of ['/usr/bin', '/bin']) {
   for (const name of readdirSync(dir)) {
-    if (name === 'gh' || existsSync(join(GIT_DIR, name))) continue;
+    if (linked.has(name)) continue;
+    linked.add(name);
     symlinkSync(join(dir, name), join(GIT_DIR, name));
   }
 }
