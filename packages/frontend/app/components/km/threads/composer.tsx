@@ -596,6 +596,13 @@ export function ReplyBox({
   useEffect(() => {
     writeDraft(draftKey, text);
   }, [draftKey, text]);
+  // Empty the box and forget its kept draft at once: a send can swap the box
+  // for a new one before the effect above runs, and the new box would read
+  // the sent words back from the kept draft.
+  const clearBox = (): void => {
+    setText("");
+    writeDraft(draftKey, "");
+  };
 
   // `/` at the start, or an `@` word at the cursor, opens a menu.
   const query = help && !disabled ? menuQuery(text, caret) : null;
@@ -872,7 +879,7 @@ export function ReplyBox({
       }
       setSending(true);
       try {
-        if (await help.onRule(command.text)) setText("");
+        if (await help.onRule(command.text)) clearBox();
       } finally {
         setSending(false);
       }
@@ -890,7 +897,7 @@ export function ReplyBox({
     // (a new chat can take seconds); a send that is refused gives the words
     // and images back, unless you have typed something new meanwhile.
     const typed = text;
-    setText("");
+    clearBox();
     // The images belong to the message now: the box lets go, not frees.
     setImages((have) => have.filter((image) => !sent.includes(image)));
     setSending(true);
@@ -1114,7 +1121,7 @@ export function ReplyBox({
                 ) {
                   event.preventDefault();
                   if (stashWords(text)) {
-                    setText("");
+                    clearBox();
                     setCommandNote(
                       "Stashed. Bring it back from the stash button under the box.",
                     );
