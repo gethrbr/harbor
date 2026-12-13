@@ -260,6 +260,12 @@ export interface Opinion {
 }
 
 const opinions = new Map<string, Opinion>();
+/**
+ * The runs stopped before the app had them (it answers a send only after
+ * keeping the folder's state, and a stop before then finds nothing): each is
+ * asked to stop again the moment its id comes back.
+ */
+const stopAsked = new Set<string>();
 const watchers = new Set<() => void>();
 let version = 0;
 let unlisten: (() => void) | null = null;
@@ -377,7 +383,7 @@ export async function askOpinion(input: {
   if (!unlisten && bridge.onThreadEvent)
     unlisten = bridge.onThreadEvent(onEvent);
   const before = opinions.get(input.chatId);
-  if (before?.running) void bridge.stopThread?.(before.pageId);
+  if (before) stopRun(before);
   const pageId = crypto.randomUUID();
   const opinion: Opinion = {
     chatId: input.chatId,
@@ -414,6 +420,9 @@ export async function askOpinion(input: {
       error: err instanceof Error ? err.message : "Harbor could not ask.",
     };
   }
+  if (stopAsked.delete(pageId) && reply.ok) {
+    void bridge.stopThread?.(pageId);
+  }
   if (opinions.get(input.chatId)?.pageId !== pageId) return null;
   if (!reply.ok) {
     update(input.chatId, { running: false, error: reply.error });
@@ -426,10 +435,17 @@ export async function askOpinion(input: {
   return null;
 }
 
+/** Stop an opinion's run, now and again once its id is back when the app has it not yet. */
+function stopRun(opinion: Opinion): void {
+  if (!opinion.running) return;
+  if (opinion.runId === null) stopAsked.add(opinion.pageId);
+  void threadsBridge()?.stopThread?.(opinion.pageId);
+}
+
 /** Stop the opinion running in a chat. */
 export function stopOpinion(chatId: string): void {
   const opinion = opinions.get(chatId);
-  if (opinion?.running) void threadsBridge()?.stopThread?.(opinion.pageId);
+  if (opinion) stopRun(opinion);
 }
 
 /** Close the opinion in a chat (stopping it if it still runs). */
@@ -449,6 +465,7 @@ export function opinionWords(parts: readonly LivePart[]): string {
 /** For tests: forget every opinion and stop listening. */
 export function resetOpinions(): void {
   opinions.clear();
+  stopAsked.clear();
   unlisten?.();
   unlisten = null;
   keptCache = null;
