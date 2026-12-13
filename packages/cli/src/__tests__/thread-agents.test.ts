@@ -296,7 +296,15 @@ async function openDb(path: string): Promise<SyncDb> {
   return new DatabaseSync(path);
 }
 
-describe('OpenCode', () => {
+// OpenCode keeps its chats in SQLite, built here with `node:sqlite`, which Node has only
+// from 22.13 (CI runs 22.12): without it, `harbor thread` reads nothing from OpenCode,
+// as `opencode-sessions.test.ts` covers, and these fixtures cannot be made.
+const hasSqlite = await import('node:sqlite').then(
+  () => true,
+  () => false
+);
+
+describe.skipIf(!hasSqlite)('OpenCode', () => {
   it('reads a 2.x session: words, images named by path, tokens and context', async () => {
     const db = await openDb(stores.opencodeDb);
     db.exec(`CREATE TABLE session_v2 (id text PRIMARY KEY, directory text, time_updated integer);

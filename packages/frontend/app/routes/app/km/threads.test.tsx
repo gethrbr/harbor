@@ -39,7 +39,9 @@ const hoisted = vi.hoisted(() => ({
   version: 0,
   forgotten: [] as string[],
   /** Each draw of a chat: its id, and whether it showed the empty "reading" state. */
-  drawn: [] as { id: string; reading: boolean }[],
+  drawn: [] as { id: string; reading: boolean; lines: number }[],
+  /** Reads of "chat-late" that come back before its file has any messages. */
+  emptyReads: 0,
 }));
 
 const api = (): Api => hoisted.api as Api;
@@ -146,11 +148,17 @@ vi.mock("@/components/km/threads/thread-view", async (importOriginal) => ({
   ThreadView: ({
     thread,
     reading,
+    lines,
   }: {
     thread: AgentThread;
     reading?: unknown;
+    lines?: readonly unknown[];
   }) => {
-    hoisted.drawn.push({ id: thread.id, reading: Boolean(reading) });
+    hoisted.drawn.push({
+      id: thread.id,
+      reading: Boolean(reading),
+      lines: lines?.length ?? 0,
+    });
     return <p data-testid="shown">chat {thread.id}</p>;
   },
 }));
@@ -224,6 +232,32 @@ function installBridge(): void {
       // as a Copilot or Cursor chat can: the case that folded to empty.
       if (id === "chat-new") {
         await new Promise((done) => setTimeout(done, HOLD_MS + 300));
+        // After its first answer, a chat holds at least the person's message.
+        return {
+          ok: true,
+          thread: {
+            ...detailOf(id),
+            messages: [{ role: "user", text: "first", at: null }],
+          },
+        };
+      }
+      // Copilot and Cursor write a chat's file a moment after the answer
+      // ends: the first reads of this one find no messages yet.
+      if (id === "chat-late") {
+        if (hoisted.emptyReads > 0) {
+          hoisted.emptyReads -= 1;
+          return { ok: true, thread: detailOf(id) };
+        }
+        return {
+          ok: true,
+          thread: {
+            ...detailOf(id),
+            messages: [
+              { role: "user", text: "handoff pick", at: null },
+              { role: "agent", text: "Picked it up.", at: null },
+            ],
+          },
+        };
       }
       return { ok: true, thread: detailOf(id) };
     },
@@ -283,6 +317,7 @@ beforeEach(() => {
   hoisted.listeners.clear();
   hoisted.forgotten = [];
   hoisted.drawn = [];
+  hoisted.emptyReads = 0;
   listed = [
     thread("chat-a", "2026-12-13T09:00:00.000Z"),
     thread("chat-b", "2026-12-13T08:00:00.000Z"),
@@ -357,5 +392,23 @@ describe("A new chat's run ending", () => {
     const draws = hoisted.drawn.filter((draw) => draw.id === "chat-new");
     expect(draws.length).toBeGreaterThan(0);
     expect(draws.filter((draw) => draw.reading)).toEqual([]);
+  });
+
+  it("opens a chat whose file comes late with its messages, never empty first", async () => {
+    hoisted.emptyReads = 2;
+    renderNewChat();
+    const draftId = await sendFirstMessage();
+
+    await finishRun(draftId, "chat-late");
+
+    await waitFor(
+      () =>
+        expect(screen.getByTestId("shown")).toHaveTextContent("chat chat-late"),
+      { timeout: 4000 },
+    );
+    const draws = hoisted.drawn.filter((draw) => draw.id === "chat-late");
+    expect(draws.length).toBeGreaterThan(0);
+    expect(draws.filter((draw) => draw.lines === 0)).toEqual([]);
+    expect(hoisted.emptyReads).toBe(0);
   });
 });

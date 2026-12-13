@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -32,14 +32,24 @@ afterEach(() => {
   for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-/** A PATH folder holding only git: no `gh` unless a test adds its own. */
+/**
+ * The PATH folder: git, and every program in /usr/bin and /bin but `gh`, so no `gh`
+ * unless a test adds its own. A CI runner keeps `gh` in /usr/bin, which on the PATH
+ * itself made "gh is missing" untestable there.
+ */
 const GIT_DIR = realpathSync(mkdtempSync(join(tmpdir(), 'harbor-prs-path-')));
 symlinkSync(execFileSync('/usr/bin/which', ['git'], { encoding: 'utf8' }).trim(), join(GIT_DIR, 'git'));
+for (const dir of ['/usr/bin', '/bin']) {
+  for (const name of readdirSync(dir)) {
+    if (name === 'gh' || existsSync(join(GIT_DIR, name))) continue;
+    symlinkSync(join(dir, name), join(GIT_DIR, name));
+  }
+}
 afterAll(() => rmSync(GIT_DIR, { recursive: true, force: true }));
 
 const ENV: NodeJS.ProcessEnv = {
   ...process.env,
-  PATH: `${GIT_DIR}:/usr/bin:/bin`,
+  PATH: GIT_DIR,
   GIT_AUTHOR_NAME: 'Test',
   GIT_AUTHOR_EMAIL: 'test@example.com',
   GIT_COMMITTER_NAME: 'Test',

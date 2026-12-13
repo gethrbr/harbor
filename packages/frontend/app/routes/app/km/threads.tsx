@@ -359,23 +359,36 @@ async function untilListed(
 }
 
 /**
- * A new chat's whole chat, read into the cache under the key it opens with,
- * so it opens already drawn. Opened before the read, its column fell back to
- * the empty "reading" state for a beat and then grew back. A read that fails
- * leaves the chat to its own read and error, as any chat.
+ * A chat Harbor is about to open by itself (a new chat's first answer, a
+ * picked-up handoff, a switch to another agent), read into the cache under
+ * the key it opens with, so it opens already drawn. Opened before the read,
+ * its column fell back to the empty "reading" state for a beat and grew back.
+ * Copilot and Cursor write a chat's file a moment after the answer ends, so a
+ * read with no messages yet is tried again, as `untilListed` does, rather than
+ * opened empty. A read that fails leaves the chat to its own read and error.
  */
 async function readBeforeOpening(
   client: QueryClient,
   sessionId: string,
 ): Promise<void> {
   if (!threadsBridge()?.thread) return;
-  const listed = client.getQueryData<AgentThread[]>(THREADS_KEY) ?? [];
-  const at = listed.find((thread) => thread.id === sessionId)?.at ?? null;
-  try {
-    const detail = await readChat(sessionId);
+  for (let attempt = 0; attempt < LISTED_TRIES; attempt += 1) {
+    if (attempt > 0) {
+      await new Promise((done) => setTimeout(done, LISTED_GAP_MS));
+    }
+    let detail: ThreadDetail;
+    try {
+      detail = await readChat(sessionId);
+    } catch {
+      // The chat's own read says what went wrong once it opens.
+      return;
+    }
+    const last = attempt === LISTED_TRIES - 1;
+    if (detail.messages.length === 0 && !last) continue;
+    const listed = client.getQueryData<AgentThread[]>(THREADS_KEY) ?? [];
+    const at = listed.find((thread) => thread.id === sessionId)?.at ?? null;
     client.setQueryData([...THREADS_KEY, "chat", sessionId, at], detail);
-  } catch {
-    // The chat's own read says what went wrong once it opens.
+    return;
   }
 }
 
@@ -1120,8 +1133,8 @@ export default function ThreadsPage(): React.ReactElement {
     if (!done) return false;
     if (done.isNew && open) rename(done.sessionId, titleOf(open, marks));
     setThreadModel({ id: done.sessionId, model: done.model });
-    void client
-      .invalidateQueries({ queryKey: THREADS_KEY })
+    void untilListed(client, done.sessionId)
+      .then(() => readBeforeOpening(client, done.sessionId))
       .then(() => openThread(done.sessionId));
     return true;
   };
