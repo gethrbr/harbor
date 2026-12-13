@@ -96,6 +96,21 @@ function readStore(): SeenThreads {
   }
 }
 
+/** Said on the window when chats were marked seen from outside the hook (`markSeen`). */
+const SEEN_EVENT = "harbor:threads-seen";
+
+/** Mark these chats seen up to their latest activity: "Mark as read" on many at once. */
+export function markSeen(threads: readonly ThreadStamp[]): void {
+  if (typeof window === "undefined") return;
+  const next = threads.reduce(noteVisit, readStore());
+  try {
+    window.localStorage.setItem(SEEN_KEY, JSON.stringify(next));
+  } catch {
+    // A full or blocked storage only costs the dot after a restart.
+  }
+  window.dispatchEvent(new Event(SEEN_EVENT));
+}
+
 /**
  * The visits on this computer; the open thread is marked seen up to its
  * latest activity, again each time it moves on while you watch it.
@@ -117,5 +132,10 @@ export function useSeenThreads(open: ThreadStamp | null): SeenThreads {
       return next;
     });
   }, [openId, openAt]);
+  useEffect(() => {
+    const reread = (): void => setSeen(readStore());
+    window.addEventListener(SEEN_EVENT, reread);
+    return () => window.removeEventListener(SEEN_EVENT, reread);
+  }, []);
   return seen;
 }
