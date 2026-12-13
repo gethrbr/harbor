@@ -284,6 +284,11 @@ jobs:
 
       - name: build for arm64 and x64, ad-hoc signed
         working-directory: packages/desktop
+        # With the dictation helper (scripts/build.mjs builds it on CI only when
+        # asked): without it the app shows no mic button. Every release up to
+        # 0.8.9 shipped without it.
+        env:
+          HARBOR_DICTATION: '1'
         run: npm run dist:mac
 
       # Exactly what `harbor app` asks for, each unpacked the way it unpacks it.
@@ -302,6 +307,11 @@ jobs:
             test -f "$out/Harbor.app/Contents/Resources/$icon" || { echo "::error::$zip has no icon ($icon)"; exit 1; }
             codesign --verify --deep --strict "$out/Harbor.app"
             cpu=$arch; [ "$arch" = x64 ] && cpu=x86_64
+            # The mic button shows only when the app holds its dictation helper.
+            helper="$out/Harbor.app/Contents/Resources/dictation/harbor-dictation"
+            test -x "$helper" || { echo "::error::$zip has no dictation helper, so no mic button"; exit 1; }
+            grep -qw "$cpu" <<< "$(lipo -archs "$helper")" \
+              || { echo "::error::$zip's dictation helper is not built for $arch"; exit 1; }
             grep -qw "$cpu" <<< "$(lipo -archs "$out/Harbor.app/Contents/MacOS/Harbor")" \
               || { echo "::error::$zip is not built for $arch"; exit 1; }
           done
