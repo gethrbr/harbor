@@ -86,6 +86,7 @@ describe("noticeRunEnd", () => {
 
   it("gates a finished answer and an error each on its own switch", () => {
     vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    vi.spyOn(document, "hidden", "get").mockReturnValue(true);
     const failed = { ...end, error: "The agent crashed." };
     writeChatPrefs({ notifyOnFinish: false });
     noticeRunEnd("t1", end);
@@ -105,6 +106,7 @@ describe("noticeRunEnd", () => {
 
   it("is silent unless the sound is on", () => {
     vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    vi.spyOn(document, "hidden", "get").mockReturnValue(true);
     noticeRunEnd("t1", end);
     expect(FakeNotification.shown[0]?.options.silent).toBe(true);
     writeChatPrefs({ notifySound: true });
@@ -116,9 +118,26 @@ describe("noticeRunEnd", () => {
     vi.spyOn(document, "hasFocus").mockReturnValue(true);
     noticeRunEnd("t1", end);
     expect(FakeNotification.shown).toHaveLength(0);
-    writeChatPrefs({ notifyInFront: true });
+    writeChatPrefs({ notifyWhen: "always" });
     noticeRunEnd("t1", end);
     expect(FakeNotification.shown).toHaveLength(1);
+  });
+
+  it("stays quiet while Harbor is on screen, even from another app, unless asked", () => {
+    vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    noticeRunEnd("t1", end);
+    expect(FakeNotification.shown).toHaveLength(0);
+    writeChatPrefs({ notifyWhen: "away" });
+    noticeRunEnd("t1", end);
+    expect(FakeNotification.shown).toHaveLength(1);
+  });
+
+  it("in another app only: stays quiet while Harbor has focus, even when covered", () => {
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    writeChatPrefs({ notifyWhen: "away" });
+    noticeRunEnd("t1", end);
+    expect(FakeNotification.shown).toHaveLength(0);
   });
 
   it("stays quiet while Harbor is the window in front", () => {
@@ -129,6 +148,7 @@ describe("noticeRunEnd", () => {
 
   it("tells you in the background, and a click opens the chat", () => {
     vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    vi.spyOn(document, "hidden", "get").mockReturnValue(true);
     const focus = vi.spyOn(window, "focus").mockImplementation(() => {});
     const opened = vi.fn();
     window.addEventListener(OPEN_THREAD_EVENT, (event) =>
@@ -150,6 +170,7 @@ describe("noticeRunEnd", () => {
 
   it("asks once for permission, and never shows when it is refused", async () => {
     vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    vi.spyOn(document, "hidden", "get").mockReturnValue(true);
     FakeNotification.permission = "denied";
     noticeRunEnd("t1", end);
     expect(FakeNotification.requestPermission).not.toHaveBeenCalled();

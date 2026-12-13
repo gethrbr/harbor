@@ -155,6 +155,7 @@ describe("onApprovalNoticeEvent", () => {
 
   it("tells you in the background and counts the chats on the badge", () => {
     vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    vi.spyOn(document, "hidden", "get").mockReturnValue(true);
     watchApprovalNotices((id) =>
       id === "t1" ? { title: "Fix the login", vendor: "codex" } : null,
     );
@@ -184,6 +185,7 @@ describe("onApprovalNoticeEvent", () => {
     expect(setBadgeCount).toHaveBeenLastCalledWith(1);
 
     focus.mockReturnValue(false);
+    vi.spyOn(document, "hidden", "get").mockReturnValue(true);
     const opened = vi.fn();
     window.addEventListener(OPEN_THREAD_EVENT, (event) =>
       opened((event as CustomEvent<string>).detail),
@@ -200,6 +202,7 @@ describe("telling about a card once", () => {
     FakeNotification.shown = [];
     vi.stubGlobal("Notification", FakeNotification);
     vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    vi.spyOn(document, "hidden", "get").mockReturnValue(true);
   });
 
   afterEach(() => {
@@ -235,14 +238,14 @@ describe("telling about a card once", () => {
     expect(FakeNotification.shown).toHaveLength(0);
   });
 
-  it("stays quiet with its switch off, and follows the sound and in-front switches", () => {
+  it("stays quiet with its switch off, and follows the sound and when-to-show choice", () => {
     writeChatPrefs({ notifyOnApproval: false });
     onApprovalNoticeEvent(card("t1", "r1", "a"));
     expect(FakeNotification.shown).toHaveLength(0);
     writeChatPrefs({
       notifyOnApproval: true,
       notifySound: true,
-      notifyInFront: true,
+      notifyWhen: "always",
     });
     vi.spyOn(document, "hasFocus").mockReturnValue(true);
     onApprovalNoticeEvent(card("t1", "r1", "b"));

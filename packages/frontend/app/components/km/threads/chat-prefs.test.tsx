@@ -99,6 +99,15 @@ describe("the stored prefs", () => {
     expect(readChatPrefs()).toEqual(DEFAULT_CHAT_PREFS);
   });
 
+  it("carries the old in-front switch over: on keeps showing them always", () => {
+    window.localStorage.setItem(KEY, JSON.stringify({ notifyInFront: true }));
+    expect(readChatPrefs().notifyWhen).toBe("always");
+    window.localStorage.setItem(KEY, JSON.stringify({ notifyInFront: false }));
+    expect(readChatPrefs().notifyWhen).toBe("hidden");
+    window.localStorage.setItem(KEY, JSON.stringify({ notifyWhen: "bogus" }));
+    expect(readChatPrefs().notifyWhen).toBe("hidden");
+  });
+
   it("carries the old run switch over: off before keeps finish and errors off", () => {
     window.localStorage.setItem(KEY, JSON.stringify({ notifyOnFinish: false }));
     expect(readChatPrefs()).toMatchObject({
@@ -106,7 +115,7 @@ describe("the stored prefs", () => {
       notifyOnError: false,
       notifyOnApproval: true,
       notifySound: false,
-      notifyInFront: false,
+      notifyWhen: "hidden",
     });
     writeChatPrefs({ notifyOnError: true });
     expect(readChatPrefs()).toMatchObject({
@@ -177,6 +186,7 @@ describe("the notifications", () => {
     FakeNotification.shown = [];
     vi.stubGlobal("Notification", FakeNotification);
     vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    vi.spyOn(document, "hidden", "get").mockReturnValue(true);
   });
 
   afterEach(() => {

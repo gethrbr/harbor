@@ -14,6 +14,8 @@ import { useEditors } from "@/components/km/open-file";
 import {
   type ChatPrefs,
   DEFAULT_AGENT_CHOICES,
+  NOTIFY_WHEN,
+  type NotifyWhen,
   useChatPrefs,
 } from "@/components/km/threads/chat-prefs";
 import { MODE_WORDS, modesFor } from "@/components/km/threads/composer";
@@ -57,8 +59,7 @@ type NoticePref =
   | "notifyOnFinish"
   | "notifyOnError"
   | "notifyOnApproval"
-  | "notifySound"
-  | "notifyInFront";
+  | "notifySound";
 
 /** One switch in Notifications: its words, and what the toast says after. */
 interface NoticeSwitch {
@@ -100,14 +101,25 @@ export const NOTICE_SWITCHES: readonly NoticeSwitch[] = [
     on: "Notifications play a sound",
     off: "Notifications are silent",
   },
-  {
-    key: "notifyInFront",
-    label: "Also when Harbor is in front",
-    description: "Normally nothing shows while you are in Harbor.",
-    on: "Notifications show while Harbor is in front too",
-    off: "Notifications show only while Harbor is in the background",
-  },
 ];
+
+/** The "Show them" choices: the select's words, and what the toast says after. */
+export const NOTIFY_WHEN_CHOICES: Readonly<
+  Record<NotifyWhen, { label: string; said: string }>
+> = {
+  hidden: {
+    label: "When Harbor is out of sight",
+    said: "Notifications show only when no Harbor window is on screen",
+  },
+  away: {
+    label: "When you are in another app",
+    said: "Notifications show whenever you are in another app",
+  },
+  always: {
+    label: "Always",
+    said: "Notifications show even while you are in Harbor",
+  },
+};
 
 /** The mode shown for `vendor`: Plan first falls back to Look only where it cannot plan. */
 export function shownMode(mode: RunMode | null, vendor: string): string {
@@ -288,7 +300,7 @@ export function ChatsSettings(): React.ReactElement {
       <SettingsSection
         id="notifications"
         title="Notifications"
-        description="Shown while Harbor is in the background. A click opens the chat."
+        description="A click on one opens its chat."
         footnote="macOS can also turn these off: System Settings, Notifications, Harbor."
       >
         {NOTICE_SWITCHES.map((each) => (
@@ -307,6 +319,31 @@ export function ChatsSettings(): React.ReactElement {
             )}
           />
         ))}
+        <SettingsRow
+          label="Show them"
+          description="Minimised, hidden, covered by other windows or on another desktop counts as out of sight."
+          control={(field) => (
+            <Select
+              value={prefs.notifyWhen}
+              onValueChange={(value) => {
+                const when = NOTIFY_WHEN.find((each) => each === value);
+                if (!when) return;
+                change({ notifyWhen: when }, NOTIFY_WHEN_CHOICES[when].said);
+              }}
+            >
+              <SelectTrigger {...field} className="w-[220px]">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {NOTIFY_WHEN.map((when) => (
+                  <SelectItem key={when} value={when}>
+                    {NOTIFY_WHEN_CHOICES[when].label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+        />
       </SettingsSection>
 
       <SettingsSection id="drafts" title="Drafts">
