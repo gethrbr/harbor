@@ -105,8 +105,9 @@ describe('effort', () => {
     });
     expect(checkSendRequest({ ...base, effort: 'max' })).toMatchObject({ effort: 'max' });
     expect(checkSendRequest({ ...base, effort: 'xhigh' })).toMatchObject({ effort: 'xhigh' });
-    expect(checkSendRequest({ ...base, vendor: 'codex', effort: 'max' })).toEqual({
-      error: 'Harbor could not send this: Codex does not take that effort level. Choose low, medium or high.',
+    expect(checkSendRequest({ ...base, vendor: 'codex', effort: 'max' })).toMatchObject({ effort: 'max' });
+    expect(checkSendRequest({ ...base, vendor: 'copilot', effort: 'max' })).toEqual({
+      error: 'Harbor could not send this: GitHub Copilot does not take that effort level. Choose low, medium or high.',
     });
   });
 });

@@ -103,12 +103,13 @@ export const RUN_EFFORTS: readonly RunEffort[] = ['low', 'medium', 'high', 'xhig
 
 /**
  * The levels each agent's CLI takes (the page offers the same, composer-options.ts).
- * Claude Code takes all five (`claude --help`). Codex and Copilot take more only on
- * some models, and a level the model does not take stops the run.
+ * Claude Code (`claude --help`) and Codex (every model `codex debug models` lists)
+ * take all five. Copilot's levels "depend on the model" and it lists none per model,
+ * so it gets the three every model takes.
  */
 export function effortsFor(vendor: string): readonly RunEffort[] {
-  if (vendor === 'claude') return RUN_EFFORTS;
-  if (vendor === 'codex' || vendor === 'copilot') return ['low', 'medium', 'high'];
+  if (vendor === 'claude' || vendor === 'codex') return RUN_EFFORTS;
+  if (vendor === 'copilot') return ['low', 'medium', 'high'];
   return [];
 }
 

@@ -8,9 +8,12 @@ import {
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  CHAT_EFFORT_LIMIT,
   canPlan,
+  readChatEfforts,
   readEfforts,
   effortsFor,
+  writeChatEffort,
   runEffortFor,
   runModeFor,
   takesEffort,
@@ -94,28 +97,54 @@ describe("what each agent can be asked", () => {
     expect(runEffortFor("high", "codex")).toBe("high");
   });
 
-  it("offers Extra high and Max only to Claude Code, whose CLI takes them", () => {
-    expect(effortsFor("claude")).toEqual([
-      "low",
-      "medium",
-      "high",
-      "xhigh",
-      "max",
-    ]);
-    expect(effortsFor("codex")).toEqual(["low", "medium", "high"]);
-    expect(effortsFor("gemini")).toEqual([]);
+  it("offers each agent the levels its CLI takes", () => {
+    const all = ["low", "medium", "high", "xhigh", "max"];
+    // `claude --help`, and every model `codex debug models` lists.
+    expect(effortsFor("claude")).toEqual(all);
+    expect(effortsFor("codex")).toEqual(all);
+    // Copilot's levels depend on the model: the three every model takes.
+    expect(effortsFor("copilot")).toEqual(["low", "medium", "high"]);
+    for (const none of ["cursor", "gemini", "opencode"]) {
+      expect(effortsFor(none)).toEqual([]);
+    }
     expect(runEffortFor("max", "claude")).toBe("max");
-    // A level kept from Claude Code never goes to an agent that would refuse it.
-    expect(runEffortFor("max", "codex")).toBeNull();
+    expect(runEffortFor("max", "codex")).toBe("max");
+    // A level from another agent never goes to one that would refuse it.
+    expect(runEffortFor("max", "copilot")).toBeNull();
   });
 
-  it("keeps the effort per agent on this computer", () => {
+  it("keeps the last effort per agent on this computer, for New chat", () => {
     writeEffort("claude", "high");
     writeEffort("codex", "low");
     writeEffort("codex", null);
     expect(readEfforts()).toEqual({ claude: "high" });
     window.localStorage.setItem("harbor.threads.effort", '{"claude":"--x"}');
     expect(readEfforts()).toEqual({});
+  });
+
+  it("keeps each chat's own effort: High in one chat leaves the others alone", () => {
+    writeChatEffort("chat-a", "high");
+    writeChatEffort("chat-b", "max");
+    expect(readChatEfforts()).toEqual({ "chat-a": "high", "chat-b": "max" });
+    // Back to Default forgets it: that chat runs on its agent's own setting.
+    writeChatEffort("chat-a", null);
+    expect(readChatEfforts()).toEqual({ "chat-b": "max" });
+    window.localStorage.setItem(
+      "harbor.threads.chatEffort",
+      '{"chat-c":"--x","chat-d":"low"}',
+    );
+    expect(readChatEfforts()).toEqual({ "chat-d": "low" });
+  });
+
+  it("keeps the newest chats' picks once there are too many", () => {
+    window.localStorage.removeItem("harbor.threads.chatEffort");
+    for (let at = 0; at <= CHAT_EFFORT_LIMIT; at += 1) {
+      writeChatEffort(`chat-${at}`, "low");
+    }
+    const kept = readChatEfforts();
+    expect(Object.keys(kept)).toHaveLength(CHAT_EFFORT_LIMIT);
+    expect(kept["chat-0"]).toBeUndefined();
+    expect(kept[`chat-${CHAT_EFFORT_LIMIT}`]).toBe("low");
   });
 });
 
