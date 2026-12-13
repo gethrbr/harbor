@@ -1160,6 +1160,19 @@ export function ReplyBox({
                   void submit("steer");
                   return;
                 }
+                // The same keys with nothing typed: the first message waiting goes now.
+                const waiting = queue?.items[0];
+                if (
+                  event.key === "Enter" &&
+                  event.shiftKey &&
+                  (event.metaKey || event.ctrlKey) &&
+                  !filled &&
+                  waiting
+                ) {
+                  event.preventDefault();
+                  queue?.sendNow(waiting.id);
+                  return;
+                }
                 if (event.key !== "Enter" || event.shiftKey) return;
                 event.preventDefault();
                 void submit();

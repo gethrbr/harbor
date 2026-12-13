@@ -101,6 +101,20 @@ describe("ReplyBox while the agent answers, with a queue", () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
+  it("Cmd+Shift+Enter with nothing typed sends the first waiting message now", () => {
+    const queue = queueOf(["second", "third"]);
+    const { onSubmit } = setup({ busy: true, queue });
+    fireEvent.keyDown(box(), { key: "Enter", metaKey: true, shiftKey: true });
+    expect(queue.sendNow).toHaveBeenCalledWith("q0");
+    fireEvent.keyDown(box(), { key: "Enter", ctrlKey: true, shiftKey: true });
+    expect(queue.sendNow).toHaveBeenCalledTimes(2);
+    // Words typed go first, as before: these keys send them, not the line.
+    fireEvent.change(box(), { target: { value: "new" } });
+    fireEvent.keyDown(box(), { key: "Enter", metaKey: true, shiftKey: true });
+    expect(queue.sendNow).toHaveBeenCalledTimes(2);
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
   it("shows the waiting messages over the box, with Send now, remove and edit", () => {
     const queue = queueOf(["second", "third"]);
     setup({ busy: true, queue });
