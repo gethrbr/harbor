@@ -54,6 +54,10 @@ export function readHoldsAnswer(
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index];
     if (message?.role !== "user") continue;
+    // A message stamped before the send is an earlier one in the same words
+    // ("continue" again), never this one: its reply is not this answer.
+    const at = message.at === null ? Number.NaN : Date.parse(message.at);
+    if (Number.isFinite(sent) && at < sent - CLOCK_SLACK_MS) return false;
     const said = opening(message.text);
     if (!words.some((word) => said.includes(word) || word.includes(said))) {
       continue;

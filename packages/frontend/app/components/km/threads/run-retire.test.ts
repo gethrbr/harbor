@@ -63,6 +63,24 @@ describe("when a finished answer gives way to the chat as read", () => {
     expect(readHoldsAnswer(read, run)).toBe(false);
   });
 
+  it("never takes the reply to an earlier message in the same words for this one", () => {
+    // "continue" sent again, and the chat file not written yet: the read holds
+    // only the first "continue" and its reply, from minutes before.
+    const again = { prompt: "continue", sentAt: SENT };
+    const read = detail([
+      { role: "user", text: "continue", at: "2026-12-13T13:10:00.000Z" },
+      { role: "agent", text: "Carried on.", at: "2026-12-13T13:10:30.000Z" },
+    ]);
+    expect(readHoldsAnswer(read, again)).toBe(false);
+    // Nor a short earlier message the new one starts with.
+    const longer = { prompt: "yes, and run the tests too", sentAt: SENT };
+    const short = detail([
+      { role: "user", text: "yes", at: "2026-12-13T13:10:00.000Z" },
+      { role: "agent", text: "Done.", at: "2026-12-13T13:10:30.000Z" },
+    ]);
+    expect(readHoldsAnswer(short, longer)).toBe(false);
+  });
+
   it("never takes an older reply for this one", () => {
     const read = detail([
       { role: "user", text: "something else", at: "2026-12-13T12:00:00.000Z" },
