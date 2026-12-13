@@ -45,6 +45,26 @@ describe("ReplyBox keys", () => {
     expect(onSubmit).toHaveBeenLastCalledWith("and the tests");
   });
 
+  it("empties the box the moment you send, before the agent has started", async () => {
+    let finish: (taken: boolean) => void = () => undefined;
+    const onSubmit = vi.fn(
+      () => new Promise<boolean>((done) => (finish = done)),
+    );
+    setup({ onSubmit });
+    fireEvent.change(box(), { target: { value: "send to the leads" } });
+    fireEvent.keyDown(box(), { key: "Enter", metaKey: true });
+    expect(box()).toHaveValue("");
+    await act(async () => finish(true));
+    expect(box()).toHaveValue("");
+  });
+
+  it("gives the words back when the send is refused", async () => {
+    setup({ onSubmit: vi.fn().mockResolvedValue(false) });
+    fireEvent.change(box(), { target: { value: "send to the leads" } });
+    fireEvent.keyDown(box(), { key: "Enter", metaKey: true });
+    await waitFor(() => expect(box()).toHaveValue("send to the leads"));
+  });
+
   it("does not send while a word is still being composed (IME)", () => {
     const { onSubmit } = setup();
     fireEvent.change(box(), { target: { value: "にほん" } });

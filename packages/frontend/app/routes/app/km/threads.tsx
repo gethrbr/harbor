@@ -1516,12 +1516,15 @@ export default function ThreadsPage(): React.ReactElement {
         );
         return false;
       }
+      // The box has emptied and the chat starts once the worktree exists:
+      // say so meanwhile, so the words never seem to vanish.
+      const making = toast.loading("Making a worktree for this chat");
       try {
         const made = await make({
           cwd: newFolder,
           prompt: text,
           base: newChoice.base ?? null,
-        });
+        }).finally(() => toast.dismiss(making));
         if (!made.ok) {
           managerError("The worktree was not made", made.error);
           return false;

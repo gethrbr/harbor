@@ -886,16 +886,26 @@ export function ReplyBox({
     const words = command?.kind === "handoff" ? command.text : text.trim();
     const sent = images;
     const go = via === "steer" && onSteer ? onSteer : onSubmit;
+    // The box empties the moment you send, not once the agent has started
+    // (a new chat can take seconds); a send that is refused gives the words
+    // and images back, unless you have typed something new meanwhile.
+    const typed = text;
+    setText("");
+    // The images belong to the message now: the box lets go, not frees.
+    setImages((have) => have.filter((image) => !sent.includes(image)));
     setSending(true);
+    let taken = false;
     try {
-      const taken = sent.length > 0 ? await go(words, sent) : await go(words);
-      if (taken) {
-        setText("");
-        // The images belong to the message now: the box lets go, not frees.
-        setImages((have) => have.filter((image) => !sent.includes(image)));
-      }
+      taken = sent.length > 0 ? await go(words, sent) : await go(words);
     } finally {
       setSending(false);
+      if (!taken) {
+        setText((now) => (now === "" ? typed : now));
+        setImages((have) => [
+          ...sent.filter((image) => !have.includes(image)),
+          ...have,
+        ]);
+      }
     }
   };
 
