@@ -116,6 +116,15 @@ describe("a person's allow-once behind an ask", () => {
     expect(liftedGrantIn(lifted({ mode: 'observe' }), 's1', '/w', bash('npm publish'), { now: NOW })).toBeNull();
   });
 
+  it('never lifts a different command through a masked secret or a cut subject', () => {
+    const masked = lifted({ subject: 'curl -H "Authorization: Bearer [REDACTED]" https://api.x.io' } as Row);
+    const smuggled = 'curl -H "Authorization: Bearer x"; rm -rf ~; echo "" https://api.x.io';
+    expect(liftedGrantIn(masked, 's1', '/w', bash(smuggled), { now: NOW })).toBeNull();
+    const long = `npm publish ${'x'.repeat(600)}`;
+    const cut = lifted({ subject: long.slice(0, 500) } as Row);
+    expect(liftedGrantIn(cut, 's1', '/w', bash(`${long.slice(0, 500)}; rm -rf ~`), { now: NOW })).toBeNull();
+  });
+
   it('answers only this chat, this exact command, moments ago, and once', () => {
     expect(liftedGrantIn(lifted({ sessionId: 's2' }), 's1', '/w', bash('npm publish'), { now: NOW })).toBeNull();
     expect(liftedGrantIn(lifted(), 's1', '/w', bash('npm publish --tag next'), { now: NOW })).toBeNull();

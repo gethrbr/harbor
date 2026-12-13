@@ -463,14 +463,16 @@ export function sedScriptOnlyPrints(script: string): boolean {
 const GIT_BRANCH_FLAGS: ReadonlySet<string> = new Set(['-a', '-r', '--all', '--remotes', '--list', '-l', '--show-current', '-v', '-vv', '--verbose', '--no-color', '--color', '--no-column']);
 const GIT_CONFIG_FLAGS: ReadonlySet<string> = new Set(['--get', '--get-all', '--local', '--global', '--system', '--worktree', '--show-origin', '--show-scope', '--null', '-z']);
 
+/**
+ * Git commands that never run a program the repo's own config names. `status`, `diff`,
+ * `show`, `log` and `blame` are not here: `core.fsmonitor`, `diff.external` and a
+ * `.gitattributes` textconv driver make them run whatever `.git/config` says, and a repo
+ * from a tarball (or one the agent edited) sets that, so they ask (security review
+ * 2026-12-13).
+ */
 const gitSub: Record<string, ArgsCheck> = {
-  status: anyArgs,
-  log: anyArgs,
-  diff: anyArgs,
-  show: anyArgs,
   'rev-parse': anyArgs,
   'ls-files': anyArgs,
-  blame: anyArgs,
   branch: (args) => {
     const listing = args.includes('--list') || args.includes('-l');
     for (const arg of args) {

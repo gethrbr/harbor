@@ -22,7 +22,7 @@ import { join } from 'node:path';
 
 import { HANDOFF_DIR, ago, vendorName } from './_handoff.mjs';
 import { printable } from './_printable.mjs';
-import { said } from './_shared.mjs';
+import { redactSecrets, said } from './_shared.mjs';
 import { SAME_CHAT, chatSessions, plainAsk, skipReason, titleOfSessions, transcriptHead } from './_title.mjs';
 
 /** The block's tag. Listed in `AGENT_CONTEXT_TAGS` (backend `lib/kg/agent-context-tags.ts`). */
@@ -72,7 +72,9 @@ export function leftOffExcluded(env = process.env) {
  * `</left_off>` cannot end the block.
  */
 function safeLine(text) {
-  return printable(text).replace(/<(?=[/!\p{L}])/gu, '‹');
+  // A token pasted into one chat must not ride into the next chat, which may be
+  // another vendor's (security review 2026-12-13); the handoff note redacts too.
+  return redactSecrets(printable(text)).replace(/<(?=[/!\p{L}])/gu, '‹');
 }
 
 /** The head of a text, cut at a word, with `…` when cut. */

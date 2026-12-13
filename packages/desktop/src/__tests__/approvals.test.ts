@@ -495,7 +495,7 @@ describe('a Claude Code run that asks', () => {
     const log = join(root, 'auto-log-read', 'auto-answers.jsonl');
     let n = 0;
     const runs = new ThreadRuns({ env: env(), approvals: server, newRunId: () => `run-r${++n}`, autoAnswerLog: log });
-    const read = 'cd /Users/x/harbor-release && git status --short|head -50 && ls packages';
+    const read = 'cd /Users/x/harbor-release && git rev-parse --short HEAD|head -50 && ls packages';
     for (const mode of ['ask', 'edits'] as const) {
       const events = await send(runs, `ask: ${read} | npm publish`, mode, (event) => {
         if (event.kind === 'approval') runs.answerApproval({ runId: `run-r${n}`, approvalId: event.approval.approvalId, decision: 'deny' });

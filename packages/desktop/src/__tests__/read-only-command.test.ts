@@ -14,8 +14,6 @@ describe('commands that only read', () => {
   it.each([
     // The asks from the person's chat.
     'cd /Users/x/harbor-release && sed -n 200,700p packages/desktop/src/thread-runs.ts',
-    'cd ~/harbor-release && git status --short | head -50 && ls packages && wc -l a.ts b.ts',
-    'cd /Users/x/harbor-release && git log --oneline -20 2>/dev/null',
     // Readers and their flags.
     'pwd',
     'ls -la src',
@@ -35,17 +33,12 @@ describe('commands that only read', () => {
     "rg -n 'ask\\(' packages/desktop/src",
     "find . -name '*.ts' -not -path './node_modules/*'",
     'find src -type f | sort | uniq -c',
-    'git diff --stat HEAD~1',
-    'git show HEAD:package.json',
-    'git -C ../other log -5 --format=%h',
-    'git --no-pager log -p -1',
     'git branch',
     'git branch -a',
     'git branch --show-current',
     'git branch --list "feat/*"',
     'git rev-parse --abbrev-ref HEAD',
     'git ls-files | wc -l',
-    'git blame -L 10,20 a.ts',
     'git remote -v',
     'git config --get remote.origin.url',
     "jq '.scripts' package.json",
@@ -56,7 +49,7 @@ describe('commands that only read', () => {
     'which node',
     'ls src || echo missing',
     'cat "a file.txt" \'b file.txt\'',
-    'git status\nls',
+    'ls src/\nls',
   ])('reads: %s', (command) => {
     expect(readOnlyRefusal(command)).toBeNull();
   });
@@ -87,6 +80,15 @@ describe('commands that ask the person', () => {
     'git branch new-branch',
     'git remote add evil https://x',
     'git config user.name x',
+    // These run whatever the repo's config names (core.fsmonitor, diff.external,
+    // a textconv driver), so they ask even with no flag (security review 2026-12-13).
+    'git status',
+    'git status --short',
+    'git log --oneline -20',
+    'git diff --stat HEAD~1',
+    'git show HEAD:package.json',
+    'git -C ../other log -5 --format=%h',
+    'git blame -L 10,20 a.ts',
     'git diff --output=x.patch',
     'git diff --ext-diff',
     'git log --output x',

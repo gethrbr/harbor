@@ -56,12 +56,16 @@ function maskedMatch(subject: string, command: string): boolean {
 }
 
 /** Whether a stop row's subject names this call, exactly (secrets the hook masked aside). */
-function sameSubject(via: string, subject: string, request: PermissionRequest, cwd: string): boolean {
+function sameSubject(via: string, subject: string, request: PermissionRequest, cwd: string, exact = false): boolean {
   const { toolName, input } = request;
   if (via === 'command') {
     if (toolName !== 'Bash') return false;
     const command = text(input['command']);
     if (command === '') return false;
+    // A lift answers the agent's own permission prompt, so it must name this very
+    // command: no masked part and no cut (security review 2026-12-13). A secret or a
+    // long command lifted by Harbor still gets the agent's own question.
+    if (exact) return subject === command && command.length < SUBJECT_MAX;
     if (subject === command.slice(0, SUBJECT_MAX)) return true;
     return maskedMatch(subject, command);
   }
@@ -114,7 +118,7 @@ function newestRowIn(
     const words = text(fields['rule']).replace(/\s+/g, ' ').trim();
     if (words === '') continue;
     const via = text(fields['via']) || 'command';
-    if (!sameSubject(via, text(fields['subject']), request, cwd)) continue;
+    if (!sameSubject(via, text(fields['subject']), request, cwd, kind.outcome === 'lifted')) continue;
     const key = line;
     if (options.used?.has(key)) continue;
     if (best !== null && best.at > at) continue;

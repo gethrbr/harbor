@@ -190,6 +190,13 @@ describe('the summary: the start of the last reply, plain text', () => {
     ).toBe('Done. New chat: the card is in. left-off.ts added. docs updated. a b. 1 2.');
   });
 
+  it('never carries a pasted secret into the next chat', async () => {
+    const { replySummary } = await leftOff();
+    const summary = replySummary('Connected it. The URL is postgres://app:hunter2@db.internal:5432/x now.');
+    expect(summary).not.toContain('hunter2');
+    expect(summary).toContain('[REDACTED]');
+  });
+
   it('starts at the first sentence, adds the second when the first is short, never "…" in front', async () => {
     const { replySummary } = await leftOff();
     expect(replySummary('**Built it.** Tests pass, not tried in the app yet. Then a third sentence.')).toBe(
