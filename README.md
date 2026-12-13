@@ -5,11 +5,11 @@
   </picture>
 </p>
 
-<h3 align="center">Every coding agent in one app, with one memory they all share.</h3>
+<h3 align="center">Your coding agents in one app, with one memory they all share.</h3>
 
 <p align="center">
   Chat with Claude Code, Codex, Cursor, Copilot, Gemini CLI and OpenCode in one window, and switch agents mid-chat.<br>
-  Harbor shows every rule they read, fixes it once for all of them, and stops the commands you never want run.<br>
+  Every one of them gets the same rules, remembers what the others learned, and is stopped from the commands you never want run.<br>
   Free and open source. Runs on your computer. No account.
 </p>
 
@@ -36,25 +36,25 @@
 ```sh
 npm install -g harborloop
 harbor local     # start Harbor on this machine and connect your agents
-harbor app       # get the desktop app (macOS)
+harbor app       # open Harbor Code, the desktop app (macOS)
 ```
 
 <p align="center">
-  <img src="docs/images/hero.png" alt="Claude Code, Codex, Cursor, Copilot, Gemini CLI and OpenCode, each linked into one Harbor window. It shows the To fix page with 19 things to fix: a tile per agent with how many of the 117 rules it reads, then the worst first: agents ran terraform apply twice though a rule forbids it; 50 mobile-app rules reach only Claude Code and Cursor; the same rule is written twice; the sentry-triage plugin adds about a page to every message; one skill is never used. Each has one short fix and a Skip." width="900">
+  <img src="docs/images/code-chat.png" alt="Harbor Code: the Threads list on the left with chats from Claude Code, Codex, Cursor, Copilot, Gemini CLI and OpenCode in shop-api and shop-web. The open Claude Code chat added rate limiting to the checkout endpoint: the steps it took (search, read, edit, run the tests), then its reply with the code and 18 tests passed." width="900">
 </p>
 <p align="center"><sub>Made from sample data.</sub></p>
 
 ## Why Harbor
 
-You use more than one coding agent, and each one reads its own file: CLAUDE.md, AGENTS.md,
-GEMINI.md, Cursor rules, Copilot instructions. They drift apart. A rule you wrote for Claude Code
-never reaches Codex. The same rule sits in three files and says three slightly different things.
-Your agent works out that this repo uses pnpm, then the session ends and it forgets.
+You use more than one coding agent. Each lives in its own app or terminal, and each reads its own
+file: CLAUDE.md, AGENTS.md, GEMINI.md, Cursor rules, Copilot instructions. A rule you taught
+Claude Code never reaches Codex. When one agent runs out of credits, its chat is stuck there. Your
+agent works out that this repo uses pnpm, then the session ends and it forgets.
 
-Harbor puts all of it in one place:
+Harbor puts your agents and their memory in one place:
 
-- **Run every agent from one app.** Harbor Code lists every agent chat on your computer, starts
-  new ones with any agent, and moves a chat from one agent to another without losing it
+- **Chat with your agents in one app.** Harbor Code lists your agents' chats, starts new ones
+  with any of them, and moves a chat from one agent to another without losing it
   ([Harbor Code](#harbor-code)).
 - **See every rule your agents read.** Harbor finds the rules files, memories and skills on your
   computer and shows which agent reads which, side by side.
@@ -136,6 +136,10 @@ Harbor's memory in every one of them.
   a terminal, your project's scripts, a pull request with its checks, dictation, images, and
   messages you queue while the agent works.
 
+<p align="center">
+  <img src="docs/images/code-new-chat.png" alt="A new chat in Harbor Code: the folder, the agent and its model, the effort and how much it may do on its own, picked in the box before the first message." width="900">
+</p>
+
 ```sh
 harbor app       # open the app, then Threads in the sidebar
 harbor threads   # the same chats in the terminal (reads only)
@@ -165,46 +169,31 @@ Copilot instructions, GEMINI.md, `.windsurfrules`), your global CLAUDE.md, AGENT
 Claude and Codex memory, skills, and the commands your agents ran in the last 30 days. It sends them
 only to the Harbor app on this machine.
 
-**Who gets what.** Every rules file down the side, every agent across the top. One look shows which
-agent misses which rules.
+**To fix.** How many of your rules each agent reads, then the worst gaps first: a rules file an
+agent never reads, rules that reach only some agents, the same rule written twice. Each has one
+named fix and a Skip. **Who gets what** shows every rules file against every agent.
 
 <p align="center">
-  <img src="docs/images/app-who-gets-what.png" alt="Who gets what: rules files from six projects as rows (CLAUDE.md, AGENTS.md, ~/.claude/CLAUDE.md, ~/.codex/AGENTS.md, .cursor/rules, GEMINI.md and more), the six agents as columns. Each cell says Reads it, or Misses it in amber." width="900">
+  <img src="docs/images/app-to-fix.png" alt="To fix: 5 things to fix. A row of the six agents with how many of the 12 rules each reads, from Claude Code 7 of 12 to Gemini CLI 2 of 12. Then: Claude Code never reads the 1 rule in shop-api's AGENTS.md, with Make Claude read AGENTS.md; 9 shop-api rules don't reach every agent, with Send to 6 agents; the same rule is written twice in style.mdc and CLAUDE.md, with Keep the copy in CLAUDE.md." width="900">
 </p>
 
 **Every rule, and who gets it.** All your rules in one list, grouped by project, with each agent's
 logo lit when it reads the rule. Edit a rule written in two files and both change. Give it to the
 agents that miss it with one click.
 
-<p align="center">
-  <img src="docs/images/app-rule.png" alt="Rules files: 93 rules grouped by project, with a count per agent in the tabs. The open rule, Every component exports its props type by name., comes from 2 places in design-system; Claude Code, Cursor, Copilot and OpenCode get it, Codex and Gemini CLI have a Give button." width="900">
-</p>
-
 **Learnings.** What your agents learned while they worked, kept in Harbor and given to every agent.
 A learning that repeats a line in a rules file is marked Written twice.
-
-<p align="center">
-  <img src="docs/images/app-learnings.png" alt="Learnings: 24 learnings for all projects, such as When logging in shop-api: use the shared logger with a request id. Each row shows where it lives, the six agent logos that get it, its cost in words and the day it was added. Four rows carry a Written twice badge." width="900">
-</p>
 
 **Manage skills.** Every skill your agents can load, where it comes from, which agents see it, and
 how often it was used in the last 30 days. Turn off what you never use, one at a time or all at once.
 
-<p align="center">
-  <img src="docs/images/app-skills.png" alt="Skills: 19 skills, 1 not used in 30 days, together about 1,000 words added to every message. A Worth cleaning up group says the sentry-triage plugin's 13 skills were not used in 30 days, with Review. Below, skills such as Commit message, Pr review and Write tests, each with where it comes from, the agents that see it, its uses and an on switch." width="900">
-</p>
-
 **Every change has an Undo.** Harbor shows each change before it writes, keeps the whole previous
 file, and lists every write on the Changes page with Undo and Restore.
-
-<p align="center">
-  <img src="docs/images/app-changes.png" alt="Changes: 15 changes today, from rule edits, Make Claude read AGENTS.md, Add it to MEMORY.md and a new block on npm install, each with Restore and Undo." width="900">
-</p>
 
 **Blocked commands.** Turn on the guardrails you want from a ready-made list, or write your own. "Would this be stopped?" tests a command without running it.
 
 <p align="center">
-  <img src="docs/images/app-blocked.png" alt="Blocked commands: 12 on now. npm install (from a project rule), DROP TABLE, terraform apply, prisma migrate reset, git reset --hard and git push --force are Blocking; git branch -D, docker system prune, kubectl delete, git clean -fd and npm publish are Holding, so the agent asks first. Each row says why it is stopped." width="900">
+  <img src="docs/images/app-blocked.png" alt="Blocked commands: 6 on. git branch -D and npm publish are Holding, so the agent asks first; terraform apply, prisma migrate reset, git reset --hard and git push --force are Blocking. Each row says why it is stopped." width="900">
 </p>
 <p align="center"><sub>Made from sample data.</sub></p>
 
