@@ -76,6 +76,12 @@ describe("ReplyBox recall", () => {
     expect(box()).toHaveValue("fix the login");
   });
 
+  it("Up does not bring back the message an answer is running on", () => {
+    renderBox({ recall: "they look ai slop", busy: true });
+    fireEvent.keyDown(box(), { key: "ArrowUp" });
+    expect(box()).toHaveValue("");
+  });
+
   it("Up does nothing over words already in the box, or with a modifier", () => {
     renderBox({ recall: "fix the login" });
     fireEvent.change(box(), { target: { value: "new words" } });

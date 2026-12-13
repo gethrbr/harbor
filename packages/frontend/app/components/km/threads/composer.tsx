@@ -1128,9 +1128,12 @@ export function ReplyBox({
                   }
                   return;
                 }
+                // Not while an answer runs: the words it would bring back are
+                // the ones being answered, and they read as sent twice.
                 if (
                   event.key === "ArrowUp" &&
                   recall &&
+                  !busy &&
                   text === "" &&
                   images.length === 0 &&
                   !event.shiftKey &&
