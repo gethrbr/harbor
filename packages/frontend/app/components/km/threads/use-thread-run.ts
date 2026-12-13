@@ -546,8 +546,11 @@ async function startRun(
     ];
     queues.set(target.id, queue);
     changed();
-    // The answer ended meanwhile: the line goes now.
-    if (!(await rejoinRun(slot.target, onDone))) flush(target.id);
+    // The answer ended meanwhile: the line goes now. The words are taken
+    // already, so the send does not wait for the app to say.
+    void rejoinRun(slot.target, onDone).then((found) => {
+      if (!found) flush(target.id);
+    });
     return true;
   }
   if (!reply.ok) return fail(reply.error);
@@ -575,8 +578,12 @@ export function stillAnswering(error: string): boolean {
   return / is still answering in this chat\.$/.test(error);
 }
 
-/** The chats being asked for their running answer now, so one is asked once at a time. */
-const rejoining = new Set<string>();
+/**
+ * The chats being asked for their running answer now, so one is asked once at
+ * a time. A second ask waits for the first: a send that met "still answering"
+ * while the chat's view was asking would otherwise find nothing and send again.
+ */
+const rejoining = new Map<string, Promise<boolean>>();
 
 /**
  * Show the answer the app is running in this chat when the page does not
@@ -585,24 +592,35 @@ const rejoining = new Set<string>();
  * ends the chat is read again and the line goes, as after any answer. True
  * when a run was found.
  */
-export async function rejoinRun(
+export function rejoinRun(
   target: RunTarget,
   onDone: (sessionId: string | null) => void,
 ): Promise<boolean> {
+  const asking = rejoining.get(target.id);
+  if (asking) return asking;
   const ask = threadsBridge()?.threadRunning;
+  if (!ask || slots.get(target.id)?.run.running) return Promise.resolve(false);
+  const rejoined: Promise<boolean> = showRunning(target, onDone, ask).finally(
+    () => {
+      if (rejoining.get(target.id) === rejoined) rejoining.delete(target.id);
+    },
+  );
+  rejoining.set(target.id, rejoined);
+  return rejoined;
+}
+
+async function showRunning(
+  target: RunTarget,
+  onDone: (sessionId: string | null) => void,
+  ask: (threadId: string) => Promise<ThreadRunning | null>,
+): Promise<boolean> {
   const threadId = target.id;
-  if (!ask || slots.get(threadId)?.run.running || rejoining.has(threadId)) {
-    return false;
-  }
-  rejoining.add(threadId);
   let found: ThreadRunning | null;
   try {
     found = await ask(threadId);
   } catch {
     // An app from before a page could ask: nothing to show.
     found = null;
-  } finally {
-    rejoining.delete(threadId);
   }
   // Nothing runs, or the page started an answer itself meanwhile.
   if (!found || slots.get(threadId)?.run.running) return false;
@@ -926,6 +944,7 @@ export function resetRuns(): void {
   queues.clear();
   doneFor.clear();
   endedRuns.clear();
+  rejoining.clear();
   unlisten?.();
   unlisten = null;
   // `changed` also lets go of a redraw that waits for a frame.

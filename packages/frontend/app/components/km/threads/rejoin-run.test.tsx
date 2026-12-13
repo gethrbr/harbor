@@ -270,6 +270,38 @@ describe("a send that meets 'still answering'", () => {
     expect(result.current.run?.error).toBeNull();
     expect(result.current.queue).toBeNull();
   });
+
+  it("sends once while the page is still asking for the running answer, and waits in line for it", async () => {
+    let answer: (running: ThreadRunning) => void = () => undefined;
+    // The page opened the chat and asks for its running answer; the app is slow to say.
+    bridge.running = new Promise<ThreadRunning>((resolve) => {
+      answer = resolve;
+    });
+    const { result } = renderHook(() =>
+      useThreadRun(chat, "edits", "opus", () => undefined),
+    );
+    await waitFor(() => expect(bridge.asked).toEqual(["a"]));
+    for (let each = 0; each < 20; each += 1) {
+      bridge.replies.push({
+        ok: false,
+        error: "Claude Code is still answering in this chat.",
+      });
+    }
+    await act(async () => {
+      await result.current.send("and the tests");
+    });
+    await act(async () => {
+      answer(live());
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(result.current.run?.running).toBe(true));
+    expect(bridge.sent).toHaveLength(1);
+    expect(result.current.run?.prompt).toBe("fix the cart");
+    expect(result.current.queue?.items.map((item) => item.text)).toEqual([
+      "and the tests",
+    ]);
+    expect(result.current.queue?.paused).toBeNull();
+  });
 });
 
 describe("a new chat's first answer, open under the agent's own id", () => {
