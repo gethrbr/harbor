@@ -254,6 +254,11 @@ interface Slot {
   images: readonly DraftImage[];
   /** Saves this run made being tied to the chat (`linkSaves`): the chat is read again once they land. */
   links?: Promise<unknown>[];
+  /**
+   * Stop was asked before the app had the run (its id not back yet): the app
+   * found nothing to stop then, so the page asks again once the run exists.
+   */
+  stopAsked?: boolean;
 }
 
 interface Queue {
@@ -540,8 +545,22 @@ async function startRun(
   }
   if (!reply.ok) return fail(reply.error);
   // The run may have finished before its id came back.
-  if (slot.run.running) slot.runId = reply.runId;
+  if (slot.run.running) {
+    slot.runId = reply.runId;
+    if (slot.stopAsked) void bridge.stopThread?.(target.id);
+  }
   return true;
+}
+
+/**
+ * Stop the answer running in a chat. Before the app has the run (it answers a
+ * send only after keeping the folder's state) a stop finds nothing there, so
+ * it is asked again the moment the run's id comes back (`startRun`).
+ */
+function stopThreadRun(threadId: string): void {
+  const slot = slots.get(threadId);
+  if (slot?.run.running && slot.runId === null) slot.stopAsked = true;
+  void threadsBridge()?.stopThread?.(threadId);
 }
 
 /** The app turned a send away because the agent still answers in that chat (thread-runs.ts `stillAnswering`). */
@@ -954,7 +973,7 @@ export function sendQueuedNow(threadId: string, id: string): void {
   if (slot?.run.running) {
     slot.sendNow = id;
     changed();
-    void threadsBridge()?.stopThread?.(threadId);
+    stopThreadRun(threadId);
     return;
   }
   sendQueued(threadId, id);
@@ -1291,8 +1310,7 @@ export function useThreadRun(
   );
 
   const stop = useCallback(() => {
-    if (!threadId) return;
-    void threadsBridge()?.stopThread?.(threadId);
+    if (threadId) stopThreadRun(threadId);
   }, [threadId]);
 
   const retry = useCallback(() => {

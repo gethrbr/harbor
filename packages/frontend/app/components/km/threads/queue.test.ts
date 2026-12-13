@@ -229,6 +229,29 @@ describe("the queue while the agent answers", () => {
     expect(result.current.run?.running).toBe(false);
   });
 
+  it("Stop pressed before the app has the run still stops it once the run starts", async () => {
+    const { result } = renderHook(() =>
+      useThreadRun(chat, "ask", null, () => undefined),
+    );
+    // The app answers the send late (it keeps the folder's state first), and a
+    // stop before then finds no run there to stop.
+    bridge.held = [];
+    await act(async () => {
+      void result.current.send("first");
+      await Promise.resolve();
+    });
+    expect(result.current.run?.running).toBe(true);
+    act(() => result.current.stop());
+    expect(bridge.stopped).toEqual(["a"]);
+    await act(async () => {
+      for (const release of bridge.held ?? []) release();
+      bridge.held = null;
+      await Promise.resolve();
+    });
+    // The run exists now: the page asks again, and this time the app has it.
+    expect(bridge.stopped).toEqual(["a", "a"]);
+  });
+
   it("removes, edits and reorders what waits", async () => {
     const { result } = renderHook(() =>
       useThreadRun(chat, "ask", null, () => undefined),
