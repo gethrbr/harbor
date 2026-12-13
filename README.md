@@ -40,7 +40,7 @@ harbor app       # open Harbor Code, the desktop app (macOS)
 ```
 
 <p align="center">
-  <img src="docs/images/code-chat.png" alt="Harbor Code: the Threads list on the left with chats from Claude Code, Codex, Cursor, Copilot, Gemini CLI and OpenCode in shop-api and shop-web. The open Claude Code chat added rate limiting to the checkout endpoint: the steps it took (search, read, edit, run the tests), then its reply with the code and 18 tests passed." width="900">
+  <img src="docs/images/code-chat.png" alt="Harbor Code: one chat in shop-api that started on Codex, which added rate limiting to checkout, and carried on in Claude Code, which wrote the test: 20 passed, using vitest as the shop-api rule asks. On the left, chats from Claude Code, Codex, Cursor, Copilot, Gemini CLI and OpenCode. On the right, the six guardrails on here, such as git push --force and terraform apply blocked and npm publish held." width="900">
 </p>
 <p align="center"><sub>Made from sample data.</sub></p>
 
@@ -136,9 +136,16 @@ Harbor's memory in every one of them.
   a terminal, your project's scripts, a pull request with its checks, dictation, images, and
   messages you queue while the agent works.
 
-<p align="center">
-  <img src="docs/images/code-new-chat.png" alt="A new chat in Harbor Code: the folder, the agent and its model, the effort and how much it may do on its own, picked in the box before the first message." width="900">
-</p>
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/code-agents.png" alt="A new chat: the agent tabs for Claude Code, Codex, Cursor, Copilot, Gemini CLI and OpenCode, and Claude Code's models, with the folder, effort and Look only beside the message." width="100%"></td>
+    <td width="50%"><img src="docs/images/code-changes.png" alt="The Changes tab beside the chat: src/routes/checkout.ts, +9 -1, the rate limit added in the diff, and a Commit 1 file button." width="100%"></td>
+  </tr>
+  <tr>
+    <td align="center">Pick the agent and the model for each chat.</td>
+    <td align="center">Read the diff and commit, without leaving the chat.</td>
+  </tr>
+</table>
 
 ```sh
 harbor app       # open the app, then Threads in the sidebar
