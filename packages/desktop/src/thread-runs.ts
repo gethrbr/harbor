@@ -1075,7 +1075,16 @@ export class ThreadRuns {
     if (typeof threadId !== 'string') return;
     const run = this.runs.get(threadId);
     if (run === undefined || !run.finished) return;
-    await Promise.race([run.exited, new Promise<void>((resolve) => setTimeout(resolve, this.killGraceMs + 1_000).unref())]);
+    const exited = await Promise.race([
+      run.exited.then(() => true),
+      new Promise<boolean>((resolve) => setTimeout(() => resolve(false), this.killGraceMs + 1_000).unref()),
+    ]);
+    if (exited) return;
+    // Its answer ended but its agent never exited (a Mac that slept mid-turn): it answers no
+    // more, so it is killed and the chat freed. Kept, it turned every send away as "still
+    // answering" while `rejoin` found nothing to show, and the page re-sent forever.
+    if (this.runs.get(threadId) === run) this.runs.delete(threadId);
+    this.end(run, STOPPED);
   }
 
   /** Whether a run is going in this thread. */
