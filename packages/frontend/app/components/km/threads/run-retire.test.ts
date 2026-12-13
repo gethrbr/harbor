@@ -55,6 +55,14 @@ describe("when a finished answer gives way to the chat as read", () => {
     expect(readHoldsAnswer(notYet, run)).toBe(false);
   });
 
+  it("never takes the end of the answer before for this one (Send now goes seconds after it)", () => {
+    const read = detail([
+      { role: "user", text: "first ask", at: "2026-12-13T13:14:00.000Z" },
+      { role: "agent", text: "Working on it.", at: "2026-12-13T13:14:58.000Z" },
+    ]);
+    expect(readHoldsAnswer(read, run)).toBe(false);
+  });
+
   it("never takes an older reply for this one", () => {
     const read = detail([
       { role: "user", text: "something else", at: "2026-12-13T12:00:00.000Z" },

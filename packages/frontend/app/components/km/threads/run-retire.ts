@@ -31,11 +31,23 @@ export function readHoldsAnswer(
   const messages = detail.messages;
   const sent = Date.parse(run.sentAt);
   if (Number.isFinite(sent)) {
-    const after = messages.filter((message) => {
+    // The answer follows the message. An agent message stamped near the send but
+    // before the message is the end of the answer before it ("Send now" goes
+    // within seconds of it), and taken for this one it threw the new message away.
+    const asked = messages.findIndex((message) => {
       const at = message.at === null ? Number.NaN : Date.parse(message.at);
-      return Number.isFinite(at) && at >= sent - CLOCK_SLACK_MS;
+      return (
+        message.role === "user" &&
+        Number.isFinite(at) &&
+        at >= sent - CLOCK_SLACK_MS
+      );
     });
-    if (after.some((message) => message.role === "agent")) return true;
+    if (
+      asked !== -1 &&
+      messages.slice(asked + 1).some((message) => message.role === "agent")
+    ) {
+      return true;
+    }
   }
   const words = [run.prompt, run.sentText ?? ""].map(opening).filter(Boolean);
   if (words.length === 0) return false;
