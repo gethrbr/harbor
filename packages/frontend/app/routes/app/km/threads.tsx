@@ -169,7 +169,7 @@ import {
   useRunEnds,
 } from "@/components/km/threads/run-ends";
 import { OPEN_THREAD_EVENT } from "@/components/km/threads/run-notice";
-import { readHoldsAnswer } from "@/components/km/threads/run-retire";
+import { readTakesOver } from "@/components/km/threads/run-retire";
 import { sendToChat } from "@/components/km/threads/scripts-model";
 import { useSecondOpinion } from "@/components/km/threads/second-opinion";
 import {
@@ -392,9 +392,6 @@ async function readBeforeOpening(
     return;
   }
 }
-
-/** A finished answer gives way to any read this long after the agent last printed (run-retire.ts). */
-const RETIRE_ANYWAY_MS = 15_000;
 
 async function readThreads(): Promise<AgentThread[]> {
   const read = threadsBridge()?.threads;
@@ -1310,9 +1307,7 @@ export default function ThreadsPage(): React.ReactElement {
     // write the chat a moment late, and a read before that made the answer
     // vanish and come back (run-retire.ts). A reader that never shows it in a
     // way that check knows still takes over once the answer is long done.
-    const doneAt = finished.heardAt ?? Date.parse(finished.sentAt);
-    const longDone = Date.now() - doneAt > RETIRE_ANYWAY_MS;
-    if (readHoldsAnswer(chatRead, finished) || longDone) clear();
+    if (readTakesOver(chatRead, chatReadAt, finished, Date.now())) clear();
   }, [chatReadAt, chatRead, clear]);
   const canSend = Boolean(threadsBridge()?.sendToThread);
   // The agent the box writes to: the chat's own, or one picked for a switch.

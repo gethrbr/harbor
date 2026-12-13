@@ -66,3 +66,28 @@ export function readHoldsAnswer(
   }
   return false;
 }
+
+/**
+ * How long after an answer ends a read takes its place even when the check above
+ * cannot find it there (a reader that shows the chat some other way).
+ */
+export const RETIRE_ANYWAY_MS = 15_000;
+
+/**
+ * Whether the chat as read takes the finished live answer's place: it holds the
+ * answer, or the answer ended long ago and the read was taken after it ended. A
+ * copy read before the end never does: coming back to a chat whose answer ended
+ * while you were in another one, the copy kept from your send held no answer, and
+ * taking it made the answer vanish until the next read.
+ */
+export function readTakesOver(
+  read: ThreadDetail | undefined,
+  readAt: number,
+  run: Pick<LiveRun, "prompt" | "sentAt" | "sentText" | "heardAt">,
+  now: number,
+): boolean {
+  if (!read) return false;
+  if (readHoldsAnswer(read, run)) return true;
+  const doneAt = run.heardAt ?? Date.parse(run.sentAt);
+  return now - doneAt > RETIRE_ANYWAY_MS && readAt >= doneAt;
+}

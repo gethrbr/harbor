@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ThreadDetail, ThreadMessage } from "./model";
-import { readHoldsAnswer } from "./run-retire";
+import { readHoldsAnswer, readTakesOver, RETIRE_ANYWAY_MS } from "./run-retire";
 
 const SENT = "2026-12-13T13:15:00.000Z";
 
@@ -87,5 +87,37 @@ describe("when a finished answer gives way to the chat as read", () => {
       { role: "agent", text: "Old reply.", at: "2026-12-13T12:00:05.000Z" },
     ]);
     expect(readHoldsAnswer(read, run)).toBe(false);
+  });
+});
+
+describe("when the chat as read takes the finished answer's place", () => {
+  const ended = Date.parse("2026-12-13T13:16:00.000Z");
+  const finished = { prompt: "handoff pick", sentAt: SENT, heardAt: ended };
+  const later = ended + RETIRE_ANYWAY_MS + 60_000;
+  // The copy read just after the send: your message, no reply yet.
+  const sentOnly = detail([
+    { role: "user", text: "handoff pick", at: "2026-12-13T13:15:01.000Z" },
+  ]);
+
+  it("keeps the answer when you come back to the chat and only a copy from before its end is kept", () => {
+    const readBeforeEnd = Date.parse("2026-12-13T13:15:02.000Z");
+    expect(readTakesOver(sentOnly, readBeforeEnd, finished, later)).toBe(false);
+  });
+
+  it("gives way to a read after the end once the answer is long done, though the check cannot find it", () => {
+    expect(readTakesOver(sentOnly, ended + 1_000, finished, later)).toBe(true);
+    // Not yet while the answer just ended: the agent may write its file late.
+    expect(
+      readTakesOver(sentOnly, ended + 1_000, finished, ended + 2_000),
+    ).toBe(false);
+  });
+
+  it("gives way at once to a read that holds the answer, and never to no read", () => {
+    const answered = detail([
+      { role: "user", text: "handoff pick", at: "2026-12-13T13:15:01.000Z" },
+      { role: "agent", text: "Picked it up.", at: "2026-12-13T13:15:09.000Z" },
+    ]);
+    expect(readTakesOver(answered, ended, finished, ended)).toBe(true);
+    expect(readTakesOver(undefined, later, finished, later)).toBe(false);
   });
 });
