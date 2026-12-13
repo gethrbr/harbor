@@ -113,6 +113,15 @@ const shellish: fc.Arbitrary<string> = fc
   .map((parts) => parts.join(''));
 
 describe('the guard never throws', () => {
+  // Found by the property below in the 0.8.10 release run: a `\x` with no hex digit, or a
+  // code point past Unicode's last, read as a number threw "Invalid code point NaN".
+  it.each([`$'\\x_'`, `$'\\x'`, `$'\\u'`, `$'\\UFFFFFFFF'`, `echo $'\\x_' > ~/.harbor/x`])(
+    'shellSetupWrites answers a list for %s',
+    (command) => {
+      expect(Array.isArray(shellSetupWrites(command, project))).toBe(true);
+    }
+  );
+
   it('shellSetupWrites answers a list for any text', () => {
     fc.assert(
       fc.property(fc.oneof(fc.string(), shellish), (command) => {
