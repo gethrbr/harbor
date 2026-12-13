@@ -250,7 +250,8 @@ describe('running a script', () => {
     expect(run.commandLine).toBe('make say');
     expect(await until(() => ended(events, run.runId))).toMatchObject({ state: 'exited', exitCode: 0 });
     expect(output(events, run.runId)).toContain('made');
-  });
+    // A CI Mac's first `make` can take over 5s to start.
+  }, 20_000);
 
   it('runs only a script the folder lists, and one of each at a time', async () => {
     const dir = folder({ 'package.json': pkg({ wait: node('setTimeout(() => {}, 20000)') }) });
