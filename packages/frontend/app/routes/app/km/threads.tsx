@@ -169,6 +169,7 @@ import {
   useRunEnds,
 } from "@/components/km/threads/run-ends";
 import { OPEN_THREAD_EVENT } from "@/components/km/threads/run-notice";
+import { readHoldsAnswer } from "@/components/km/threads/run-retire";
 import { sendToChat } from "@/components/km/threads/scripts-model";
 import { useSecondOpinion } from "@/components/km/threads/second-opinion";
 import {
@@ -391,6 +392,9 @@ async function readBeforeOpening(
     return;
   }
 }
+
+/** A finished answer gives way to any read this long after the agent last printed (run-retire.ts). */
+const RETIRE_ANYWAY_MS = 15_000;
 
 async function readThreads(): Promise<AgentThread[]> {
   const read = threadsBridge()?.threads;
@@ -808,11 +812,18 @@ export default function ThreadsPage(): React.ReactElement {
     queryKey: chatQueryKey,
     // A read again under the same key (a running subagent's, below) keeps what
     // Harbor learned when Harbor is slow to say it this time.
-    queryFn: async ({ queryKey }) =>
-      keepLearned(
-        client.getQueryData<ThreadDetail>(queryKey),
-        await readChat(open?.id ?? ""),
-      ),
+    queryFn: async ({ queryKey }) => {
+      const before =
+        client.getQueryData<ThreadDetail>(queryKey) ??
+        (open ? readBefore(client, open.id) : undefined);
+      const read = await readChat(open?.id ?? "");
+      // A read caught while the agent rewrites its file can come back empty:
+      // the chat on screen stays rather than blanking for a beat.
+      if (before && before.messages.length > 0 && read.messages.length === 0) {
+        return before;
+      }
+      return keepLearned(client.getQueryData<ThreadDetail>(queryKey), read);
+    },
     enabled: open !== null && canReadChat,
     // The same chat read before shows at once while its newer copy is read:
     // the last read of this key, or of this chat under an older `at`.
@@ -1287,14 +1298,22 @@ export default function ThreadsPage(): React.ReactElement {
     lastRun.current = run;
   }, [run]);
   const chatReadAt = chat.dataUpdatedAt;
+  const chatRead = chat.isPlaceholderData ? undefined : chat.data;
   useEffect(() => {
     const finished = lastRun.current;
     // A quiet command (`/compact`) leaves nothing in the chat as read, so its
     // line stays until the next message takes its place.
-    if (finished && !finished.running && !finished.error && !finished.quiet) {
-      clear();
+    if (!finished || finished.running || finished.error || finished.quiet) {
+      return;
     }
-  }, [chatReadAt, clear]);
+    // Only a read that holds the answer takes its place: Copilot and Cursor
+    // write the chat a moment late, and a read before that made the answer
+    // vanish and come back (run-retire.ts). A reader that never shows it in a
+    // way that check knows still takes over once the answer is long done.
+    const doneAt = finished.heardAt ?? Date.parse(finished.sentAt);
+    const longDone = Date.now() - doneAt > RETIRE_ANYWAY_MS;
+    if (readHoldsAnswer(chatRead, finished) || longDone) clear();
+  }, [chatReadAt, chatRead, clear]);
   const canSend = Boolean(threadsBridge()?.sendToThread);
   // The agent the box writes to: the chat's own, or one picked for a switch.
   const boxVendor = runVendor ?? open?.vendor ?? "claude";
