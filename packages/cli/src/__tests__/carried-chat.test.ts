@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { correctionBody, typedProse } from '../hooks/_correction.mjs';
+// @ts-expect-error: a plain `.mjs` with no types, typed below.
 import { ownWords, splitCarried } from '../hooks/_carried.mjs';
 import { captureHints, typedText } from '../hooks/_capture-hints.mjs';
 import { readPickedTurn, readPreviousTurn } from '../hooks/_session-read.mjs';
