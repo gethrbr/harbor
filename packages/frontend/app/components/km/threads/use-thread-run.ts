@@ -767,6 +767,8 @@ function onEvent(event: ThreadRunEvent): void {
   }
   if (event.kind === "session") {
     slot.sessionId = event.sessionId;
+    // The list may show a new chat under the agent's id now (`useRunningThreads`).
+    if (slot.newChat) changed();
     return;
   }
   if (event.kind === "plan") {
@@ -941,7 +943,12 @@ export function useRunningThreads(): ReadonlySet<string> {
   return useMemo(() => {
     void seen;
     const running = new Set<string>();
-    for (const [id, slot] of slots) if (slot.run.running) running.add(id);
+    for (const [id, slot] of slots) {
+      if (!slot.run.running) continue;
+      running.add(id);
+      // A new chat whose agent named it (Codex) is listed under that id while it answers.
+      if (slot.newChat && slot.sessionId) running.add(slot.sessionId);
+    }
     return running;
   }, [seen]);
 }

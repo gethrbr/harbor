@@ -303,6 +303,29 @@ describe("useThreadRun", () => {
     }
   });
 
+  it("counts a new Codex chat as running under Codex's id too, as the list shows it", async () => {
+    const draft: RunTarget = {
+      id: "draft",
+      vendor: "codex",
+      cwd: "/w",
+      newChat: true,
+    };
+    const { result } = renderHook(() =>
+      useThreadRun(draft, "ask", null, () => undefined),
+    );
+    const running = renderHook(() => useRunningThreads());
+    await act(() => result.current.send("start"));
+    emit({
+      runId: "r1",
+      threadId: "draft",
+      kind: "session",
+      sessionId: "cx-1",
+    });
+    expect(running.result.current.has("cx-1")).toBe(true);
+    emit({ runId: "r1", threadId: "draft", kind: "done", ok: true });
+    expect(running.result.current.has("cx-1")).toBe(false);
+  });
+
   it("keeps a run going while another chat is open", async () => {
     const { result, rerender } = renderHook(
       ({ target }) => useThreadRun(target, "ask", null, () => undefined),
