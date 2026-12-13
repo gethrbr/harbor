@@ -3150,7 +3150,12 @@ const ANSI_C_ESCAPES = { a: '\x07', b: '\b', e: '\x1b', E: '\x1b', f: '\f', n: '
 /** The text of a `$'...'` body as the shell reads it (`\x2e` and `\056` are `.`). */
 function ansiCText(body) {
   return body.replace(/\\(x[0-9A-Fa-f]{1,2}|u[0-9A-Fa-f]{1,4}|U[0-9A-Fa-f]{1,8}|[0-7]{1,3}|c.|.)/gs, (whole, code) => {
-    if (/^[xuU]/.test(code)) return String.fromCodePoint(Number.parseInt(code.slice(1), 16));
+    // A bare `\x` (no hex digit after it) stays as written, as in bash; a code point past
+    // Unicode's last is no character. Read as numbers, both threw and took the guard down.
+    if (/^[xuU]/.test(code)) {
+      const point = Number.parseInt(code.slice(1), 16);
+      return Number.isInteger(point) && point <= 0x10ffff ? String.fromCodePoint(point) : whole;
+    }
     if (/^[0-7]/.test(code)) return String.fromCharCode(Number.parseInt(code, 8) & 0xff);
     if (code[0] === 'c' && code.length === 2) return String.fromCharCode(code.charCodeAt(1) & 0x1f);
     return ANSI_C_ESCAPES[code] ?? whole;
