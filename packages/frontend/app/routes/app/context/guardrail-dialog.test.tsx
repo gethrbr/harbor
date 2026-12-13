@@ -126,4 +126,48 @@ describe("New guardrail", () => {
     expect(hoisted.create).toHaveBeenCalledTimes(1);
     expect(hoisted.setMode).not.toHaveBeenCalled();
   });
+
+  it("opens on a command from a chat as the agent ran it, and saves through the same create and mode change", () => {
+    renderAt("/threads", [
+      {
+        path: "/threads",
+        element: (
+          <GuardrailDialog
+            fromCommand={{
+              command: "git push --force origin",
+              title: "Releases go through CI",
+              mode: "HOLD",
+            }}
+            open
+            onOpenChange={() => undefined}
+          />
+        ),
+      },
+    ]);
+    expect(
+      screen.getByLabelText("What should your agents never run?"),
+    ).toHaveValue("git push --force origin");
+    expect(screen.getByLabelText("What it tells the agent")).toHaveValue(
+      "Releases go through CI",
+    );
+    expect(screen.getByRole("radio", { name: /Ask me first/ })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Ask me first" }));
+    expect(hoisted.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "Releases go through CI",
+        matcher: expect.objectContaining({
+          program: "git",
+          argv: ["push", "origin"],
+          flags: ["--force"],
+        }),
+      }),
+    );
+    expect(hoisted.setMode).toHaveBeenCalledWith({
+      guardrailId: "new-1",
+      mode: "HOLD",
+    });
+  });
 });

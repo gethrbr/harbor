@@ -65,10 +65,10 @@ export function suggestVerb(typed: string, verbs: readonly string[]): string | n
  */
 export const KNOWN_FLAGS: readonly string[] = [
   'agent', 'all', 'archived', 'at', 'because', 'capture', 'check', 'clear-cache', 'cloud', 'codex', 'copilot', 'cursor', 'cwd', 'days', 'gemini', 'opencode',
-  'debug', 'docker', 'file', 'global', 'harbor-daily', 'harbor-guardrail-refresh', 'headless', 'help', 'import-rules',
-  'json', 'last', 'list', 'local', 'no-bind', 'no-browser', 'no-codex', 'no-copilot', 'no-cursor', 'no-gemini', 'no-opencode',
+  'debug', 'docker', 'file', 'files', 'global', 'harbor-daily', 'harbor-guardrail-refresh', 'headless', 'help', 'image', 'import-rules',
+  'exclude', 'json', 'last', 'left-off', 'list', 'local', 'no-bind', 'no-browser', 'no-codex', 'no-copilot', 'no-cursor', 'no-gemini', 'no-opencode',
   'no-import-rules', 'offline', 'plugin', 'project', 'purge', 'receipt', 'repo', 'send', 'server',
-  'server-package', 'share', 'space', 'to-me', 'verbose', 'version', 'workspace', 'yes',
+  'server-package', 'share', 'space', 'to-me', 'turn', 'verbose', 'version', 'workspace', 'yes',
 ];
 
 /** Keys `parseArgs` stores beside the flags. */

@@ -79,16 +79,14 @@ export function IgnoredRule({
       aria-label="Agents ignore this rule"
       className="mt-3 grid gap-2.5 rounded-md border border-status-warning/40 bg-status-warning/10 p-3"
     >
-      <p className="text-[13px] leading-5 text-text-primary">
+      <p className="text-xs leading-5 text-text-primary">
         Agents ran{" "}
-        <code className="rounded bg-muted px-1 py-px text-[12px]">
-          {command}
-        </code>{" "}
+        <code className="rounded bg-muted px-1 py-px text-2xs">{command}</code>{" "}
         {times === 1 ? "once" : `${times.toLocaleString()} times`} in 30 days
         though this rule says not to.
       </p>
       {done ? (
-        <p className="flex items-center gap-1.5 text-[13px] text-status-success">
+        <p className="flex items-center gap-1.5 text-xs text-status-success">
           <Check className="size-3.5" aria-hidden />
           {DONE[done]} {command}. Undo is on the message, or in Blocked
           commands.

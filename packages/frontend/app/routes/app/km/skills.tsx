@@ -23,7 +23,7 @@ import { useSearchParams } from "react-router";
 import { toast } from "sonner";
 
 import { AgentLogo } from "@/components/km/agent-logo";
-import { AgentLogos } from "@/components/km/agent-logos";
+import { AgentReachShort } from "@/components/km/agent-logos";
 import {
   CancelledError,
   DecisionError,
@@ -40,8 +40,9 @@ import {
 } from "@/components/km/bridge";
 import { CleanupList } from "@/components/km/cleanup-list";
 import { EmptyState } from "@/components/km/empty-state";
-import { chipClass, QUIET_BUTTON } from "@/components/km/filter-bar";
+import { ghostFilterClass, QUIET_BUTTON } from "@/components/km/filter-bar";
 import { EXPIRED, useWriteItems } from "@/components/km/item-writes";
+import { ListError } from "@/components/km/list-error";
 import {
   type ListSortControl,
   SortHead,
@@ -62,6 +63,7 @@ import {
   PageScroll,
   PageToolbar,
 } from "@/components/km/page-frame";
+import { usePageListKeys } from "@/components/km/page-list-keys";
 import { KM_FOCUS, Loading, PageBar } from "@/components/km/parts";
 import { KM_NAMES } from "@/components/km/paths";
 import {
@@ -98,7 +100,6 @@ import {
   usesWord,
   type SkillFilter,
 } from "@/components/km/skills";
-import { LoadError } from "@/components/shared/load-error";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -134,7 +135,7 @@ const ALL = "all";
  * what it does, so the list drops From and the description.
  */
 const SKILL_COLS =
-  "grid-cols-[minmax(0,1fr)_148px_84px_96px_36px] group-data-[pane]/skills:grid-cols-[minmax(0,1fr)_84px_72px_36px]";
+  "grid-cols-[minmax(0,1fr)_148px_150px_96px_36px] group-data-[pane]/skills:grid-cols-[minmax(0,1fr)_120px_72px_36px]";
 const HIDE_WITH_PANE = "group-data-[pane]/skills:hidden";
 
 /** The columns a skill list sorts by, within each group. */
@@ -197,8 +198,8 @@ export function SkillsTab(): React.ReactElement {
     return (
       <>
         <PageBar title={KM_NAMES.knowledge} />
-        <div className={cn(PAGE_GUTTER, "py-10")}>
-          <LoadError
+        <div className="pt-4">
+          <ListError
             what="your agents' skills"
             onRetry={() => void skills.refetch()}
             retrying={skills.isFetching}
@@ -262,7 +263,13 @@ function SkillsScreen({
     else params.delete(PROJECT_PARAM);
     setSearchParams(params, { replace: true });
   };
-  const pane = useSkillPane();
+  // A link may open one skill (`?skill=<its SKILL.md>`): the Threads panel's do.
+  const linked = searchParams.get("skill");
+  const pane = useSkillPane(
+    linked && linked !== NEW_SKILL_PATH ? linked : null,
+  );
+  // J, K and the arrows walk the skills, as on Learnings and Threads.
+  usePageListKeys({ opens: true });
   const places = useMemo(() => skillPlaces(repos), [repos]);
   /** Claude Code skill names already Everywhere (null) or in one project. */
   const takenIn = (repoId: string | null): string[] =>
@@ -473,8 +480,11 @@ function SkillsScreen({
           variant="ghost"
           size="sm"
           aria-pressed={!filter.agent && !filter.repoId && !filter.unusedOnly}
-          className={chipClass(
-            !filter.agent && !filter.repoId && !filter.unusedOnly,
+          className={cn(
+            ghostFilterClass(
+              !filter.agent && !filter.repoId && !filter.unusedOnly,
+            ),
+            KM_FOCUS,
           )}
           onClick={() =>
             setFilter({ agent: null, repoId: null, unusedOnly: false })
@@ -489,7 +499,7 @@ function SkillsScreen({
           variant="ghost"
           size="sm"
           aria-pressed={filter.unusedOnly}
-          className={chipClass(filter.unusedOnly)}
+          className={cn(ghostFilterClass(filter.unusedOnly), KM_FOCUS)}
           onClick={() =>
             setFilter((f) => ({ ...f, unusedOnly: !f.unusedOnly }))
           }
@@ -505,11 +515,14 @@ function SkillsScreen({
                 size="sm"
                 aria-label="Agent"
                 aria-pressed={filter.agent !== null}
-                className={chipClass(filter.agent !== null)}
+                className={cn(
+                  ghostFilterClass(filter.agent !== null),
+                  KM_FOCUS,
+                )}
               >
                 {filter.agent && <AgentLogo id={filter.agent} size={14} />}
                 {agentLabel}
-                <ChevronDown aria-hidden className="size-3 opacity-70" />
+                <ChevronDown aria-hidden className="!size-3 opacity-70" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start">
@@ -547,10 +560,13 @@ function SkillsScreen({
                 size="sm"
                 aria-label="Project"
                 aria-pressed={filter.repoId !== null}
-                className={chipClass(filter.repoId !== null)}
+                className={cn(
+                  ghostFilterClass(filter.repoId !== null),
+                  KM_FOCUS,
+                )}
               >
                 {projectLabel}
-                <ChevronDown aria-hidden className="size-3 opacity-70" />
+                <ChevronDown aria-hidden className="!size-3 opacity-70" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start">
@@ -621,27 +637,29 @@ function SkillsScreen({
   return (
     <TooltipProvider delayDuration={300}>
       <PageBar title={KM_NAMES.knowledge} />
-      {filterBar}
-      <PageNote>
-        {/* Each number says what it counts (`skillCounts`). One agent shown:
-            its own list. Every agent: each skill once. */}
-        <span data-testid="skills-summary">
-          {countLine(counts.all, filter.agent)}
-        </span>{" "}
-        <span
-          data-testid="skills-detail"
-          title={
-            counts.nameOnly > 0
-              ? `${counts.nameOnly} are listed by name only.${!filter.agent && counts.rows > counts.all ? " A skill two agents read counts once." : ""}`
-              : undefined
-          }
-        >
-          {counts.unused} not used in 30 days. Together they add about{" "}
-          {wordsFor(words)} words to every message.
-        </span>
-      </PageNote>
-      {/* The list, and the open skill beside it, as a rule opens on Rules. */}
+      {/* The list, and the open skill beside it, as a rule opens on Rules.
+          The filters and the note are inside, so the pane stands full height
+          under the page bar (`side-pane.tsx`). */}
       <SidePaneLayout>
+        {filterBar}
+        <PageNote>
+          {/* Each number says what it counts (`skillCounts`). One agent shown:
+            its own list. Every agent: each skill once. */}
+          <span data-testid="skills-summary">
+            {countLine(counts.all, filter.agent)}
+          </span>{" "}
+          <span
+            data-testid="skills-detail"
+            title={
+              counts.nameOnly > 0
+                ? `${counts.nameOnly} are listed by name only.${!filter.agent && counts.rows > counts.all ? " A skill two agents read counts once." : ""}`
+                : undefined
+            }
+          >
+            {counts.unused} not used in 30 days. Together they add about{" "}
+            {wordsFor(words)} words to every message.
+          </span>
+        </PageNote>
         <PageScroll
           className="group/skills"
           data-pane={opened || adding ? "" : undefined}
@@ -769,15 +787,15 @@ function PluginItem({
             open && "rotate-90",
           )}
         />
-        <span className="flex-none text-sm font-medium text-text-primary">
+        <span className="flex-none text-xs font-medium text-text-primary">
           {plugin.name}
         </span>
         {plugin.from && (
-          <span className="min-w-0 flex-1 truncate text-sm text-text-tertiary">
+          <span className="min-w-0 flex-1 truncate text-text-tertiary">
             from {plugin.from}
           </span>
         )}
-        <span className="flex-none text-xs tabular-nums text-text-tertiary">
+        <span className="flex-none tabular-nums text-text-tertiary">
           {plugin.skills === 1 ? "1 skill" : `${plugin.skills} skills`}
           {" · "}
           {usesWord(plugin.uses30)}
@@ -785,7 +803,7 @@ function PluginItem({
         </span>
         <span
           className={cn(
-            "w-8 flex-none text-right text-xs",
+            "w-8 flex-none text-right",
             plugin.on ? "text-text-secondary" : "text-text-tertiary",
           )}
         >
@@ -850,6 +868,7 @@ function SkillRow({
     >
       <button
         type="button"
+        data-list-row=""
         aria-current={open ? "true" : undefined}
         onClick={onOpen}
         className={cn(
@@ -885,7 +904,7 @@ function SkillRow({
       >
         {from}
       </span>
-      <AgentLogos readers={holders} agents={agents} />
+      <AgentReachShort readers={holders} agents={agents} />
       {/* Unused is quieter than a use count: grey, never a colour. */}
       <span
         className={cn(

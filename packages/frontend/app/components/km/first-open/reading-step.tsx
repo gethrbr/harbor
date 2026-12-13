@@ -122,7 +122,7 @@ export function ReadingStep({
                 </>
               }
               end={
-                <span className="min-w-12 text-right text-[13px] font-medium text-text-primary">
+                <span className="min-w-12 text-right text-xs font-medium text-text-primary">
                   {result ? (
                     <CountUp
                       to={result.agents[id] ?? 0}
@@ -144,7 +144,7 @@ export function ReadingStep({
             title="Past chats"
             sub={`the last ${result?.chats?.days ?? 30} days`}
             end={
-              <span className="min-w-12 text-right text-[13px] font-medium text-text-primary">
+              <span className="min-w-12 text-right text-xs font-medium text-text-primary">
                 {result ? (
                   <CountUp
                     to={chats}

@@ -576,10 +576,10 @@ export interface SkillPaneState {
 /**
  * The open skill, and the guard a Sheet gave for free: with an edit not
  * saved, closing the pane, opening another skill or leaving the page asks
- * before it throws the edit away.
+ * before it throws the edit away. `initial` is a skill a link asked to open.
  */
-export function useSkillPane(): SkillPaneState {
-  const [openPath, setOpenPath] = useState<string | null>(null);
+export function useSkillPane(initial: string | null = null): SkillPaneState {
+  const [openPath, setOpenPath] = useState<string | null>(initial);
   const [dirty, setDirty] = useState(false);
   // Where the person asked to go while the edit was open (null: close).
   const [asked, setAsked] = useState<{ to: string | null } | null>(null);

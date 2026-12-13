@@ -536,3 +536,19 @@ describe('apiRequest: a wait that runs out', () => {
     });
   });
 });
+
+describe('apiRequest: a caller that stops waiting', () => {
+  it('drops the request when the signal fires, so the process can end', async () => {
+    const stop = new AbortController();
+    // A server that never answers: only the abort ends the request.
+    const hanging = ((_url: string, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+      })) as typeof fetch;
+    const started = Date.now();
+    const asked = apiRequest(`${API}/slow`, { fetchImpl: hanging, timeoutMs: 5000, signal: stop.signal });
+    setTimeout(() => stop.abort(), 20);
+    await expect(asked).rejects.toMatchObject({ kind: 'network', body: { code: 'ABORTED' } });
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+});

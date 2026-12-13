@@ -54,6 +54,10 @@ const sessionEventBodySchema = z.object({
   // machine. The cursor lives there rather than in a column, so "each rule
   // sent once" needs no migration and no write on a read.
   rulesSince: z.string().datetime().optional(),
+  // "Where you left off": on a chat's first prompt, when the person's last
+  // chats in this repo were seen on the machine. The answer's `learned` names
+  // the rules that went live on the repo since then (`learnedSinceFloor`).
+  leftOffSince: z.string().datetime().optional(),
   // Fingerprints of the lines this prompt's rule note quoted, or of a save
   // call's quote after a pick, never the words: what lets a capture's
   // `statedBy` keep the person's weight (`stated-by.ts`).
@@ -226,6 +230,25 @@ const NEW_RULES_SCAN_MAX = 200;
  */
 const NEW_RULES_WINDOW_MS = 24 * 60 * 60 * 1000;
 
+/** How far back "learned since you left off" reaches: the same week the hook's brief covers. */
+export const LEARNED_SINCE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * Where "learned since you left off" starts: the hook's `leftOffSince` (the
+ * oldest chat its brief names), never further back than a week, nor later than
+ * now. Null when the hook sent none or sent nonsense.
+ */
+export function learnedSinceFloor(
+  leftOffSince: string | undefined,
+  now: Date
+): Date | null {
+  if (!leftOffSince) return null;
+  const at = Date.parse(leftOffSince);
+  if (Number.isNaN(at)) return null;
+  const floor = Math.max(at, now.getTime() - LEARNED_SINCE_WINDOW_MS);
+  return floor >= now.getTime() ? null : new Date(floor);
+}
+
 /**
  * Door 7: the conventions that went live on this session's repo since its
  * last prompt, oldest first.
@@ -252,15 +275,20 @@ async function readNewRules(
   reader: { workspaceId: string; userId: string },
   session: { sessionId: string; startedAt: Date; repo: string | null },
   rulesSince: string | undefined,
-  now: Date
+  now: Date,
+  /** Read from here instead of the session's start (`learnedSinceFloor`). */
+  from: Date | null = null
 ): Promise<NewRuleNotice[]> {
   if (!session.repo) return [];
   const originRepoUrl = normalizeOriginUrl(session.repo);
   if (originRepoUrl === '') return [];
-  const floor = Math.max(
-    session.startedAt.getTime(),
-    now.getTime() - NEW_RULES_WINDOW_MS
-  );
+  const floor =
+    from !== null
+      ? from.getTime()
+      : Math.max(
+          session.startedAt.getTime(),
+          now.getTime() - NEW_RULES_WINDOW_MS
+        );
   const cursor = rulesSince ? Date.parse(rulesSince) : Number.NaN;
   const since = new Date(
     Number.isNaN(cursor) ? floor : Math.max(floor, cursor)
@@ -518,6 +546,30 @@ export const postAgentSessionEvent = async (
       }
     }
 
+    // "Where you left off": the rules put live on this repo since the chats
+    // the hook's brief names, on a chat's first prompt only. Its own field,
+    // because `newRules` is said as "since your last prompt".
+    let learned: NewRuleNotice[] = [];
+    const learnedFrom = firstPrompt
+      ? learnedSinceFloor(body.leftOffSince, now)
+      : null;
+    if (learnedFrom !== null) {
+      try {
+        learned = await readNewRules(
+          identity,
+          row,
+          undefined,
+          now,
+          learnedFrom
+        );
+      } catch (error: unknown) {
+        logger.warn('[agent-sessions] learned-since read failed', {
+          workspaceId,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+
     res.json({
       success: true,
       data: {
@@ -526,6 +578,7 @@ export const postAgentSessionEvent = async (
         ...(others ? { others } : {}),
         ...(replaced.length > 0 ? { replaced } : {}),
         ...(newRules.length > 0 ? { newRules } : {}),
+        ...(learned.length > 0 ? { learned } : {}),
         ...(rulesAt ? { rulesAt } : {}),
       },
     });

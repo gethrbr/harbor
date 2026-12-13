@@ -26,7 +26,14 @@ export function SidebarNavRow({
   trailing,
   hint,
   className,
+  pillId = "sidebar-active-row",
 }: {
+  /**
+   * The selection pill's shared `layoutId`: it slides between rows that share
+   * one. Settings' rows take their own, since the footer's Settings row stays
+   * lit beside them.
+   */
+  pillId?: string;
   label: string;
   /** What the page holds, in one line, on hover: "Notes your agents saved on their own". */
   hint?: string;
@@ -64,11 +71,11 @@ export function SidebarNavRow({
         (reduced ? (
           // Reduced motion asks for a non-vestibular equivalent, not a dead
           // interface: the selection still reads, it just stops travelling.
-          <span className="absolute inset-0 rounded-[7px] bg-sidebar-accent" />
+          <span className="absolute inset-0 rounded-lg bg-sidebar-accent" />
         ) : (
           <motion.span
-            layoutId="sidebar-active-row"
-            className="absolute inset-0 rounded-[7px] bg-sidebar-accent"
+            layoutId={pillId}
+            className="absolute inset-0 rounded-lg bg-sidebar-accent"
             transition={SPRING_FAST}
           />
         ))}
@@ -87,7 +94,7 @@ export function SidebarNavRow({
         </span>
         <span
           className={cn(
-            "min-w-0 truncate text-[13px] font-normal",
+            "min-w-0 truncate text-xs font-normal",
             isActive && "text-sidebar-accent-foreground",
           )}
         >
@@ -99,7 +106,7 @@ export function SidebarNavRow({
   );
 
   const buttonClassName = cn(
-    "relative h-[30px] rounded-[7px] px-2 text-sidebar-text-not-active",
+    "relative h-[30px] rounded-lg px-2 text-sidebar-text-not-active",
     "data-[active=true]:bg-transparent dark:data-[active=true]:bg-transparent",
     className,
   );

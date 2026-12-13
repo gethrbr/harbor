@@ -37,6 +37,34 @@ interface TextExtractionResult {
  */
 export const MAX_OCR_PIXELS = 16_000_000;
 
+/** The options every tesseract.js worker is created with. */
+export interface OcrWorkerOptions {
+  langPath: string;
+  cacheMethod: 'none';
+  gzip: true;
+  logger: () => void;
+}
+
+/**
+ * The English OCR model ships with the app (the @tesseract.js-data/eng
+ * package), so reading text in an image never downloads anything. Left
+ * unset, tesseract.js fetches this same file from cdn.jsdelivr.net on first
+ * use. It reads `<langPath>/eng.traineddata.gz`; `4.0.0_best_int` is the
+ * build its default engine (LSTM only, which `recognize` uses) asks for.
+ * `cacheMethod: 'none'` stops it writing a copy into the working directory.
+ */
+export function ocrWorkerOptions(): OcrWorkerOptions {
+  const dataPackage = path.dirname(
+    require.resolve('@tesseract.js-data/eng/package.json')
+  );
+  return {
+    langPath: path.join(dataPackage, '4.0.0_best_int'),
+    cacheMethod: 'none',
+    gzip: true,
+    logger: () => {}, // Suppress OCR logs for cleaner output
+  };
+}
+
 /**
  * Why an image must not be decoded here, judged from its header alone, or
  * `null` when it may be.
@@ -291,9 +319,7 @@ export class TextExtractionService extends BaseService {
 
       const {
         data: { text, confidence },
-      } = await Tesseract.recognize(filePath, 'eng', {
-        logger: () => {}, // Suppress OCR logs for cleaner output
-      });
+      } = await Tesseract.recognize(filePath, 'eng', ocrWorkerOptions());
 
       return {
         success: true,

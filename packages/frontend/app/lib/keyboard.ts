@@ -37,9 +37,18 @@ export const isPlainKeyContext = (event: KeyboardEvent): boolean =>
  */
 export const isOverlayOpen = (): boolean => {
   if (typeof document === "undefined") return false;
-  return !!document.querySelector(
-    '[role="dialog"][data-state="open"]:not([data-peek]), [role="alertdialog"][data-state="open"], [data-radix-popper-content-wrapper]',
-  );
+  if (
+    document.querySelector(
+      '[role="dialog"][data-state="open"]:not([data-peek]), [role="alertdialog"][data-state="open"]',
+    )
+  ) {
+    return true;
+  }
+  // A tooltip is not an overlay: Radix shows one on keyboard focus, and
+  // counting it held every page key while a button with a tooltip had focus.
+  return [
+    ...document.querySelectorAll("[data-radix-popper-content-wrapper]"),
+  ].some((wrapper) => !wrapper.querySelector('[role="tooltip"]'));
 };
 
 /**

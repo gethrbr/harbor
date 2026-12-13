@@ -6,7 +6,9 @@
  */
 import { Button } from "@/components/ui/button";
 import {
-  SettingsBlock,
+  SettingsCommandRow,
+  SettingsMessage,
+  SettingsRow,
   SettingsSection,
 } from "@/routes/app/settings/_components/settings-primitives";
 
@@ -15,7 +17,7 @@ import {
   useBringBack,
   useHiddenProjects,
 } from "./project-menu";
-import { harborCommand, TerminalLine } from "./terminal-line";
+import { harborCommand } from "./terminal-line";
 
 /** `/Users/me/code/x` as `~/code/x`, when the home is known from the path. */
 export function shortPath(path: string): string {
@@ -33,41 +35,40 @@ export function HiddenProjectsSettings(): React.ReactElement {
       description="Projects you removed from Harbor. Nothing in their folders was deleted, and your agents still read their files."
       count={projects && projects.length > 0 ? projects.length : undefined}
     >
-      <SettingsBlock>
-        {support === "browser" ? (
-          <p className="text-xs text-text-tertiary">
-            Open the Harbor app to see them and bring one back.
-          </p>
-        ) : support === "restart" ? (
-          <p className="text-xs text-text-tertiary">{RESTART_HARBOR}</p>
-        ) : error ? (
-          <p className="text-xs text-text-tertiary">{error}</p>
-        ) : projects === null ? (
-          <p className="text-xs text-text-tertiary">Reading…</p>
-        ) : projects.length === 0 ? (
-          <p className="text-xs text-text-tertiary">
-            None. Right-click a project in the sidebar to remove it from Harbor;
-            it shows here to bring back.
-          </p>
-        ) : (
-          <ul
-            aria-label="Hidden projects"
-            className="flex flex-col divide-y divide-border"
-          >
-            {projects.map((project) => (
-              <li
-                key={project.path}
-                className="flex items-center justify-between gap-4 py-2 text-sm"
-              >
-                <span className="min-w-0">
-                  <span className="block truncate text-text-primary">
-                    {project.name}
-                  </span>
-                  <span className="block truncate text-xs text-text-tertiary">
-                    {shortPath(project.path)}
-                    {project.connected ? " · Harbor still on" : ""}
-                  </span>
+      {/* Rows straight in the card, 16px in, as every settings row sits:
+          a SettingsBlock around them padded the list twice. */}
+      {support === "browser" ? (
+        <SettingsMessage>
+          Open the Harbor app to see them and bring one back.
+        </SettingsMessage>
+      ) : support === "restart" ? (
+        <SettingsMessage>{RESTART_HARBOR}</SettingsMessage>
+      ) : error ? (
+        <SettingsMessage>{error}</SettingsMessage>
+      ) : projects === null ? (
+        <SettingsMessage>Reading…</SettingsMessage>
+      ) : projects.length === 0 ? (
+        <SettingsMessage>
+          None. Right-click a project in the sidebar to remove it from Harbor;
+          it shows here to bring back.
+        </SettingsMessage>
+      ) : (
+        <ul
+          aria-label="Hidden projects"
+          className="flex flex-col divide-y divide-border"
+        >
+          {projects.map((project) => (
+            <SettingsRow
+              as="li"
+              key={project.path}
+              label={<span className="block truncate">{project.name}</span>}
+              description={
+                <span className="block truncate">
+                  {shortPath(project.path)}
+                  {project.connected ? " · Harbor still on" : ""}
                 </span>
+              }
+              control={
                 <Button
                   variant="outline"
                   size="sm"
@@ -78,12 +79,12 @@ export function HiddenProjectsSettings(): React.ReactElement {
                 >
                   {busy === project.path ? "Bringing back…" : "Bring back"}
                 </Button>
-              </li>
-            ))}
-          </ul>
-        )}
-        <TerminalLine className="mt-3" command={harborCommand("projects")} />
-      </SettingsBlock>
+              }
+            />
+          ))}
+        </ul>
+      )}
+      <SettingsCommandRow command={harborCommand("projects")} />
     </SettingsSection>
   );
 }

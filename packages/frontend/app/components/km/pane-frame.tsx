@@ -1,13 +1,17 @@
 /**
  * The one frame every side pane is built from: the pane that opens beside a
  * list when a row is clicked (a rule, a skill, a blocked command, a thing to
- * fix). The rule pane is the model; these are its measures, named once, so
- * the four panes read as one (`page-frame.tsx` does the same for pages).
+ * fix). It is drawn as the Threads side panel is (`threads/panel-frame.tsx`,
+ * decided 2026-12-12): flush to the window's right edge and its bottom, full
+ * height under the page bar, one hairline on its left, no card, no corners.
+ * Its head is the panel's 44px tab row, on the same line as the page's own
+ * 44px tab row beside it (`PageTabRow`).
  *
  * Top to bottom a pane is:
  *
  * - `PaneHead`: one 44px row. What the thing is (its id, `PaneBadge`s) on the
- *   left, the close ✕ on the right, the same button everywhere.
+ *   left, the close ✕ on the right: the Threads panel's 24px button, 12px
+ *   from the edge.
  * - `PaneBody`: the part that scrolls. In it, `PaneTitle` (the thing's own
  *   words), `PaneSummary` (one line about it), `PaneFacts` / `PaneFact` (a
  *   label column and its values) and `PaneSection`s (a small bold heading
@@ -17,19 +21,21 @@
  *   button in a pane; removing is a calm grey `variant="secondary"` button,
  *   never red, and asks first.
  *
- * Everything inside starts 14px from the pane's left edge and ends 14px from
- * its right (`PANE_GUTTER`). Nothing in a pane sets its own side padding, and
+ * Everything inside starts 16px from the pane's left edge and ends 16px from
+ * its right (`PANE_GUTTER`, the Threads panel's `PANEL_X`). Nothing in a pane sets its own side padding, and
  * nothing in it is wider than the pane: long words and paths wrap.
  */
 import { X } from "lucide-react";
 
+import { KM_FOCUS } from "@/components/km/parts";
+import { PANEL_X } from "@/components/km/threads/panel-frame";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
 
-/** The pane's side padding: 14px, the same for the head, the body and the footer. */
-export const PANE_GUTTER = "px-3.5";
+/** The pane's side padding: 16px, the same for the head, the body and the footer. */
+export const PANE_GUTTER = PANEL_X;
 
 /** A footer button: 32px tall, the body's text size. Add it to a `Button`. */
 export const PANE_ACTION = "h-7 gap-1.5 px-2.5 text-xs [&_svg]:size-3.5";
@@ -41,7 +47,7 @@ export const PANE_ACTION = "h-7 gap-1.5 px-2.5 text-xs [&_svg]:size-3.5";
  */
 const FIT_WIDTH = "[&_[data-radix-scroll-area-viewport]>div]:!block";
 
-/** The bordered column beside the list: it fills the height, and its body scrolls. */
+/** The column beside the list: flush, one hairline on its left; it fills the height, and its body scrolls. */
 export function PaneShell({
   label,
   className,
@@ -55,8 +61,8 @@ export function PaneShell({
     <aside
       aria-label={label}
       className={cn(
-        "mb-6 mr-6 mt-4 flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-card",
-        // Opening answers the click: the card eases in from the right, once.
+        "flex min-h-0 min-w-0 flex-col overflow-hidden border-l border-border bg-background",
+        // Opening answers the click: the pane eases in from the right, once.
         "duration-300 ease-apple animate-in fade-in-0 slide-in-from-right-4 motion-reduce:animate-none",
         className,
       )}
@@ -81,9 +87,9 @@ export function PaneHead({
   onClose?: () => void;
 }): React.ReactElement {
   return (
-    // The ✕ is a 28px button with its mark in the middle, so the row ends
-    // 6px from the edge and the mark itself sits on the 14px gutter.
-    <div className="flex h-10 min-w-0 flex-none items-center gap-2 border-b border-border pl-3.5 pr-1.5 text-xs text-text-tertiary">
+    // The Threads panel's head: 44px, a hairline under it, the words on the
+    // 16px line and the 24px ✕ 12px from the edge (`threads/side-panel.tsx`).
+    <div className="flex h-11 min-w-0 flex-none items-center gap-2 border-b border-border pl-4 pr-3 text-xs text-text-tertiary">
       {children}
       {(actions !== undefined || onClose) && (
         <span className="ml-auto flex flex-none items-center gap-1">
@@ -94,7 +100,10 @@ export function PaneHead({
               size="icon"
               aria-label="Close"
               onClick={onClose}
-              className="size-7 text-text-tertiary hover:text-text-primary"
+              className={cn(
+                "size-6 flex-none rounded-md text-text-tertiary hover:text-text-primary [&_svg]:size-3.5",
+                KM_FOCUS,
+              )}
             >
               <X />
             </Button>
@@ -281,7 +290,7 @@ export function PaneFooter({
   return (
     <footer
       className={cn(
-        "grid flex-none gap-2 border-t border-border bg-card py-2",
+        "grid flex-none gap-2 border-t border-border bg-background py-2",
         PANE_GUTTER,
       )}
     >

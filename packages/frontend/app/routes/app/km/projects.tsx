@@ -31,6 +31,14 @@ import {
 } from "@/components/km/frame-head";
 import { SortHead, sortRows, useListSort } from "@/components/km/list-sort";
 import { AGENTS } from "@/components/km/model";
+import {
+  LIST_GRID,
+  LIST_ROW,
+  LIST_ROW_TITLE,
+  ListHead,
+  PageNote,
+  PageScroll,
+} from "@/components/km/page-frame";
 import { KM_FOCUS, Loading, PageBar } from "@/components/km/parts";
 import { KM_NAMES, kmMany, placePath, skillsPath } from "@/components/km/paths";
 import { ProjectMenu } from "@/components/km/project-menu";
@@ -66,8 +74,7 @@ const TITLE = "Projects";
  * The landing mock's table (AppShot `as__rows li`): Project, Agents (each
  * agent's logo, faded where it misses rules here), Rules, Used.
  */
-const PROJECT_GRID =
-  "grid grid-cols-[minmax(0,1fr)_84px_110px_200px_16px] items-center gap-4 px-8";
+const PROJECT_COLS = "grid-cols-[minmax(0,1fr)_84px_110px_200px_16px]";
 
 function ProjectRow({
   project,
@@ -89,24 +96,20 @@ function ProjectRow({
     // in Finder, Remove from Harbor (`project-menu.tsx`).
     <ProjectMenu
       project={{ id: project.id, name: project.name, connected }}
-      buttonClassName="absolute right-[20px] top-1/2 -translate-y-1/2"
+      buttonClassName="absolute right-3 top-1/2 -translate-y-1/2"
     >
       {(moreButton) => (
         <li className="group/project relative">
           <Link
             to={projectPath(project.id)}
-            className={cn(
-              PROJECT_GRID,
-              "h-[44px] border-b border-border/70 text-[13px] text-text-secondary transition-colors hover:bg-accent/40",
-              KM_FOCUS,
-            )}
+            className={cn(LIST_GRID, PROJECT_COLS, LIST_ROW, KM_FOCUS)}
           >
             <span className="flex min-w-0 items-center gap-2.5">
               {/* The name keeps its width; the status line is what gets cut.
                   Both shrinking evenly left "sho..." and "sho..." for
                   shop-api and shop-web (walk, 2026-12-09). */}
               <span
-                className="max-w-[60%] flex-none truncate text-text-primary"
+                className={cn(LIST_ROW_TITLE, "max-w-[60%] flex-none")}
                 title={project.name}
               >
                 {project.name}
@@ -191,19 +194,17 @@ function ProjectList({
   return (
     <>
       <PageBar title={TITLE} actions={<AddProjectButton />} />
-      <div className="min-h-0 flex-1 overflow-y-auto pb-20">
-        <header className="px-8 pb-3 pt-4">
-          <h1 className="sr-only">{TITLE}</h1>
-          <p className="max-w-[72ch] text-[13px] leading-5 text-text-secondary">
-            {/* One line that leads with the answer, then what turning
-                Harbor on and Hide do (decided 2026-12-07: turning it on is a choice). */}
-            {projects.length === 0
-              ? "Every folder where your agents work shows up here."
-              : withGaps > 0
-                ? `In ${plural(withGaps, "project")} an agent misses rules the others read. Turn Harbor on in a project to add ${kmMany("blocked")} and learning there, or hide it to leave it out.`
-                : `Every agent reads all the rules in each project. Turn Harbor on in a project to add ${kmMany("blocked")} and learning there, or hide it to leave it out.`}
-          </p>
-        </header>
+      <h1 className="sr-only">{TITLE}</h1>
+      {/* One line that leads with the answer, then what turning Harbor on
+          and Hide do (decided 2026-12-07: turning it on is a choice). */}
+      <PageNote className="max-w-[80ch] pt-4 text-xs">
+        {projects.length === 0
+          ? "Every folder where your agents work shows up here."
+          : withGaps > 0
+            ? `In ${plural(withGaps, "project")} an agent misses rules the others read. Turn Harbor on in a project to add ${kmMany("blocked")} and learning there, or hide it to leave it out.`
+            : `Every agent reads all the rules in each project. Turn Harbor on in a project to add ${kmMany("blocked")} and learning there, or hide it to leave it out.`}
+      </PageNote>
+      <PageScroll>
         {projects.length === 0 ? (
           <WhereEmpty
             icon={FolderGit2}
@@ -212,13 +213,7 @@ function ProjectList({
           />
         ) : (
           <>
-            <div
-              role="row"
-              className={cn(
-                PROJECT_GRID,
-                "h-[34px] border-y border-border text-xs text-text-tertiary",
-              )}
-            >
+            <ListHead cols={PROJECT_COLS} sortable>
               <SortHead
                 label="Project"
                 col="project"
@@ -249,7 +244,7 @@ function ProjectList({
                 align="end"
               />
               <span />
-            </div>
+            </ListHead>
             <ul aria-label="Projects">
               {projects.map((project) => (
                 <ProjectRow
@@ -262,7 +257,7 @@ function ProjectList({
             </ul>
           </>
         )}
-      </div>
+      </PageScroll>
     </>
   );
 }
@@ -343,11 +338,7 @@ function ProjectDetail({
   const action = loud?.cell.gap?.findingId ? (
     <FixButton cell={loud.cell} primary />
   ) : loud?.cell.gap && missing !== loud.cell.agent ? (
-    <Button
-      asChild
-      size="sm"
-      className="h-8 rounded-lg px-3 text-[13px] font-medium"
-    >
+    <Button asChild size="sm">
       <Link to={missingSearch(searchParams, loud.cell.agent)} replace>
         Show the {plural(loud.cell.gap.missed, "rule")}{" "}
         {AGENTS[loud.cell.agent].name} misses
@@ -418,7 +409,7 @@ export default function ProjectsRoute(): React.ReactElement {
     return (
       <>
         <PageBar title={label} />
-        <div className="p-10">
+        <div className="px-6 pt-4">
           <LoadError what="your projects" onRetry={data.retry} />
         </div>
       </>
@@ -428,11 +419,7 @@ export default function ProjectsRoute(): React.ReactElement {
     return (
       <>
         <PageBar title={label} />
-        <Loading
-          what="your projects"
-          cols="grid-cols-[minmax(0,1fr)_84px_110px_200px_16px]"
-          toolbar={false}
-        />
+        <Loading what="your projects" cols={PROJECT_COLS} toolbar={false} />
       </>
     );
   }

@@ -9,6 +9,7 @@ import { Check, Copy } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import { copyText } from "@/lib/copy-text";
 import { cn } from "@/lib/utils";
 
 /** A word the shell reads as itself, never as syntax. */
@@ -71,16 +72,19 @@ export function TerminalLine({
   command,
   className,
   stacked = false,
+  lead = "Also from the terminal:",
 }: {
   command: string;
   className?: string;
   /** In a narrow pane: the label on its own line, so the command fits whole. */
   stacked?: boolean;
+  /** The words before the command: "Run" when the command is the fix itself. */
+  lead?: string;
 }): React.ReactElement {
   const [copied, setCopied] = useState(false);
   const copy = async (): Promise<void> => {
     try {
-      await navigator.clipboard.writeText(command);
+      await copyText(command);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1500);
     } catch {
@@ -95,9 +99,7 @@ export function TerminalLine({
         className,
       )}
     >
-      <span className={cn("flex-none", stacked && "w-full")}>
-        Also from the terminal:
-      </span>
+      <span className={cn("flex-none", stacked && "w-full")}>{lead}</span>
       <code
         className={cn(
           "min-w-0 font-mono text-text-secondary",

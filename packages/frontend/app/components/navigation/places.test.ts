@@ -3,54 +3,56 @@ import { describe, expect, it } from "vitest";
 import { isInPlace, placeAt, PLACES } from "./places";
 
 describe("places", () => {
-  it("has every sidebar page, Knowledge with its kinds and the Graph", () => {
+  it("has To fix, then Memory and Projects holding every other page as a tab", () => {
     expect(
       PLACES.map((place) => [place.label, place.tabs.map((tab) => tab.label)]),
     ).toEqual([
       ["To fix", ["To fix"]],
       [
-        "Knowledge",
+        "Memory",
         [
-          "Graph",
           "Learnings",
           "Rules files",
           "Agent memory",
           "Skills",
           "Tools",
+          "Blocked commands",
+          "Handoffs",
+          "Changes",
+          "Graph",
         ],
       ],
-      ["Blocked commands", ["Blocked commands"]],
-      ["Spaces", ["Spaces"]],
-      ["Who gets what", ["Who gets what"]],
-      ["Changes", ["Changes"]],
-      ["Handoffs", ["Handoffs"]],
+      ["Projects", ["Overview", "Spaces", "Who gets what"]],
     ]);
   });
 
   it.each([
     ["/fix", "overview", "overview"],
-    ["/knowledge", "knowledge", "rules"],
-    ["/knowledge?agent=codex", "knowledge", "rules"],
-    ["/knowledge?type=harbor", "knowledge", "learnings"],
-    ["/knowledge?type=learnings", "knowledge", "learnings"],
-    ["/knowledge?type=rules", "knowledge", "rules"],
-    ["/knowledge?view=graph", "knowledge", "graph"],
+    ["/knowledge", "memory", "rules"],
+    ["/knowledge?agent=codex", "memory", "rules"],
+    ["/knowledge?type=harbor", "memory", "learnings"],
+    ["/knowledge?type=learnings", "memory", "learnings"],
+    ["/knowledge?type=rules", "memory", "rules"],
+    ["/knowledge?view=graph", "memory", "graph"],
     // The Graph of one kind is still the Graph.
-    ["/knowledge?view=graph&type=notes", "knowledge", "graph"],
-    ["/blocked", "blocked", "blocked"],
-    ["/coverage", "coverage", "coverage"],
-    ["/changes", "changes", "changes"],
-    ["/handoffs", "handoffs", "handoffs"],
-    ["/review", "knowledge", "learnings"],
-    ["/library", "knowledge", "learnings"],
-    ["/knowledge/how-tos/how-1", "knowledge", "learnings"],
-    ["/library/graph", "knowledge", "learnings"],
-    ["/knowledge?type=notes", "knowledge", "notes"],
-    ["/knowledge?repo=docs&type=notes&kind=feedback", "knowledge", "notes"],
-    ["/knowledge?type=skills", "knowledge", "skills"],
-    ["/skills", "knowledge", "skills"],
-    ["/skills?agent=codex", "knowledge", "skills"],
-    ["/tools", "knowledge", "tools"],
+    ["/knowledge?view=graph&type=notes", "memory", "graph"],
+    ["/blocked", "memory", "blocked"],
+    ["/changes", "memory", "changes"],
+    ["/handoffs", "memory", "handoffs"],
+    ["/review", "memory", "learnings"],
+    ["/library", "memory", "learnings"],
+    ["/knowledge/how-tos/how-1", "memory", "learnings"],
+    ["/library/graph", "memory", "learnings"],
+    ["/knowledge?type=notes", "memory", "notes"],
+    ["/knowledge?repo=docs&type=notes&kind=feedback", "memory", "notes"],
+    ["/knowledge?type=skills", "memory", "skills"],
+    ["/skills", "memory", "skills"],
+    ["/skills?agent=codex", "memory", "skills"],
+    ["/tools", "memory", "tools"],
+    ["/projects", "projects", "projects"],
+    ["/projects/shop-api", "projects", "projects"],
+    ["/spaces", "projects", "spaces"],
+    ["/coverage", "projects", "coverage"],
   ])("puts %s in %s, on the %s tab", (url, placeId, tabId) => {
     const [pathname = "", search = ""] = url.split("?");
     const found = placeAt(pathname, search);
@@ -71,10 +73,10 @@ describe("places", () => {
   });
 
   it("answers whether a page lights a place's row", () => {
-    expect(isInPlace("/review", "knowledge")).toBe(true);
+    expect(isInPlace("/review", "memory")).toBe(true);
     expect(isInPlace("/review", "overview")).toBe(false);
-    expect(isInPlace("/library", "knowledge")).toBe(true);
-    expect(isInPlace("/skills", "knowledge")).toBe(true);
+    expect(isInPlace("/library", "memory")).toBe(true);
+    expect(isInPlace("/skills", "memory")).toBe(true);
     expect(isInPlace("/fix", "overview")).toBe(true);
   });
 });

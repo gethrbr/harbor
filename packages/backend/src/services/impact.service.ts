@@ -307,23 +307,34 @@ async function loadHealth(
   };
 }
 
+/** The serves and rules one viewer's deliveries are built from, read once. */
+export interface ImpactDeliveryInput {
+  readonly serves: ImpactServe[];
+  readonly atoms: Map<string, ImpactAtom>;
+  readonly vendorBySession: Map<string, AgentVendor>;
+  /** Oldest serve row the read reached, or null when there were none. */
+  readonly oldestServedAt: Date | null;
+  /** The read hit its row cap, so the oldest part of the lookback is missing. */
+  readonly truncated: boolean;
+}
+
 /**
- * Everything the Impact Overview renders, for one viewer in one workspace.
+ * Read what Harbor served over the lookback, narrowed to agent sessions with a
+ * non-empty block, and the rules in it the viewer can read. Shared by the
+ * Impact Overview and the memory meter, so both count the same deliveries.
  */
-export async function getImpact(
+export async function loadImpactDeliveries(
   prisma: PrismaClient,
   workspaceId: string,
-  options: ImpactOptions
-): Promise<ImpactPayload> {
-  const now = options.now ?? new Date();
-  const windowDays = normalizeWindow(options.windowDays);
-  const lookbackStart = new Date(now.getTime() - LOOKBACK_DAYS * DAY_MS);
-  const previousStart = new Date(now.getTime() - 2 * windowDays * DAY_MS);
-
+  options: { readonly readableSpaceIds: string[]; readonly now: Date }
+): Promise<ImpactDeliveryInput> {
+  const lookbackStart = new Date(
+    options.now.getTime() - LOOKBACK_DAYS * DAY_MS
+  );
   const served = await readServedWindow(prisma, {
     workspaceId,
     since: lookbackStart,
-    until: now,
+    until: options.now,
     spaceIds: options.readableSpaceIds,
   });
 
@@ -346,11 +357,39 @@ export async function getImpact(
     for (const atomId of row.atomIds) atomIds.add(atomId);
   }
 
-  const [atoms, vendorBySession, citedBySession] = await Promise.all([
+  const [atoms, vendorBySession] = await Promise.all([
     loadAtoms(prisma, workspaceId, atomIds, options.readableSpaceIds),
     loadVendors(prisma, workspaceId, surfaceBySession),
+  ]);
+  return {
+    serves,
+    atoms,
+    vendorBySession,
+    oldestServedAt: served.oldestServedAt,
+    truncated: served.truncated,
+  };
+}
+
+/**
+ * Everything the Impact Overview renders, for one viewer in one workspace.
+ */
+export async function getImpact(
+  prisma: PrismaClient,
+  workspaceId: string,
+  options: ImpactOptions
+): Promise<ImpactPayload> {
+  const now = options.now ?? new Date();
+  const windowDays = normalizeWindow(options.windowDays);
+  const previousStart = new Date(now.getTime() - 2 * windowDays * DAY_MS);
+
+  const [loaded, citedBySession] = await Promise.all([
+    loadImpactDeliveries(prisma, workspaceId, {
+      readableSpaceIds: options.readableSpaceIds,
+      now,
+    }),
     loadCitations(prisma, workspaceId, previousStart),
   ]);
+  const { serves, atoms, vendorBySession } = loaded;
 
   const computed = computeImpact({
     now,
@@ -375,8 +414,8 @@ export async function getImpact(
     github: null,
     windowDays,
     asOf: now.toISOString(),
-    trackingSince: served.oldestServedAt?.toISOString() ?? null,
-    truncated: served.truncated,
+    trackingSince: loaded.oldestServedAt?.toISOString() ?? null,
+    truncated: loaded.truncated,
     features: {
       memory: rules > 0 || serves.length > 0,
       github: false,

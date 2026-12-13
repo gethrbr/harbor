@@ -11,10 +11,10 @@ import { toast } from "sonner";
 
 import { LockedHint } from "@/components/km/locked-hint";
 import { useMainCapabilities } from "@/components/km/project-menu";
-import { TerminalLine } from "@/components/km/terminal-line";
 import { Switch } from "@/components/ui/switch";
 import { RESTART_HARBOR, plainIpcText } from "@/lib/desktop-ipc";
 import {
+  SettingsCommandRow,
   SettingsRow,
   SettingsSection,
 } from "@/routes/app/settings/_components/settings-primitives";
@@ -174,11 +174,9 @@ export function UsageCountSettings(): React.ReactElement {
           </LockedHint>
         )}
       />
-      <div className="px-4 py-3 sm:px-5">
-        <TerminalLine
-          command={on ? "harbor telemetry off" : "harbor telemetry on"}
-        />
-      </div>
+      <SettingsCommandRow
+        command={on ? "harbor telemetry off" : "harbor telemetry on"}
+      />
     </SettingsSection>
   );
 }

@@ -127,14 +127,8 @@ function memoryTiles(impact: Impact): MetricTile[] {
       "Agent sessions Harbor sent at least one of your rules into. A rule sent many times in one session counts once.",
       series.map((p) => p.newSessions),
     ),
-    tile(
-      "reused",
-      metrics.reused,
-      "Reused across sessions",
-      "rules that reached a new session again",
-      "A rule counts here each time it reaches a session after the first one it reached. Rules that are sent to every session by design are left out.",
-      series.map((p) => p.reused),
-    ),
+    // No "Reused across sessions" tile: Home's meter above leads with the
+    // same count ("Rules repeated for you"), and the page said it twice.
   ];
   if (features.vendors.length > 1) {
     tiles.push(

@@ -1,6 +1,6 @@
 // The sidebar's project picker (blank-user 10-job test, 2026-12-07): the pick
-// stays across tabs, the sidebar counts follow it, the Tools page shows the
-// picked project, and New rule starts "For" on it.
+// stays across the header bar's tabs, the page's count follows it, the Tools
+// page shows the picked project, and New rule starts "For" on it.
 import { cloneElement } from "react";
 
 import {
@@ -13,6 +13,7 @@ import {
 import { useLocation, useNavigate } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { AppHeaderBar } from "@/components/navigation/app-header-bar";
 import CostRoute from "@/routes/app/km/cost";
 import KnowledgeRoute from "@/routes/app/km/knowledge";
 
@@ -45,6 +46,10 @@ vi.mock("@/lib/api/axios", () => ({
 }));
 vi.mock("sonner", () => ({ toast: hoisted.toast }));
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
+// The header bar watches a scroll sentinel; jsdom does not scroll.
+vi.mock("@/hooks/use-scroll-edge", () => ({
+  useScrollEdge: () => () => {},
+}));
 HTMLCanvasElement.prototype.getContext = (() =>
   null) as unknown as typeof HTMLCanvasElement.prototype.getContext;
 vi.setConfig({ testTimeout: 15_000 });
@@ -74,6 +79,8 @@ vi.mock("@/components/ui/sidebar", () => {
       ) : (
         <button type="button">{children}</button>
       ),
+    // The header bar's toggle, drawn while no sidebar provider is above it.
+    SidebarTrigger: () => null,
     useSidebarOptional: () => null,
   };
 });
@@ -98,10 +105,11 @@ function ShowEveryProject(): React.ReactElement {
 const address = (): string =>
   screen.getByRole("status", { name: "Address" }).textContent ?? "";
 
-/** The sidebar beside one page, at `path`. */
+/** The sidebar and the header bar beside one page, at `path`. */
 function openWithNav(path: string, page: React.ReactElement): void {
   const screenOf = (
     <>
+      <AppHeaderBar />
       <nav aria-label="Sidebar">
         <KnowledgeManagerNav />
       </nav>
@@ -119,13 +127,27 @@ function openWithNav(path: string, page: React.ReactElement): void {
 const sidebar = (): HTMLElement =>
   screen.getByRole("navigation", { name: "Sidebar" });
 
-/** The Rules files row's count, as the sidebar shows it. */
-async function rulesCount(): Promise<number> {
-  const count = await within(sidebar()).findByLabelText(/^[\d,]+ rules$/);
-  return Number((count.textContent ?? "").replace(/,/g, ""));
+/** Memory's pages, the tabs in the header bar. */
+const memoryTabs = (): HTMLElement =>
+  screen.getByRole("navigation", { name: "Memory pages" });
+
+/** The sidebar has drawn its rows, the Memory row among them. */
+async function loaded(): Promise<void> {
+  await within(sidebar()).findByRole("link", { name: /^Memory/ });
 }
 
-/** What Rules files lists in a place, by the same reckoning as the sidebar. */
+/** The list's count on the Rules files page, beside its search: "12 rules". */
+function pageRulesCount(): number {
+  const count = document
+    .querySelector('input[aria-label="Search rules"]')
+    ?.closest("label")
+    ?.parentElement?.querySelector(":scope > span.tabular-nums");
+  const match = /^([\d,]+) rules$/.exec(count?.textContent ?? "");
+  if (!match?.[1]) throw new Error(`no rules count: "${count?.textContent}"`);
+  return Number(match[1].replace(/,/g, ""));
+}
+
+/** What Rules files lists in a place, by the same reckoning as the page. */
 function rulesIn(project: string | null): number {
   const rules = mergeRules(fixtures.views("multi").items).rules.filter(
     (r) => kindOf(r.source.kind) === "files",
@@ -149,13 +171,14 @@ beforeEach(() => {
 describe("the project picker", () => {
   it("stays picked when you switch tabs", async () => {
     openWithNav("/knowledge?project=shop-api", <div />);
-    await rulesCount();
+    await loaded();
     fireEvent.click(
-      within(sidebar()).getByRole("link", { name: /^Agent memory/ }),
+      within(memoryTabs()).getByRole("link", { name: "Agent memory" }),
     );
-    await waitFor(() => expect(address()).toMatch(/project=shop-api/));
+    await waitFor(() => expect(address()).toMatch(/type=notes/));
+    expect(address()).toMatch(/project=shop-api/);
     expect(address()).toMatch(/^\/knowledge\?/);
-    fireEvent.click(within(sidebar()).getByRole("link", { name: /^Tools/ }));
+    fireEvent.click(within(memoryTabs()).getByRole("link", { name: "Tools" }));
     await waitFor(() => expect(address()).toBe("/tools?project=shop-api"));
     expect(
       within(sidebar()).getByRole("button", {
@@ -166,7 +189,7 @@ describe("the project picker", () => {
 
   it("goes back to All projects only when the picker says so", async () => {
     openWithNav("/knowledge?project=shop-api", <div />);
-    await rulesCount();
+    await loaded();
     fireEvent.pointerDown(
       within(sidebar()).getByRole("button", { name: /^Showing shop-api/ }),
       { button: 0, ctrlKey: false },
@@ -175,37 +198,39 @@ describe("the project picker", () => {
       await screen.findByRole("menuitem", { name: "All projects" }),
     );
     await waitFor(() => expect(address()).toBe("/knowledge"));
-    fireEvent.click(within(sidebar()).getByRole("link", { name: /^Tools/ }));
+    fireEvent.click(within(memoryTabs()).getByRole("link", { name: "Tools" }));
     await waitFor(() => expect(address()).toBe("/tools"));
   });
 
   it("clicking the tab you are on keeps the pick", async () => {
     openWithNav("/knowledge?project=shop-api", <div />);
-    await rulesCount();
-    expect(
-      within(sidebar()).getByRole("link", { name: /^Rules/ }),
-    ).toHaveAttribute("href", "/knowledge?project=shop-api");
-    fireEvent.click(within(sidebar()).getByRole("link", { name: /^Rules/ }));
+    await loaded();
+    const rules = within(memoryTabs()).getByRole("link", {
+      name: "Rules files",
+    });
+    expect(rules).toHaveAttribute("aria-current", "page");
+    expect(rules).toHaveAttribute("href", "/knowledge?project=shop-api");
+    fireEvent.click(rules);
     await waitFor(() => expect(address()).toBe("/knowledge?project=shop-api"));
   });
 
   it("a control on the page that shows every project clears the pick", async () => {
     openWithNav("/knowledge?project=shop-api", <ShowEveryProject />);
-    await rulesCount();
+    await loaded();
     fireEvent.click(screen.getByRole("button", { name: "Show every project" }));
     await waitFor(() => expect(address()).toBe("/knowledge"));
     expect(usePickedProject.getState().project).toBeNull();
-    fireEvent.click(within(sidebar()).getByRole("link", { name: /^Tools/ }));
+    fireEvent.click(within(memoryTabs()).getByRole("link", { name: "Tools" }));
     await waitFor(() => expect(address()).toBe("/tools"));
   });
 
-  it("counts the sidebar's rules in the picked project", async () => {
-    openWithNav("/knowledge", <div />);
-    expect(await rulesCount()).toBe(rulesIn(null));
+  it("Rules files counts its rules in the picked project", async () => {
+    openWithNav("/knowledge", <KnowledgeRoute />);
+    await waitFor(() => expect(pageRulesCount()).toBe(rulesIn(null)));
     cleanupAndOpen("/knowledge?project=shop-api");
     const picked = rulesIn("shop-api");
     expect(picked).toBeLessThan(rulesIn(null));
-    await waitFor(async () => expect(await rulesCount()).toBe(picked));
+    await waitFor(() => expect(pageRulesCount()).toBe(picked));
   });
 
   it("the Tools page shows the picked project, not the busiest one", async () => {
@@ -247,15 +272,19 @@ describe("the project picker", () => {
   });
 });
 
-/** A fresh render at another address, as a reload would give. */
+/** A fresh render of Rules files at another address, as a reload would give. */
 function cleanupAndOpen(path: string): void {
   cleanup();
-  openWithNav(path, <div />);
+  openWithNav(path, <KnowledgeRoute />);
 }
 
 /** Opens New rule with its key, once the rules are on screen. */
 async function openNewRule(): Promise<HTMLElement> {
-  await rulesCount();
+  await waitFor(() => {
+    if (!document.querySelector("section[data-knowledge-list]")) {
+      throw new Error("the list has not loaded");
+    }
+  });
   return waitFor(() => {
     fireEvent.keyDown(document.body, { key: "n" });
     return screen.getByRole("complementary", {

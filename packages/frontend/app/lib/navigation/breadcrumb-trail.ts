@@ -74,6 +74,10 @@ const STATIC_TRAILS: Readonly<Record<string, readonly Crumb[]>> = {
   // Settings - `settings-sidebar.tsx`'s three groups. "Settings" links, the
   // group headings do not.
   "/settings": [{ label: "Settings" }],
+  // The two local sections, named as their sidebar rows are, so the bar
+  // reads "Settings > Coding agents", not the slug's "Agents".
+  "/settings/agents": [SETTINGS, { label: "Coding agents" }],
+  "/settings/chats": [SETTINGS, { label: "Chats" }],
   // No Account group: Profile, Notifications and Coding agents are the Account
   // dialog's sections, and their addresses redirect into it.
   "/settings/workspace/general": [

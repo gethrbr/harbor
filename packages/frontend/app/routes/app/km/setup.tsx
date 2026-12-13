@@ -22,7 +22,8 @@ import {
   useSummary,
 } from "@/components/km/api";
 import { connectedById } from "@/components/km/connect-project";
-import { PAGE_CARD, PAGE_GUTTER } from "@/components/km/page-frame";
+import { ListError } from "@/components/km/list-error";
+import { PAGE_GUTTER } from "@/components/km/page-frame";
 import { Loading, PageBar } from "@/components/km/parts";
 import { KM_NAMES } from "@/components/km/paths";
 import { statusOf, useDecisions } from "@/components/km/session-store";
@@ -40,7 +41,6 @@ import { SkillsTable } from "@/components/km/setup/skills-table";
 import { SidePaneLayout } from "@/components/km/side-pane";
 import { useFoundAgents } from "@/components/km/summary";
 import { ruleReach } from "@/components/km/who-gets-what";
-import { LoadError } from "@/components/shared/load-error";
 import { Button } from "@/components/ui/button";
 import {
   Collapsible,
@@ -154,8 +154,8 @@ export default function SetupRoute(): React.ReactElement {
     return (
       <>
         <PageBar title={KM_NAMES.toFix} />
-        <div className="p-10">
-          <LoadError
+        <div className="pt-4">
+          <ListError
             what="your agents' setup"
             onRetry={() => {
               void items.refetch();
@@ -183,7 +183,7 @@ export default function SetupRoute(): React.ReactElement {
   // What each agent reads where, under the things to fix: folded, since the
   // strip above says it at a glance and Who gets what says it in full.
   const setup = (
-    <div className={cn(PAGE_CARD, "mt-6 overflow-hidden")}>
+    <div className="mt-4">
       <Collapsible open={placesShown} onOpenChange={setPlacesShown}>
         <FoldRow
           open={placesShown}
@@ -194,7 +194,7 @@ export default function SetupRoute(): React.ReactElement {
         <CollapsibleContent>
           <p
             className={cn(
-              "border-b border-border/70 py-2 text-xs leading-5 text-text-tertiary",
+              "py-2 text-2xs leading-4 text-text-tertiary",
               PAGE_GUTTER,
             )}
           >
@@ -211,13 +211,12 @@ export default function SetupRoute(): React.ReactElement {
         </CollapsibleContent>
       </Collapsible>
       <Collapsible open={skillsShown} onOpenChange={setSkillsShown}>
-        <FoldRow open={skillsShown} last>
-          Where your skills are installed
-        </FoldRow>
+        <FoldRow open={skillsShown}>Where your skills are installed</FoldRow>
         <CollapsibleContent>
           {skills.isError ? (
-            <div className={cn(PAGE_GUTTER, "py-4")}>
-              <LoadError
+            <div className="py-1">
+              <ListError
+                className="px-4"
                 what="your agents' skills"
                 onRetry={() => void skills.refetch()}
                 retrying={skills.isFetching}
@@ -268,17 +267,15 @@ export default function SetupRoute(): React.ReactElement {
 
 /**
  * A row that opens what is folded under it: 44px, from the gutter, with the
- * hairline and hover of every other row, and a quiet count on the right.
+ * corners and hover of every other row, and a quiet count on the right.
  */
 function FoldRow({
   open,
   hint,
-  last = false,
   children,
 }: {
   open: boolean;
   hint?: string;
-  last?: boolean;
   children: React.ReactNode;
 }): React.ReactElement {
   return (
@@ -286,9 +283,7 @@ function FoldRow({
       <Button
         variant="ghost"
         className={cn(
-          "h-11 w-full justify-start gap-2 rounded-none text-[13px] font-normal text-text-secondary hover:bg-accent/40 hover:text-text-primary active:scale-100",
-          !last && "border-b border-border/60",
-          last && open && "border-b border-border/60",
+          "h-11 w-full justify-start gap-2 rounded-lg text-xs font-normal text-text-secondary hover:bg-accent/60 hover:text-text-primary active:scale-100",
           PAGE_GUTTER,
         )}
       >

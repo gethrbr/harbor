@@ -7,9 +7,11 @@
 // The hook does not wait for a verdict: the server answers 202 and reads the
 // correction after the response, so this adds one short request beside the
 // recall call and nothing to the turn when the server is slow (2 s cap).
+import { ownWords } from './_carried.mjs';
 import {
   hostAgentName,
   isCaptureTriggerPrompt,
+  isHostCommand,
   isHostNotice,
   postJson,
   readLastReply,
@@ -36,9 +38,12 @@ const FENCE_RE = /(?:```|~~~)[\s\S]*?(?:```|~~~)/g;
 const ATTACHMENT_RE = /\[(?:Image|Pasted text|Attachment)[^\]]*\]/gi;
 const LETTER_RE = /\p{L}/u;
 
-/** The prose the person typed, with pasted material and host markup removed. */
+/**
+ * The prose the person typed, with pasted material, host markup and an earlier chat Harbor
+ * carried in ahead of it (`_carried.mjs`) removed.
+ */
 export function typedProse(prompt) {
-  return String(prompt ?? '')
+  return ownWords(String(prompt ?? ''))
     .replace(FENCE_RE, ' ')
     .replace(TAG_BLOCK_RE, ' ')
     .replace(BARE_TAG_RE, ' ')
@@ -77,7 +82,8 @@ export function worthSending(prompt) {
 /** The request body, or null when this prompt is not sent. Pure, for the tests. */
 export function correctionBody({ sessionId, originUrl, prompt, transcriptPath }) {
   if (!sessionId || !originUrl || !worthSending(prompt)) return null;
-  if (isCaptureTriggerPrompt(prompt) || isHostNotice(prompt)) return null;
+  // A slash command's words are its arguments (`/compact keep the API notes`), not a correction.
+  if (isCaptureTriggerPrompt(prompt) || isHostNotice(prompt) || isHostCommand(prompt)) return null;
   // Read with the answer or not at all: without it the server's false fires
   // double, and a false fire now goes live on trial.
   const answer = transcriptPath ? readLastReply(transcriptPath, CORRECTION_ANSWER_MAX_CHARS) : '';

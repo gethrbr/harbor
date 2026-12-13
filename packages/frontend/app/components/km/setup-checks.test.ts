@@ -2,12 +2,16 @@
 // amber with one way out, or grey for information. Never doctor's raw words.
 import { describe, expect, it } from "vitest";
 
+import type { AgentId } from "@/lib/api/knowledge-contract";
+
 import {
   connectedAgents,
   nodeIsNewEnough,
   setupRows,
   setupSummary,
+  sharedFixes,
   type SetupReport,
+  type SetupRow,
 } from "./setup-checks";
 
 const report = (over: Partial<SetupReport> = {}): SetupReport => ({
@@ -144,5 +148,30 @@ describe("setup rows", () => {
     expect(setupSummary(2)).toBe(
       "2 things need you. Harbor still reads this computer without them.",
     );
+  });
+});
+
+describe("sharedFixes", () => {
+  const warn = (agent: AgentId, command: string): SetupRow => ({
+    id: agent,
+    group: "agents",
+    agent,
+    title: agent,
+    state: "warn",
+    sub: "",
+    command,
+  });
+
+  it("shows a line several agents share once, under the last of them", () => {
+    const shared = sharedFixes([
+      warn("claude", "harbor init"),
+      warn("codex", "harbor init"),
+      warn("cursor", "harbor init"),
+      warn("gemini", "harbor doctor"),
+    ]);
+    expect(shared.get("claude")).toBe(0);
+    expect(shared.get("codex")).toBe(0);
+    expect(shared.get("cursor")).toBe(3);
+    expect(shared.has("gemini")).toBe(false);
   });
 });

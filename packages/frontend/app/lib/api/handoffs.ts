@@ -42,6 +42,8 @@ export interface HandoffRow {
   headSha: string | null;
   /** `claude`, `codex`, `cursor`, `copilot`, or null. */
   vendor: string | null;
+  /** The agent session that wrote it; absent from an older server. */
+  sessionId?: string | null;
   createdAt: string;
   offerUntil: string;
   pickedAt: string | null;
@@ -73,6 +75,13 @@ async function fetchHandoffs(
   return res.data.data;
 }
 
+/** One box read now, outside a component: the active workspace's. */
+export async function readHandoffs(box: HandoffBox): Promise<HandoffRow[]> {
+  const workspaceId = useWorkspaceStore.getState().activeWorkspace?.id;
+  if (!workspaceId) return [];
+  return fetchHandoffs(workspaceId, box);
+}
+
 async function cancelHandoff(
   workspaceId: string,
   id: string,
@@ -82,6 +91,9 @@ async function cancelHandoff(
   );
   return res.data.data;
 }
+
+/** Every handoff query, for refreshing them after a handoff is saved or picked. */
+export const HANDOFFS_KEY = ["handoffs"] as const;
 
 function handoffsKey(workspaceId: string): readonly string[] {
   return ["handoffs", workspaceId];

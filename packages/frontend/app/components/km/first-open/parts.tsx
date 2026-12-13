@@ -18,7 +18,7 @@ import { COUNT_EASE, FADE, HEIGHT, POP, riseVariants } from "./motion";
 
 /** A button's press: scale on the press itself, background on hover, nothing else. */
 export const PRESS =
-  "transition-[background-color,transform] duration-100 ease-out active:scale-[0.98] motion-reduce:active:scale-100";
+  "transition-[background-color,transform] duration-press ease-out active:scale-[0.98] motion-reduce:active:scale-100";
 
 export const CARD =
   "overflow-hidden rounded-[10px] border-[0.5px] border-[hsl(var(--edge))] bg-card";
@@ -190,7 +190,7 @@ export function Command({ line }: { line: string }): React.ReactElement {
     return () => window.clearTimeout(timer);
   }, [copied]);
   return (
-    <span className="inline-flex h-[26px] min-w-0 items-center gap-2 rounded-[7px] border-[0.5px] border-input bg-[hsl(var(--background))] pl-2.5 pr-1 font-mono text-xs text-text-primary">
+    <span className="inline-flex h-[26px] min-w-0 items-center gap-2 rounded-lg border-[0.5px] border-input bg-[hsl(var(--background))] pl-2.5 pr-1 font-mono text-xs text-text-primary">
       <span className="truncate">{line}</span>
       <button
         type="button"
@@ -200,7 +200,7 @@ export function Command({ line }: { line: string }): React.ReactElement {
             .then(() => setCopied(true))
             .catch(() => undefined);
         }}
-        className="h-5 flex-none rounded-[5px] px-1.5 font-sans text-[11px] text-text-tertiary transition-colors hover:bg-white/[0.08] hover:text-text-primary"
+        className="h-5 flex-none rounded-md px-1.5 font-sans text-[11px] text-text-tertiary transition-colors hover:bg-white/[0.08] hover:text-text-primary"
       >
         {copied ? "Copied" : "Copy"}
       </button>
@@ -296,7 +296,7 @@ export function Row({
       <span className="min-w-0">
         <span
           className={cn(
-            "flex items-center gap-[7px] text-[13px] font-medium",
+            "flex items-center gap-[7px] text-xs font-medium",
             muted ? "text-[hsl(var(--text-disabled))]" : "text-text-primary",
           )}
         >

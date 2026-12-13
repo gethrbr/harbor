@@ -6,7 +6,7 @@
 // one accent (`--chart-accent`) for the series that is the point, grey for the
 // one beside it, recessive grid, a tooltip on hover.
 
-import { useId, useMemo } from "react";
+import { useMemo } from "react";
 
 import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from "recharts";
 
@@ -38,7 +38,6 @@ export function Sparkline({
 }: {
   daily: readonly number[];
 }): React.ReactElement | null {
-  const gradientId = useId();
   const points = useMemo(() => {
     const start = firstActiveIndex(daily) ?? 0;
     return runningTotal(daily.slice(start));
@@ -58,7 +57,6 @@ export function Sparkline({
       (v, i) => `${i === 0 ? "M" : "L"}${x(i).toFixed(1)},${y(v).toFixed(1)}`,
     )
     .join(" ");
-  const area = `${line} L${x(points.length - 1).toFixed(1)},${height} L${x(0).toFixed(1)},${height} Z`;
 
   return (
     <svg
@@ -67,13 +65,6 @@ export function Sparkline({
       className="h-8 w-full"
       aria-hidden
     >
-      <defs>
-        <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor={ACCENT} stopOpacity={0.22} />
-          <stop offset="100%" stopColor={ACCENT} stopOpacity={0} />
-        </linearGradient>
-      </defs>
-      <path d={area} fill={`url(#${gradientId})`} />
       <path
         d={line}
         fill="none"
@@ -126,7 +117,6 @@ export function RunningTotalChart({
   footer?: React.ReactNode;
   className?: string;
 }): React.ReactElement | null {
-  const gradientId = useId().replace(/:/g, "");
   // Start the day before the first count; the meta line says so.
   const start = useMemo(
     () => firstActiveIndex(...series.map((s) => s.daily)),
@@ -202,18 +192,6 @@ export function RunningTotalChart({
             data={data}
             margin={{ top: 8, right: 8, left: 0 }}
           >
-            <defs>
-              <linearGradient
-                id={`${gradientId}-fill`}
-                x1="0"
-                y1="0"
-                x2="0"
-                y2="1"
-              >
-                <stop offset="0%" stopColor={ACCENT} stopOpacity={0.2} />
-                <stop offset="100%" stopColor={ACCENT} stopOpacity={0} />
-              </linearGradient>
-            </defs>
             <CartesianGrid vertical={false} />
             <XAxis
               dataKey="label"
@@ -241,7 +219,7 @@ export function RunningTotalChart({
                 type="monotone"
                 stroke={`var(--color-${s.key})`}
                 strokeWidth={2}
-                fill={s.accent ? `url(#${gradientId}-fill)` : "transparent"}
+                fill="transparent"
                 dot={false}
                 activeDot={{ r: 4, strokeWidth: 2, stroke: "hsl(var(--card))" }}
                 isAnimationActive={false}

@@ -1,6 +1,6 @@
 /**
  * The one loading shape every list page uses: the page's own frame (the
- * toolbar row, the thin-bordered card, the 32px column names) and 40px rows on
+ * toolbar row, the 32px column names on the panel) and 44px rows on
  * the list's own columns, each cell a quiet bar of a believable width. When
  * the data lands, the rows take the bars' places and nothing moves.
  */
@@ -8,7 +8,14 @@
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 
-import { LIST_GRID, LIST_ROW, PAGE_CARD, PAGE_EDGE } from "./page-frame";
+import { LIST_GRID, LIST_ROW, PAGE_EDGE } from "./page-frame";
+
+/**
+ * A skeleton's way in: drawn only once a read has taken 150ms, so a fast
+ * read never flashes grey bars.
+ */
+export const SKELETON_DELAY =
+  "animate-in fade-in-0 fill-mode-both delay-150 duration-fast";
 
 /** A skeleton bar: one line of text's height, the muted ink of the page. */
 export const SKELETON_BAR = "h-2.5 rounded-sm bg-muted";
@@ -66,7 +73,12 @@ export function SkeletonRows({
       {Array.from({ length: rows }, (_, row) => (
         <div
           key={row}
-          className={cn(LIST_GRID, cols, LIST_ROW, "hover:bg-transparent")}
+          className={cn(
+            LIST_GRID,
+            cols,
+            LIST_ROW,
+            "hover:bg-transparent active:bg-transparent",
+          )}
         >
           {Array.from({ length: wide }, (_, cell) => (
             <Skeleton
@@ -110,7 +122,7 @@ export function SkeletonHead({ cols }: { cols: string }): React.ReactElement {
 
 /**
  * A whole list page while its first read is on the way: the toolbar's
- * search field, the card, the column names and the rows.
+ * search field, the column names and the rows, where the list will be.
  */
 export function ListSkeleton({
   what,
@@ -127,7 +139,10 @@ export function ListSkeleton({
   rows?: number;
 }): React.ReactElement {
   return (
-    <div role="status" className="flex min-h-0 flex-1 flex-col">
+    <div
+      role="status"
+      className={cn("flex min-h-0 flex-1 flex-col", SKELETON_DELAY)}
+    >
       <span className="sr-only">Reading {what}…</span>
       {toolbar && (
         <div
@@ -141,8 +156,8 @@ export function ListSkeleton({
           <Skeleton className="h-7 w-20 rounded-md bg-muted/40" />
         </div>
       )}
-      <div className={cn("flex min-h-0 flex-1 flex-col pb-6 pt-4", PAGE_EDGE)}>
-        <div className={cn("min-h-0 flex-1 overflow-hidden", PAGE_CARD)}>
+      <div className="flex min-h-0 flex-1 flex-col pt-2">
+        <div className="min-h-0 flex-1 overflow-hidden px-2">
           <SkeletonHead cols={cols} />
           <SkeletonRows cols={cols} rows={rows} />
         </div>

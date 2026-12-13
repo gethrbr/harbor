@@ -18,6 +18,7 @@ import { Plus } from "lucide-react";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
 
+import { QUIET_BUTTON } from "@/components/km/filter-bar";
 import { Button } from "@/components/ui/button";
 import { toastError } from "@/lib/api/error-toast";
 import type { KnowledgeSummary } from "@/lib/api/knowledge-contract";
@@ -179,13 +180,13 @@ export function AddProjectButton(): React.ReactElement {
   const inApp = projectBridge() !== null;
   return (
     <LockedHint locked={!inApp} hint={CONNECT_HINT}>
+      {/* The bar's action, drawn as Threads' New chat is. */}
       <Button
-        variant="outline"
-        size="sm"
+        variant="ghost"
         disabled={busy || !inApp}
         aria-busy={busy || undefined}
         onClick={() => void add()}
-        className="h-8 gap-2 rounded-lg px-3 text-[13px] font-medium"
+        className={QUIET_BUTTON}
       >
         {busy ? "Adding…" : "Add a project"}
       </Button>
@@ -243,7 +244,7 @@ export function ConnectButton({
         onClick={() => void run()}
         className={cn(
           "rounded-lg font-medium",
-          compact ? "h-7 px-2.5 text-[12px]" : "h-8 px-3 text-[13px]",
+          compact ? "h-7 px-2.5 text-2xs" : "h-8 px-3 text-xs",
         )}
       >
         {busy ? "Turning on…" : "Turn Harbor on"}
@@ -270,7 +271,7 @@ export function NotConnectedWord({
     <span
       title={HARBOR_ON_ADDS}
       className={cn(
-        "whitespace-nowrap text-[12px] font-normal text-text-tertiary",
+        "whitespace-nowrap text-2xs font-normal text-text-tertiary",
         className,
       )}
     >
@@ -296,7 +297,7 @@ export function ConnectionMark({
     <span
       title={connected ? undefined : HARBOR_ON_ADDS}
       className={cn(
-        "inline-flex h-5 flex-none items-center whitespace-nowrap rounded-md px-1.5 text-[12px] font-medium",
+        "inline-flex h-5 flex-none items-center whitespace-nowrap rounded-md px-1.5 text-2xs font-medium",
         connected
           ? "bg-status-success/15 text-status-success"
           : "border border-border text-text-tertiary",

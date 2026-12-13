@@ -36,6 +36,7 @@ interface Trigger {
   to?: string | null;
   n?: number | null;
   from?: string | null;
+  id?: string;
 }
 interface Facts {
   branch: string | null;
@@ -116,6 +117,7 @@ describe('parseHandoffTrigger', () => {
     ['continue from Claude Code', { kind: 'pick', n: null, from: 'claude' }],
     ['pick up from codex', { kind: 'pick', n: null, from: 'codex' }],
     ['continue where I left off in codex', { kind: 'pick', n: null, from: 'codex' }],
+    ['handoff pick cm4x9k2p70000abcd1234efgh', { kind: 'pick', n: null, from: null, id: 'cm4x9k2p70000abcd1234efgh' }],
   ])('%j picks', (prompt, expected) => {
     expect(parse(prompt)).toEqual(expected);
   });
@@ -136,6 +138,8 @@ describe('parseHandoffTrigger', () => {
     'handoff to the whole crew today',
     'please handoff',
     'handoff @',
+    'handoff pick tomorrowmorningafterlunch',
+    'handoff pick h_1',
   ])('%j is not the command', (prompt) => {
     expect(parse(prompt)).toBeNull();
   });
@@ -321,6 +325,31 @@ describe('the prompt hook', () => {
     expect(got.context).toContain('"make the rebind test pass"');
     expect(got.context).toContain('/claude.jsonl');
     expect(got.notice).toContain('no handoff was saved');
+  });
+
+  describe('"handoff pick <id>", as the app\'s Pick up sends it', () => {
+    const ID = 'cm4x9k2p70000abcd1234efgh';
+    const newer = { ...waiting, id: 'cm4x9k2p70000zzzz9999zzzz', goal: 'Newer note' };
+    const named = { ...waiting, id: ID };
+
+    it('loads that one even when it is not the newest, and marks it picked', async () => {
+      const server = stubServer({
+        [`GET ${API}/context/handoffs?`]: { status: 200, body: { handoffs: [newer, named] } },
+        [`POST ${API}/context/handoffs/${ID}/pick`]: { status: 200, body: { handoff: { ...named, note: GOOD_NOTE } } },
+      });
+      const got = (await forPrompt(turn(`handoff pick ${ID}`))) as PromptAnswer;
+      expect(got.context).toContain('<handoff_note>');
+      expect(got.notice).toContain('picked up "Fix the reconnect 404"');
+      expect(server.calls[1]).toMatchObject({ method: 'POST', url: `${API}/context/handoffs/${ID}/pick`, body: { vendor: 'codex' } });
+    });
+
+    it('loads nothing else when that one is no longer waiting', async () => {
+      const server = stubServer({ [`GET ${API}/context/handoffs?`]: { status: 200, body: { handoffs: [newer] } } });
+      const got = (await forPrompt(turn(`handoff pick ${ID}`))) as PromptAnswer;
+      expect(got.notice).toContain('that handoff is no longer waiting here');
+      expect(got.context).not.toContain('Newer note');
+      expect(server.calls).toHaveLength(1);
+    });
   });
 
   it('says so when there is nothing to pick', async () => {

@@ -18,14 +18,12 @@ import {
   LIBRARY_PATH,
 } from "@/lib/constants/routes";
 
-export type PlaceId =
-  | "overview"
-  | "knowledge"
-  | "blocked"
-  | "spaces"
-  | "coverage"
-  | "changes"
-  | "handoffs";
+/**
+ * The sidebar's places past Home and Threads (Roei, 2026-12-11: "coding +
+ * memory management", trimmed so nothing confuses): To fix, Memory and
+ * Projects. Every page is still its own route, now a tab of one of these.
+ */
+export type PlaceId = "overview" | "memory" | "projects";
 
 export type PlaceTabId =
   | "overview"
@@ -39,7 +37,8 @@ export type PlaceTabId =
   | "spaces"
   | "coverage"
   | "changes"
-  | "handoffs";
+  | "handoffs"
+  | "projects";
 
 export interface PlaceTab {
   readonly id: PlaceTabId;
@@ -101,21 +100,11 @@ export const PLACES: readonly Place[] = [
     ],
   },
   {
-    // Everything agents know, one tab per kind (KNOWLEDGE_UX_REDESIGN_PLAN,
-    // R2). Rules is the default; Skills' and Tools' own pages are tabs too,
-    // so the bar and the sidebar stay on Knowledge.
-    id: "knowledge",
-    label: "Knowledge",
+    // Everything agents know and may not do, and what Harbor did with it:
+    // one sidebar row, a tab per page. The tabs are drawn in this order.
+    id: "memory",
+    label: "Memory",
     tabs: [
-      {
-        // Everything drawn. Listed first, so `/knowledge?view=graph&type=notes`
-        // is the Graph and not Notes (a tie goes to the earlier tab).
-        id: "graph",
-        label: "Graph",
-        to: `${KM_PATHS.knowledge}?view=graph`,
-        exact: true,
-        line: "Everything your agents know, drawn: what is shared, read twice, or disagrees.",
-      },
       {
         // Harbor's rules page, a how-to's page and Review (what Harbor
         // learned, waiting for you) belong with what Harbor learned.
@@ -155,67 +144,59 @@ export const PLACES: readonly Place[] = [
         exact: true,
         line: "What each agent loads before every message.",
       },
-    ],
-  },
-  // The pages on their own: one page each, opened the same way as the rest,
-  // with its name and one line on what it holds.
-  {
-    id: "blocked",
-    label: "Blocked commands",
-    tabs: [
       {
         id: "blocked",
         label: "Blocked commands",
         to: KM_PATHS.blocked,
         line: "Commands your agents are stopped from running, or must ask you about first.",
       },
-    ],
-  },
-  {
-    id: "spaces",
-    label: KM_NAMES.spaces,
-    tabs: [
       {
-        id: "spaces",
-        label: KM_NAMES.spaces,
-        to: KM_PATHS.spaces,
-        line: SPACES_LINE,
+        id: "handoffs",
+        label: "Handoffs",
+        to: KM_PATHS.handoffs,
+        line: "Where you left off, saved by your agent, so you can pick it up in any agent.",
       },
-    ],
-  },
-  {
-    id: "coverage",
-    label: "Who gets what",
-    tabs: [
-      {
-        id: "coverage",
-        label: "Who gets what",
-        to: KM_PATHS.coverage,
-        line: "Every rules file and skill against every agent: who reads it, and who misses it.",
-      },
-    ],
-  },
-  {
-    id: "changes",
-    label: "Changes",
-    tabs: [
       {
         id: "changes",
         label: "Changes",
         to: KM_PATHS.history,
         line: "Every change Harbor made to your rules, memories and skills, newest first. Undo puts any of them back.",
       },
+      {
+        // Everything drawn. `/knowledge?view=graph&type=notes` is the Graph
+        // and not Notes: a `view` wins a tie (`bySpecificity`).
+        id: "graph",
+        label: "Graph",
+        to: `${KM_PATHS.knowledge}?view=graph`,
+        exact: true,
+        line: "Everything your agents know, drawn: what is shared, read twice, or disagrees.",
+      },
     ],
   },
   {
-    id: "handoffs",
-    label: "Handoffs",
+    // Where Harbor is on, and which repos share what.
+    id: "projects",
+    label: "Projects",
     tabs: [
       {
-        id: "handoffs",
-        label: "Handoffs",
-        to: KM_PATHS.handoffs,
-        line: "Where you left off, saved by your agent, so you can pick it up in any agent.",
+        // Not "Projects": the bar already names the place, and "Projects
+        // Projects" read as a stutter. Memory's tabs avoid it the same way.
+        id: "projects",
+        label: "Overview",
+        to: "/projects",
+        line: "Each project Harbor is on, connected or found on this computer.",
+      },
+      {
+        id: "spaces",
+        label: KM_NAMES.spaces,
+        to: KM_PATHS.spaces,
+        line: SPACES_LINE,
+      },
+      {
+        id: "coverage",
+        label: "Who gets what",
+        to: KM_PATHS.coverage,
+        line: "Every rules file and skill against every agent: who reads it, and who misses it.",
       },
     ],
   },
@@ -257,11 +238,18 @@ function tabOwns(
   return (tab.alsoUnder ?? []).some((path) => isAtOrUnder(pathname, path));
 }
 
-/** The most specific tab first: `/knowledge?type=notes` is Notes, not All. */
+/** How specific a tab's address is: each query value counts, and a `view` a little more. */
+function specificity(tab: PlaceTab): number {
+  const { params } = split(tab.to);
+  return [...params].length + (params.has("view") ? 0.5 : 0);
+}
+
+/**
+ * The most specific tab first: `/knowledge?type=notes` is Notes, not All,
+ * and `/knowledge?view=graph&type=notes` is the Graph.
+ */
 function bySpecificity(tabs: readonly PlaceTab[]): PlaceTab[] {
-  return [...tabs].sort(
-    (a, b) => [...split(b.to).params].length - [...split(a.to).params].length,
-  );
+  return [...tabs].sort((a, b) => specificity(b) - specificity(a));
 }
 
 export interface PlaceAt {

@@ -14,7 +14,39 @@ import { basename, delimiter, join, posix, win32 } from 'node:path';
 import { isLaunchEnvName } from '../../cli/src/launch-env.js';
 import { harborDir } from '../../cli/src/paths.js';
 
-import type { CommandMatch, DoctorCheck, HiddenProject, ListedProject, SetupReport, UsageCount } from './bridge.js';
+import type {
+  AgentThread,
+  CommandMatch,
+  DoctorCheck,
+  HiddenProject,
+  ListedProject,
+  PlanLimit,
+  SetupReport,
+  ThreadDelivery,
+  ThreadDetail,
+  ThreadEvent,
+  ThreadHowTo,
+  ThreadImage,
+  ThreadLearning,
+  ThreadBlock,
+  ThreadPeerMessage,
+  ThreadPr,
+  ThreadPrAction,
+  ThreadSentBack,
+  ThreadSubagent,
+  ThreadSubagentStep,
+  LeftOffChat,
+  ThreadContext,
+  ThreadMessage,
+  ThreadBackgroundTask,
+  ThreadStep,
+  ThreadPrompt,
+  ThreadUsage,
+  ThreadUsageTurn,
+  UsageCount,
+  UsageTokens,
+} from './bridge.js';
+import type { RuleFlag } from './thread-changes.js';
 
 export interface LaunchFile {
   readonly cli: readonly string[];
@@ -96,7 +128,10 @@ function readOwned(path: string): OwnedText {
   try {
     const st = fstatSync(fd);
     if (!st.isFile()) throw new Error(`${path} is not a file`);
-    return { text: readFileSync(fd, 'utf8'), owner: { uid: st.uid, mode: st.mode } };
+    return {
+      text: readFileSync(fd, 'utf8'),
+      owner: { uid: st.uid, mode: st.mode },
+    };
   } finally {
     closeSync(fd);
   }
@@ -165,7 +200,10 @@ export function windowsHarbor(
     if (!exists(target)) continue;
     // npm's shim runs the node beside it first, then the one on the path: the same here.
     const besideShim = win32.join(dir, 'node.exe');
-    return { command: exists(besideShim) ? besideShim : (node ?? 'node.exe'), prefix: [target] };
+    return {
+      command: exists(besideShim) ? besideShim : (node ?? 'node.exe'),
+      prefix: [target],
+    };
   }
   return null;
 }
@@ -223,7 +261,11 @@ export function systemRunCli(invocation: ReturnType<typeof cliInvocation>): RunC
         (err, stdout, stderr) => {
           if (err !== null && typeof err.code === 'string') {
             // ENOENT and friends: the command itself could not start.
-            done({ code: 127, stdout: '', stderr: `${invocation.command}: ${err.message}` });
+            done({
+              code: 127,
+              stdout: '',
+              stderr: `${invocation.command}: ${err.message}`,
+            });
             return;
           }
           const code = err === null ? 0 : typeof err.code === 'number' ? err.code : err.killed ? 124 : 1;
@@ -399,7 +441,14 @@ export async function readHiddenProjects(run: RunCli): Promise<HiddenProject[]> 
   return rows.flatMap((row): HiddenProject[] => {
     const { name, path, connected, hidden, hiddenAt } = (typeof row === 'object' && row !== null ? row : {}) as Record<string, unknown>;
     if (hidden !== true || typeof name !== 'string' || typeof path !== 'string' || !isAbsolutePath(path)) return [];
-    return [{ name, path, connected: connected === true, hiddenAt: typeof hiddenAt === 'string' ? hiddenAt : '' }];
+    return [
+      {
+        name,
+        path,
+        connected: connected === true,
+        hiddenAt: typeof hiddenAt === 'string' ? hiddenAt : '',
+      },
+    ];
   });
 }
 
@@ -429,7 +478,13 @@ export function commandMatches(stdout: string): CommandCheck | null {
       if (typeof ruleId !== 'string') return [];
       // A mode this app does not know is read as the mildest: it never claims a stop it cannot vouch for.
       const known = mode === 'hold' || mode === 'block' ? mode : 'observe';
-      return [{ rule: ruleId, mode: known, told: typeof reason === 'string' ? reason : '' }];
+      return [
+        {
+          rule: ruleId,
+          mode: known,
+          told: typeof reason === 'string' ? reason : '',
+        },
+      ];
     }),
   };
 }
@@ -457,6 +512,175 @@ export async function runCommandCheck(run: RunCli, folder: string, command: stri
   throw new CliError(
     `Harbor could not check this command in ${name}: ${lastSaid(result).replace(/[.\s]+$/, '')}. Run harbor doctor in your terminal to see why.`
   );
+}
+
+/** The longest reason `harbor allow-once` keeps on the rule's record. */
+const ALLOW_ONCE_REASON_MAX = 200;
+
+/** What `harbor allow-once --json` granted: the call it lets through, and for how long. */
+export interface AllowedOnce {
+  readonly subject: string;
+  readonly minutes: number;
+}
+
+/**
+ * `harbor allow-once <code> --because "<why>"`: the person's own verb, run for them from
+ * the chat. The reason goes as `--because=<why>`, so one that starts with a dash is still
+ * the reason. Throws `CliError` with the CLI's own words when it refuses (an unknown or
+ * expired code).
+ */
+export async function runAllowOnce(run: RunCli, code: string, because: string): Promise<AllowedOnce> {
+  const named = code.replace(/[\s-]/g, '');
+  if (!/^[0-9A-Za-z]{1,12}$/.test(named))
+    throw new CliError('That code is not one Harbor gives. Codes are six letters and digits, from the refusal.');
+  const why = because.replace(/\s+/g, ' ').trim().slice(0, ALLOW_ONCE_REASON_MAX);
+  if (why === '') throw new CliError("Say why, for the rule's record. The call is let through only with a reason.");
+  const result = await run(['allow-once', named, `--because=${why}`, '--json'], 30_000);
+  if (result.code === 127) throw new CliError(NOT_FOUND);
+  if (/there is no command "allow-once"/.test(result.stderr)) {
+    throw new CliError('This harbor command is too old to allow a call once. Run harbor update, then try again.');
+  }
+  if (result.code !== 0) throw new CliError(`Harbor did not let it through: ${lastSaid(result).replace(/[.\s]+$/, '')}.`);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(result.stdout);
+  } catch {
+    parsed = null;
+  }
+  const refusal = isObject(parsed) ? parsed['refusal'] : undefined;
+  const grant = isObject(parsed) ? parsed['grant'] : undefined;
+  const subject = isObject(refusal) && typeof refusal['subject'] === 'string' ? refusal['subject'] : '';
+  const at = isObject(grant) ? Date.parse(String(grant['at'])) : Number.NaN;
+  const until = isObject(grant) ? Date.parse(String(grant['expiresAt'])) : Number.NaN;
+  const minutes = Number.isFinite(at) && Number.isFinite(until) && until > at ? Math.round((until - at) / 60_000) : 10;
+  return { subject, minutes };
+}
+
+/** What `harbor threads --left-off --json` answered, or null when the output is not its answer. */
+export function leftOffAnswer(stdout: string): { chats: LeftOffChat[]; block: string | null } | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stdout);
+  } catch {
+    return null;
+  }
+  const chats = isObject(parsed) ? parsed['chats'] : undefined;
+  if (!isObject(parsed) || !Array.isArray(chats)) return null;
+  const rows = chats.flatMap((chat): LeftOffChat[] => {
+    if (!isObject(chat)) return [];
+    const { vendor, sessionId, at, title, summary, summaryFrom } = chat;
+    if (typeof vendor !== 'string' || typeof sessionId !== 'string' || typeof title !== 'string' || typeof summary !== 'string') return [];
+    if (typeof at !== 'string' || !Number.isFinite(Date.parse(at))) return [];
+    return [{ vendor, sessionId, at, title, summary, summaryFrom: summaryFrom === 'asks' ? 'asks' : 'reply' }];
+  });
+  const block = typeof parsed['block'] === 'string' && rows.length > 0 ? parsed['block'] : null;
+  return { chats: rows, block };
+}
+
+/**
+ * "Where you left off" for a new chat in `folder`: the CLI's own `harbor threads --left-off
+ * --json`, the chats the prompt hook would brief the agent with, and the exact text it would
+ * get. `exclude` leaves chats out with all their sessions (the one open beside the new chat).
+ * Nothing when it cannot be had (an older CLI, no CLI, a failure): the card is then not shown
+ * rather than guessed.
+ */
+export async function runLeftOff(
+  run: RunCli,
+  folder: string,
+  exclude: readonly string[] = []
+): Promise<{ chats: LeftOffChat[]; block: string | null }> {
+  const none = { chats: [], block: null };
+  const args = ['threads', '--left-off', '--json', '--cwd', folder, ...(exclude.length > 0 ? ['--exclude', exclude.join(',')] : [])];
+  try {
+    const result = await run(args, 15_000, {}, folder);
+    return result.code === 0 ? (leftOffAnswer(result.stdout) ?? none) : none;
+  } catch {
+    return none;
+  }
+}
+
+/** What `harbor check --turn --json` sent back, or null when the output is not its answer. */
+export function turnCheckAnswer(stdout: string): { followUp: string | null; notice: string | null; rules: string[] } | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stdout);
+  } catch {
+    return null;
+  }
+  if (!isObject(parsed) || !Array.isArray(parsed['breaks'])) return null;
+  const followUp = typeof parsed['followUp'] === 'string' ? parsed['followUp'] : null;
+  const notice = typeof parsed['notice'] === 'string' ? parsed['notice'] : null;
+  const rules = parsed['breaks'].flatMap((b): string[] => (isObject(b) && typeof b['rule'] === 'string' ? [b['rule']] : []));
+  return {
+    followUp: followUp !== null && rules.length > 0 ? followUp : null,
+    notice,
+    rules,
+  };
+}
+
+/**
+ * The turn check of chat `threadId`'s last turn: the CLI's own `harbor check --turn`, the
+ * same check and once-only latch as the Stop hook. Null when it cannot be had (an older CLI
+ * reads `--turn` as a command to check and fails, or no CLI): nothing is sent back then.
+ */
+export async function runTurnCheck(
+  run: RunCli,
+  folder: string,
+  threadId: string
+): Promise<{
+  followUp: string | null;
+  notice: string | null;
+  rules: string[];
+} | null> {
+  try {
+    const result = await run(['check', '--turn', threadId, '--json', '--cwd', folder], 30_000, {}, folder);
+    return result.code === 0 ? turnCheckAnswer(result.stdout) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** One file a rule matches, and the rules, as `harbor check --files --json` names them. */
+export type FileRuleHit = RuleFlag;
+
+/** The files in `harbor check --files --json` output, or null when the output is not its answer. */
+export function fileRuleHits(stdout: string): FileRuleHit[] | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stdout);
+  } catch {
+    return null;
+  }
+  const files = isObject(parsed) ? parsed['files'] : undefined;
+  if (!Array.isArray(files)) return null;
+  return files.flatMap((file): FileRuleHit[] => {
+    if (!isObject(file) || typeof file['path'] !== 'string' || !Array.isArray(file['matches'])) return [];
+    const rules = file['matches'].flatMap((match): RuleFlag['rules'] => {
+      if (!isObject(match) || typeof match['ruleId'] !== 'string' || typeof match['rule'] !== 'string') return [];
+      const mode = match['mode'] === 'hold' || match['mode'] === 'block' ? match['mode'] : 'observe';
+      return [{ ruleId: match['ruleId'], mode, text: match['rule'] }];
+    });
+    return rules.length > 0 ? [{ path: file['path'], rules }] : [];
+  });
+}
+
+/**
+ * Which file rules the changes in `root` break: the CLI's own `harbor check --files
+ * --json`, so the answer is the guard's file matcher on this Mac's rules. Each path is
+ * `edit:` or `write:` and from `root`, after a bare `--`. Null when the answer cannot be
+ * had (an older CLI, no CLI, a failure): the panel then flags nothing rather than guess.
+ * A folder no rule follows answers with no files.
+ */
+export async function runFileCheck(run: RunCli, root: string, targets: readonly string[]): Promise<FileRuleHit[] | null> {
+  if (targets.length === 0) return [];
+  try {
+    const result = await run(['check', '--files', '--json', '--cwd', root, '--', ...targets], 30_000, {}, root);
+    if (result.code === 0) return fileRuleHits(result.stdout);
+    if (/guardrails follow a repo, so none applies here/.test(result.stderr)) return [];
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 const CHECK_STATES = new Set(['ok', 'warn', 'fail', 'unknown']);
@@ -499,9 +723,17 @@ export async function checkSetup(run: RunCli, runNode: RunCli): Promise<SetupRep
   const [version, node] = await Promise.all([run(['--version'], 30_000), runNode(['--version'], 30_000)]);
   const nodeVersion = node.code === 0 ? nodeVersionOf(node.stdout) : null;
   if (version.code === 127) {
-    return { cli: { found: false, version: null }, node: nodeVersion, checks: null, error: NOT_FOUND };
+    return {
+      cli: { found: false, version: null },
+      node: nodeVersion,
+      checks: null,
+      error: NOT_FOUND,
+    };
   }
-  const cli = { found: true, version: version.stdout.trim().match(/\d+\.\d+\.\d+\S*/)?.[0] ?? null };
+  const cli = {
+    found: true,
+    version: version.stdout.trim().match(/\d+\.\d+\.\d+\S*/)?.[0] ?? null,
+  };
   const doctor = await run(['doctor', '--json'], 2 * 60_000);
   const checks = doctorChecks(doctor.stdout);
   if (checks !== null) return { cli, node: nodeVersion, checks, error: null };
@@ -596,4 +828,592 @@ export async function runUsageCount(run: RunCli, action: 'status' | 'on' | 'off'
   const usage = parseUsageCount(result.stdout);
   if (usage === null) throw new CliError(USAGE_TOO_OLD);
   return usage;
+}
+
+const THREADS_TOO_OLD =
+  'This version of the harbor command cannot list threads yet. Run harbor update in your terminal, then try again.';
+
+const THREADS_UNREADABLE =
+  'Harbor could not read the threads: the harbor command gave an answer the app does not understand. Run harbor update in your terminal, then try again.';
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function nullableString(value: unknown): string | null | undefined {
+  if (value === null) return null;
+  return typeof value === 'string' ? value : undefined;
+}
+
+function count(value: unknown): number | null {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : null;
+}
+
+function threadPrompts(value: unknown): ThreadPrompt[] | null {
+  if (!Array.isArray(value)) return null;
+  const prompts: ThreadPrompt[] = [];
+  for (const item of value) {
+    if (!isObject(item) || typeof item['at'] !== 'string' || typeof item['text'] !== 'string') return null;
+    prompts.push({ at: item['at'], text: item['text'] });
+  }
+  return prompts;
+}
+
+function threadDelivery(value: unknown): ThreadDelivery | null {
+  if (!isObject(value)) return null;
+  const start = count(value['start']);
+  const updates = count(value['updates']);
+  const afterCompact = count(value['afterCompact']);
+  const nothingNew = count(value['nothingNew']);
+  if (start === null || updates === null || afterCompact === null || nothingNew === null) return null;
+  return { start, updates, afterCompact, nothingNew };
+}
+
+/** One row of `harbor threads --json`, copied field by field, or null when it is not one. */
+function agentThread(value: unknown): AgentThread | null {
+  if (!isObject(value)) return null;
+  const { id, vendor, at } = value;
+  if (typeof id !== 'string' || id === '' || typeof vendor !== 'string' || typeof at !== 'string') return null;
+  if (!Number.isFinite(Date.parse(at))) return null;
+  const originUrl = nullableString(value['originUrl']);
+  const repo = nullableString(value['repo']);
+  const branch = nullableString(value['branch']);
+  const cwd = nullableString(value['cwd']);
+  const reply = nullableString(value['reply']);
+  const prompts = threadPrompts(value['prompts']);
+  const delivery = threadDelivery(value['delivery']);
+  if (originUrl === undefined || repo === undefined || branch === undefined || cwd === undefined || reply === undefined) return null;
+  if (prompts === null || delivery === null) return null;
+  return {
+    id,
+    vendor,
+    originUrl,
+    repo,
+    branch,
+    cwd,
+    at,
+    prompts,
+    reply,
+    delivery,
+    // The chat's title from `harbor threads` (`hooks/_title.mjs`); absent from an older CLI.
+    ...(typeof value['title'] === 'string' && value['title'].trim() !== '' ? { title: value['title'].trim().slice(0, 200) } : {}),
+    // The asks an AI title is written from (`titleAsks` in `commands/threads.ts`); absent from an older CLI.
+    ...(Array.isArray(value['asks']) ? { asks: threadAsks(value['asks']) } : {}),
+    // Work the agent left running (`commands/thread-background.ts`); absent when none.
+    ...(typeof value['background'] === 'number' && Number.isInteger(value['background']) && value['background'] > 0
+      ? { background: value['background'] }
+      : {}),
+  };
+}
+
+/** The asks of a `harbor threads` row: strings only, at most 8, each at most 1,500 characters. */
+function threadAsks(asks: readonly unknown[]): string[] {
+  return asks
+    .filter((ask): ask is string => typeof ask === 'string' && ask.trim() !== '')
+    .slice(0, 8)
+    .map((ask) => ask.slice(0, 1_500));
+}
+
+/**
+ * The threads in `harbor threads --json` output, or null when the output is not
+ * its answer. A row that is not a thread is left out, so one bad row never hides
+ * the rest; the answer itself must be `{ threads: [...] }`.
+ */
+export function parseThreads(stdout: string): AgentThread[] | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stdout);
+  } catch {
+    return null;
+  }
+  if (!isObject(parsed) || !Array.isArray(parsed['threads'])) return null;
+  const threads: AgentThread[] = [];
+  for (const row of parsed['threads']) {
+    const thread = agentThread(row);
+    if (thread !== null) threads.push(thread);
+  }
+  return threads;
+}
+
+/** Each agent session on this machine: the CLI's own `harbor threads --json`. Reads only. */
+export async function runThreads(run: RunCli): Promise<AgentThread[]> {
+  const failure = 'Harbor could not read the threads on this computer';
+  const result = await run(['threads', '--json'], 60_000);
+  if (result.code === 127) throw new CliError(NOT_FOUND);
+  if (/there is no command "threads"/.test(result.stderr)) throw new CliError(THREADS_TOO_OLD);
+  if (result.code === 124) throw new CliError(`${failure}: it took more than a minute and was stopped. Try again.`);
+  if (result.code !== 0) throw new CliError(`${failure}: ${lastSaid(result)}`);
+  const threads = parseThreads(result.stdout);
+  if (threads === null) throw new CliError(THREADS_UNREADABLE);
+  return threads;
+}
+
+const THREAD_TOO_OLD =
+  'This version of the harbor command cannot open a thread yet. Run harbor update in your terminal, then try again.';
+
+const THREAD_UNREADABLE =
+  'Harbor could not open the thread: the harbor command gave an answer the app does not understand. Run harbor update in your terminal, then try again.';
+
+/**
+ * A session id the app passes on: 1 to 120 characters, naming one file and
+ * nothing else, and not read as a flag (no leading `-`).
+ */
+export function isThreadId(id: unknown): id is string {
+  return typeof id === 'string' && id.length > 0 && id.length <= 120 && !id.startsWith('-') && !/[/\\\0]/.test(id) && id !== '.' && id !== '..';
+}
+
+/** A pixel count, or null; undefined when it is neither. */
+function sizeOrNull(value: unknown): number | null | undefined {
+  if (value === null || value === undefined) return null;
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : undefined;
+}
+
+/** One image of a message, with the thread it is in; null when it is not one. */
+function threadImage(value: unknown, threadId: string): ThreadImage | null {
+  if (!isObject(value)) return null;
+  const { ref, mediaType } = value;
+  if (typeof ref !== 'string' || !/^[0-9a-f]{32}$/.test(ref) || typeof mediaType !== 'string' || mediaType === '') return null;
+  const bytes = value['bytes'] === null ? null : isCount(value['bytes']) ? value['bytes'] : undefined;
+  const width = sizeOrNull(value['width']);
+  const height = sizeOrNull(value['height']);
+  if (bytes === undefined || width === undefined || height === undefined) return null;
+  return { ref, threadId, mediaType, bytes, width, height };
+}
+
+function threadMessage(value: unknown, threadId: string): ThreadMessage | null {
+  if (!isObject(value)) return null;
+  const { role, text } = value;
+  const at = nullableString(value['at']);
+  if ((role !== 'user' && role !== 'agent') || typeof text !== 'string' || at === undefined) return null;
+  const images = Array.isArray(value['images'])
+    ? value['images'].map((image) => threadImage(image, threadId)).filter((image): image is ThreadImage => image !== null)
+    : [];
+  return {
+    role,
+    text,
+    at,
+    ...(images.length > 0 ? { images } : {}),
+    // The person sent it while the agent worked (`cli/src/commands/thread.ts#steeredRow`).
+    ...(role === 'user' && value['steered'] === true ? { steered: true as const } : {}),
+    ...threadSteps(role, value['steps'], text.length),
+  };
+}
+
+/** The tools an agent's reply used, each placed in its words; one that is not one is left out. */
+function threadSteps(role: ThreadMessage['role'], value: unknown, length: number): Pick<ThreadMessage, 'steps'> {
+  if (role !== 'agent' || !Array.isArray(value)) return {};
+  const steps: ThreadStep[] = [];
+  for (const step of value) {
+    if (!isObject(step)) continue;
+    const { name, detail, offset } = step;
+    if (typeof name !== 'string' || name === '' || typeof detail !== 'string') continue;
+    if (typeof offset !== 'number' || !Number.isInteger(offset) || offset < 0) continue;
+    steps.push({ name, detail, offset: Math.min(offset, length) });
+  }
+  return steps.length > 0 ? { steps } : {};
+}
+
+/** What the agent left running in the background; absent when none, or from an older CLI. */
+function threadBackground(thread: Record<string, unknown>): Pick<ThreadDetail, 'background'> {
+  const value = thread['background'];
+  if (!Array.isArray(value)) return {};
+  const tasks: ThreadBackgroundTask[] = [];
+  for (const task of value) {
+    if (!isObject(task)) continue;
+    const { id, tool, what } = task;
+    const since = nullableString(task['since']);
+    if (typeof id !== 'string' || id === '' || (tool !== 'Bash' && tool !== 'Monitor') || typeof what !== 'string' || since === undefined) continue;
+    tasks.push({ id, tool, what, since });
+  }
+  return tasks.length > 0 ? { background: tasks } : {};
+}
+
+function threadEvent(value: unknown): ThreadEvent | null {
+  if (!isObject(value)) return null;
+  const { kind, at } = value;
+  if (typeof at !== 'string' || !Number.isFinite(Date.parse(at))) return null;
+  if (kind === 'compacted') {
+    const command = stringOrNull(value['command']);
+    const said = typeof value['said'] === 'string' ? value['said'] : '';
+    return command === undefined ? null : { kind, at, command, said };
+  }
+  if (kind !== 'start' && kind !== 'update' && kind !== 'afterCompact') return null;
+  return { kind, at };
+}
+
+function stringOrNull(value: unknown): string | null | undefined {
+  if (value === null || value === undefined) return null;
+  return typeof value === 'string' ? value : undefined;
+}
+
+function indexOrNull(value: unknown): number | null | undefined {
+  if (value === null || value === undefined) return null;
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : undefined;
+}
+
+function threadLearning(value: unknown): ThreadLearning | null {
+  if (!isObject(value)) return null;
+  const { id, text, status, createdAt, sessionId } = value;
+  if (typeof id !== 'string' || typeof text !== 'string' || typeof sessionId !== 'string') return null;
+  if (status !== 'staged' && status !== 'live' && status !== 'dismissed') return null;
+  if (typeof createdAt !== 'string' || !Number.isFinite(Date.parse(createdAt))) return null;
+  const shortId = stringOrNull(value['shortId']);
+  const kind = stringOrNull(value['kind']);
+  const said = stringOrNull(value['said']);
+  const recommendationId = stringOrNull(value['recommendationId']);
+  const messageIndex = indexOrNull(value['messageIndex']);
+  if (shortId === undefined || kind === undefined || said === undefined || recommendationId === undefined || messageIndex === undefined) {
+    return null;
+  }
+  const rawRule = value['rule'];
+  const ruleType = isObject(rawRule) ? rawRule['type'] : undefined;
+  const ruleId = isObject(rawRule) ? rawRule['id'] : undefined;
+  const rule: ThreadLearning['rule'] =
+    (ruleType === 'convention' || ruleType === 'fact') && typeof ruleId === 'string' ? { type: ruleType, id: ruleId } : null;
+  return {
+    id,
+    shortId,
+    text,
+    kind,
+    status,
+    createdAt,
+    sessionId,
+    said,
+    recommendationId,
+    rule,
+    messageIndex,
+  };
+}
+
+function threadBlock(value: unknown): ThreadBlock | null {
+  if (!isObject(value)) return null;
+  const { at, outcome, mode, via, subject, ruleId, rule } = value;
+  if (typeof at !== 'string' || !Number.isFinite(Date.parse(at))) return null;
+  if (outcome !== 'denied' && outcome !== 'asked') return null;
+  if (mode !== 'block' && mode !== 'hold') return null;
+  if (via !== 'command' && via !== 'file' && via !== 'mcp') return null;
+  if (typeof subject !== 'string' || typeof ruleId !== 'string' || typeof rule !== 'string') return null;
+  const code = stringOrNull(value['code']);
+  const messageIndex = indexOrNull(value['messageIndex']);
+  if (code === undefined || messageIndex === undefined) return null;
+  return { at, outcome, mode, via, subject, ruleId, rule, code, messageIndex };
+}
+
+function threadSentBack(value: unknown): ThreadSentBack | null {
+  if (!isObject(value)) return null;
+  const { at, mode, via, subject, ruleId, rule } = value;
+  if (typeof at !== 'string' || !Number.isFinite(Date.parse(at))) return null;
+  if (mode !== 'block' && mode !== 'hold') return null;
+  if (via !== 'command' && via !== 'file') return null;
+  if (typeof subject !== 'string' || typeof ruleId !== 'string' || typeof rule !== 'string') return null;
+  const messageIndex = indexOrNull(value['messageIndex']);
+  if (messageIndex === undefined) return null;
+  return { at, mode, via, subject, ruleId, rule, messageIndex };
+}
+
+/**
+ * What Harbor learned, stopped and sent back, as the CLI said it: left out when an
+ * older CLI said nothing, `learned: null` when Harbor could not be asked. A row that
+ * is not one is dropped, so one bad row never hides the rest.
+ */
+function threadMemory(thread: Record<string, unknown>): Pick<ThreadDetail, 'learned' | 'blocked' | 'sentBack'> {
+  const memory: Pick<ThreadDetail, 'learned' | 'blocked' | 'sentBack'> = {};
+  const sentBack = thread['sentBack'];
+  if (Array.isArray(sentBack)) memory.sentBack = sentBack.map(threadSentBack).filter((b): b is ThreadSentBack => b !== null);
+  const learned = thread['learned'];
+  if (learned === null) memory.learned = null;
+  else if (Array.isArray(learned)) memory.learned = learned.map(threadLearning).filter((l): l is ThreadLearning => l !== null);
+  const blocked = thread['blocked'];
+  if (Array.isArray(blocked)) memory.blocked = blocked.map(threadBlock).filter((b): b is ThreadBlock => b !== null);
+  return memory;
+}
+
+function threadPeer(value: unknown): ThreadPeerMessage | null {
+  if (!isObject(value)) return null;
+  const { from, text } = value;
+  if (typeof from !== 'string' || from === '' || typeof text !== 'string') return null;
+  const summary = stringOrNull(value['summary']);
+  const at = stringOrNull(value['at']);
+  const messageIndex = indexOrNull(value['messageIndex']);
+  if (summary === undefined || at === undefined || messageIndex === undefined) return null;
+  return { from, summary, text, at, messageIndex };
+}
+
+/** Messages other agent sessions sent into the chat; left out when an older CLI said nothing. */
+function threadPeers(thread: Record<string, unknown>): Pick<ThreadDetail, 'peers'> {
+  const peers = thread['peers'];
+  if (!Array.isArray(peers)) return {};
+  return { peers: peers.map(threadPeer).filter((peer): peer is ThreadPeerMessage => peer !== null) };
+}
+
+/**
+ * The thread in `harbor thread <id> --json` output, copied field by field, or
+ * null when the output is not its answer. A message or event that is not one is
+ * left out, so one bad line never hides the rest.
+ */
+export function parseThread(stdout: string): ThreadDetail | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stdout);
+  } catch {
+    return null;
+  }
+  if (!isObject(parsed) || parsed['ok'] !== true || !isObject(parsed['thread'])) return null;
+  const thread = parsed['thread'];
+  const { id, vendor, source, truncated } = thread;
+  if (typeof id !== 'string' || id === '' || typeof vendor !== 'string') return null;
+  if ((source !== 'transcript' && source !== 'snapshot') || typeof truncated !== 'boolean') return null;
+  if (!Array.isArray(thread['messages']) || !Array.isArray(thread['events'])) return null;
+  const messages = thread['messages'].map((m) => threadMessage(m, id)).filter((m): m is ThreadMessage => m !== null);
+  const events = thread['events'].map(threadEvent).filter((e): e is ThreadEvent => e !== null);
+  return {
+    id,
+    vendor,
+    source,
+    messages,
+    events,
+    truncated,
+    ...threadMemory(thread),
+    ...(thread['learnedLate'] === true ? { learnedLate: true as const } : {}),
+    ...threadPeers(thread),
+    ...threadEdited(thread),
+    ...threadUsage(thread),
+    ...threadHowTos(thread),
+    ...threadSubagents(thread),
+    ...threadWorkingIn(thread),
+    ...threadPrs(thread),
+    ...threadBackground(thread),
+  };
+}
+
+/**
+ * Where the chat works now, as the CLI said it: left out when an older CLI said nothing,
+ * null when it works where it started. A value that is not one reads as null.
+ */
+function threadWorkingIn(thread: Record<string, unknown>): Pick<ThreadDetail, 'workingIn'> {
+  if (!('workingIn' in thread)) return {};
+  const value = thread['workingIn'];
+  if (!isObject(value)) return { workingIn: null };
+  const { cwd, branch, since, how, kind, gone } = value;
+  if (typeof cwd !== 'string' || cwd === '' || typeof since !== 'string') return { workingIn: null };
+  if (how !== 'worktree' && how !== 'cd' && how !== 'edit' && how !== 'cwd') return { workingIn: null };
+  return {
+    workingIn: {
+      cwd,
+      since,
+      how,
+      kind: kind === 'clone' ? 'clone' : 'worktree',
+      ...(typeof branch === 'string' && branch !== '' ? { branch } : {}),
+      ...(gone === true ? { gone: true as const } : {}),
+    },
+  };
+}
+
+const PR_ACTIONS: ReadonlySet<string> = new Set<ThreadPrAction>(['opened', 'viewed', 'checked', 'merged', 'readied', 'edited', 'commented', 'reviewed', 'closed', 'reopened']);
+
+/**
+ * The pull requests the chat worked on, as the CLI said: left out when an older CLI said
+ * nothing, null when it could not say. Entries that are not one are dropped.
+ */
+function threadPrs(thread: Record<string, unknown>): Pick<ThreadDetail, 'prs'> {
+  if (!('prs' in thread)) return {};
+  const value = thread['prs'];
+  if (!Array.isArray(value)) return { prs: null };
+  const prs: ThreadPr[] = [];
+  for (const each of value) {
+    if (!isObject(each)) continue;
+    const { repo, number, firstAt, lastAt, did } = each;
+    if (typeof repo !== 'string' || !/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(repo)) continue;
+    if (typeof number !== 'number' || !Number.isInteger(number) || number <= 0) continue;
+    if (typeof firstAt !== 'string' || typeof lastAt !== 'string') continue;
+    const actions = Array.isArray(did) ? did.filter((action): action is ThreadPrAction => typeof action === 'string' && PR_ACTIONS.has(action)) : [];
+    prs.push({ repo, number, url: `https://github.com/${repo}/pull/${number}`, firstAt, lastAt, did: actions });
+  }
+  return { prs };
+}
+
+/** A token count: a whole number, 0 or more. */
+function isCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0;
+}
+
+/** A cost: a finite number, 0 or more, or null when the model has no price. Undefined when it is neither. */
+function costOrNull(value: unknown): number | null | undefined {
+  if (value === null) return null;
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined;
+}
+
+function usageTokens(value: Record<string, unknown>): UsageTokens | null {
+  const { input, output, cacheRead, cacheWrite } = value;
+  if (!isCount(input) || !isCount(output) || !isCount(cacheRead) || !isCount(cacheWrite)) return null;
+  return { input, output, cacheRead, cacheWrite };
+}
+
+function usageTurn(value: unknown): ThreadUsageTurn | null {
+  if (!isObject(value)) return null;
+  const tokens = usageTokens(value);
+  const at = stringOrNull(value['at']);
+  const model = stringOrNull(value['model']);
+  const estimatedCostUsd = costOrNull(value['estimatedCostUsd']);
+  if (tokens === null || at === undefined || model === undefined || estimatedCostUsd === undefined) return null;
+  return { ...tokens, at, model, estimatedCostUsd };
+}
+
+/** The context at the chat's last call, or null when the CLI did not say it (or said something that is not one). */
+function usageContext(value: unknown): ThreadContext | null {
+  if (!isObject(value)) return null;
+  const { used, window } = value;
+  const model = stringOrNull(value['model']);
+  if (!isCount(used) || (window !== null && (!isCount(window) || window === 0)) || model === undefined) return null;
+  return { used, window, model };
+}
+
+/** One plan limit window, or null when it is not one. */
+function planLimit(value: unknown): PlanLimit | null {
+  if (!isObject(value)) return null;
+  const { label, usedPercent, windowMinutes, resetsAt } = value;
+  if (typeof label !== 'string' || label === '' || typeof usedPercent !== 'number' || !Number.isFinite(usedPercent) || usedPercent < 0)
+    return null;
+  if (windowMinutes !== null && !(isCount(windowMinutes) && windowMinutes > 0)) return null;
+  if (resetsAt !== null && (typeof resetsAt !== 'string' || !Number.isFinite(Date.parse(resetsAt)))) return null;
+  return { label, usedPercent, windowMinutes, resetsAt };
+}
+
+/** The plan's limit windows, or null when the CLI said none (or is older); a window that is not one is dropped. */
+function usageLimits(value: unknown): PlanLimit[] | null {
+  if (!Array.isArray(value)) return null;
+  return value.map(planLimit).filter((limit): limit is PlanLimit => limit !== null);
+}
+
+/**
+ * The chat's tokens and cost estimate, as the CLI said them: left out when an older CLI
+ * said nothing, null when it could not say or the answer is not one. A turn that is not
+ * one is dropped.
+ */
+function threadUsage(thread: Record<string, unknown>): Pick<ThreadDetail, 'usage'> {
+  const usage = thread['usage'];
+  if (usage === undefined) return {};
+  if (!isObject(usage)) return { usage: null };
+  const tokens = usageTokens(usage);
+  const estimatedCostUsd = costOrNull(usage['estimatedCostUsd']);
+  const { pricesAsOf, models, turns } = usage;
+  if (tokens === null || estimatedCostUsd === undefined || typeof pricesAsOf !== 'string') return { usage: null };
+  const parsed: ThreadUsage = {
+    ...tokens,
+    estimatedCostUsd,
+    pricesAsOf,
+    models: Array.isArray(models) ? models.filter((model): model is string => typeof model === 'string' && model !== '') : [],
+    turns: Array.isArray(turns) ? turns.map(usageTurn).filter((turn): turn is ThreadUsageTurn => turn !== null) : [],
+    context: usageContext(usage['context']),
+    billing: usage['billing'] === 'subscription' || usage['billing'] === 'api' ? usage['billing'] : null,
+    limits: usageLimits(usage['limits']),
+  };
+  return { usage: parsed };
+}
+
+/**
+ * The files the chat changed, as the CLI said them: left out when an older CLI said
+ * nothing, null when it could not say. A path that is not a string is dropped.
+ */
+function threadEdited(thread: Record<string, unknown>): Pick<ThreadDetail, 'edited'> {
+  const edited = thread['edited'];
+  if (edited === null) return { edited: null };
+  if (!Array.isArray(edited)) return {};
+  return {
+    edited: edited.filter((path): path is string => typeof path === 'string' && path !== ''),
+  };
+}
+
+/**
+ * The how-tos the agent saved, as the CLI said them: left out when an older CLI said
+ * nothing, null when it could not say. A row that is not one is dropped.
+ */
+function threadHowTos(thread: Record<string, unknown>): Pick<ThreadDetail, 'howTos'> {
+  const howTos = thread['howTos'];
+  if (howTos === null) return { howTos: null };
+  if (!Array.isArray(howTos)) return {};
+  return {
+    howTos: howTos.map(threadHowTo).filter((h): h is ThreadHowTo => h !== null),
+  };
+}
+
+function threadHowTo(value: unknown): ThreadHowTo | null {
+  if (!isObject(value)) return null;
+  const { at, title, state } = value;
+  if (typeof at !== 'string' || !Number.isFinite(Date.parse(at))) return null;
+  if (typeof title !== 'string' || title.trim() === '') return null;
+  if (state !== 'live' && state !== 'waiting') return null;
+  const messageIndex = indexOrNull(value['messageIndex']);
+  if (messageIndex === undefined) return null;
+  return { at, title, state, messageIndex };
+}
+
+/**
+ * The subagents the chat's agent started, as the CLI said them: left out when an older CLI
+ * said nothing, null when it could not say. A row that is not one is dropped.
+ */
+function threadSubagents(thread: Record<string, unknown>): Pick<ThreadDetail, 'subagents'> {
+  const subagents = thread['subagents'];
+  if (subagents === null) return { subagents: null };
+  if (!Array.isArray(subagents)) return {};
+  return {
+    subagents: subagents.map(threadSubagent).filter((agent): agent is ThreadSubagent => agent !== null),
+  };
+}
+
+const SUBAGENT_STATUSES: readonly string[] = ['running', 'done', 'failed', 'stopped'];
+
+function subagentStep(value: unknown): ThreadSubagentStep | null {
+  if (!isObject(value) || typeof value['name'] !== 'string' || value['name'] === '') return null;
+  return { name: value['name'], detail: typeof value['detail'] === 'string' ? value['detail'] : '' };
+}
+
+function isoOrNullField(value: unknown): string | null | undefined {
+  if (value === null || value === undefined) return null;
+  return typeof value === 'string' && Number.isFinite(Date.parse(value)) ? value : undefined;
+}
+
+function threadSubagent(value: unknown): ThreadSubagent | null {
+  if (!isObject(value)) return null;
+  const { id, description, type, status } = value;
+  if (typeof id !== 'string' || id === '' || typeof description !== 'string' || typeof type !== 'string') return null;
+  if (typeof status !== 'string' || !SUBAGENT_STATUSES.includes(status)) return null;
+  const startedAt = isoOrNullField(value['startedAt']);
+  const endedAt = isoOrNullField(value['endedAt']);
+  const messageIndex = indexOrNull(value['messageIndex']);
+  if (startedAt === undefined || endedAt === undefined || messageIndex === undefined) return null;
+  const durationMs = value['durationMs'];
+  const steps = value['steps'];
+  return {
+    id,
+    agentId: typeof value['agentId'] === 'string' && value['agentId'] !== '' ? value['agentId'] : null,
+    description,
+    type,
+    name: typeof value['name'] === 'string' && value['name'] !== '' ? value['name'] : null,
+    background: value['background'] === true,
+    status: status as ThreadSubagent['status'],
+    startedAt,
+    endedAt,
+    durationMs: typeof durationMs === 'number' && Number.isFinite(durationMs) && durationMs >= 0 ? durationMs : null,
+    steps: typeof steps === 'number' && Number.isInteger(steps) && steps >= 0 ? steps : 0,
+    lastStep: subagentStep(value['lastStep']),
+    recentSteps: Array.isArray(value['recentSteps'])
+      ? value['recentSteps'].map(subagentStep).filter((step): step is ThreadSubagentStep => step !== null)
+      : [],
+    answer: typeof value['answer'] === 'string' && value['answer'] !== '' ? value['answer'] : null,
+    messageIndex,
+  };
+}
+
+/** One thread's whole chat: the CLI's own `harbor thread <id> --json`. Reads only. */
+export async function runThread(run: RunCli, id: string, waitLearned = false): Promise<ThreadDetail> {
+  const failure = 'Harbor could not open the thread';
+  const result = await run(['thread', id, '--json', ...(waitLearned ? ['--wait-learned'] : [])], 60_000);
+  if (result.code === 127) throw new CliError(NOT_FOUND);
+  if (/there is no command "thread"/.test(result.stderr)) throw new CliError(THREAD_TOO_OLD);
+  if (result.code === 124) throw new CliError(`${failure}: it took more than a minute and was stopped. Try again.`);
+  if (result.code !== 0) throw new CliError(`${failure}: ${lastSaid(result)}`);
+  const thread = parseThread(result.stdout);
+  if (thread === null) throw new CliError(THREAD_UNREADABLE);
+  return thread;
 }

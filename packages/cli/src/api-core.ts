@@ -70,6 +70,8 @@ export interface RequestOptions {
   readonly bearer?: string | null;
   readonly timeoutMs?: number;
   readonly fetchImpl?: typeof fetch;
+  /** Gives up early when the caller stops waiting (a `harbor thread` that drew without it). */
+  readonly signal?: AbortSignal;
 }
 
 const DEFAULT_TIMEOUT_MS = 15_000;
@@ -89,6 +91,9 @@ export async function apiRequest<T>(
   const controller = new AbortController();
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const giveUp = (): void => controller.abort();
+  if (opts.signal?.aborted) controller.abort();
+  opts.signal?.addEventListener('abort', giveUp, { once: true });
   let response: Response;
   try {
     response = await fetchImpl(url, {
@@ -106,6 +111,10 @@ export async function apiRequest<T>(
     // Our own timer, not the network. The request may well have arrived and
     // still be running, so the `TIMEOUT` code lets a caller say that instead of
     // "could not reach".
+    // The caller stopped waiting: no timeout to report, only that it was dropped.
+    if (opts.signal?.aborted) {
+      throw new ApiError('network', `${url}: the caller stopped waiting`, null, { code: 'ABORTED' });
+    }
     if (controller.signal.aborted) {
       throw new ApiError(
         'network',
@@ -117,6 +126,7 @@ export async function apiRequest<T>(
     throw new ApiError('network', unreachable(url, (err as Error).message));
   } finally {
     clearTimeout(timer);
+    opts.signal?.removeEventListener('abort', giveUp);
   }
 
   const text = await response.text().catch(() => '');

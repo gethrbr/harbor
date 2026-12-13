@@ -463,6 +463,47 @@ describe('what a delta asks the server', () => {
   });
 });
 
+describe('a chat carried into the prompt (a fork or an agent switch)', () => {
+  /** What the Threads page sends: the earlier chat in its fence, then the person's words. */
+  const carried = (words: string): string =>
+    [
+      '<carried_chat>',
+      'This chat carries on from an earlier chat with you, "Cart". Here is that chat up to the point I am carrying on from:',
+      '',
+      '<earlier-chat>',
+      'Me: always deploy the kafka consumer with terraform, never by hand',
+      '',
+      'You (Claude Code): Noted.',
+      '</earlier-chat>',
+      '',
+      'Carry on from there. My next message follows this block.',
+      '</carried_chat>',
+      '',
+      words,
+    ].join('\n');
+
+  it("searches on the person's own words, and the turn before it leaves the carried chat out", () => {
+    const path = join(repo, 'session.jsonl');
+    const said = (role: 'user' | 'assistant', text: string): string =>
+      `${JSON.stringify({ type: role, message: { role, content: [{ type: 'text', text }] } })}\n`;
+    const first = carried('prisma migration conventions for the cart');
+    writeFileSync(path, said('user', first), 'utf8');
+    runHook('s-carried', first, path);
+
+    appendFileSync(path, said('assistant', 'Migrations are hand-written SQL here.'), 'utf8');
+    const topic = 'Why does the payment webhook retry twice on a timeout?';
+    runHook('s-carried', topic, path);
+
+    const calls = bundleCalls();
+    expect(calls).toHaveLength(2);
+    expect(calls[0]!.taskContext).toBe('prisma migration conventions for the cart');
+    expect(calls[1]!.conversation).toBe(
+      'User: prisma migration conventions for the cart\nAssistant: Migrations are hand-written SQL here.'
+    );
+    for (const call of calls) expect(JSON.stringify(call)).not.toMatch(/terraform|carried_chat|earlier-chat/);
+  });
+});
+
 describe("a delta names the session's own get_knowledge serves", () => {
   const getKnowledge = (id: string, key: string): string =>
     `${JSON.stringify({

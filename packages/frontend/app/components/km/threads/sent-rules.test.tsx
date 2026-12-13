@@ -1,0 +1,259 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { MemoryRouter, useLocation } from "react-router";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { SessionRule } from "@/lib/api/session-rules";
+import type { Workspace } from "@/lib/types/interfaces";
+import { useWorkspaceStore } from "@/stores/workspaces";
+
+import { agentSaidLine, markRules, RulesItGotList } from "./rules-it-got";
+import { rulesSentAt, SentRulesLine } from "./sent-rules";
+
+const { get } = vi.hoisted(() => ({ get: vi.fn() }));
+vi.mock("@/lib/api/axios", () => ({
+  default: { get: (...args: unknown[]) => get(...args) },
+}));
+vi.mock("@/components/km/api", () => ({
+  useKnowledgeItems: () => ({ data: [] }),
+}));
+vi.mock("./switches", async (original) => ({
+  ...(await original<typeof import("./switches")>()),
+  useSwitchGroups: () => [],
+}));
+
+/** Where the page is, so a test can see which chat a click opened. */
+function Where(): React.ReactElement {
+  const { search } = useLocation();
+  return <span data-testid="where">{search}</span>;
+}
+
+function rule(over: Partial<SessionRule> = {}): SessionRule {
+  return {
+    atomId: "ka_c1",
+    conventionId: "c1",
+    text: "Never force push to master",
+    alwaysOn: false,
+    timesSent: 1,
+    firstSentAt: "2026-12-11T09:00:01.000Z",
+    status: "unchecked",
+    signals: [],
+    checkedBy: null,
+    guardKeys: [],
+    agentSaid: null,
+    ...over,
+  };
+}
+
+const START = "2026-12-11T09:00:00.000Z";
+const UPDATE = "2026-12-11T09:30:00.000Z";
+
+describe("rulesSentAt", () => {
+  const rules = [
+    rule(),
+    rule({
+      atomId: "ka_c2",
+      conventionId: "c2",
+      firstSentAt: "2026-12-11T09:30:02.000Z",
+    }),
+    rule({
+      atomId: "ka_c3",
+      conventionId: "c3",
+      firstSentAt: "2026-12-11T08:59:58.000Z",
+    }),
+  ];
+
+  it("puts each rule under the send that first carried it", () => {
+    expect(
+      rulesSentAt(rules, [START, UPDATE], START).map((r) => r.conventionId),
+    ).toEqual(["c1", "c3"]);
+    expect(
+      rulesSentAt(rules, [START, UPDATE], UPDATE).map((r) => r.conventionId),
+    ).toEqual(["c2"]);
+  });
+
+  it("lists nothing for a time that is not one of the sends", () => {
+    expect(rulesSentAt(rules, [START], UPDATE)).toEqual([]);
+  });
+});
+
+describe("the chat's sent line", () => {
+  beforeEach(() => {
+    useWorkspaceStore.setState({ activeWorkspace: { id: "ws1" } as Workspace });
+    get.mockImplementation((url: string) =>
+      Promise.resolve({
+        data: {
+          success: true,
+          data: url.includes("session-rules")
+            ? { rules: [rule()], truncated: false }
+            : [],
+        },
+      }),
+    );
+  });
+  afterEach(() => {
+    vi.clearAllMocks();
+    useWorkspaceStore.setState({ activeWorkspace: null });
+  });
+
+  it("opens to the rules it sent, each with its menu", async () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <SentRulesLine at={START} scope={{ threadId: "t1", sends: [START] }}>
+            sent your rules with the first prompt
+          </SentRulesLine>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /1 rule/ }));
+    const list = screen.getByRole("list", { name: "Rules sent here" });
+    expect(list).toHaveTextContent("Never force push to master");
+    expect(screen.getByRole("button", { name: "Rule actions" })).toBeTruthy();
+    expect(get).toHaveBeenCalledWith("/workspaces/ws1/context/session-rules", {
+      params: { sessionIds: "t1" },
+    });
+  });
+
+  it("says which agent got how many rules, and that one was learned in another agent's chat", async () => {
+    get.mockImplementation((url: string) =>
+      Promise.resolve({
+        data: {
+          success: true,
+          data: url.includes("session-rules")
+            ? {
+                rules: [
+                  rule({
+                    sessions: ["t1"],
+                    matched: ["force", "push"],
+                    learnedIn: {
+                      sessionId: "claude-chat",
+                      at: "2026-12-09T12:00:00.000Z",
+                    },
+                  }),
+                ],
+                truncated: false,
+              }
+            : [],
+        },
+      }),
+    );
+    const client = new QueryClient();
+    client.setQueryData(
+      ["km", "threads"],
+      [
+        { id: "t1", vendor: "codex" },
+        { id: "claude-chat", vendor: "claude" },
+      ],
+    );
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/threads?thread=t1"]}>
+          <SentRulesLine
+            at={START}
+            kind="start"
+            scope={{ threadId: "t1", sends: [START], vendor: "codex" }}
+          >
+            sent your rules with the first prompt
+          </SentRulesLine>
+          <Where />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const row = await screen.findByRole("button", {
+      name: /Harbor gave Codex 1 rule/,
+    });
+    expect(row).toHaveTextContent("Learned in Claude Code on Dec 9");
+    fireEvent.click(row);
+    const list = screen.getByRole("list", { name: "Rules sent here" });
+    expect(list).toHaveTextContent('Your prompt said "force" and "push"');
+    fireEvent.click(
+      within(list).getByRole("button", {
+        name: /Learned in Claude Code on Dec 9/,
+      }),
+    );
+    expect(screen.getByTestId("where")).toHaveTextContent("thread=claude-chat");
+  });
+
+  it("names no other agent for a rule learned in this same chat", async () => {
+    get.mockImplementation((url: string) =>
+      Promise.resolve({
+        data: {
+          success: true,
+          data: url.includes("session-rules")
+            ? {
+                rules: [
+                  rule({
+                    alwaysOn: true,
+                    sessions: ["t1"],
+                    learnedIn: { sessionId: "t1", at: START },
+                  }),
+                ],
+                truncated: false,
+              }
+            : [],
+        },
+      }),
+    );
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <SentRulesLine
+            at={START}
+            scope={{ threadId: "t1", sends: [START], vendor: "claude" }}
+          >
+            sent your rules
+          </SentRulesLine>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const row = await screen.findByRole("button", {
+      name: /Harbor gave Claude Code 1 rule/,
+    });
+    expect(row).not.toHaveTextContent("Learned in");
+    fireEvent.click(row);
+    expect(
+      screen.getByRole("list", { name: "Rules sent here" }),
+    ).toHaveTextContent("Sent with every prompt");
+  });
+
+  it("is the plain line outside a chat", () => {
+    render(<SentRulesLine at={START}>sent your rules</SentRulesLine>);
+    expect(screen.getByText("sent your rules")).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+});
+
+describe("Rules it got: what the agent said", () => {
+  it("shows the agent's harbor-applied word beside a mark that rests on a check", () => {
+    const [marked] = markRules(
+      [
+        rule({
+          status: "ok",
+          checkedBy: "guard",
+          guardKeys: ["g1"],
+          agentSaid: "applied",
+        }),
+      ],
+      [],
+      [],
+    );
+    expect(agentSaidLine(marked!)).toBe("Agent says it used it");
+    render(<RulesItGotList marked={[marked!]} />);
+    expect(screen.getByText("Agent says it used it")).toBeTruthy();
+  });
+
+  it("says it once when the mark's own line already does", () => {
+    const [marked] = markRules([rule({ agentSaid: "applied" })], [], []);
+    expect(agentSaidLine(marked!)).toBeNull();
+  });
+
+  it("says nothing when the agent said nothing", () => {
+    const [marked] = markRules(
+      [rule({ status: "ok", guardKeys: ["g1"] })],
+      [],
+      [],
+    );
+    expect(agentSaidLine(marked!)).toBeNull();
+  });
+});

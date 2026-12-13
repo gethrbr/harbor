@@ -69,7 +69,7 @@ function AgentList({
         {/* The bar names the page, as on Projects and History: no second
             title, one line that leads with the answer. */}
         <h1 className="sr-only">{TITLE}</h1>
-        <p className="-mt-2 mb-3 max-w-[72ch] text-[13px] leading-5 text-text-secondary">
+        <p className="-mt-2 mb-3 max-w-[72ch] text-xs leading-5 text-text-secondary">
           {agentsIntro(rows, agents)}
         </p>
         {agents.length === 0 ? (
@@ -98,10 +98,10 @@ function AgentList({
                   >
                     <AgentLogo id={agent} size={20} />
                     <div className="min-w-0 flex-1">
-                      <p className="text-[14px] font-medium text-text-primary">
+                      <p className="text-sm font-medium text-text-primary">
                         {AGENTS[agent].name}
                       </p>
-                      <p className="mt-1 flex items-center gap-1.5 text-[13px] text-text-secondary">
+                      <p className="mt-1 flex items-center gap-1.5 text-xs text-text-secondary">
                         <StateMark
                           state={clear ? "clear" : "missing"}
                           className="size-3.5"
@@ -109,7 +109,7 @@ function AgentList({
                         <span className="truncate">{agentLine(view)}</span>
                       </p>
                     </div>
-                    <span className="hidden flex-none text-[13px] tabular-nums text-text-tertiary md:block">
+                    <span className="hidden flex-none text-xs tabular-nums text-text-tertiary md:block">
                       {used ?? ""}
                     </span>
                     <ChevronRight
@@ -224,7 +224,7 @@ function AgentDetail({
       <Button
         asChild
         size="sm"
-        className="h-8 rounded-lg px-3 text-[13px] font-medium"
+        className="h-8 rounded-lg px-3 text-xs font-medium"
       >
         <Link to={needsPath(loudGap.findingId)}>
           Give {name} what it misses
@@ -234,7 +234,7 @@ function AgentDetail({
       <Button
         asChild
         size="sm"
-        className="h-8 rounded-lg px-3 text-[13px] font-medium"
+        className="h-8 rounded-lg px-3 text-xs font-medium"
       >
         <Link to={placeSearch(searchParams, loud.row.id)} replace>
           Show what {name} misses in {loud.row.name}

@@ -141,7 +141,10 @@ describe("Projects", () => {
   it("has no Turn Harbor on where Harbor is on", async () => {
     renderAt("/projects/shop-web", projects);
     await waitFor(() => expect(screen.getByText("Harbor on")).toBeTruthy());
-    expect(screen.queryByRole("button", { name: "Turn Harbor on" })).toBeNull();
+    // By its words, not by role: the page draws about 470 buttons, and a role
+    // query by name works out every one's accessible name (about 1s in jsdom,
+    // over 4s under a full run's load) to find none.
+    expect(screen.queryByText("Turn Harbor on")).toBeNull();
   });
 
   it("connects through the Harbor app and goes to the project", async () => {

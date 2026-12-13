@@ -109,6 +109,32 @@ describe('no hints', () => {
   });
 });
 
+/** A message sent while Claude Code worked, folded into the turn: Claude Code 2.1.337's `queued_command` attachment. */
+const folded = (prompt: unknown, attachment: Record<string, unknown> = {}): object => ({
+  type: 'attachment',
+  uuid: 'a1',
+  timestamp: stamp(),
+  attachment: { type: 'queued_command', prompt, source_uuid: 's1', ...attachment },
+});
+
+describe('a message sent while the agent worked', () => {
+  it('is quoted like a typed line: it is the person correcting the agent mid-turn', () => {
+    write(said('fix the flaky login test'), folded('use pnpm not npm, we never use npm here'));
+    expect(hints()).toEqual([`you said "use pnpm not npm, we never use npm here"`]);
+    write(said('fix it'), folded([{ type: 'text', text: 'from now on migrations get a descriptive name' }], { origin: { kind: 'human' } }));
+    expect(hints()).toEqual([`you said "from now on migrations get a descriptive name"`]);
+  });
+
+  it('is not quoted when Claude Code queued it, not the person', () => {
+    write(said('fix it'), folded('use pnpm not npm, we never use npm here', { origin: { kind: 'peer' } }));
+    expect(hints()).toEqual([]);
+    write(said('fix it'), folded('use pnpm not npm, we never use npm here', { commandMode: 'task-notification' }));
+    expect(hints()).toEqual([]);
+    write(said('fix it'), folded('use pnpm not npm, we never use npm here', { isMeta: true }));
+    expect(hints()).toEqual([]);
+  });
+});
+
 describe('a line the person typed that reads like a rule', () => {
   it('quotes it', () => {
     write(said('fix the flaky login test'), said("use pnpm not npm, we never use npm here"));

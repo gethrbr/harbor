@@ -22,5 +22,8 @@ describe('local background jobs switch', () => {
 
   it('tells the person how to turn them off', () => {
     expect(LOCAL_JOBS_NOTICE).toContain(`${LOCAL_JOBS_SWITCH}=off`);
+    expect(LOCAL_JOBS_NOTICE).toContain(
+      'then run harbor local stop and harbor local.'
+    );
   });
 });

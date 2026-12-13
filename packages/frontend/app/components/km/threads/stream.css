@@ -1,0 +1,147 @@
+/*
+  The live answer's motion that runs on its own: the tide over the status
+  words, the agent's mark breathing, fresh words fading in, the caret. Every
+  one moves only transform and opacity, and under reduced motion each holds
+  still (the words simply appear).
+
+  The tide: each letter of the status words is its own span, and a swell of
+  opacity rolls through them one after another, like water lifting along a
+  quay. Only opacity changes, in the text's own colour, so it needs no
+  gradient and no colour beyond the text tokens.
+*/
+
+.stream-tide {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: pre;
+  text-overflow: ellipsis;
+  vertical-align: top;
+}
+
+.stream-tide-letter {
+  animation: stream-tide 2.2s ease-in-out infinite;
+  animation-delay: calc(var(--tide-at) * 55ms);
+}
+
+/* The swell lifts a letter to full ink and lets it settle back. Each letter
+   rests two thirds of the cycle, so the wave reads as one pass at a time. */
+@keyframes stream-tide {
+  0%,
+  45%,
+  100% {
+    opacity: 0.55;
+  }
+  20% {
+    opacity: 1;
+  }
+}
+
+/* The agent's mark, alive while it works: it breathes, about 0.6 cycles a
+   second (well clear of the slow 0.2 Hz swell that unsettles people). */
+.stream-breathe {
+  animation: stream-breathe 1.7s ease-in-out infinite alternate;
+  will-change: transform, opacity;
+}
+
+@keyframes stream-breathe {
+  from {
+    transform: scale(1);
+    opacity: 1;
+  }
+  to {
+    transform: scale(0.84);
+    opacity: 0.6;
+  }
+}
+
+/* Claude's star also turns, as it does in Claude Code's own terminal. */
+.stream-turn {
+  animation: stream-turn 7s linear infinite;
+  will-change: transform;
+}
+
+@keyframes stream-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* A spinner for the tool running now: a quarter arc turning. */
+.stream-spin {
+  animation: stream-turn 0.9s linear infinite;
+}
+
+/* Fresh words: each word that arrives fades in out of a slight blur, one
+   after another 40ms apart (OpenBot's stagger, 2026-12-13; `--word-at` is
+   its place in the chunk, set in stream.tsx). Words already drawn keep their
+   element, so only the new ones animate. */
+.stream-word {
+  animation: stream-word-in 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--word-at, 0) * 40ms);
+}
+
+@keyframes stream-word-in {
+  from {
+    opacity: 0;
+    filter: blur(3px);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0);
+  }
+}
+
+/* Where the next words land: a soft dot at the end of the text. */
+.stream-caret {
+  display: inline-block;
+  width: 0.5em;
+  height: 0.5em;
+  margin-inline-start: 0.3em;
+  border-radius: 9999px;
+  background: hsl(var(--text-primary));
+  vertical-align: 0.05em;
+  animation: stream-caret 0.9s ease-in-out infinite alternate;
+  will-change: transform, opacity;
+}
+
+@keyframes stream-caret {
+  from {
+    transform: scale(1);
+    opacity: 0.9;
+  }
+  to {
+    transform: scale(0.7);
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stream-tide-letter,
+  .stream-breathe,
+  .stream-turn,
+  .stream-word,
+  .stream-caret {
+    animation: none;
+    will-change: auto;
+  }
+  .stream-spin {
+    animation-duration: 2.4s;
+  }
+}
+
+/* A place in the chat the running strip jumped to (`running-strip.tsx`): a
+   tint that fades out, colour only, so it holds under reduced motion too. */
+[data-spotlight] {
+  border-radius: 0.5rem;
+  animation: chat-spotlight 1.4s ease-out;
+}
+
+@keyframes chat-spotlight {
+  from {
+    background-color: hsl(var(--accent));
+  }
+  to {
+    background-color: transparent;
+  }
+}

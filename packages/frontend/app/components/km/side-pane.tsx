@@ -68,8 +68,27 @@ function reducedMotion(): boolean {
  * nothing to the pane's width (the list narrows) as the pane slides in, and
  * on close the pane slides back out on the exit curve as the column shrinks
  * away. The pane keeps its width throughout, so its words never re-wrap.
+ *
+ * A page puts everything under its bar in here (its `PageTabRow`, toolbar and
+ * note as well as the list), so the pane's column starts right under the page
+ * bar and its 44px head sits on the line of the tab row beside it. The last
+ * part (the list) fills the height.
+ *
+ * One under another is one layout: an inner `SidePaneLayout` (a tab's list
+ * inside a page that already holds the tab row in its own) draws its parts in
+ * the outer one's list column, and its panes in the outer one's pane column.
  */
-export function SidePaneLayout({
+export function SidePaneLayout(props: {
+  className?: string;
+  children: React.ReactNode;
+}): React.ReactElement {
+  const outer = useContext(PaneHostContext);
+  if (outer) return <>{props.children}</>;
+  return <PaneColumns {...props} />;
+}
+
+/** `SidePaneLayout` itself: the list's column, the pane's column and the handle. */
+function PaneColumns({
   className,
   children,
 }: {
@@ -206,7 +225,13 @@ export function SidePaneLayout({
           ["--pane-w" as string]: `${pane.width}px`,
         }}
       >
-        {children}
+        {/* The list's side: one column, so a page can put its tabs, toolbar
+            and note in here too and the pane stands beside all of them, full
+            height under the page bar, as the Threads side panel does. The
+            last part (the list) fills what is left. */}
+        <div className="flex min-h-0 min-w-0 flex-col [&>*:last-child]:min-h-0 [&>*:last-child]:flex-1">
+          {children}
+        </div>
         <div
           ref={setSlot}
           className={

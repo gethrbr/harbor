@@ -1,0 +1,15 @@
+/*
+  Find in thread (thread-find.tsx): every match gets a light teal wash, the
+  one you are on a full teal fill with ink over it, the pair the tokens
+  promise contrast for. Drawn with the CSS highlight API, so the chat's own
+  text nodes are never split or wrapped.
+*/
+
+::highlight(harbor-find) {
+  background-color: hsl(var(--sun) / 0.22);
+}
+
+::highlight(harbor-find-current) {
+  background-color: hsl(var(--sun));
+  color: hsl(var(--sun-foreground));
+}

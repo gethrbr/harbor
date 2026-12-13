@@ -68,6 +68,7 @@ import {
 import { receiptCapable, usedRulesNotice } from './_receipt.mjs';
 import { handoffAtStop } from './_handoff.mjs';
 import { deferCaptureAsk } from './_deferred-capture.mjs';
+import { sendBackOnce, sentBackNotice, sentBackReason } from './_turn-check.mjs';
 
 /** One batch's budget. Stop's own timeout is 10 s, and a batch is one request. */
 const FIRE_POST_TIMEOUT_MS = 4000;
@@ -388,20 +389,30 @@ async function main(payload) {
   // A rule the person stated this turn that
   // nothing recorded. Decided first, because when the capture pass fires on the
   // same Stop the rule rides inside it as the first hint: one block, not two.
-  const used = usedRules(sessionId, lastAssistantMessage);
+  const usedLine = usedRules(sessionId, lastAssistantMessage);
   const rule = ruleAtStop(sessionId, cwd, transcriptPath, lastAssistantMessage);
+  // The turn check (`_turn-check.mjs`): an armed rule this turn broke anyway sends the agent
+  // back once. It rides in the same block as the capture pass or the spoken rule, first,
+  // so the agent gets one note, never two.
+  const breaks = turnCheckAtStop(sessionId, cwd, transcriptPath, lastAssistantMessage);
+  const sentBack = breaks.length > 0 ? sentBackReason(breaks) : null;
+  const withSentBack = (reason) => (sentBack === null ? reason : `${sentBack}\n\n${reason}`);
+  // The person's line: what Harbor sent back, then the rules the answer used.
+  const sentBackLine = breaks.length > 0 && receiptCapable(hookAgent()) ? sentBackNotice(breaks) : null;
+  const used = [sentBackLine, usedLine].filter(Boolean).join('\n') || null;
   // No end-of-task pass under Codex: it has no quiet way to continue a turn, a Stop
   // block titles every one `Blocked by hook`, and the agent's `Done.` lands after
   // the real answer. Claude Code takes the pass as quiet `additionalContext`
-  // (`stopContextCapable`). The person's own spoken rule (`rule`) still blocks.
+  // (`stopContextCapable`). The person's own spoken rule (`rule`) still blocks, and so
+  // does a broken rule (`sentBack`).
   const hints = hostAgentName() === 'codex' ? null : capturePass(sessionId, cwd, transcriptPath, lastAssistantMessage);
-  const asContext = hints !== null || rule !== null ? stopContextCapable(transcriptPath) : false;
+  const asContext = hints !== null || rule !== null || sentBack !== null ? stopContextCapable(transcriptPath) : false;
   if (hints !== null) {
     // The person's own rule outranks the correction hint, which is usually the
     // same line read back from the transcript.
     const ordered = rule === null ? hints : [ruleHint(rule), ...hints.filter((hint) => !hint.startsWith('you said "'))];
     // The short line only for an agent that provably still holds the bar.
-    const reason = renderCaptureTrigger(ordered, { short: captureBarHeld(sessionId) });
+    const reason = withSentBack(renderCaptureTrigger(ordered, { short: captureBarHeld(sessionId) }));
     if (hostAgentName() === 'gemini') {
       await deferToNextPrompt(sessionId, { reason }, used);
       return;
@@ -412,14 +423,40 @@ async function main(payload) {
   // A Cursor below 3.17 dropped the hidden note, so this block is the
   // first the person hears of it; the agent tells them why, once per machine.
   if (rule !== null && hostAgentName() === 'gemini') {
-    await deferToNextPrompt(sessionId, { rule }, used);
+    await deferToNextPrompt(sessionId, { rule, ...(sentBack === null ? {} : { reason: sentBack }) }, used);
     return;
   }
   if (rule !== null) {
-    await emitBlock(renderRuleFollowUp(rule, { oldCursor: oldCursorNoticeDue(input.cursor_version) }), used, { asContext });
+    await emitBlock(withSentBack(renderRuleFollowUp(rule, { oldCursor: oldCursorNoticeDue(input.cursor_version) })), used, { asContext });
+    return;
+  }
+  if (sentBack !== null) {
+    // Gemini CLI has no quiet way to continue: its next prompt carries the note instead.
+    if (hostAgentName() === 'gemini') await deferToNextPrompt(sessionId, { reason: sentBack }, used);
+    else await emitBlock(sentBack, used, { asContext });
     return;
   }
   if (used !== null) await emitMessage(used);
+}
+
+/**
+ * The armed rules this turn broke that were not sent back before, or `[]`. Only in a repo
+ * Harbor follows and is not switched off in (`harbor off`), and never while the agent waits
+ * on the person: a block then arrives as their answer (the 0.6.26 bug). Local only.
+ *
+ * @param {string} sessionId
+ * @param {string} cwd
+ * @param {string} transcriptPath
+ * @param {string} lastAssistantMessage the payload's, `''` on a host that sends none.
+ */
+function turnCheckAtStop(sessionId, cwd, transcriptPath, lastAssistantMessage) {
+  const config = readSyncedConfig();
+  if (!config) return [];
+  const originUrl = sessionOrigin(cwd, config.origins);
+  if (!originUrl || !config.origins.has(originUrl)) return [];
+  if (!repoArms(config, originUrl).recall) return [];
+  if (waitsOnPerson(lastAssistantMessage || lastAgentText(transcriptPath))) return [];
+  return sendBackOnce({ sessionId, cwd, originUrl, transcriptPath });
 }
 
 /**

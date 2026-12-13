@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
   CONVERSATION_PROMPTS,
+  isHostCommand,
   isHostLine,
   isHostNotice,
   recordLandedAfterWork,
@@ -28,6 +29,7 @@ const landedAfterWork = recordLandedAfterWork as (
 ) => boolean;
 const didRepoWork = sessionDidRepoWork as (path: string, root: string, cwd: string, sinceMs?: number) => boolean;
 const hostNotice = isHostNotice as (text: unknown) => boolean;
+const hostCommand = isHostCommand as (text: unknown) => boolean;
 const hostLine = isHostLine as (said: string) => boolean;
 
 const HOOK_PATH = fileURLToPath(new URL('../../hooks/session-capture.mjs', import.meta.url));
@@ -158,6 +160,20 @@ describe('sessionHeldConversation: what counts as the person talking', () => {
     expect(heldConversation(transcriptOf(records))).toBe(false);
   });
 
+  it('counts a message sent while the agent worked (a folded queued_command), once', () => {
+    const folded = (text: string, attachment: Record<string, unknown> = {}): object => ({
+      type: 'attachment',
+      timestamp: at(0),
+      attachment: { type: 'queued_command', prompt: text, source_uuid: 's1', ...attachment },
+    });
+    expect(heldConversation(transcriptOf([...PROMPTS.slice(0, 4).map((p) => typed(p)), folded('and use the grid')]))).toBe(true);
+    // The same words folded in and then written as a line of their own count once.
+    expect(heldConversation(transcriptOf([...PROMPTS.slice(0, 3).map((p) => typed(p)), folded('use the grid'), typed('use the grid')]))).toBe(false);
+    // Queued by Claude Code itself, not typed.
+    const queued = [folded('x', { origin: { kind: 'task-notification' } }), folded('y', { isMeta: true }), folded('z', { commandMode: 'task-notification' })];
+    expect(heldConversation(transcriptOf([...PROMPTS.slice(0, 4).map((p) => typed(p)), ...queued]))).toBe(false);
+  });
+
   it('counts a prompt with no provenance fields', () => {
     expect(heldConversation(transcriptOf(PROMPTS.slice(0, 5).map((p) => plain(p))))).toBe(true);
   });
@@ -230,6 +246,16 @@ describe('isHostNotice and isHostLine', () => {
     expect(hostNotice('<div> is misaligned in the header, fix it')).toBe(false);
     expect(hostNotice('another session broke the build, why?')).toBe(false);
     expect(hostNotice(undefined)).toBe(false);
+  });
+
+  it('knows a slash command with or without words, and leaves a path alone', () => {
+    expect(hostCommand('/compact')).toBe(true);
+    expect(hostCommand('/compact never drop the auth notes')).toBe(true);
+    expect(hostCommand('  /team:deploy staging')).toBe(true);
+    expect(hostCommand('/Users/me/a.ts is broken, never touch it')).toBe(false);
+    expect(hostCommand('use /compact when it fills up')).toBe(false);
+    expect(hostCommand('/')).toBe(false);
+    expect(hostCommand(undefined)).toBe(false);
   });
 
   it('reads the flagless peer report as a host line, so the hints skip it', () => {

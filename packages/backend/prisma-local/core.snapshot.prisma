@@ -1996,21 +1996,33 @@ enum ConflictDecider {
 /// person: in their turn-1 bundle, the post-compaction restore and
 /// `harbor_get_knowledge`.
 model PersonalPreference {
-  id          String   @id @default(cuid())
-  workspaceId String
-  userId      String
-  content     String   @db.VarChar(500)
+  id              String   @id @default(cuid())
+  workspaceId     String
+  userId          String
+  content         String   @db.VarChar(500)
   /// sha256 of the lowercased, whitespace-collapsed content: one row per
   /// preference per person, however it is spelled on the second try.
-  contentHash String   @db.VarChar(64)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  contentHash     String   @db.VarChar(64)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  /// The session the agent saved it in: the same key a staged capture keeps
+  /// in `sourceSessionId`, so the chat that session is can show it. Set on the
+  /// first save only; saying it again in another session leaves it. Null for
+  /// a preference saved before this column.
+  sourceSessionId String?
+  /// The agent-side session key: Claude Code's own `session_id`, as on a
+  /// staged capture. The save only knows the MCP key above, so the hook's
+  /// session report fills this from the `pref_` ref the agent's transcript
+  /// holds (`bridgeSessionCaptures`). Write-once; null means never bridged.
+  agentSessionId  String?
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([workspaceId, userId, contentHash], map: "personal_preferences_owner_content_uq")
   @@index([workspaceId, userId, updatedAt], map: "personal_preferences_owner_recent_idx")
+  @@index([workspaceId, userId, sourceSessionId], map: "personal_preferences_owner_session_idx")
+  @@index([workspaceId, agentSessionId], map: "personal_preferences_agent_session_idx")
   @@map("personal_preferences")
 }
 

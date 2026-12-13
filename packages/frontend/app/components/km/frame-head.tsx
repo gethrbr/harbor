@@ -52,14 +52,14 @@ export function FrameHead({
   return (
     <div className="flex-none border-t border-border">
       <h1 className="sr-only">{title}</h1>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-8 pb-3 pt-4">
-        <p className="min-w-0 flex-1 text-[14px] leading-6 text-text-primary">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-6 pb-3 pt-4">
+        <p className="min-w-0 flex-1 text-sm leading-6 text-text-primary">
           {line}
         </p>
         {action}
       </div>
       {note && (
-        <div className="-mt-1 px-8 pb-3 text-[13px] leading-5 text-text-tertiary">
+        <div className="-mt-1 px-6 pb-3 text-xs leading-5 text-text-tertiary">
           {note}
         </div>
       )}
@@ -69,7 +69,7 @@ export function FrameHead({
           // Wraps instead of scrolling: on an agent with seven projects the
           // last one ran off the window's edge ("animated-worlc"), with no
           // sign there were more.
-          className="flex flex-wrap items-center gap-1 border-t border-border px-[22px] py-1.5"
+          className="flex flex-wrap items-center gap-1 border-t border-border px-3.5 py-1.5"
         >
           {strip.map((item) => (
             <StripLink key={item.key} item={item} />
@@ -88,7 +88,7 @@ function StripLink({ item }: { item: StripItem }): React.ReactElement {
       aria-current={item.on || undefined}
       title={item.why}
       className={cn(
-        "flex h-8 flex-none items-center gap-2 rounded-[7px] px-2.5 text-[13px] text-text-secondary transition-colors duration-fast ease-apple hover:bg-accent/60 hover:text-text-primary",
+        "flex h-8 flex-none items-center gap-2 rounded-lg px-2.5 text-xs text-text-secondary transition-colors duration-fast ease-apple hover:bg-accent/60 hover:text-text-primary",
         item.on &&
           "bg-accent text-text-primary shadow-[inset_0_0_0_1px_hsl(var(--edge))]",
         KM_FOCUS,

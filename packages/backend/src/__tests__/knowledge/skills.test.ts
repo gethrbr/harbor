@@ -197,7 +197,7 @@ describe('skills', () => {
     const entry = (await service.history('user-1')).find(
       (h) => h.id === historyId
     );
-    expect(entry?.summary).toMatch(/^Turn them off, 1 of 2 skills: /);
+    expect(entry?.summary).toMatch(/^Turned off 1 of 2 skills: /);
   });
 });
 

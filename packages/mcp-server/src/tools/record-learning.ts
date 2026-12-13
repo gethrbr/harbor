@@ -129,6 +129,18 @@ const PLAIN_TEXT = {
  */
 const KINDS = ['CONVENTION', 'PATTERN', 'GOTCHA', 'PREFERENCE', 'FACT'] as const;
 
+/**
+ * ` (pref_<id>)`, the mark a kept preference's reply carries, or '' for an id
+ * that does not fit it. The session hook reads it back out of the agent's own
+ * transcript, as it reads an `lrn_` ref, so the backend can tie the
+ * preference to the agent's session and the chat that session is can show it.
+ * Its own prefix and not `lrn_`: it is no capture, so `revoke_learning` and
+ * `replaces` must never take it for one.
+ */
+export function preferenceRef(id: string): string {
+  return /^[A-Za-z0-9]{1,32}$/.test(id) ? ` (pref_${id})` : '';
+}
+
 export function registerRecordLearning(
   server: McpServer,
   ctx: AgentContext
@@ -460,14 +472,15 @@ export function registerRecordLearning(
         // is announced, because nobody reviews a preference and one an agent was
         // talked into by a file it read would otherwise come back unseen.
         if (data.preference) {
+          const ref = preferenceRef(data.preference.id);
           return {
             content: [
               {
                 type: 'text' as const,
                 text: data.alreadyKept
-                  ? "Already kept as the user's private preference; nothing new saved."
+                  ? `Already kept as the user's private preference${ref}; nothing new saved.`
                   : inEditionWords(
-                      "Kept as the user's private preference: not reviewed and not shared. It comes back at the start of their own sessions. Tell the user in one line what you saved, and that they can remove it in the Harbor web app, in Harbor's rules under Your preferences.",
+                      `Kept as the user's private preference${ref}: not reviewed and not shared. It comes back at the start of their own sessions. Tell the user in one line what you saved, and that they can remove it in the Harbor web app, in Harbor's rules under Your preferences.`,
                     ),
               },
             ],

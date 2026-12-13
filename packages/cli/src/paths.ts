@@ -78,6 +78,34 @@ export function recallOutcomesFile(): string {
 }
 
 /**
+ * Handoff notes waiting to be saved, and each session's snapshot
+ * (`snap-<vendor>-<sessionId>.json`: its last prompts and last reply).
+ *
+ * Written by `hooks/_handoff.mjs` (`HANDOFF_DIR`), read by `harbor threads`.
+ * The hook's constant is fixed when the hook loads, so the CLI keeps its own
+ * call-time copy; `threads.test.ts` pins that both name the same folder.
+ */
+export function handoffDir(): string {
+  return join(harborDir(), 'handoff');
+}
+
+/**
+ * What the guard stopped, one JSONL row per stop, each naming its agent session.
+ *
+ * Written by `hooks/_guardrail.mjs` (`noteGuardStop`, `GUARD_STOPS_PATH`), read by
+ * `harbor thread`. When it passes 1 MB the writer moves it to {@link guardStopsOldFile},
+ * so a reader reads both. `thread.test.ts` pins that both sides name the same files.
+ */
+export function guardStopsFile(): string {
+  return join(harborDir(), 'guard-stops.jsonl');
+}
+
+/** The previous {@link guardStopsFile}, moved aside when it grew past its cap. */
+export function guardStopsOldFile(): string {
+  return join(harborDir(), 'guard-stops.1.jsonl');
+}
+
+/**
  * `{ id, createdAt }` - this machine's stable identity, minted once.
  *
  * It lives beside the config, not inside it: `synced-origins.json` is rewritten

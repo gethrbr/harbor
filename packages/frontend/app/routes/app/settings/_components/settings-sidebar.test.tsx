@@ -3,8 +3,9 @@
 // Space (`spacesShown`).
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { SidebarProvider } from "@/components/ui/sidebar";
 import { spacesShown } from "@/lib/spaces-shown";
 import type { Space, Workspace } from "@/lib/types/interfaces";
 import { useWorkspaceStore } from "@/stores/workspaces";
@@ -34,6 +35,19 @@ function workspaceWith(count: number): Workspace {
 
 beforeEach(() => {
   useWorkspaceStore.setState({ activeWorkspace: null });
+  // jsdom has no matchMedia; the sidebar's phone check asks it (`use-mobile`).
+  window.matchMedia = vi.fn(
+    (query: string): MediaQueryList => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(() => false),
+    }),
+  );
 });
 
 describe("Spaces in Settings", () => {
@@ -48,12 +62,30 @@ describe("Spaces in Settings", () => {
     useWorkspaceStore.setState({ activeWorkspace: workspaceWith(1) });
     render(
       <MemoryRouter>
-        <SettingsSidebar />
+        <SidebarProvider>
+          <SettingsSidebar />
+        </SidebarProvider>
       </MemoryRouter>,
     );
     expect(
       screen.getByRole("link", { name: "Coding agents" }),
     ).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Spaces" })).toBeNull();
+  });
+
+  it("draws the app rail's rows and lights the open section", () => {
+    render(
+      <MemoryRouter initialEntries={["/settings/chats/"]}>
+        <SidebarProvider>
+          <SettingsSidebar />
+        </SidebarProvider>
+      </MemoryRouter>,
+    );
+    const chats = screen.getByRole("link", { name: "Chats" });
+    expect(chats).toHaveAttribute("aria-current", "page");
+    expect(chats).toHaveAttribute("data-sidebar", "menu-button");
+    expect(
+      screen.getByRole("link", { name: "Coding agents" }),
+    ).not.toHaveAttribute("aria-current");
   });
 });

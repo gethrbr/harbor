@@ -48,6 +48,7 @@ import {
 } from '@/services/learning-capture.service';
 import {
   keepPreference,
+  linkPreferenceToSession,
   PERSONAL_PREFERENCE_MAX_CHARS,
   preferencesFullMessage,
   PREFERENCE_FROM_RESTRICTED_CLIENT_MESSAGE,
@@ -424,9 +425,14 @@ export async function recordLearningAs(
  * viewer cannot fill a review queue that is not theirs, and a private preference
  * fills no queue. What the check still buys is access, read off
  * `WorkspaceMember` rather than trusted from the token.
+ *
+ * `sessionId` is the key the save came under, the same one a staged capture
+ * keeps as its `sourceSessionId`. The preference is linked to it so the chat
+ * that session is can show it with an Undo.
  */
 async function keepPreferenceFor(
   auth: AuthedToken,
+  sessionId: string,
   content: unknown,
   res: Response
 ): Promise<void> {
@@ -462,6 +468,17 @@ async function keepPreferenceFor(
     });
     return;
   }
+  // The preference is kept either way: a link that did not save only means
+  // the chat cannot show it, so the agent is not told the save failed.
+  await linkPreferenceToSession(
+    { workspaceId: auth.workspaceId, userId },
+    outcome.preference.id,
+    sessionId
+  ).catch((err: unknown) => {
+    logger.warn('[staging] could not link a preference to its session', {
+      error: err instanceof Error ? err.message : String(err),
+    });
+  });
   res.json({
     success: true,
     preference: { id: outcome.preference.id },
@@ -515,7 +532,7 @@ export const recordLearningProxy = async (
     }
     // A person's preference is theirs alone.
     if (kind === RETIRED_PERSONAL_KIND) {
-      await keepPreferenceFor(auth, content, res);
+      await keepPreferenceFor(auth, sessionId, content, res);
       return;
     }
     const learningKind = readLearningKind(kind);

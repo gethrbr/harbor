@@ -37,6 +37,7 @@ import type {
   ProjectBridge,
 } from "@/components/km/connect-project";
 import { EmptyState } from "@/components/km/empty-state";
+import { QUIET_BUTTON } from "@/components/km/filter-bar";
 import { SkeletonHead, SkeletonRows } from "@/components/km/list-skeleton";
 import { SortHead, sortRows, useListSort } from "@/components/km/list-sort";
 import {
@@ -47,7 +48,6 @@ import {
   ListGroupHead,
   ListHead,
   PAGE_GUTTER,
-  PageNote,
   PageScroll,
 } from "@/components/km/page-frame";
 import {
@@ -789,23 +789,28 @@ export default function SpacesPage(): React.ReactElement {
   return (
     <HarborPage
       title={TITLE}
-      sub={spaces.length > 0 ? String(spaces.length) : undefined}
-      description={SPACES_LINE}
+      // No count after the title: in a place with tabs it lands after the
+      // last tab and reads as that tab's count ("Who gets what 1").
+      description={
+        // One line under the bar, not two: what a Space is, then, with one
+        // Space, why you might add a second.
+        spaces.length === 1
+          ? `${SPACES_LINE} You have one Space, so every repo shares the same learnings. Add a second when two projects need different ones, like work and a side project.`
+          : SPACES_LINE
+      }
       actions={
-        <Button size="sm" onClick={() => setCreating(true)}>
-          <Plus aria-hidden />
+        <Button
+          variant="ghost"
+          onClick={() => setCreating(true)}
+          className={QUIET_BUTTON}
+        >
+          <Plus aria-hidden className="size-3.5" />
           New space
         </Button>
       }
       fullBleed
+      sidePane
     >
-      {spaces.length === 1 && (
-        <PageNote>
-          You have one Space, so every repo shares the same learnings. Add a
-          second when two projects need different ones, like work and a side
-          project.
-        </PageNote>
-      )}
       <SidePaneLayout>
         <PageScroll>
           {loading ? (

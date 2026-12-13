@@ -66,7 +66,6 @@ import {
 } from "@/components/km/overview-lines";
 import {
   LIST_ROW_OPEN,
-  PAGE_CARD,
   PAGE_GUTTER,
   PageNote,
   PageScroll,
@@ -571,20 +570,20 @@ export function NeedsYou({
           )}
           {noteLine(open, cards.length, missingAgents, agents.length)}
         </PageNote>
-        <PageScroll className="rounded-none border-0 bg-transparent">
+        <PageScroll>
           {top}
           {(shownCards.length > 0 || learned > 0 || fixedHere.length > 0) && (
-            <div className="mb-2 flex h-6 items-center gap-2">
-              <h2 className="text-xs font-medium text-text-secondary">
+            <div className={SECTION_HEAD}>
+              <h2 className="text-xs font-medium text-text-tertiary">
                 Fix first
               </h2>
-              <span className="text-xs text-text-tertiary">
+              <span className="text-2xs text-text-tertiary">
                 Worst at the top. Open one to see why.
               </span>
             </div>
           )}
           {(shownCards.length > 0 || learned > 0 || fixedHere.length > 0) && (
-            <div className={cn(PAGE_CARD, "overflow-hidden")}>
+            <div>
               <ul aria-label="Things to fix">
                 {fixedHere.map((fixed) => (
                   <FixedRow key={fixed.findingId} fixed={fixed} />
@@ -595,7 +594,14 @@ export function NeedsYou({
                     card={card}
                     // The first row's button is the page's one recommended step.
                     primary={at === 0}
-                    selected={paneShown && current?.id === card.finding.id}
+                    // The row is the group: it stays marked while J and K
+                    // walk the group's other findings in the pane.
+                    selected={
+                      paneShown &&
+                      current !== undefined &&
+                      current !== null &&
+                      kindLabel(current) === card.group
+                    }
                     // With the pane open the pane holds the buttons; the list
                     // keeps its words whole.
                     compact={paneShown}
@@ -614,8 +620,8 @@ export function NeedsYou({
                   />
                 ))}
                 {learned > 0 && (
-                  <li className={cn(FIX_ROW, "h-14")}>
-                    <span className="min-w-0 flex-1 truncate text-[13px] leading-5 text-text-primary">
+                  <li className={cn(FIX_ROW, "h-11")}>
+                    <span className="min-w-0 flex-1 truncate text-xs leading-5 text-text-primary">
                       Harbor learned{" "}
                       {learned === 1 ? "1 thing" : `${learned} things`} from
                       your sessions. Keep what is right.
@@ -632,7 +638,7 @@ export function NeedsYou({
                 )}
               </ul>
               {hidden > 0 && (
-                <div className={cn(FIX_ROW, "h-11 border-t")}>
+                <div className={cn(FIX_ROW, "h-11")}>
                   <Button
                     variant="ghost"
                     size="sm"
@@ -742,10 +748,14 @@ export function NeedsYou({
 }
 
 /** A row of the To fix list: 16px gutters, a hairline between rows, a hover. */
+/** A row of the list: the Threads row's corners, hover and press, no hairline. */
 const FIX_ROW = cn(
-  "relative flex items-center gap-3 border-b border-border/60 transition-colors duration-fast last:border-b-0 hover:bg-accent/40",
+  "relative flex items-center gap-3 rounded-lg transition-colors duration-fast hover:bg-accent/60",
   PAGE_GUTTER,
 );
+
+/** A section's label over its rows: Threads' day heading, on the rows' edge. */
+const SECTION_HEAD = cn("flex h-11 items-end gap-2 pb-2", PAGE_GUTTER);
 
 /** The page's one line of numbers: how much there is to fix, worst first. */
 function noteLine(
@@ -774,14 +784,14 @@ function FixedRow({ fixed }: { fixed: Applied }): React.ReactElement {
     void undoDecision(fixed).finally(() => setUndoing(false));
   };
   return (
-    <li className={cn(FIX_ROW, "h-12")}>
+    <li className={cn(FIX_ROW, "h-11")}>
       <span
         aria-hidden
         className="grid size-7 flex-none place-items-center rounded-md bg-status-success/10 text-status-success"
       >
         <Check className="size-3.5" strokeWidth={2.25} />
       </span>
-      <span className="min-w-0 flex-1 truncate text-[13px] leading-5 text-text-secondary">
+      <span className="min-w-0 flex-1 truncate text-xs leading-5 text-text-secondary">
         <span className="font-medium text-text-primary">Done</span>
         <span className="px-1.5 text-text-tertiary">·</span>
         {fixed.label}
@@ -835,10 +845,11 @@ function ProblemRow({
     <li
       className={cn(
         FIX_ROW,
-        "group h-14",
+        // Two 16px lines in 44px, the Threads row.
+        "group h-11",
         // The keyboard ring goes round the whole row, not the words alone.
         "has-[>button:focus-visible]:outline has-[>button:focus-visible]:outline-1 has-[>button:focus-visible]:-outline-offset-1 has-[>button:focus-visible]:outline-foreground/30",
-        selected && cn(LIST_ROW_OPEN, "hover:bg-accent/80"),
+        selected && LIST_ROW_OPEN,
       )}
     >
       <button
@@ -851,21 +862,24 @@ function ProblemRow({
       >
         <span
           aria-hidden
-          className="grid size-7 flex-none place-items-center rounded-md bg-muted/70 ring-1 ring-inset ring-border/70"
+          className="grid size-6 flex-none place-items-center rounded-md bg-muted/70"
         >
           <KindTile kind={card.kind} />
         </span>
         <span className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate text-[13px] font-medium leading-5 text-text-primary">
+          <span className="truncate text-xs font-medium leading-4 text-text-primary">
             {card.sentence}
           </span>
           {/* The group in plain words, and how many are in it. */}
-          <span className="flex min-w-0 items-center gap-1.5 text-xs leading-5 text-text-tertiary">
+          <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-2xs leading-4 text-text-tertiary">
             <span className="truncate">{card.group}</span>
             {card.more > 0 && (
-              <span className="inline-flex h-4 flex-none items-center rounded px-1 text-2xs font-medium tabular-nums text-text-secondary ring-1 ring-inset ring-border">
-                {card.more + 1}
-              </span>
+              <>
+                <span aria-hidden>·</span>
+                <span data-num className="flex-none tabular-nums">
+                  {card.more + 1}
+                </span>
+              </>
             )}
           </span>
         </span>
@@ -1514,7 +1528,7 @@ function DecisionDetails({
             {describeChanges(option.changes, repoIds).map((tag) => (
               <span
                 key={tag}
-                className="rounded-[5px] border border-border bg-card px-1.5 py-px font-mono text-2xs text-text-secondary"
+                className="rounded-md border border-border bg-card px-1.5 py-px font-mono text-2xs text-text-secondary"
               >
                 {tag}
               </span>

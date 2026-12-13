@@ -3,6 +3,7 @@ import { Fragment, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Link, useLocation } from "react-router";
 
+import { withProject } from "@/components/km/picked-project";
 import { useScrollEdge } from "@/hooks/use-scroll-edge";
 import { SPRING_FAST, springOrFade } from "@/lib/motion";
 import { resolveTrail, type Crumb } from "@/lib/navigation/breadcrumb-trail";
@@ -80,6 +81,9 @@ export function AppHeaderBar(): React.ReactElement {
       <div ref={sentinelRef} aria-hidden className="h-px shrink-0" />
       <Breadcrumb
         data-scrolled={scrolled}
+        // With the rail closed this bar is the window's top-left corner, so
+        // on the Mac app it starts after the traffic lights (app.css).
+        data-rail-out={railOutOfView || undefined}
         className={cn(
           "material-bar sticky top-0 z-40 shrink-0",
           // Cancels the sentinel above, so the bar still starts at the very top
@@ -110,7 +114,7 @@ export function AppHeaderBar(): React.ReactElement {
                     <BreadcrumbLink asChild>
                       <Link
                         to={crumb.to}
-                        className="truncate text-[13px] text-muted-foreground transition-colors hover:text-foreground"
+                        className="truncate text-xs text-muted-foreground transition-colors hover:text-foreground"
                       >
                         {labelFor(crumb)}
                       </Link>
@@ -118,7 +122,7 @@ export function AppHeaderBar(): React.ReactElement {
                   ) : (
                     // A sidebar heading - "Connections", "Workspace". No page
                     // sits behind it, so it is text, not a dead link.
-                    <span className="truncate text-[13px] text-muted-foreground">
+                    <span className="truncate text-xs text-muted-foreground">
                       {labelFor(crumb)}
                     </span>
                   )}
@@ -142,7 +146,7 @@ export function AppHeaderBar(): React.ReactElement {
                     <BreadcrumbSeparator className="mx-1 shrink-0 text-muted-foreground/60" />
                   )}
                   <BreadcrumbItem className="min-w-0 overflow-hidden">
-                    <BreadcrumbPage className="truncate text-[13px] font-semibold text-text-primary">
+                    <BreadcrumbPage className="truncate text-xs font-semibold text-text-primary">
                       {labelFor(tail)}
                     </BreadcrumbPage>
                   </BreadcrumbItem>
@@ -160,7 +164,7 @@ export function AppHeaderBar(): React.ReactElement {
             {/* Page-supplied actions. */}
             <div
               ref={actionsRef}
-              className="flex shrink-0 items-center gap-0.5"
+              className="flex shrink-0 items-center gap-2"
             />
           </div>
         </BreadcrumbList>
@@ -169,13 +173,53 @@ export function AppHeaderBar(): React.ReactElement {
   );
 }
 
-/** The open page's name: one compact line in the bar, nothing under it. */
+/**
+ * The open page's name: one compact line in the bar, nothing under it, in
+ * the Threads bar's 13px semibold (2026-12-12 page pass; it was 16px, so a
+ * place opened louder than Threads beside it). A
+ * place that holds several pages (Memory, Projects) names itself and shows
+ * its pages as tabs, the open one lit; each tab keeps the picked project.
+ */
 function PlaceTitle({ place }: { place: PlaceAt }): React.ReactElement {
+  const { search } = useLocation();
+  if (place.place.tabs.length < 2) {
+    return (
+      <BreadcrumbItem className="min-w-0">
+        <BreadcrumbPage className="truncate text-xs font-semibold text-text-primary">
+          {place.tab.label}
+        </BreadcrumbPage>
+      </BreadcrumbItem>
+    );
+  }
   return (
-    <BreadcrumbItem className="min-w-0">
-      <BreadcrumbPage className="truncate text-lg font-semibold leading-6 text-text-primary">
-        {place.tab.label}
+    <BreadcrumbItem className="min-w-0 gap-3">
+      <BreadcrumbPage className="flex-none text-xs font-semibold text-text-primary">
+        {place.place.label}
       </BreadcrumbPage>
+      <nav
+        aria-label={`${place.place.label} pages`}
+        className="quiet-scrollbar flex min-w-0 items-center gap-0.5 overflow-x-auto"
+      >
+        {place.place.tabs.map((tab) => {
+          const on = tab.id === place.tab.id;
+          return (
+            <Link
+              key={tab.id}
+              to={withProject(tab.to, search)}
+              title={tab.line}
+              aria-current={on ? "page" : undefined}
+              className={cn(
+                "flex h-7 flex-none items-center rounded-md px-2 text-xs transition-colors duration-fast ease-apple",
+                on
+                  ? "bg-sidebar-accent text-text-primary"
+                  : "text-text-tertiary hover:bg-sidebar-accent/60 hover:text-text-secondary",
+              )}
+            >
+              {tab.label}
+            </Link>
+          );
+        })}
+      </nav>
     </BreadcrumbItem>
   );
 }

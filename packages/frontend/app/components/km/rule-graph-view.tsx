@@ -205,7 +205,6 @@ export function RuleGraphView({
                   kind !== "shared" && "text-status-warning",
                 )}
               >
-                {lit === kind && <span aria-hidden>● </span>}
                 {words}
               </button>
             ),

@@ -15,6 +15,7 @@ import {
   Check,
   ChevronDown,
   Clock,
+  ListOrdered,
   Move,
   Network,
   Plus,
@@ -26,6 +27,8 @@ import { useTranslation } from "react-i18next";
 import { Link, useLocation, useNavigate } from "react-router";
 import { toast } from "sonner";
 
+import { type HowToDraft } from "@/components/km/how-to-draft";
+import { SaveHowToSheet } from "@/components/km/how-to-sheet";
 import { FilterPill } from "@/components/shared/filter-pill";
 import { ListPagination } from "@/components/shared/list-pagination";
 import { StickyChrome } from "@/components/shared/sticky-chrome";
@@ -272,6 +275,8 @@ export default function KnowledgePage() {
   const [newRuleCommand, setNewRuleCommand] = useState<string | null>(null);
   const [addKnowledgeOpen, setAddKnowledgeOpen] = useState(false);
   const [addAlwaysOnOpen, setAddAlwaysOnOpen] = useState(false);
+  // New how-to: the same form a chat's Save as how-to opens, empty here.
+  const [howToDraft, setHowToDraft] = useState<HowToDraft | null>(null);
   const [rescopeOpen, setRescopeOpen] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   // The row IS the dialog's open state - there is no second boolean to drift.
@@ -928,6 +933,18 @@ export default function KnowledgePage() {
               every Space. */}
           <SuggestedRules canDismiss={canCurateGuardrails} />
           <YourPreferences />
+          {/* On the how-tos (Kind: How-tos), writing one is the page's own action. */}
+          {canEditAny && list.state.kind === "HOW_TO" && (
+            <Button
+              variant="ghost"
+              onClick={() =>
+                setHowToDraft({ title: "", whenToUse: "", body: "" })
+              }
+            >
+              <ListOrdered aria-hidden />
+              New how-to
+            </Button>
+          )}
           {canEditAny && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -961,6 +978,13 @@ export default function KnowledgePage() {
                   }}
                 >
                   Record a {FACT_NOUN}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={() =>
+                    setHowToDraft({ title: "", whenToUse: "", body: "" })
+                  }
+                >
+                  Write a how-to
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -1591,6 +1615,13 @@ export default function KnowledgePage() {
           onOpenChange={setCreatingSpace}
           workspaceId={activeWorkspace.id}
           existingNames={spaces.map((space) => space.name)}
+        />
+      )}
+      {howToDraft && (
+        <SaveHowToSheet
+          draft={howToDraft}
+          place={{ spaceId }}
+          onClose={() => setHowToDraft(null)}
         />
       )}
       {mountAddKnowledge && (

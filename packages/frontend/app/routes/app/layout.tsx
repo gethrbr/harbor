@@ -173,7 +173,7 @@ export default function AppLayout({
             fallback after a navigation. */}
         <SidebarInset
           id={MAIN_CONTENT_ID}
-          className="km-window overflow-hidden bg-background md:peer-data-[variant=inset]:rounded-[16px] md:peer-data-[variant=inset]:border-[hsl(var(--edge))]"
+          className="km-window overflow-hidden bg-background md:peer-data-[variant=inset]:rounded-[14px] md:peer-data-[variant=inset]:border-[hsl(var(--edge))]"
         >
           <>
             <div

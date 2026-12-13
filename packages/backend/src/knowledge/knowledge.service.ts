@@ -1222,7 +1222,11 @@ export class KnowledgeService {
       summary: !decision.itemIds
         ? `${label}: ${finding.short}`
         : changes.every((c) => c.type === 'skill-setting')
-          ? `${label}, ${changes.length} of ${all.length} skills: ${finding.short}`
+          ? // The label names the whole set ("Turn off 2 skills"); a pick
+            // of some of them says how many it changed.
+            option?.id === 'off'
+            ? `Turned off ${changes.length} of ${all.length} skills: ${finding.short}`
+            : `${label}, ${changes.length} of ${all.length} skills: ${finding.short}`
           : `Sent ${pickedRules(finding, decision.itemIds, snapshot)} of ${finding.evidence.length} rules: ${finding.short}`,
       changes,
       undo: undoOf(changes, snapshot ? snapshotFiles(snapshot) : new Map()),

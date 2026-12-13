@@ -79,7 +79,7 @@ export function FileChip({
   return (
     <Badge
       variant="outline"
-      className="max-w-full gap-1.5 rounded-md border-border bg-muted px-2 py-0.5 text-[12px] font-medium text-text-secondary"
+      className="max-w-full gap-1.5 rounded-md border-border bg-muted px-2 py-0.5 text-2xs font-medium text-text-secondary"
     >
       <span className="truncate" title={name}>
         {name}

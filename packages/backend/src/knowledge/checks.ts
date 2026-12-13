@@ -111,6 +111,13 @@ function agentsOrAll(agents: readonly AgentId[]): string {
   return agents.length > 0 ? agentsLabel(agents) : 'your agents';
 }
 
+/** "a", "a and b", "a, b and c", "a, b, c and 4 more". */
+function namesSaid(names: readonly string[]): string {
+  const shown = names.length > 4 ? names.slice(0, 3) : [...names];
+  const rest = names.length - shown.length;
+  return rest > 0 ? `${shown.join(', ')} and ${rest} more` : listWords(shown);
+}
+
 function evidenceOf(
   item: KnowledgeItem,
   extra: Partial<FindingEvidence> = {}
@@ -732,7 +739,8 @@ export function memoryUnlistedFindings(ctx: CheckContext): Finding[] {
       kind: 'memory-unlisted',
       repoId: notes[0]!.repoId,
       short: `${notesWord(notes.length)} Claude can't find`,
-      question: `MEMORY.md does not list ${one ? 'this note' : `these ${notes.length} notes`}, so Claude never finds ${one ? 'it' : 'them'}. List ${one ? 'it' : 'them'} in MEMORY.md, or delete ${one ? 'it' : 'them'}?`,
+      // A list row has no note beside it, so one note is named, not "this note".
+      question: `MEMORY.md does not list ${one ? fileName(notes[0]!.source.path) : `these ${notes.length} notes`}, so Claude never finds ${one ? 'it' : 'them'}. List ${one ? 'it' : 'them'} in MEMORY.md, or delete ${one ? 'it' : 'them'}?`,
       why: `Claude reads only MEMORY.md (its first ${MEMORY_INDEX_LINES} lines) at the start of a chat, and opens a note when a row there points to it.`,
       evidence: notes.map((n) =>
         evidenceOf(n, { note: 'Not linked from MEMORY.md', bad: true })
@@ -2087,7 +2095,9 @@ export function skillsFindings(ctx: CheckContext): Finding[] {
       kind: 'cost',
       repoId: null,
       short: `${n} ${n === 1 ? 'skill' : 'skills'} not used in 30 days`,
-      question: `You used ${own.length - n} of your ${own.length} skills in the last 30 days. Turn off the other ${n}?`,
+      // Lead with the finding, the unused ones by name: "You used 27 of
+      // your 28" read as praise above a "Turn it off" button (2026-12-12).
+      question: `${n} of your ${own.length} skills went unused in 30 days: ${namesSaid(unused.map((s) => s.name))}. Turn ${them} off?`,
       why:
         saving >= SKILL_SAVING_TOKENS
           ? `Claude Code lists every skill before every message. Turning ${n === 1 ? 'this one' : `these ${n}`} off saves ${pagesFor(saving)} there.`
@@ -2108,7 +2118,7 @@ export function skillsFindings(ctx: CheckContext): Finding[] {
       options: [
         option(
           'off',
-          n === 1 ? 'Turn it off' : 'Turn them off',
+          n === 1 ? `Turn off ${unused[0]!.name}` : `Turn off ${n} skills`,
           `Claude Code stops listing ${them}, and /name no longer runs ${them}. Undo turns ${them} back on.`,
           set('off'),
           true
@@ -2285,7 +2295,7 @@ export function pluginFindings(ctx: CheckContext): Finding[] {
         options: [
           option(
             'off',
-            'Turn the plugin off',
+            `Turn off ${name}`,
             `Claude Code stops loading the ${name} plugin${where}. Undo turns it back on.`,
             [
               {

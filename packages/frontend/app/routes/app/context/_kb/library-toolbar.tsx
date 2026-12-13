@@ -78,7 +78,7 @@ export function LibraryToolbar({
             onChange={(e) => onQueryChange(e.target.value)}
             placeholder={placeholder}
             aria-label={placeholder}
-            className="h-8 rounded-lg pl-8 pr-8 text-sm placeholder:text-text-tertiary [&::-webkit-search-cancel-button]:hidden"
+            className="pl-8 pr-8 placeholder:text-text-tertiary [&::-webkit-search-cancel-button]:hidden"
           />
           {query && (
             <button

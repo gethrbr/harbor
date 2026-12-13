@@ -30,38 +30,57 @@ describe("AppHeaderBar", () => {
     ["/knowledge?type=skills", "Skills"],
     ["/skills", "Skills"],
     ["/tools", "Tools"],
+    ["/blocked", "Blocked commands"],
+    ["/changes", "Changes"],
+    ["/handoffs", "Handoffs"],
     // What Harbor learned, waiting for you, and its library are Learnings.
     ["/review", "Learnings"],
     ["/library", "Learnings"],
     ["/knowledge/how-tos/how-1", "Learnings"],
-    // Harbor's own graph sits with what it learned, under the library.
     ["/library/graph", "Learnings"],
-  ])("at %s names the open page, %s, with no row of tabs", (pathname, page) => {
+  ])("at %s names Memory and lights its %s tab", (pathname, page) => {
     renderAt(pathname);
-    // The bar names the page as its sidebar row does, once.
-    expect(screen.getByText(page, { selector: "[aria-current]" })).toBeTruthy();
-    // The sidebar has a row per page: the bar repeats none of them as tabs.
-    expect(screen.queryByRole("navigation", { name: "Knowledge" })).toBeNull();
-    expect(document.querySelectorAll("a")).toHaveLength(0);
+    expect(screen.getByText("Memory")).toBeTruthy();
+    const tabs = screen.getByRole("navigation", { name: "Memory pages" });
+    expect([...tabs.querySelectorAll("a")].map((a) => a.textContent)).toEqual([
+      "Learnings",
+      "Rules files",
+      "Agent memory",
+      "Skills",
+      "Tools",
+      "Blocked commands",
+      "Handoffs",
+      "Changes",
+      "Graph",
+    ]);
+    expect(
+      [...tabs.querySelectorAll("[aria-current=page]")].map(
+        (a) => a.textContent,
+      ),
+    ).toEqual([page]);
   });
 
   it.each([
-    ["/knowledge", "Rules files"],
-    ["/knowledge?type=notes", "Agent memory"],
-    ["/tools", "Tools"],
-  ])(
-    "at %s the bar is one line: the name %s, with no count or description under it",
-    (pathname, page) => {
-      renderAt(pathname);
-      // The name is the bar's one item.
-      const bar = screen.getByRole("navigation");
-      expect(
-        [...bar.querySelectorAll("li")].map((item) => item.textContent),
-      ).toEqual([page]);
-      expect(document.querySelector("p")).toBeNull();
-      expect(screen.queryByText(/\d[\d,]* (rules|notes)/)).toBeNull();
-    },
-  );
+    ["/projects", "Overview"],
+    ["/spaces", "Spaces"],
+    ["/coverage", "Who gets what"],
+  ])("at %s names Projects and lights its %s tab", (pathname, page) => {
+    renderAt(pathname);
+    const tabs = screen.getByRole("navigation", { name: "Projects pages" });
+    expect(
+      [...tabs.querySelectorAll("[aria-current=page]")].map(
+        (a) => a.textContent,
+      ),
+    ).toEqual([page]);
+  });
+
+  it("keeps the picked project on every tab", () => {
+    renderAt("/knowledge?project=web");
+    const tabs = screen.getByRole("navigation", { name: "Memory pages" });
+    for (const a of tabs.querySelectorAll("a")) {
+      expect(a.getAttribute("href")).toContain("project=web");
+    }
+  });
 
   it.each(["/fix", "/fix?finding=f1"])(
     "at %s says To fix once, with no tabs (fresh-eyes F3)",

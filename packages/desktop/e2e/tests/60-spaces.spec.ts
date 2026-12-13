@@ -36,8 +36,8 @@ async function openMenu(page: Page, name: string | RegExp): Promise<void> {
 
 test('make a Space, bind a repo into it, move it, take it out, and delete the Space', async () => {
   const { page } = running;
-  // The sidebar row is always there, with the count of Spaces.
-  await expect(page.getByRole('navigation').getByRole('link', { name: /^Spaces/ }).first()).toBeVisible();
+  // Spaces live under the sidebar's Projects row: each project, its Spaces, and who gets what.
+  await expect(page.getByRole('navigation').getByRole('link', { name: /^Projects/ }).first()).toBeVisible();
   await page.goto(`${running.env.webOrigin}/spaces`);
   await expect(page.getByText(/A Space keeps one project's learnings apart/)).toBeVisible();
   const general = page.getByRole('button', { name: /^General/ });

@@ -1,3 +1,4 @@
+import { HowToAuthorKind } from '@prisma/client';
 import { Response } from 'express';
 
 import { visibleSpaceIds } from '@/lib/authz/knowledge-scope';
@@ -5,18 +6,24 @@ import { AuthRequest } from '@/lib/types/auth';
 import { prisma } from '@/lib/utils/db';
 import logger from '@/lib/utils/logger';
 import { logError } from '@/lib/utils/promise-safety';
-import type { ApproveHowToRevisionBody } from '@/lib/validations/how-to.validation';
+import type {
+  ApproveHowToRevisionBody,
+  CreateHowToBody,
+} from '@/lib/validations/how-to.validation';
 import { asyncHandler } from '@/middleware/async-handler';
 import { AppError } from '@/middleware/error-handler';
+import { resolveContextScope } from '@/services/context-scope-resolver';
 import {
   approveHowToRevision,
   archiveHowTo,
   findHowToForCurate,
   getHowToDetail,
+  HowToRemovedError,
   listHeldHowToEdits,
   listHowTos,
   rejectHowToRevision,
   revertHowTo,
+  saveHowTo,
   type HowToDetail,
 } from '@/services/how-to.service';
 
@@ -38,6 +45,74 @@ export const listHowToPages = asyncHandler(
       res.json({ success: true, data });
     } catch (error) {
       logError(error, `HowToController.list - workspaceId: ${workspaceId}`);
+      throw error;
+    }
+  }
+);
+
+/** Said when no Space can be told from what the app sent. */
+export const NO_SPACE_FOR_PERSON =
+  "Harbor could not tell which Space this how-to belongs in, so it was not saved. Run harbor init in the chat's folder, or save it from Knowledge with a Space chosen.";
+
+/**
+ * `POST /how-tos`: a person saves a how-to from the app (a chat, or Knowledge's
+ * New how-to). The same `saveHowTo` the agents' `harbor_save_how_to` runs, so
+ * the same cleaning, secret redaction, one page per title and "nothing
+ * changed" answer. Authored as a PERSON, it goes live at once, as a rule a
+ * person writes does. The Space resolves on the ladder the agents' save uses,
+ * without adopting a recent repo: the app is in no repo of its own.
+ */
+export const createHowToHandler = asyncHandler(
+  async (req: AuthRequest, res: Response) => {
+    const { workspaceId } = req.params;
+    const userId = req.user!.id;
+    const { title, whenToUse, body, spaceId, originUrl } =
+      req.body as CreateHowToBody;
+
+    const { resolvedSpaceId } = await resolveContextScope({
+      workspaceId,
+      userId,
+      spaceId,
+      originUrl,
+      access: 'write',
+    });
+    if (!resolvedSpaceId) throw new AppError(NO_SPACE_FOR_PERSON, 422);
+
+    try {
+      const outcome = await saveHowTo(prisma, {
+        workspaceId,
+        spaceId: resolvedSpaceId,
+        title,
+        whenToUse,
+        body,
+        author: {
+          userId,
+          restrictedClient: false,
+          sessionId: null,
+          kind: HowToAuthorKind.PERSON,
+        },
+      });
+      logger.info('[how-to] saved by a person', {
+        workspaceId,
+        howToId: outcome.id,
+        version: outcome.version,
+        created: outcome.created,
+        unchanged: outcome.unchanged,
+      });
+      res.status(outcome.created ? 201 : 200).json({
+        success: true,
+        data: outcome,
+      });
+    } catch (error) {
+      // The service's sentence is for an agent ("Tell the user"); this one
+      // is for the person who is looking at the form.
+      if (error instanceof HowToRemovedError) {
+        throw new AppError(
+          `A how-to called "${error.title}" was removed from this Space, so Harbor will not save it under that title again. Give it another title.`,
+          409
+        );
+      }
+      logError(error, `HowToController.create - workspaceId: ${workspaceId}`);
       throw error;
     }
   }

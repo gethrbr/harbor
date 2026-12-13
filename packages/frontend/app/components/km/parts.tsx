@@ -183,7 +183,7 @@ export function AgentDot({
     <span
       aria-hidden
       className={cn(
-        "grid size-4 flex-none place-items-center rounded-[5px] border border-border bg-muted text-[9.5px] font-semibold text-text-secondary",
+        "grid size-4 flex-none place-items-center rounded-md border border-border bg-muted text-[9.5px] font-semibold text-text-secondary",
         className,
       )}
     >
@@ -320,14 +320,14 @@ export function Details({
           <ChevronRight
             aria-hidden
             className={cn(
-              "transition-transform duration-200 ease-apple",
+              "transition-transform duration-base ease-apple",
               open && "rotate-90",
             )}
           />
           {open ? "Hide details" : label}
         </Button>
       </CollapsibleTrigger>
-      <CollapsibleContent className="mt-2 animate-in fade-in-0 slide-in-from-top-1 duration-200">
+      <CollapsibleContent className="mt-2 animate-in fade-in-0 slide-in-from-top-1 duration-base">
         {children}
       </CollapsibleContent>
     </Collapsible>

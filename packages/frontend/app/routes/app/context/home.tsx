@@ -4,7 +4,12 @@ import { Sparkles } from "lucide-react";
 import { Link, useSearchParams } from "react-router";
 
 import { useSummary } from "@/components/km/api";
-import { HarbourMark, KM_WARM } from "@/components/km/parts";
+import { QUIET_BUTTON } from "@/components/km/filter-bar";
+import { SKELETON_DELAY } from "@/components/km/list-skeleton";
+import { MemoryMeterStrip } from "@/components/km/memory-meter";
+import { MemoryWeekLine } from "@/components/km/memory-week";
+import { PAGE_EDGE } from "@/components/km/page-frame";
+import { HarbourMark, KM_WARM, PageBar } from "@/components/km/parts";
 import { KM_PATHS } from "@/components/km/paths";
 import { SegmentedGroup } from "@/components/shared/segmented-group";
 import { Button } from "@/components/ui/button";
@@ -12,9 +17,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useContextInboxState } from "@/lib/api/context-inbox-count";
 import { type Impact, useImpact } from "@/lib/api/impact";
 import { FIRST_RUN_PATH } from "@/lib/constants/routes";
+import { pageWidthClass } from "@/lib/page-layout";
 import { cn } from "@/lib/utils";
 
-import { ContextPage } from "./_components/context-primitives";
 import {
   IMPACT_WINDOWS,
   leadTiles,
@@ -72,13 +77,14 @@ function useImpactWindow(): [number, (days: number) => void] {
 
 function ImpactSkeleton(): React.ReactElement {
   return (
-    <div className="flex flex-col gap-6" aria-busy="true">
+    // Drawn only once the read has taken 150ms, so a fast one never flashes.
+    <div className={cn("flex flex-col gap-6", SKELETON_DELAY)} aria-busy="true">
       <span className="sr-only">Loading</span>
-      <Skeleton className="h-[132px] w-full rounded-2xl" />
-      <Skeleton className="h-[88px] w-full rounded-2xl" />
+      {/* The four tiles the overview opens with, then its two charts. */}
+      <Skeleton className="h-[150px] w-full rounded-lg" />
       <div className="grid gap-4 lg:grid-cols-2">
-        <Skeleton className="h-[300px] w-full rounded-2xl" />
-        <Skeleton className="h-[300px] w-full rounded-2xl" />
+        <Skeleton className="h-[300px] w-full rounded-lg" />
+        <Skeleton className="h-[300px] w-full rounded-lg" />
       </div>
     </div>
   );
@@ -264,12 +270,12 @@ function ImpactFallback(): React.ReactElement {
   const summary = useSummary();
   const data = summary.data;
   const line = data
-    ? `Harbor knows ${data.items} rules from your AI helpers${
+    ? `Harbor knows ${data.items} rules from your agents${
         data.findingsOpen > 0
           ? `, and ${data.findingsOpen} ${data.findingsOpen === 1 ? "thing needs" : "things need"} you.`
           : ". Nothing needs you."
       }`
-    : "Harbor fills this in as your AI helpers use what it knows.";
+    : "Harbor fills this in as your agents use what it knows.";
   return (
     <div className="flex flex-col items-center gap-4 rounded-lg border border-border px-6 py-10 text-center">
       <span
@@ -292,7 +298,7 @@ function ImpactFallback(): React.ReactElement {
           variant={data && data.findingsOpen > 0 ? "ghost" : "default"}
           size="sm"
         >
-          <Link to={KM_PATHS.instructions}>See what your AI knows</Link>
+          <Link to={KM_PATHS.instructions}>See what your agents know</Link>
         </Button>
       </div>
     </div>
@@ -345,21 +351,39 @@ export default function HomeRoute(): React.ReactElement {
   const pendingReview = !inbox.loading && !inbox.failed ? inbox.count : null;
 
   return (
-    <ContextPage
-      title="Home"
-      description="What Harbor remembered for you, and where it came back."
-      actions={
-        <Button asChild variant="ghost" size="sm">
-          <Link to={KM_PATHS.firstOpen}>
-            <Sparkles />
-            See the first look again
-          </Link>
-        </Button>
-      }
-    >
-      <div className="flex flex-col gap-10">
+    <>
+      {/* The bar names the page and holds its one action, as on Threads. */}
+      <PageBar
+        title="Home"
+        actions={
+          <Button asChild variant="ghost" className={QUIET_BUTTON}>
+            <Link to={KM_PATHS.firstOpen}>
+              <Sparkles aria-hidden className="size-3.5" />
+              See the first look again
+            </Link>
+          </Button>
+        }
+      />
+      <div
+        className={cn(
+          "flex w-full flex-col gap-8 pb-10 pt-4",
+          PAGE_EDGE,
+          pageWidthClass.data,
+        )}
+      >
+        <header>
+          <h1 className="sr-only">Home</h1>
+          <p className="max-w-[80ch] text-xs leading-5 text-text-secondary">
+            What Harbor remembered for you, and where it came back.
+          </p>
+        </header>
+        {/* Does memory pay: rules repeated, mistakes blocked, corrections
+            learned. Nothing shows until one of them is above zero. */}
+        <MemoryMeterStrip place="home" />
+        {/* The same counts day by day, with the tokens the chats used. */}
+        <MemoryWeekLine />
         <ImpactOverview pendingReview={pendingReview} />
       </div>
-    </ContextPage>
+    </>
   );
 }

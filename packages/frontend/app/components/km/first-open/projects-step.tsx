@@ -406,7 +406,7 @@ export function ProjectsStep({
               >
                 <Plus aria-hidden className="size-4 text-text-tertiary" />
                 <span className="min-w-0">
-                  <span className="block text-[13px] font-medium text-text-secondary">
+                  <span className="block text-xs font-medium text-text-secondary">
                     {adding ? "Adding…" : "Add a folder"}
                   </span>
                   <span className="mt-0.5 block text-xs text-text-tertiary">

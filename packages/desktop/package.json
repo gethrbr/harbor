@@ -33,6 +33,9 @@
     "typescript": "^5.9.3",
     "vitest": "^4.1.12"
   },
+  "dependencies": {
+    "node-pty": "^1.1.0"
+  },
   "overrides": {
     "tar": "^8.0.2"
   }

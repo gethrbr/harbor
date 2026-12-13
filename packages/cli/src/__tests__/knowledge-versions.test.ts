@@ -237,7 +237,9 @@ describe('restoreVersion', () => {
     expect(outcome.changedSince).toBe(false);
     expect(await readFile(file, 'utf8')).toBe('original');
     expect((await stat(file)).mode & 0o777).toBe(0o600);
-    expect(Math.round((await stat(file)).mtimeMs)).toBe(Math.round(kept.mtimeMs!));
+    // utimes takes seconds as a float, so the time comes back within a
+    // millisecond, not to it: CI saw 1797032239034 for 1797032239035.
+    expect(Math.abs((await stat(file)).mtimeMs - kept.mtimeMs!)).toBeLessThanOrEqual(1);
     expect(outcome.previous.reason).toMatch(/before Harbor restored the version from/);
 
     // Taking the restore back.

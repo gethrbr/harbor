@@ -43,6 +43,14 @@ function runToEnd(command, args, options) {
   });
 }
 
+/**
+ * Every process this starts gets it. The Prisma CLI otherwise asks checkpoint.prisma.io
+ * for a newer version on `generate` and `migrate deploy`, sending a random id it keeps,
+ * hashes of the project and CLI paths, the command and the OS. Harbor sends nothing
+ * the person did not turn on.
+ */
+const NO_PRISMA_CHECKPOINT = { CHECKPOINT_DISABLE: '1' };
+
 /** The Prisma CLI of this install, run by this Node so no shell or PATH is involved. */
 function prismaCli() {
   return join(dirname(require.resolve('prisma/package.json')), 'build', 'index.js');
@@ -130,6 +138,7 @@ async function prepare() {
   log(`preparing Harbor ${VERSION} for this machine (${process.platform} ${process.arch})`);
   const code = await runToEnd(process.execPath, [prismaCli(), 'generate', '--no-hints', '--schema', join(PACKAGE, 'backend', 'prisma')], {
     cwd: join(PACKAGE, 'backend'),
+    env: { ...process.env, ...NO_PRISMA_CHECKPOINT },
   });
   if (code !== 0) throw new LaunchError(`the database client did not build (prisma generate exited ${code})`);
   trimOnnxRuntime();
@@ -303,7 +312,7 @@ async function run(stateDir, port) {
     const migrated = await runToEnd(
       process.execPath,
       [prismaCli(), 'migrate', 'deploy', '--schema', join(PACKAGE, 'backend', 'prisma-local', 'schema.prisma')],
-      { cwd: join(PACKAGE, 'backend'), env: { ...process.env, DATABASE_URL: databaseUrl } }
+      { cwd: join(PACKAGE, 'backend'), env: { ...process.env, ...NO_PRISMA_CHECKPOINT, DATABASE_URL: databaseUrl } }
     );
     if (migrated !== 0) throw new LaunchError(`the database update failed (prisma migrate deploy exited ${migrated})`);
 
@@ -312,6 +321,7 @@ async function run(stateDir, port) {
     const shared = {
       ...process.env,
       ...secrets,
+      ...NO_PRISMA_CHECKPOINT,
       DATABASE_URL: databaseUrl,
       HARBOR_EDITION: 'local',
       HARBOR_DATA_DIR: objects,

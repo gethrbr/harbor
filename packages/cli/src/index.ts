@@ -51,7 +51,9 @@ import {
 import { runStatus } from './commands/status.js';
 import { renderToggle, runOff, runOn } from './commands/toggle.js';
 import { AllowOnceError, renderAllowOnce, runAllowOnce } from './commands/allow-once.js';
-import { NoCommandError, renderCheck, runCheck } from './commands/check.js';
+import { renderLeftOff, runLeftOff } from './commands/left-off.js';
+import { renderTurnCheck, runTurnCheck } from './commands/turn-check.js';
+import { fileTargets, NoCommandError, NoFilesError, renderCheck, renderFileCheck, runCheck, runFileCheck } from './commands/check.js';
 import { DisputeError, renderDispute, runDispute } from './commands/dispute.js';
 import { OpenError } from './commands/open.js';
 import { renderGuardrailTest, runGuardrailTest } from './commands/guardrail-test.js';
@@ -67,6 +69,8 @@ import { SPACES_ACTIONS, SPACES_USAGE, SpacesUsageError, renderSpaces, runSpaces
 import { HOWTOS_ACTIONS, HOWTOS_USAGE, renderHowTos, runHowTos, type HowTosAction } from './commands/howtos.js';
 import { GUARDRAILS_ACTIONS, GUARDRAILS_USAGE, renderGuardrails, runGuardrails, type GuardrailsAction } from './commands/guardrails.js';
 import { HANDOFFS_ACTIONS, HANDOFFS_USAGE, renderHandoffs, runHandoffs, type HandoffsAction } from './commands/handoffs.js';
+import { renderThreads, runThreads } from './commands/threads.js';
+import { renderThread, runThread, runThreadImage } from './commands/thread.js';
 import { HOME_WINDOWS, renderHome, runHome, type HomeWindow } from './commands/home.js';
 import { SETTINGS_USAGE, renderSettings, runSettings } from './commands/settings.js';
 import { ConsoleUsageError } from './console-format.js';
@@ -122,6 +126,12 @@ export const VERBS = [
   'howtos',
   'guardrails',
   'handoffs',
+  // The app's Threads page: each agent session on this machine, from files the
+  // hooks keep here. Reads only, no sign-in. See `commands/threads.ts`.
+  'threads',
+  // One thread's whole chat: the agent's own transcript (Claude Code) or the
+  // snapshot, with Harbor's memory events. Reads only. See `commands/thread.ts`.
+  'thread',
   'home',
   'settings',
   'doctor',
@@ -198,7 +208,7 @@ interface ParsedArgs {
  * my-project` into `json: 'my-project'` with no project bound and no error.
  */
 export const VALUE_FLAGS = new Set([
-  'workspace', 'project', 'cwd', 'days', 'because', 'server', 'server-package', 'space',
+  'workspace', 'project', 'cwd', 'days', 'because', 'server', 'server-package', 'space', 'image',
 ]);
 
 /**
@@ -395,6 +405,13 @@ export const LOCAL_USAGE = `harbor: your coding agents' memory, on this machine
                          draft reads your rules for commands; draft "<words>";
                          from-rule <id>; a draft is shown and asked before it is saved)
   harbor handoffs        the handoffs you left  (--to-me; withdraw <id>)
+  harbor threads         each agent session on this machine, newest first: its
+                        last prompts and reply, and what Harbor sent it (reads only;
+                        --left-off lists the last chats in this repo a new chat's
+                        agent is told about)
+  harbor thread <id>     one thread's whole chat, when Harbor's memory reached it,
+                        what Harbor learned and what its guard stopped (reads only;
+                        --image <ref> prints one image the person sent, as base64)
   harbor home            the Home page's numbers  (--days 7|30|90)
   harbor settings        how Harbor learns: capture mode, learning from corrections,
                         archiving unused rules, characters per lookup
@@ -403,6 +420,11 @@ export const LOCAL_USAGE = `harbor: your coding agents' memory, on this machine
   harbor on              resume            (--global)
   harbor check "<cmd>"   which guardrail stops this command here, and what the agent
                         would read; runs nothing, sends nothing
+  harbor check --files -- <path> [write:<new path>]...
+                        which file rule a change to these files breaks here
+  harbor check --turn <id>
+                        the turn check: which armed rule chat <id>'s last turn broke,
+                        sent back once (the app's follow-up for Codex)
   harbor guardrail test [rule]
                         how often each rule would have fired over this machine's
                         agent history  (--days 30)
@@ -489,6 +511,7 @@ async function localDeps(flags: ParsedArgs['flags']): Promise<import('./commands
     env,
     run: local.systemRun(local.composeEnv(env, version)),
     askHidden: local.terminalAskHidden(),
+    askYesNo: local.terminalAskYesNo(env),
     fetchImpl: fetch,
     say: (line) => process.stderr.write(`harbor: ${line}\n`),
     sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
@@ -940,6 +963,43 @@ export async function main(argv: readonly string[]): Promise<number> {
       return 0;
     }
 
+    case 'threads': {
+      if (rest.length > 0) {
+        process.stderr.write('harbor threads [--json] [--left-off [--exclude <id,...>]]\n');
+        return 1;
+      }
+      // "Where you left off" in this folder's repo: what a new chat's agent is briefed with.
+      if (flags['left-off'] === true) {
+        // `--exclude a,b`: chats to leave out with all their sessions (the one open beside it).
+        const exclude =
+          typeof flags.exclude === 'string' ? flags.exclude.split(',').map((id) => id.trim()).filter(Boolean) : [];
+        const leftOff = await runLeftOff({ cwd, exclude });
+        output(json, leftOff, renderLeftOff(leftOff));
+        return 0;
+      }
+      const result = await runThreads();
+      output(json, result, renderThreads(result));
+      return 0;
+    }
+
+    case 'thread': {
+      const [id, ...extra] = rest;
+      if (id === undefined || extra.length > 0) {
+        process.stderr.write('harbor thread <id> [--json] [--wait-learned] [--image <ref>]\n');
+        return 1;
+      }
+      // One image's bytes, by the ref `--json` gave it: base64, or the whole answer with --json.
+      if (flags.image !== undefined) {
+        const image = await runThreadImage(id, typeof flags.image === 'string' ? flags.image : '');
+        output(json, image, image.image.data);
+        return 0;
+      }
+      // `--wait-learned`: wait for what Harbor learned (the page's second read after a late answer).
+      const result = await runThread(id, { endpoints, waitLearned: flags['wait-learned'] === true });
+      output(json, result, renderThread(result));
+      return 0;
+    }
+
     case 'home': {
       const days = typeof flags.days === 'string' ? Number.parseInt(flags.days, 10) : 30;
       if (!(HOME_WINDOWS as readonly number[]).includes(days)) {
@@ -1238,6 +1298,18 @@ export async function main(argv: readonly string[]): Promise<number> {
     }
 
     case 'check': {
+      // `--turn <id>`: the turn check of one chat's last turn (`commands/turn-check.ts`).
+      if (flags.turn === true) {
+        const turnResult = await runTurnCheck({ cwd, sessionId: rest[0] ?? '' });
+        output(json, turnResult, renderTurnCheck(turnResult));
+        return 0;
+      }
+      // `--files`: the words after a bare `--` are files a change touched, not a command.
+      if (flags.files === true) {
+        const fileResult = await runFileCheck({ cwd, files: fileTargets(afterDashes ?? rest) });
+        output(json, fileResult, renderFileCheck(fileResult));
+        return 0;
+      }
       const result = await runCheck({ cwd, command: checkedCommand(argv, afterDashes) });
       output(json, result, renderCheck(result));
       return 0;
@@ -1318,6 +1390,7 @@ export async function reportError(err: unknown, debug: boolean): Promise<void> {
     err instanceof DisputeError ||
     err instanceof OpenError ||
     err instanceof NoCommandError ||
+    err instanceof NoFilesError ||
     err instanceof IdNotFoundError ||
     err instanceof RulesUsageError ||
     err instanceof SpacesUsageError ||

@@ -56,6 +56,34 @@ const toolResult = (id: string, text: string): Block => ({
 });
 
 describe('scrapeSessionTranscript: the learning refs', () => {
+  it("recovers a kept preference's pref_ ref from a record_learning result", () => {
+    const path = transcript([
+      {
+        role: 'assistant',
+        content: [toolUse('toolu_1', 'mcp__harbor__record_learning')],
+      },
+      {
+        role: 'user',
+        content: [
+          toolResult(
+            'toolu_1',
+            "Kept as the user's private preference (pref_cmabc123xyz): not reviewed and not shared."
+          ),
+        ],
+      },
+      {
+        role: 'assistant',
+        content: [toolUse('toolu_2', 'mcp__harbor__harbor_list_preferences')],
+      },
+      // Not a record_learning result: never read.
+      { role: 'user', content: [toolResult('toolu_2', 'pref_elsewhere')] },
+    ]);
+
+    expect(scrapeSessionTranscript(path).learningRefs).toEqual([
+      'pref_cmabc123xyz',
+    ]);
+  });
+
   it('recovers a ref from a record_learning result', () => {
     const path = transcript([
       {
@@ -458,6 +486,23 @@ describe('scrapeSessionTranscript: Codex', () => {
     ]);
 
     expect(scrapeSessionTranscript(path)?.ordinals).toEqual([]);
+  });
+
+  it('recovers a Codex preference ref the same way', () => {
+    const path = codexTranscript([
+      mcpEnd('harbor_record_learning', {
+        Ok: {
+          content: [
+            {
+              type: 'text',
+              text: "Kept as the user's private preference (pref_cmx9q2): not reviewed.",
+            },
+          ],
+        },
+      }),
+    ]);
+
+    expect(scrapeSessionTranscript(path)?.learningRefs).toEqual(['pref_cmx9q2']);
   });
 
   it('recovers a ref from a `mcp_tool_call_end`: one record, no pairing needed', () => {

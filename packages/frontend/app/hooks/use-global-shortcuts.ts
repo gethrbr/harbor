@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 
-import { useParams } from "react-router";
+import { useNavigate, useParams } from "react-router";
 
 import {
   KEY_PREFIX_TIMEOUT_MS,
@@ -24,12 +24,23 @@ import { useCommandStore } from "@/stores/command";
  *  - Single-letter shortcuts guard against input/editable targets.
  *
  * `G` then a letter is Linear's go-to prefix, and the only two-key sequence
- * in the app. The letters are the edition's (`shortcuts.goTo` on its plug);
- * the core maps none. The prefix still arms and still swallows its second
- * key: that stops `G` `C` falling through to a single-letter shortcut.
+ * in the app: one letter per page in the sidebar (`GO_TO`). The prefix
+ * swallows its second key whether it maps or not: that stops `G` `C`
+ * falling through to a single-letter shortcut.
  */
+/** `G` then the letter opens the sidebar's page (the sidebar's own links). */
+export const GO_TO: Readonly<Record<string, string>> = {
+  h: "/home",
+  t: "/threads",
+  f: "/fix",
+  m: "/knowledge?type=learnings",
+  p: "/projects",
+  s: "/settings",
+};
+
 export function useGlobalShortcuts() {
   const { openShortcuts } = useCommandStore();
+  const navigate = useNavigate();
   const { spaceId } = useParams<{ spaceId?: string }>();
   const prefixTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -53,6 +64,8 @@ export function useGlobalShortcuts() {
         if (prefixTimerRef.current) clearTimeout(prefixTimerRef.current);
         prefixTimerRef.current = null;
         e.preventDefault();
+        const to = GO_TO[e.key.toLowerCase()];
+        if (to) void navigate(to);
         return;
       }
 
@@ -81,5 +94,5 @@ export function useGlobalShortcuts() {
       document.removeEventListener("keydown", down);
       disarmPrefix();
     };
-  }, [openShortcuts, spaceId]);
+  }, [openShortcuts, spaceId, navigate]);
 }

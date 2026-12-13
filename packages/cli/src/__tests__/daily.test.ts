@@ -117,6 +117,9 @@ beforeEach(async () => {
   await mkdir(harborDir, { recursive: true });
   vi.stubEnv('HOME', home);
   vi.stubEnv('HARBOR_HOME', harborDir);
+  // The shell running the tests may set these; each test sets its own.
+  vi.stubEnv('DO_NOT_TRACK', '');
+  vi.stubEnv('HARBOR_UPDATE_CHECK', '');
   calls = [];
   status = {};
   retire = vi.fn(async () => NOTHING_RETIRED);
@@ -217,6 +220,48 @@ describe('every run', () => {
       `GET /${CLI_PACKAGE}/latest`,
       'POST /v1/workspaces/ws_1/context/sync-report',
     ]);
+  });
+
+  it('asks npm nothing when HARBOR_UPDATE_CHECK is off', async () => {
+    vi.stubEnv('HARBOR_UPDATE_CHECK', 'off');
+
+    const report = await run();
+
+    expect(report.release).toEqual({ kind: 'skipped', detail: 'The update check is off (HARBOR_UPDATE_CHECK).' });
+    expect(calls.filter((c) => new URL(c.url).hostname === 'registry.npmjs.org')).toEqual([]);
+  });
+
+  it('asks npm nothing when DO_NOT_TRACK is set, and names it', async () => {
+    vi.stubEnv('DO_NOT_TRACK', '1');
+
+    const report = await run();
+
+    expect(report.release).toEqual({ kind: 'skipped', detail: 'The update check is off (DO_NOT_TRACK).' });
+    expect(calls.filter((c) => new URL(c.url).hostname === 'registry.npmjs.org')).toEqual([]);
+  });
+
+  it('still checks for an update when only HARBOR_TELEMETRY is off', async () => {
+    vi.stubEnv('HARBOR_TELEMETRY', '0');
+
+    const report = await run();
+
+    expect(report.release.kind).not.toBe('skipped');
+    expect(calls.filter((c) => new URL(c.url).hostname === 'registry.npmjs.org')).toHaveLength(1);
+  });
+
+  it('reads DO_NOT_TRACK as the usage count does: any value but empty, 0, false, off, no', async () => {
+    const { updateCheckOffBy } = await import('../cli-release.js');
+    for (const value of ['1', 'true', 'yes']) expect(updateCheckOffBy({ DO_NOT_TRACK: value })).toBe('DO_NOT_TRACK');
+    for (const value of ['', '0', 'false', 'off', ' no ']) expect(updateCheckOffBy({ DO_NOT_TRACK: value })).toBeNull();
+    expect(updateCheckOffBy({ HARBOR_TELEMETRY: '0' })).toBeNull();
+    expect(updateCheckOffBy({ HARBOR_UPDATE_CHECK: 'off', DO_NOT_TRACK: '1' })).toBe('HARBOR_UPDATE_CHECK');
+  });
+
+  it('checks for an update by default, and on any other HARBOR_UPDATE_CHECK value', async () => {
+    const { updateCheckOff } = await import('../cli-release.js');
+    expect(updateCheckOff({})).toBe(false);
+    expect(updateCheckOff({ HARBOR_UPDATE_CHECK: 'on' })).toBe(false);
+    for (const value of ['0', 'false', 'OFF', ' no ']) expect(updateCheckOff({ HARBOR_UPDATE_CHECK: value })).toBe(true);
   });
 
   it('keeps going when one arm fails, and says so in the exit code', async () => {

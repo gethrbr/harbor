@@ -9,7 +9,7 @@ const PLAIN_PREFERENCES_PREAMBLE =
   PLAIN_RULES_OWNER +
   ' rules: ' +
   PLAIN_RULE_ABOVE +
-  ' above, or what the person says now, comes first.';
+  ' above, or the person dropping one by name, comes first.';
 
 /**
  * A finished recall block as a plain client (`isPlainClient`) reads it. These

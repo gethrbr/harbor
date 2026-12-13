@@ -500,6 +500,53 @@ describe('record_learning', () => {
     });
   });
 
+  describe('preference', () => {
+    function answer(body: Record<string, unknown>): void {
+      (global.fetch as Mock).mockResolvedValue({
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({ success: true, ...body }),
+      });
+    }
+
+    it('marks a kept preference with its pref_ ref, for the session hook to read back', async () => {
+      answer({ preference: { id: 'cmabc123xyz' } });
+      const { handler } = await registerAndCapture(ctx);
+
+      const result = await handler({
+        kind: 'PREFERENCE',
+        content: 'Put each listed item on its own bullet.',
+      });
+
+      expect(result.isError).toBeUndefined();
+      expect(result.content[0].text).toContain(
+        "Kept as the user's private preference (pref_cmabc123xyz):"
+      );
+      expect(result.content[0].text).not.toContain('lrn_');
+    });
+
+    it('marks one said again too', async () => {
+      answer({ preference: { id: 'cmabc123xyz' }, alreadyKept: true });
+      const { handler } = await registerAndCapture(ctx);
+
+      const result = await handler({
+        kind: 'PREFERENCE',
+        content: 'Put each listed item on its own bullet.',
+      });
+
+      expect(result.content[0].text).toBe(
+        "Already kept as the user's private preference (pref_cmabc123xyz); nothing new saved."
+      );
+    });
+
+    it('prints no mark for an id that does not fit one', async () => {
+      const { preferenceRef } = await import('../../tools/record-learning.js');
+      expect(preferenceRef('has-dash')).toBe('');
+      expect(preferenceRef('x'.repeat(33))).toBe('');
+      expect(preferenceRef('')).toBe('');
+    });
+  });
+
   describe('session context', () => {
     it('fails clearly when there is no session context', async () => {
       const { handler } = await registerAndCapture(

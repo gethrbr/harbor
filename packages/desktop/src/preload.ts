@@ -6,6 +6,8 @@ import {
   CHANNELS,
   plainInvoke,
   RESTART_HARBOR,
+  type AgentCatalog,
+  type AllowOnceReply,
   type ApplyResult,
   type FindingApplyReply,
   type CheckReply,
@@ -13,16 +15,41 @@ import {
   type EditorChoice,
   type HarborBridge,
   type HiddenReply,
+  type LeftOffReply,
+  type TurnCheckReply,
   type ListedProject,
   type ProjectReply,
   type RestoreReply,
   type ScanReply,
   type ScanState,
   type SetupReport,
+  type ThreadAttachReply,
+  type ThreadImageReply,
+  type ThreadReply,
+  type ThreadRunEvent,
+  type ThreadRunning,
+  type ThreadSendReply,
+  type ThreadSteerReply,
+  type AgentPlanUsage,
+  type ThreadsReply,
+  type ChatTitleEvent,
+  type ChatTitlesReply,
   type UpdateReply,
   type UsageReply,
   type VersionsReply,
 } from './bridge.js';
+import type { ThreadChangesReply } from './thread-changes.js';
+import type { RevertUndoReply, ThreadTurnsReply, TurnDiffReply, TurnRevertReply } from './thread-checkpoints.js';
+import type { FileImageReply, OpenFileReply, TextFileReply } from './file-preview.js';
+import type { OpenInEditorReply } from './open-in-editor.js';
+import type { ConnectAgentReply, FolderSetupReply, HarborHereReply } from './folder-setup.js';
+import type { GitCommitReply, GitPullRequestReply, GitPushReply, GitStatusReply, GitUndoReply } from './git-actions.js';
+import type { AgentCommandsReply, ThreadFilesReply } from './thread-composer.js';
+import type { WorktreeBranchesReply, WorktreeCreateReply, WorktreeRemoveReply } from './thread-worktrees.js';
+import type { ScriptEvent, ScriptRunReply, ScriptsListReply, ScriptStopReply } from './project-scripts.js';
+import type { CheckLogReply, MergePullRequestReply, PrChecksReply, PullRequestReply, ThreadPrsReply } from './thread-prs.js';
+import type { TerminalCloseReply, TerminalEvent, TerminalOpenReply } from './terminals.js';
+import type { DictationEvent, DictationReply, DictationStartReply, DictationStatus } from './dictation.js';
 
 // Every call made plain: a handler the running main process lacks (a reload after
 // an update) says to restart Harbor, never Electron's raw IPC line.
@@ -81,11 +108,108 @@ const bridge: HarborBridge = {
   capabilities: () => invoke<string[]>(CHANNELS.capabilities),
   doctor: () => invoke<SetupReport>(CHANNELS.doctor),
   runUpdate: () => invoke<UpdateReply>(CHANNELS.runUpdate),
+  folderSetup: (folder) => invoke<FolderSetupReply>(CHANNELS.folderSetup, folder),
+  setHarborHere: (folder, on) => invoke<HarborHereReply>(CHANNELS.setHarborHere, folder, on),
+  connectAgent: (vendor) => invoke<ConnectAgentReply>(CHANNELS.connectAgent, vendor),
   checkCommand: (command, projectId) => invoke<CheckReply>(CHANNELS.checkCommand, command, projectId),
+  allowOnce: (code, because) => invoke<AllowOnceReply>(CHANNELS.allowOnce, code, because),
   fileVersions: (query) => invoke<VersionsReply>(CHANNELS.fileVersions, query),
   restoreVersions: (ids, historyId) => invoke<RestoreReply>(CHANNELS.restoreVersions, ids, historyId),
   usageCount: () => invoke<UsageReply>(CHANNELS.usageCount),
   setUsageCount: (on) => invoke<UsageReply>(CHANNELS.setUsageCount, on),
+  threads: () => invoke<ThreadsReply>(CHANNELS.threads),
+  chatTitles: (request) => invoke<ChatTitlesReply>(CHANNELS.chatTitles, request),
+  onChatTitle: (listener) => {
+    const handler = (_event: unknown, event: ChatTitleEvent): void => listener(event);
+    ipcRenderer.on(CHANNELS.chatTitle, handler);
+    return () => {
+      ipcRenderer.removeListener(CHANNELS.chatTitle, handler);
+    };
+  },
+  thread: (id, options) => invoke<ThreadReply>(CHANNELS.thread, id, options ?? {}),
+  sendToThread: (request) => invoke<ThreadSendReply>(CHANNELS.threadSend, request),
+  agentCatalog: () => invoke<AgentCatalog>(CHANNELS.agentCatalog),
+  threadChanges: (request) => invoke<ThreadChangesReply>(CHANNELS.threadChanges, request),
+  threadTurns: (request) => invoke<ThreadTurnsReply>(CHANNELS.threadTurns, request),
+  threadTurnDiff: (request) => invoke<TurnDiffReply>(CHANNELS.threadTurnDiff, request),
+  threadRevertPreview: (request) => invoke<TurnDiffReply>(CHANNELS.threadRevertPreview, request),
+  threadRevert: (request) => invoke<TurnRevertReply>(CHANNELS.threadRevert, request),
+  threadUndoRevert: (request) => invoke<RevertUndoReply>(CHANNELS.threadUndoRevert, request),
+  threadFiles: (request) => invoke<ThreadFilesReply>(CHANNELS.threadFiles, request),
+  agentCommands: (request) => invoke<AgentCommandsReply>(CHANNELS.agentCommands, request),
+  createWorktree: (request) => invoke<WorktreeCreateReply>(CHANNELS.createWorktree, request),
+  removeWorktree: (request) => invoke<WorktreeRemoveReply>(CHANNELS.removeWorktree, request),
+  worktreeBranches: (request) => invoke<WorktreeBranchesReply>(CHANNELS.worktreeBranches, request),
+  openInEditor: (path) => invoke<OpenInEditorReply>(CHANNELS.openInEditor, path),
+  openFolderInEditor: (path) => invoke<OpenInEditorReply>(CHANNELS.openFolderInEditor, path),
+  openFile: (path) => invoke<OpenFileReply>(CHANNELS.openFile, path),
+  fileImage: (request) => invoke<FileImageReply>(CHANNELS.fileImage, request),
+  readTextFile: (request) => invoke<TextFileReply>(CHANNELS.readTextFile, request),
+  gitStatus: (request) => invoke<GitStatusReply>(CHANNELS.gitStatus, request),
+  gitCommit: (request) => invoke<GitCommitReply>(CHANNELS.gitCommit, request),
+  gitUndoCommit: (request) => invoke<GitUndoReply>(CHANNELS.gitUndoCommit, request),
+  gitPush: (request) => invoke<GitPushReply>(CHANNELS.gitPush, request),
+  gitOpenPullRequest: (request) => invoke<GitPullRequestReply>(CHANNELS.gitOpenPullRequest, request),
+  threadPullRequests: (request) => invoke<ThreadPrsReply>(CHANNELS.threadPullRequests, request),
+  threadPrChecks: (request) => invoke<PrChecksReply>(CHANNELS.threadPrChecks, request),
+  threadPullRequest: (request) => invoke<PullRequestReply>(CHANNELS.threadPullRequest, request),
+  threadCheckLog: (request) => invoke<CheckLogReply>(CHANNELS.threadCheckLog, request),
+  threadMergePullRequest: (request) => invoke<MergePullRequestReply>(CHANNELS.threadMergePullRequest, request),
+  setBadgeCount: (count) => {
+    ipcRenderer.send(CHANNELS.setBadgeCount, count);
+  },
+  stopThread: (threadId) => invoke<{ ok: boolean }>(CHANNELS.threadStop, threadId),
+  threadRunning: (threadId) => invoke<ThreadRunning | null>(CHANNELS.threadRunning, threadId),
+  steerThread: (request) => invoke<ThreadSteerReply>(CHANNELS.threadSteer, request),
+  agentPlan: (vendor) => invoke<AgentPlanUsage | null>(CHANNELS.agentPlan, vendor),
+  attachToThread: (images) => invoke<ThreadAttachReply>(CHANNELS.threadAttach, images),
+  threadImage: (request) => invoke<ThreadImageReply>(CHANNELS.threadImage, request),
+  answerApproval: (answer) => invoke<{ ok: boolean }>(CHANNELS.threadApprove, answer),
+  forgetApprovalGrant: (request) => invoke<{ ok: boolean }>(CHANNELS.threadForgetGrant, request),
+  leftOff: (request) => invoke<LeftOffReply>(CHANNELS.threadLeftOff, request),
+  checkTurn: (request) => invoke<TurnCheckReply>(CHANNELS.threadTurnCheck, request),
+  onThreadEvent: (listener) => {
+    const handler = (_event: unknown, event: ThreadRunEvent): void => listener(event);
+    ipcRenderer.on(CHANNELS.threadEvent, handler);
+    return () => {
+      ipcRenderer.removeListener(CHANNELS.threadEvent, handler);
+    };
+  },
+  listScripts: (request) => invoke<ScriptsListReply>(CHANNELS.listScripts, request),
+  runScript: (request) => invoke<ScriptRunReply>(CHANNELS.runScript, request),
+  stopScript: (runId) => invoke<ScriptStopReply>(CHANNELS.stopScript, runId),
+  clearScriptRun: (runId) => invoke<ScriptStopReply>(CHANNELS.clearScriptRun, runId),
+  openScriptUrl: (url) => invoke<{ ok: boolean }>(CHANNELS.openScriptUrl, url),
+  onScriptEvent: (listener) => {
+    const handler = (_event: unknown, event: ScriptEvent): void => listener(event);
+    ipcRenderer.on(CHANNELS.scriptEvent, handler);
+    return () => {
+      ipcRenderer.removeListener(CHANNELS.scriptEvent, handler);
+    };
+  },
+  openTerminal: (request) => invoke<TerminalOpenReply>(CHANNELS.terminalOpen, request),
+  // Keys and sizes are sent, not invoked: a keystroke should not wait on a reply.
+  writeTerminal: (id, data) => ipcRenderer.send(CHANNELS.terminalWrite, id, data),
+  resizeTerminal: (id, cols, rows) => ipcRenderer.send(CHANNELS.terminalResize, id, cols, rows),
+  closeTerminal: (id) => invoke<TerminalCloseReply>(CHANNELS.terminalClose, id),
+  onTerminalEvent: (listener) => {
+    const handler = (_event: unknown, event: TerminalEvent): void => listener(event);
+    ipcRenderer.on(CHANNELS.terminalEvent, handler);
+    return () => {
+      ipcRenderer.removeListener(CHANNELS.terminalEvent, handler);
+    };
+  },
+  dictationStatus: () => invoke<DictationStatus>(CHANNELS.dictationStatus),
+  startDictation: (locale) => invoke<DictationStartReply>(CHANNELS.startDictation, locale),
+  stopDictation: () => invoke<DictationReply>(CHANNELS.stopDictation),
+  cancelDictation: () => invoke<DictationReply>(CHANNELS.cancelDictation),
+  onDictationEvent: (listener) => {
+    const handler = (_event: unknown, event: DictationEvent): void => listener(event);
+    ipcRenderer.on(CHANNELS.dictationEvent, handler);
+    return () => {
+      ipcRenderer.removeListener(CHANNELS.dictationEvent, handler);
+    };
+  },
 };
 
 contextBridge.exposeInMainWorld('harbor', bridge);

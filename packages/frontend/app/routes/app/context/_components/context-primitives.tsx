@@ -62,10 +62,10 @@ export function ContextPage({
             // needs the parent in `context/layout.tsx` to be a flex column,
             // which it is.
             "min-h-0 w-full flex-1"
-          : // No top padding: the bar is in the flow above the page, so its
-            // 44px is the clearance for the h1. `SettingsPage` matches.
+          : // 24px under the bar's bottom line, as `SettingsPage` has, so
+            // the h1 does not sit on the line.
             cn(
-              "w-full px-4 pb-10 lg:px-8",
+              "w-full px-4 pb-10 pt-6 lg:px-8",
               pageWidthClass.data,
               pageRhythm.header,
             ),

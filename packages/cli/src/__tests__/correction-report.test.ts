@@ -174,6 +174,13 @@ describe('the gate (mirrors the server)', () => {
     expect(correctionBody({ sessionId: 's', originUrl: '', prompt: 'x'.repeat(40) })).toBeNull();
     expect(correctionBody({ sessionId: 's', originUrl: ORIGIN, prompt: 'ok' })).toBeNull();
   });
+
+  it('builds no body for a slash command, whatever words follow it', () => {
+    const transcriptPath = join(repo, 'unread.jsonl');
+    for (const text of ['/compact never drop the decisions about the auth code', '/team:deploy always to staging first']) {
+      expect(correctionBody({ sessionId: 's', originUrl: ORIGIN, prompt: text, transcriptPath })).toBeNull();
+    }
+  });
 });
 
 describe('session-context.mjs sends a correction', () => {
@@ -233,6 +240,18 @@ describe('session-context.mjs sends a correction', () => {
   it('sends nothing for an ack', () => {
     prompt('sess-3', 'ok go');
     expect(corrections()).toHaveLength(0);
+  });
+
+  it('sends nothing for a built-in command the Threads page sent, though its words read like a rule', () => {
+    const transcript = transcriptWith('sess-7', [
+      { type: 'user', message: { role: 'user', content: 'refactor the auth module' } },
+      { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'Refactored the auth module.' }] } },
+    ]);
+    prompt('sess-7', '/compact never drop the decisions about the auth code', transcript);
+    expect(corrections()).toHaveLength(0);
+    // The same words typed as a message are a correction.
+    prompt('sess-7', 'never drop the decisions about the auth code', transcript);
+    expect(corrections()).toHaveLength(1);
   });
 
   it('sends nothing when the repo\'s capture arm is off', () => {

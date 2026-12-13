@@ -125,6 +125,39 @@ router.post(
   }
 );
 
+/**
+ * What a spent or old sign-in link shows: a page, not a line of text under the
+ * Mac app's window buttons (founder, 12-12). It says what happened and the way
+ * out in the app and in a browser. Static, with no script and nothing from the
+ * request in it.
+ */
+const EXPIRED_LINK_PAGE = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>Sign-in link expired · Harbor</title>
+<style>
+  :root { color-scheme: dark light; --bg: #111112; --fg: #e8e8ea; --muted: #8b8b90; --line: rgba(255,255,255,0.1); }
+  @media (prefers-color-scheme: light) { :root { --bg: #fbfbfb; --fg: #1b1b1d; --muted: #6b6b70; --line: rgba(0,0,0,0.1); } }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); }
+  body { display: grid; place-items: center; font: 13px/20px -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif; -webkit-app-region: drag; }
+  main { max-width: 380px; padding: 24px; -webkit-app-region: no-drag; }
+  h1 { margin: 0 0 6px; font-size: 14px; line-height: 20px; font-weight: 600; }
+  p { margin: 0 0 12px; color: var(--muted); }
+  code { font: 12px/20px ui-monospace, "SF Mono", Menlo, monospace; color: var(--fg); padding: 1px 5px; border: 0.5px solid var(--line); border-radius: 4px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>This sign-in link has expired</h1>
+  <p>Each link works once, for a few minutes, so an old one cannot sign anyone in.</p>
+  <p>In the Harbor app, quit it and open it again. In a browser, run <code>harbor open</code> in Terminal.</p>
+</main>
+</body>
+</html>`;
+
 router.get(
   '/local-session',
   validateSchema(localSessionQuerySchema, 'query'),
@@ -134,12 +167,7 @@ router.get(
     // Spent on first sight, valid or not, so a code cannot be tried twice.
     browserCodes.delete(code);
     if (!entry || entry.expiresAt <= Date.now()) {
-      res
-        .status(401)
-        .type('text/plain')
-        .send(
-          'This sign-in link has expired or was already used. Run `harbor open` again.'
-        );
+      res.status(401).type('text/html').send(EXPIRED_LINK_PAGE);
       return;
     }
     const key = newLocalSessionKey();

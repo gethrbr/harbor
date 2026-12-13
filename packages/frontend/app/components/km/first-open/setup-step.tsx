@@ -17,6 +17,7 @@ import {
 import {
   setupRows,
   setupSummary,
+  sharedFixes,
   type SetupReport,
   type SetupRow,
 } from "@/components/km/setup-checks";
@@ -240,6 +241,7 @@ export function SetupStep({
   };
 
   let lastGroup: SetupRow["group"] | null = null;
+  const shared = sharedFixes(rows);
   return (
     <div className="w-[560px] max-w-full">
       <Rise>
@@ -292,7 +294,14 @@ export function SetupStep({
                       : row.sub
                 }
               >
-                <Grow show={final && row.state === "warn" && !updating}>
+                <Grow
+                  show={
+                    final &&
+                    row.state === "warn" &&
+                    !updating &&
+                    shared.get(row.id) !== 0
+                  }
+                >
                   <div className="mt-2 flex flex-wrap items-center gap-2">
                     {row.canUpdate ? (
                       <>
@@ -308,12 +317,16 @@ export function SetupStep({
                           or run
                         </span>
                       </>
-                    ) : row.command ? (
+                    ) : row.command && shared.get(row.id) !== 0 ? (
                       <span className="text-xs text-text-tertiary">
-                        Run this in Terminal:
+                        {(shared.get(row.id) ?? 0) > 1
+                          ? `Run this once in Terminal, for all ${shared.get(row.id)}:`
+                          : "Run this in Terminal:"}
                       </span>
                     ) : null}
-                    {row.command && <Command line={row.command} />}
+                    {row.command && shared.get(row.id) !== 0 && (
+                      <Command line={row.command} />
+                    )}
                   </div>
                 </Grow>
               </Row>,
@@ -325,7 +338,7 @@ export function SetupStep({
         {/* Its space is kept, so nothing moves when it appears. */}
         <p
           className={cn(
-            "mt-3.5 flex h-4 items-center gap-1.5 text-xs text-text-tertiary transition-opacity duration-200",
+            "mt-3.5 flex h-4 items-center gap-1.5 text-xs text-text-tertiary transition-opacity duration-base",
             done ? "opacity-100" : "opacity-0",
           )}
         >
