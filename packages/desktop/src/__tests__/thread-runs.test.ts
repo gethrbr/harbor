@@ -144,6 +144,23 @@ if (text === 'reply') {
   process.on('SIGTERM', () => undefined);
   assistant([{ type: 'text', text: 'Working.' }]);
   setInterval(() => undefined, 1000);
+} else if (text.startsWith('background ')) {
+  // Ends its answer with a task of its own still working (Claude Code's task events).
+  const kind = text.slice('background '.length);
+  const type = kind === 'shell' ? 'local_bash' : 'local_agent';
+  say({ type: 'system', subtype: 'task_started', task_id: 'bg1', task_type: type, is_backgrounded: true });
+  assistant([{ type: 'text', text: 'Researching in the background.' }]);
+  say({ type: 'result', subtype: 'success', is_error: false, result: 'Researching in the background.' });
+  setTimeout(() => {
+    if (kind === 'shell') return;
+    say({ type: 'system', subtype: 'task_notification', task_id: 'bg1', status: 'completed' });
+    if (kind === 'agent quiet') return;
+    // The turn Claude Code takes with what the agent found.
+    assistant([{ type: 'text', text: 'Found it.' }]);
+    say({ type: 'result', subtype: 'success', is_error: false, result: 'Found it.' });
+    process.exit(0);
+  }, 300);
+  setInterval(() => undefined, 1000);
 }
 `);
 
@@ -664,6 +681,32 @@ describe('one run per thread', () => {
     expect(runs.isRunning('s1')).toBe(false);
     const next = await runToEnd(runs, 'reply');
     expect(next).toContainEqual(expect.objectContaining({ kind: 'done', ok: true }));
+    runs.stopAll();
+  });
+
+  it('keeps the answer going while an agent of its own works, and shows the turn Claude Code takes after it', async () => {
+    const runs = new ThreadRuns({ env: env(), killGraceMs: 50 });
+    const events = await runToEnd(runs, 'background agent');
+    const texts = events.filter((event) => event.kind === 'text').map((event) => (event as { text: string }).text);
+    // Before the fix the run ended at the first result and "Found it." never showed.
+    expect(texts).toEqual(['Researching in the background.', 'Found it.']);
+    expect(events.filter((event) => event.kind === 'done')).toEqual([expect.objectContaining({ kind: 'done', ok: true })]);
+    runs.stopAll();
+  });
+
+  it('ends the answer when the agent is done and Claude Code takes no further turn', async () => {
+    const runs = new ThreadRuns({ env: env(), killGraceMs: 50, settleMs: 200 });
+    const events = await runToEnd(runs, 'background agent quiet');
+    expect(events.filter((event) => event.kind === 'done')).toEqual([expect.objectContaining({ kind: 'done', ok: true })]);
+    runs.stopAll();
+  });
+
+  it('ends the answer at once when only a background shell (a dev server) still runs', async () => {
+    const runs = new ThreadRuns({ env: env(), killGraceMs: 50 });
+    const started = Date.now();
+    const events = await runToEnd(runs, 'background shell');
+    expect(events).toContainEqual(expect.objectContaining({ kind: 'done', ok: true }));
+    expect(Date.now() - started).toBeLessThan(5_000);
     runs.stopAll();
   });
 
