@@ -52,16 +52,20 @@ set up on your computer, Harbor connects it.
   listens on `127.0.0.1` only, with no account and no AI key.
 - **Open.** MIT licensed.
 
-<table>
-  <tr>
-    <td width="50%"><img src="docs/images/code-agents.png" alt="A new chat: the agent tabs for Claude Code, Codex, Cursor, Copilot, Gemini CLI and OpenCode, and Claude Code's models, with the folder, effort and Look only beside the message." width="100%"></td>
-    <td width="50%"><img src="docs/images/code-changes.png" alt="The Changes tab beside the chat: src/routes/checkout.ts, +9 -1, the rate limit added in the diff, and a Commit 1 file button." width="100%"></td>
-  </tr>
-  <tr>
-    <td align="center">Pick the agent and the model for each chat.</td>
-    <td align="center">Read the diff and commit, without leaving the chat.</td>
-  </tr>
-</table>
+<p align="center">
+  <img src="docs/images/cards/switch.png" alt="Switch agents mid-chat: one chat that started on Codex, which added the rate limit, and carried on in Claude Code, which wrote the test." width="49%">
+  <img src="docs/images/cards/guardrails.png" alt="Guardrails in every agent: terraform apply, git push --force, prisma migrate reset and git reset --hard are blocked, each with its reason." width="49%">
+</p>
+
+<p align="center">
+  <img src="docs/images/cards/agents.png" alt="Any agent, any model: a new chat with the agent tabs for Claude Code, Codex, Cursor, Copilot, Gemini CLI and OpenCode, and the Fable, Opus and Sonnet models." width="49%">
+  <img src="docs/images/cards/diff.png" alt="Review, then commit: the Changes panel beside the chat, with checkout.ts changed +9 -1 and the rate limit in the diff." width="49%">
+</p>
+
+<p align="center">
+  <img src="docs/images/cards/fix.png" alt="Fix your rules once: Claude Code reads 7 of 12 rules and Codex 3, with fixes such as making Claude Code read AGENTS.md." width="49%">
+  <img src="docs/images/cards/blocked.png" alt="Your blocked commands: git branch -D and npm publish held, terraform apply and git push --force blocked, each with why it is stopped." width="49%">
+</p>
 
 ## Install
 
