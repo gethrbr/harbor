@@ -121,6 +121,22 @@ describe('checkpoints around a turn', () => {
     expect(byPath['img.bin']?.skipped).toBe('binary');
   });
 
+  it('a second finish waits for the after checkpoint the first is taking', async () => {
+    // Both pages hear a new Codex chat's end (its New chat page, and the chat under
+    // Codex's id), and each lists the turn once it has heard.
+    const dir = repo({ 'a.txt': 'one\n' });
+    const checkpoints = new ThreadCheckpoints({ env: process.env });
+    const turn = await checkpoints.begin({ id: THREAD, cwd: dir, text: 'x' });
+    if (turn === null) throw new Error('no checkpoint');
+    writeFileSync(join(dir, 'a.txt'), 'two\n');
+    const first = turn.finish();
+    await turn.finish();
+    const [listed] = await turnsOf(checkpoints, dir);
+    expect(listed).toMatchObject({ turn: 1, files: 1 });
+    expect(listed?.endedAt).not.toBeNull();
+    await first;
+  });
+
   it('never moves the branch, the index or the stash, and lists in no branch', async () => {
     const dir = repo({ 'a.txt': 'one\n', 'b.txt': 'b\n' });
     // A dirty tree before the turn: one change staged, one not, one untracked.

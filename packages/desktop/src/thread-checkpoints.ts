@@ -414,43 +414,49 @@ export class ThreadCheckpoints {
   private recorder(repo: Repo, threadId: string, turn: number): TurnRecorder {
     let ownId = threadId;
     let finished = false;
+    // Every page that hears the end waits for the one after checkpoint (a new Codex
+    // chat's end goes to its New chat page and to the chat under Codex's id).
+    let finishing: Promise<void> | null = null;
     return {
       turn,
       see: (event) => {
         // A new chat whose agent names it (Codex) is read later under the agent's id.
         if (event.kind === 'session' && event.sessionId !== threadId && isThreadId(event.sessionId)) ownId = event.sessionId;
       },
-      finish: async () => {
-        if (finished) return;
-        finished = true;
-        try {
-          await this.locked(repo.root, async () => {
-            const fresh = await this.repoOf(repo.root);
-            if (fresh === null) return;
-            const key = threadKey(threadId);
-            const before = await git(['rev-parse', '-q', '--verify', `${turnRef(key, turn, 'before')}^{commit}`], this.call(fresh.root));
-            if (before.code !== 0) return;
-            const beforeSha = text(before).trim();
-            const tree = await this.snapshotTree(fresh);
-            const counts = await this.countsBetween(fresh, beforeSha, tree);
-            // The counts go in the after commit's own message, so listing turns is one read.
-            const noted = await this.commitTree(fresh, tree, {
-              kind: 'after',
-              threadId: ownId,
-              turn,
-              endedAt: this.now().toISOString(),
-              ...counts,
+      finish: () => {
+        finishing ??= (async () => {
+          if (finished) return;
+          finished = true;
+          try {
+            await this.locked(repo.root, async () => {
+              const fresh = await this.repoOf(repo.root);
+              if (fresh === null) return;
+              const key = threadKey(threadId);
+              const before = await git(['rev-parse', '-q', '--verify', `${turnRef(key, turn, 'before')}^{commit}`], this.call(fresh.root));
+              if (before.code !== 0) return;
+              const beforeSha = text(before).trim();
+              const tree = await this.snapshotTree(fresh);
+              const counts = await this.countsBetween(fresh, beforeSha, tree);
+              // The counts go in the after commit's own message, so listing turns is one read.
+              const noted = await this.commitTree(fresh, tree, {
+                kind: 'after',
+                threadId: ownId,
+                turn,
+                endedAt: this.now().toISOString(),
+                ...counts,
+              });
+              const newKey = threadKey(ownId);
+              await mustGit(['update-ref', turnRef(newKey, turn, 'after'), noted], this.call(fresh.root));
+              if (newKey !== key) {
+                await mustGit(['update-ref', turnRef(newKey, turn, 'before'), beforeSha], this.call(fresh.root));
+                await git(['update-ref', '-d', turnRef(key, turn, 'before')], this.call(fresh.root));
+              }
             });
-            const newKey = threadKey(ownId);
-            await mustGit(['update-ref', turnRef(newKey, turn, 'after'), noted], this.call(fresh.root));
-            if (newKey !== key) {
-              await mustGit(['update-ref', turnRef(newKey, turn, 'before'), beforeSha], this.call(fresh.root));
-              await git(['update-ref', '-d', turnRef(key, turn, 'before')], this.call(fresh.root));
-            }
-          });
-        } catch {
-          // A turn with no after shows nothing; the run itself went on.
-        }
+          } catch {
+            // A turn with no after shows nothing; the run itself went on.
+          }
+        })();
+        return finishing;
       },
       discard: async () => {
         if (finished) return;
