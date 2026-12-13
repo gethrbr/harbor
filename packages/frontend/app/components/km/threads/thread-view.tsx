@@ -105,7 +105,12 @@ import { ChatSentBack } from "./sent-back-line";
 import { SentRulesLine, type SentRulesScope } from "./sent-rules";
 import { StallLine } from "./stall-line";
 import { BackToNewest, StreamingMarkdown, ToolGroup } from "./stream";
-import { activityLabel, liveLearning, segmentsOf } from "./stream-model";
+import {
+  activityLabel,
+  liveLearning,
+  segmentsOf,
+  type StreamSegment,
+} from "./stream-model";
 import { ChatSubagents } from "./subagents-block";
 import { SwitchCard } from "./switch-card";
 import { splitSwitched } from "./switches";
@@ -306,8 +311,11 @@ export function agentMarks(lines: readonly DrawnLine[]): (string | null)[] {
   });
 }
 
-/** How a line comes in: not at all (it was there), rising, or fading in for the live answer it replaces. */
-type Entrance = "none" | "rise" | "fade";
+/**
+ * How a line comes in: not at all (it was there, or it takes the place of
+ * the live answer, drawn the same), or rising.
+ */
+type Entrance = "none" | "rise";
 
 function ChatRowView({
   line,
@@ -458,16 +466,15 @@ function ChatRowView({
       </ChatAgentMessage>
     );
   if (entrance === "none") return content;
-  const from: TargetAndTransition =
-    entrance === "fade" || reduced
-      ? { opacity: 0 }
-      : { opacity: 0, y: RISE, scale: 0.97 };
+  const from: TargetAndTransition = reduced
+    ? { opacity: 0 }
+    : { opacity: 0, y: RISE, scale: 0.97 };
   return (
     <motion.div
       className="origin-bottom-left"
       initial={from}
       animate={{ opacity: 1, y: 0, scale: 1 }}
-      transition={entrance === "fade" || reduced ? CROSSFADE : MESSAGE}
+      transition={reduced ? CROSSFADE : MESSAGE}
     >
       {content}
     </motion.div>
@@ -987,7 +994,7 @@ export function ThreadView({
                         arrival.from === null || index < arrival.from
                           ? "none"
                           : arrival.hadLive
-                            ? "fade"
+                            ? "none"
                             : "rise";
                       return (
                         <div
@@ -1200,6 +1207,44 @@ export function QuietCommandLine({
   );
 }
 
+/** A live answer's words and tools between your steers and its saves: one reply each, as read back. */
+type LiveBlock =
+  | {
+      kind: "reply";
+      index: number;
+      text: string;
+      segments: Extract<StreamSegment, { kind: "text" | "tools" }>[];
+    }
+  | Extract<StreamSegment, { kind: "said" | "saved" }>;
+
+/** The segments grouped the way the chat read back draws them. */
+export function liveBlocks(segments: readonly StreamSegment[]): LiveBlock[] {
+  const blocks: LiveBlock[] = [];
+  for (const segment of segments) {
+    if (segment.kind === "said" || segment.kind === "saved") {
+      blocks.push(segment);
+      continue;
+    }
+    const last = blocks[blocks.length - 1];
+    if (last?.kind === "reply") {
+      last.segments.push(segment);
+      if (segment.kind === "text") {
+        last.text = last.text
+          ? `${last.text}\n\n${segment.text}`
+          : segment.text;
+      }
+      continue;
+    }
+    blocks.push({
+      kind: "reply",
+      index: segment.index,
+      text: segment.kind === "text" ? segment.text : "",
+      segments: [segment],
+    });
+  }
+  return blocks;
+}
+
 /**
  * The answer coming in now: your words lifting in from the box, then the
  * agent's words streaming under them and its tools on a rail between, and
@@ -1300,70 +1345,92 @@ export function LiveAnswer({
         )}
       </motion.div>
       {/* A quiet command's words are in its line, not under it. */}
-      {(run.quiet ? [] : segments).map((segment) => {
-        const isLast = segment === lastSegment;
-        // The tool the agent is in now is said by its working line below.
-        const running =
-          run.running && segment === lastTools && segment.kind === "tools"
-            ? (segment.steps[segment.steps.length - 1] ?? null)
-            : null;
-        if (segment.kind === "saved") {
+      {(run.quiet ? [] : liveBlocks(segments)).map((block, at, blocks) => {
+        if (block.kind === "saved") {
           // What the agent saved to Harbor, said where it happened, with Undo once Harbor gave it an id.
-          const learning = liveLearning(segment.save);
+          const learning = liveLearning(block.save);
           return (
-            <div key={`saved ${segment.index}`} className="mt-3">
+            <div key={`saved ${block.index}`} className="mt-3">
               <ChatLearned
                 learning={learning}
-                saving={segment.save.answer === undefined}
+                saving={block.save.answer === undefined}
                 onUndo={learning.shortId ? onUndoLearning : undefined}
               />
             </div>
           );
         }
-        if (segment.kind === "tools" && running && segment.steps.length === 1) {
-          return null;
-        }
-        if (segment.kind === "said") {
+        if (block.kind === "said") {
           // Your words, sent while it worked: it reads them after its current step.
           return (
             <motion.div
-              key={segment.index}
+              key={block.index}
               className="mt-4 origin-bottom-right"
               initial={reduced ? { opacity: 0 } : { opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               transition={reduced ? CROSSFADE : SEND}
             >
-              <ChatBubble text={segment.text} at={segment.at} />
+              <ChatBubble text={block.text} at={block.at} />
               <p className="mt-1 pe-1 text-right text-xs text-text-tertiary">
                 Sent while working. {agent} reads it after its current step.
               </p>
             </motion.div>
           );
         }
+        // The reply as the chat read back will draw it (`ReplyWithSteps` in a
+        // `ChatAgentMessage`), so the hand-over to it moves nothing.
+        const done = !run.running && run.error === null;
         return (
-          <motion.div
-            key={segment.index}
-            className={segment.kind === "tools" ? "mt-3" : "mt-4 px-1"}
-            initial={
-              segment.kind === "tools"
-                ? reduced
-                  ? { opacity: 0 }
-                  : { opacity: 0, y: 4 }
-                : false
-            }
-            animate={{ opacity: 1, y: 0 }}
-            transition={reduced ? CROSSFADE : MESSAGE}
-          >
-            {segment.kind === "tools" ? (
-              <ToolGroup steps={segment.steps} running={running} />
-            ) : (
-              <StreamingMarkdown
-                text={segment.text}
-                caret={run.running && isLast}
-                className={AGENT_REPLY}
-              />
-            )}
-          </motion.div>
+          <div key={`reply ${block.index}`} className="mt-4">
+            <ChatAgentMessage
+              text={block.text}
+              at={run.heardAt ? new Date(run.heardAt).toISOString() : null}
+              latest
+              actions={done && at === blocks.length - 1}
+            >
+              <div className="flex flex-col gap-2">
+                {block.segments.map((segment) => {
+                  // The tool the agent is in now is said by its working line below.
+                  const running =
+                    run.running &&
+                    segment === lastTools &&
+                    segment.kind === "tools"
+                      ? (segment.steps[segment.steps.length - 1] ?? null)
+                      : null;
+                  if (
+                    segment.kind === "tools" &&
+                    running &&
+                    segment.steps.length === 1
+                  ) {
+                    return null;
+                  }
+                  return (
+                    <motion.div
+                      key={segment.index}
+                      initial={
+                        segment.kind === "tools"
+                          ? reduced
+                            ? { opacity: 0 }
+                            : { opacity: 0, y: 4 }
+                          : false
+                      }
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={reduced ? CROSSFADE : MESSAGE}
+                    >
+                      {segment.kind === "tools" ? (
+                        <ToolGroup steps={segment.steps} running={running} />
+                      ) : (
+                        <StreamingMarkdown
+                          text={segment.text}
+                          caret={run.running && segment === lastSegment}
+                          className={AGENT_REPLY}
+                        />
+                      )}
+                    </motion.div>
+                  );
+                })}
+              </div>
+            </ChatAgentMessage>
+          </div>
         );
       })}
       {/* What Harbor answered for you this run, above anything still asking. */}
@@ -1384,7 +1451,8 @@ export function LiveAnswer({
             className="mt-4"
             initial={reduced ? { opacity: 0 } : { opacity: 0, y: 4 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, transition: CROSSFADE }}
+            // Gone in the frame the reply's actions come in, so the foot moves once.
+            exit={{ opacity: 0, transition: { duration: 0 } }}
             transition={reduced ? CROSSFADE : MESSAGE}
           >
             <ChatTyping

@@ -3,11 +3,16 @@
  * the window you are in, so a long run can be left alone. It is titled with
  * the chat's name and says what happened in a word or two; clicking it brings
  * Harbor forward on that chat. A run you stopped yourself says nothing, and
- * nothing shows while Harbor has focus: the chat already shows it.
- * Settings, Chats, Notifications turns each kind on or off, adds a sound,
- * and can show them while Harbor is in front too.
+ * by default nothing shows while a Harbor window is on screen: the chat
+ * already shows it. Settings, Chats, Notifications turns each kind on or off,
+ * adds a sound, and picks when they show (`NotifyWhen`).
  */
-import { noticeStyle, notifyOnError, notifyOnFinish } from "./chat-prefs";
+import {
+  type NotifyWhen,
+  noticeStyle,
+  notifyOnError,
+  notifyOnFinish,
+} from "./chat-prefs";
 import { agentName } from "./model";
 
 /** Asks the Threads page to open a chat: `detail` is its id. */
@@ -72,8 +77,19 @@ export function runNotice(
 }
 
 /**
- * Shows a system notification while Harbor is not the window you are in;
- * nothing while it has focus, unless Settings asks for them in front too.
+ * Whether Harbor's window keeps a notification quiet. `document.hidden` is
+ * true when the window is minimised, hidden, on another desktop, or (macOS)
+ * fully covered by other windows.
+ */
+export function windowKeepsQuiet(when: NotifyWhen): boolean {
+  if (when === "always") return false;
+  if (when === "away") return document.hasFocus();
+  return !document.hidden;
+}
+
+/**
+ * Shows a system notification unless Harbor's window already shows it: by
+ * default nothing while a Harbor window is on screen (Settings picks).
  * Silent unless Settings turns the sound on. `onClick` runs after Harbor
  * comes forward.
  * The first one asks for permission; a no (or a plain browser tab with no
@@ -88,7 +104,7 @@ export function notifyInBackground(
     return;
   }
   const style = noticeStyle();
-  if (!style.inFront && document.hasFocus()) return;
+  if (windowKeepsQuiet(style.when)) return;
   const show = (): void => {
     const shown = new Notification(notice.title, {
       body: notice.body,

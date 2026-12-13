@@ -458,6 +458,7 @@ export function ChatAgentMessage({
   onSaveHowTo,
   latest = false,
   opinion = null,
+  actions = true,
   children,
 }: {
   text: string;
@@ -468,18 +469,22 @@ export function ChatAgentMessage({
   latest?: boolean;
   /** The second opinion's ask, on the newest reply only. */
   opinion?: OpinionAction | null;
+  /** False while the live answer is still coming in: no Copy on half a reply. */
+  actions?: boolean;
   children: React.ReactNode;
 }): React.ReactElement {
   return (
     <div className="group/message flex flex-col gap-1">
       {children}
-      <ReplyActions
-        text={text}
-        at={at}
-        latest={latest}
-        onSaveHowTo={onSaveHowTo}
-        opinion={opinion}
-      />
+      {actions && (
+        <ReplyActions
+          text={text}
+          at={at}
+          latest={latest}
+          onSaveHowTo={onSaveHowTo}
+          opinion={opinion}
+        />
+      )}
     </div>
   );
 }

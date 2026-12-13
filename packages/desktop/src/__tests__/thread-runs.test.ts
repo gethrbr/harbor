@@ -118,6 +118,12 @@ if (text === 'reply') {
 } else if (text === 'hang') {
   assistant([{ type: 'text', text: 'Working.' }]);
   setInterval(() => undefined, 1000);
+} else if (text === 'answer then hang') {
+  // Answers, then never exits (a Mac that slept mid-turn left Claude Code like this).
+  assistant([{ type: 'text', text: 'Done.' }]);
+  say({ type: 'result', subtype: 'success', is_error: false, result: 'Done.' });
+  process.on('SIGTERM', () => undefined);
+  setInterval(() => undefined, 1000);
 } else if (text === 'wait') {
   // Answers in two parts: the second when one more line comes in.
   assistant([{ type: 'text', text: 'Working.' }]);
@@ -641,6 +647,19 @@ describe('one run per thread', () => {
     });
     const other = runToEnd(runs, 'reply', 's2');
     await expect(other).resolves.toContainEqual(expect.objectContaining({ kind: 'done', ok: true }));
+    runs.stopAll();
+  });
+
+  it('takes the next message when the last answer ended but its agent never exited', async () => {
+    const runs = new ThreadRuns({ env: env(), killGraceMs: 50 });
+    const first = await runToEnd(runs, 'answer then hang');
+    expect(first).toContainEqual(expect.objectContaining({ kind: 'done', ok: true }));
+    expect(runs.rejoin('s1', () => undefined)).toBeNull();
+    // The app waits for a finished agent before each send (main.ts); one that never exits is killed.
+    await runs.waitForExit('s1');
+    expect(runs.isRunning('s1')).toBe(false);
+    const next = await runToEnd(runs, 'reply');
+    expect(next).toContainEqual(expect.objectContaining({ kind: 'done', ok: true }));
     runs.stopAll();
   });
 

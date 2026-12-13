@@ -18,6 +18,20 @@ import {
 } from "./model";
 
 const KEY = "harbor.threads.prefs";
+
+/**
+ * When a notification may show. `hidden`: only while no Harbor window is on
+ * screen (minimised, hidden, covered, on another desktop), since a window you
+ * can see already shows the chat. `away`: whenever you are in another app.
+ * `always`: in Harbor too.
+ */
+export type NotifyWhen = "hidden" | "away" | "always";
+
+export const NOTIFY_WHEN: readonly NotifyWhen[] = ["hidden", "away", "always"];
+
+function isNotifyWhen(value: unknown): value is NotifyWhen {
+  return (NOTIFY_WHEN as readonly unknown[]).includes(value);
+}
 /** Sent on this window when a pref changes; other windows hear `storage`. */
 const CHANGE_EVENT = "harbor:chat-prefs";
 
@@ -36,8 +50,8 @@ export interface ChatPrefs {
   notifyOnApproval: boolean;
   /** Notifications make a sound (off: they arrive silent). */
   notifySound: boolean;
-  /** Notifications show while Harbor is the window you are in, too. */
-  notifyInFront: boolean;
+  /** When a notification may show; see `NotifyWhen`. */
+  notifyWhen: NotifyWhen;
   /** The box keeps unsent words per chat. */
   keepDrafts: boolean;
   /** "In a new worktree" starts on for a New chat in a git folder. */
@@ -56,7 +70,7 @@ export const DEFAULT_CHAT_PREFS: Readonly<ChatPrefs> = {
   notifyOnError: true,
   notifyOnApproval: true,
   notifySound: false,
-  notifyInFront: false,
+  notifyWhen: "hidden",
   keepDrafts: true,
   worktreeByDefault: false,
   aiTitles: true,
@@ -125,7 +139,12 @@ export function readChatPrefs(): ChatPrefs {
       : pick(stored, "notifyOnFinish", isBool),
     notifyOnApproval: pick(stored, "notifyOnApproval", isBool),
     notifySound: pick(stored, "notifySound", isBool),
-    notifyInFront: pick(stored, "notifyInFront", isBool),
+    // Was a switch, "Also when Harbor is in front": on keeps showing them always.
+    notifyWhen: isNotifyWhen(stored.notifyWhen)
+      ? stored.notifyWhen
+      : stored.notifyInFront === true
+        ? "always"
+        : DEFAULT_CHAT_PREFS.notifyWhen,
     keepDrafts: pick(stored, "keepDrafts", isBool),
     worktreeByDefault: pick(stored, "worktreeByDefault", isBool),
     aiTitles: pick(stored, "aiTitles", isBool),
@@ -181,9 +200,9 @@ export function notifyOnApproval(): boolean {
 }
 
 /** How a notification shows: with a sound, and also while Harbor is in front. */
-export function noticeStyle(): { sound: boolean; inFront: boolean } {
+export function noticeStyle(): { sound: boolean; when: NotifyWhen } {
   const prefs = readChatPrefs();
-  return { sound: prefs.notifySound, inFront: prefs.notifyInFront };
+  return { sound: prefs.notifySound, when: prefs.notifyWhen };
 }
 
 /** The box keeps unsent words per chat. */

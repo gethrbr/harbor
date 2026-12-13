@@ -95,13 +95,13 @@ describe("Settings, Chats", () => {
     for (const name of on) {
       expect(screen.getByRole("switch", { name })).toBeChecked();
     }
-    for (const name of ["Play a sound", "Also when Harbor is in front"]) {
-      expect(screen.getByRole("switch", { name })).not.toBeChecked();
-    }
+    expect(
+      screen.getByRole("switch", { name: "Play a sound" }),
+    ).not.toBeChecked();
+    expect(
+      screen.getByRole("combobox", { name: "Show them" }),
+    ).toHaveTextContent("When Harbor is out of sight");
     fireEvent.click(screen.getByRole("switch", { name: "Play a sound" }));
-    fireEvent.click(
-      screen.getByRole("switch", { name: "Also when Harbor is in front" }),
-    );
     fireEvent.click(
       screen.getByRole("switch", {
         name: "When an answer stops with an error",
@@ -109,7 +109,7 @@ describe("Settings, Chats", () => {
     );
     expect(readChatPrefs()).toMatchObject({
       notifySound: true,
-      notifyInFront: true,
+      notifyWhen: "hidden",
       notifyOnError: false,
     });
     expect(

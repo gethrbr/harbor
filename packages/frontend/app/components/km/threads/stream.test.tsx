@@ -1,10 +1,17 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { ChatToolLine, ChatTyping } from "./chat-parts";
+import { ChatAgentMessage, ChatToolLine, ChatTyping } from "./chat-parts";
 import type { ChatLine } from "./model";
+import { ReplyWithSteps } from "./reply-steps";
 import { StreamingMarkdown, ToolGroup } from "./stream";
-import { arrivedFrom, beforeLive, handedOver, LiveAnswer } from "./thread-view";
+import {
+  AGENT_REPLY,
+  arrivedFrom,
+  beforeLive,
+  handedOver,
+  LiveAnswer,
+} from "./thread-view";
 import type { LiveRun } from "./use-thread-run";
 
 const steps = (names: string[]) =>
@@ -184,6 +191,56 @@ describe("a live answer", () => {
       />,
     );
     expect(screen.queryByRole("status")).toBeNull();
+  });
+});
+
+/** The classes from a reply's bubble up to its message box: what sets where it sits. */
+function bubbleFrames(root: HTMLElement): string[][] {
+  return [...root.querySelectorAll(".bg-secondary")].map((bubble) => {
+    const frames: string[] = [];
+    for (
+      let el: HTMLElement | null = bubble.parentElement;
+      el && el !== root;
+      el = el.parentElement
+    ) {
+      if (el.className) frames.push(el.className);
+      if (el.className.includes("group/message")) break;
+    }
+    return frames;
+  });
+}
+
+describe("a live answer handing over to the chat read back", () => {
+  const parts: LiveRun["parts"] = [
+    { kind: "text", text: "Looking." },
+    { kind: "tool", name: "Bash", detail: "npm test" },
+    { kind: "text", text: "All green." },
+  ];
+
+  it("is drawn the way the read reply is, actions and all, once it ends", () => {
+    const live = render(
+      <LiveAnswer agent="Claude Code" run={run({ running: false, parts })} />,
+    );
+    const read = render(
+      <ChatAgentMessage text={"Looking.\n\nAll green."} at={null} latest>
+        <ReplyWithSteps
+          text={"Looking.\n\nAll green."}
+          steps={[{ name: "Bash", detail: "npm test", offset: 9 }]}
+          className={AGENT_REPLY}
+        />
+      </ChatAgentMessage>,
+    );
+    expect(bubbleFrames(live.container)).toEqual(bubbleFrames(read.container));
+    expect(
+      live.container.querySelectorAll("[data-reply-actions]"),
+    ).toHaveLength(1);
+  });
+
+  it("has no actions while it is still coming in", () => {
+    const { container } = render(
+      <LiveAnswer agent="Claude Code" run={run({ parts })} />,
+    );
+    expect(container.querySelector("[data-reply-actions]")).toBeNull();
   });
 });
 

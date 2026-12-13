@@ -515,6 +515,28 @@ describe("drafts", () => {
     expect(readDraft("t1")).toBe("");
   });
 
+  it("forgets the kept draft before the send is handed on, so a box the send swaps in starts empty", async () => {
+    const { onSubmit } = setup();
+    let keptAtSend: string | null = null;
+    onSubmit.mockImplementation(() => {
+      keptAtSend = readDraft("t1");
+      return Promise.resolve(true);
+    });
+    type("they look ai slop");
+    fireEvent.keyDown(box(), { key: "Enter" });
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    expect(keptAtSend).toBe("");
+  });
+
+  it("keeps the words when the send is refused", async () => {
+    const { onSubmit } = setup();
+    onSubmit.mockResolvedValue(false);
+    type("try again later");
+    fireEvent.keyDown(box(), { key: "Enter" });
+    await waitFor(() => expect(box()).toHaveValue("try again later"));
+    expect(readDraft("t1")).toBe("try again later");
+  });
+
   it("keeps nothing without a key, and nothing empty", () => {
     writeDraft(null, "x");
     writeDraft("t2", "   ");
