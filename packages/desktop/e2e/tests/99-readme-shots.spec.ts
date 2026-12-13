@@ -51,17 +51,15 @@ const CHATS: readonly SampleChat[] = [
       { name: 'Bash', input: { command: 'npm test -- checkout', description: 'Run the checkout tests' }, result: 'Tests: 20 passed, 20 total' },
     ],
     reply: [
-      'Added `checkout.limit.test.ts`. The 11th checkout in a minute gets `429`, and guests are limited by IP.',
+      'Added `checkout.limit.test.ts`. The 11th checkout in a minute now gets `429`, and guests are limited by IP.',
       '',
-      '```ts',
-      "it('answers 429 on the 11th try', async () => {",
-      '  for (let i = 0; i < 10; i++) await buy(user);',
-      '  await buy(user).expect(429);',
-      '});',
-      '```',
+      '| Check | Result |',
+      '| --- | --- |',
+      '| Tests | 20 passed, 2 new |',
+      '| Typecheck | Clean |',
+      '| Lint | Clean |',
       '',
-      '- `npm test -- checkout`: **20 passed**, 2 new.',
-      '- Used vitest, as your rule for shop-api asks.',
+      'Used vitest, as your rule for shop-api asks. Want me to open a pull request?',
     ].join('\n'),
   },
   {
@@ -125,12 +123,8 @@ const CHATS: readonly SampleChat[] = [
  */
 const SWITCHED_ID = '9b1c7d2e-4f5a-4c6b-8d7e-1f2a3b4c5d6e';
 const SWITCHED_ASK = 'Add rate limiting to the checkout endpoint, 10 requests a minute per user';
-const SWITCHED_REPLY = [
-  'Done. Checkout allows **10 requests a minute per user**, keyed by the user id, with the IP for guests.',
-  '',
-  '- Over the limit it answers `429` with a `Retry-After` header.',
-  '- `npm test -- checkout`: 18 passed.',
-].join('\n');
+const SWITCHED_REPLY =
+  'Done. Checkout allows **10 requests a minute per user**, and guests are limited by IP. 18 tests passed.';
 
 /** A Codex session file as Codex writes it: the ask, a shell command and its output, the reply. */
 function writeCodexSession(home: string, cwd: string, asked: Date): string {
@@ -331,7 +325,12 @@ const GUARDRAILS: readonly (readonly [string, 'block' | 'hold', string])[] = [
 test.beforeAll(async () => {
   await resetFixtures();
   writeChats();
-  // The rig leaves Codex unwired; the open chat is on Codex, so connect it, in the scratch account only.
+  for (const [command, mode, because] of GUARDRAILS) {
+    await harbor(['guardrails', 'add', command, mode, '--because', because, '--yes']);
+  }
+  // The rig leaves Codex unwired; the open chat was on Codex, so connect it, in the scratch account
+  // only. After the guardrails: init also writes this machine's copy of them, which the hooks and
+  // "Would this be stopped?" read.
   try {
     // --server names the rig's own app: --local alone means port 4100, the person's real Harbor.
     const server = `http://localhost:${rig().port}`;
@@ -339,9 +338,6 @@ test.beforeAll(async () => {
   } catch (failure) {
     const { stdout = '', stderr = '' } = failure as { stdout?: string; stderr?: string };
     throw new Error(`harbor init: ${stdout.slice(-600)} ${stderr.slice(-600)}`);
-  }
-  for (const [command, mode, because] of GUARDRAILS) {
-    await harbor(['guardrails', 'add', command, mode, '--because', because, '--yes']);
   }
   running = await launchApp();
   // One size for every picture, in the dark look.
@@ -382,8 +378,32 @@ test('the README pictures', async () => {
   await expect(page.getByText('20 passed').first()).toBeVisible();
   // Up a little, as a person would, so the Codex stretch and the switch show above Claude Code's.
   await page.waitForTimeout(1500);
+  // The hero: the app's sidebar folded away so the chat reads large, from the switch down.
+  await page.keyboard.press('Meta+b');
+  await page.waitForTimeout(600);
+  // Dictation follows this Mac's languages; the README shows English.
+  if (await page.getByText('עב', { exact: true }).isVisible()) {
+    await page.getByText('עב', { exact: true }).click();
+    await expect(page.getByText('EN', { exact: true }).first()).toBeVisible();
+  }
+  // The right side shows the rules Claude Code got here, the one memory; guardrails have their own card.
+  await page.getByText(/^Claude Code's (other )?rules here/).first().evaluate((heading) => heading.scrollIntoView({ block: 'start' }));
+  await page.mouse.move(5, 890);
+  await page.waitForTimeout(800);
+  await shot(page, 'code-hero');
+  // Its overlap card: the Hand off menu, every agent the chat can carry on in.
+  await page.getByRole('button', { name: /^Hand off/ }).first().click();
+  const menu = page.getByRole('menu').first();
+  await expect(menu).toBeVisible();
+  await page.waitForTimeout(500);
+  await menu.screenshot({ path: join(OUT, 'code-hero-handoff.png') });
+  await page.keyboard.press('Escape');
+  // Back to the top of the side panel, its guardrails, for the full-window picture.
+  await page.getByPlaceholder("Search Harbor's memory").evaluate((box) => box.scrollIntoView({ block: 'end' }));
+  await page.keyboard.press('Meta+b');
+  await page.waitForTimeout(600);
   await page.mouse.move(680, 450);
-  await page.mouse.wheel(0, -520);
+  await page.mouse.wheel(0, -200);
   await page.mouse.move(120, 820);
   await page.waitForTimeout(800);
   await shot(page, 'code-chat');
