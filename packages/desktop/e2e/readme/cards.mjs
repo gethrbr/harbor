@@ -1,7 +1,6 @@
 // README feature cards: node e2e/readme/cards.mjs <shots dir> <out dir>, run from packages/desktop
 // after 99-readme-shots.spec.ts (README_SHOTS=1). Each card crops one screenshot (2880 x 1800)
 // under a title; CHROME_EXE may name a Chromium when Playwright's own is not installed.
-
 import { chromium } from 'playwright';
 import { pathToFileURL } from 'node:url';
 import { writeFileSync } from 'node:fs';
@@ -10,7 +9,7 @@ const W = 1600, H = 1000;
 // [file, title, line, source image, x, y, w, h] in the screenshot's own pixels (2880 x 1800).
 const CARDS = [
   ['card-switch', 'Switch agents mid-chat', 'Start on Codex, carry on in Claude Code. The rules come along.', 'code-hero.png', 666, 214, 1476, 1166],
-  ['card-guardrails', 'Guardrails in every agent', 'git push --force is stopped before it runs, with your reason.', 'code-hero.png', 2237, 428, 619, 917],
+  ['card-guardrails', 'Guardrails in every agent', 'git push --force is stopped before it runs, with your reason.', 'code-chat.png', 2237, 428, 619, 917],
   ['card-agents', 'Any agent, any model', 'Claude Code, Codex, Cursor, Copilot, Gemini CLI and OpenCode.', 'code-agents.png', 1261, 666, 1476, 976],
   ['card-diff', 'Review, then commit', 'The diff of every turn, committed without leaving the chat.', 'code-changes.png', 1827, 214, 1035, 1559],
   ['card-fix', 'Fix your rules once', 'See which agent misses which rule, and fix it for all of them.', 'app-to-fix.png', 512, 214, 1030, 476],

@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/code-hero.png" alt="Harbor Code: one chat in shop-api that started on Codex, which added rate limiting to checkout, and carried on in Claude Code, which wrote the test and reports tests 20 passed, typecheck and lint clean, using vitest as the shop-api rule asks. On the right, the six guardrails on here, such as git push --force blocked and npm publish held. In front, the Hand off menu: carry on in Claude Code, Codex, Cursor, Copilot, Gemini CLI or OpenCode." width="100%">
+  <img src="docs/images/code-hero.png" alt="Harbor Code: one chat in shop-api that started on Codex, which added rate limiting to checkout, and carried on in Claude Code, which wrote the test and reports tests 20 passed, typecheck and lint clean, using vitest as the shop-api rule asks. On the right, the rules Claude Code gets here, among them Use vitest, never jest, and its skills. In front, the Hand off menu: carry on in Claude Code, Codex, Cursor, Copilot, Gemini CLI or OpenCode." width="100%">
 </p>
 
 Harbor Code runs the coding agents on your machine in one app, and gives them one memory. Correct

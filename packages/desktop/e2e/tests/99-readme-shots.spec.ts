@@ -386,6 +386,8 @@ test('the README pictures', async () => {
     await page.getByText('עב', { exact: true }).click();
     await expect(page.getByText('EN', { exact: true }).first()).toBeVisible();
   }
+  // The right side shows the rules Claude Code got here, the one memory; guardrails have their own card.
+  await page.getByText(/^Claude Code's (other )?rules here/).first().evaluate((heading) => heading.scrollIntoView({ block: 'start' }));
   await page.mouse.move(5, 890);
   await page.waitForTimeout(800);
   await shot(page, 'code-hero');
@@ -396,6 +398,8 @@ test('the README pictures', async () => {
   await page.waitForTimeout(500);
   await menu.screenshot({ path: join(OUT, 'code-hero-handoff.png') });
   await page.keyboard.press('Escape');
+  // Back to the top of the side panel, its guardrails, for the full-window picture.
+  await page.getByPlaceholder("Search Harbor's memory").evaluate((box) => box.scrollIntoView({ block: 'end' }));
   await page.keyboard.press('Meta+b');
   await page.waitForTimeout(600);
   await page.mouse.move(680, 450);
