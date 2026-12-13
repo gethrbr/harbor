@@ -616,7 +616,7 @@ export type ThreadReply = { ok: true; thread: ThreadDetail } | { ok: false; erro
 export type RunMode = 'ask' | 'edits' | 'full' | 'plan';
 
 /** How hard the agent thinks, where its CLI takes a level (`effortArgs` in runners/shared.ts). */
-export type RunEffort = 'low' | 'medium' | 'high';
+export type RunEffort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
 /** A message the Threads page sends to a thread's agent, to carry on that same chat or start one. */
 export interface ThreadSendRequest {

@@ -10,6 +10,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   canPlan,
   readEfforts,
+  effortsFor,
   runEffortFor,
   runModeFor,
   takesEffort,
@@ -91,6 +92,21 @@ describe("what each agent can be asked", () => {
     expect(["cursor", "gemini", "opencode"].some(takesEffort)).toBe(false);
     expect(runEffortFor("high", "gemini")).toBeNull();
     expect(runEffortFor("high", "codex")).toBe("high");
+  });
+
+  it("offers Extra high and Max only to Claude Code, whose CLI takes them", () => {
+    expect(effortsFor("claude")).toEqual([
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max",
+    ]);
+    expect(effortsFor("codex")).toEqual(["low", "medium", "high"]);
+    expect(effortsFor("gemini")).toEqual([]);
+    expect(runEffortFor("max", "claude")).toBe("max");
+    // A level kept from Claude Code never goes to an agent that would refuse it.
+    expect(runEffortFor("max", "codex")).toBeNull();
   });
 
   it("keeps the effort per agent on this computer", () => {

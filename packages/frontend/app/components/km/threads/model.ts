@@ -828,7 +828,7 @@ export interface AgentCatalog {
 export type RunMode = "ask" | "edits" | "full" | "plan";
 
 /** How hard the agent thinks, where its CLI takes a level (`composer-options.ts`). */
-export type RunEffort = "low" | "medium" | "high";
+export type RunEffort = "low" | "medium" | "high" | "xhigh" | "max";
 
 /** Words for the agent in a chat, sent from the box under it. */
 export interface ThreadSendRequest {

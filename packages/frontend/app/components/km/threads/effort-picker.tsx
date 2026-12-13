@@ -13,7 +13,7 @@ import {
   ControlCaret,
 } from "@/components/km/threads/composer";
 import { PopoverSurface } from "@/components/km/threads/composer-motion";
-import { EFFORTS, takesEffort } from "@/components/km/threads/composer-options";
+import { effortsFor } from "@/components/km/threads/composer-options";
 import type { RunEffort } from "@/components/km/threads/model";
 import { cn } from "@/lib/utils";
 
@@ -21,11 +21,14 @@ const EFFORT_WORDS: Record<RunEffort, { name: string; line: string }> = {
   low: { name: "Low", line: "Quick answers, less thinking." },
   medium: { name: "Medium", line: "The usual balance." },
   high: { name: "High", line: "Thinks longer before it acts." },
+  xhigh: {
+    name: "Extra high",
+    line: "Thinks longer still, for hard problems.",
+  },
+  max: { name: "Max", line: "As much thinking as it can do. The slowest." },
 };
 
 type Choice = RunEffort | null;
-
-const CHOICES: readonly Choice[] = [null, ...EFFORTS];
 
 function nameOf(choice: Choice): string {
   return choice === null ? "Default" : EFFORT_WORDS[choice].name;
@@ -44,7 +47,9 @@ export function EffortPicker({
 }): React.ReactElement | null {
   const [open, setOpen] = useState(false);
   const list = useRef<HTMLDivElement>(null);
-  if (!takesEffort(vendor)) return null;
+  const levels = effortsFor(vendor);
+  if (levels.length === 0) return null;
+  const choices: readonly Choice[] = [null, ...levels];
   const choose = (choice: Choice): void => {
     onEffort(choice);
     setOpen(false);
@@ -78,11 +83,11 @@ export function EffortPicker({
           aria-label="How hard the agent thinks"
           tabIndex={-1}
           onKeyDown={(event) => {
-            const at = CHOICES.indexOf(effort);
+            const at = choices.indexOf(effort);
             if (event.key === "ArrowDown" || event.key === "ArrowUp") {
               event.preventDefault();
               const by = event.key === "ArrowDown" ? 1 : -1;
-              onEffort(CHOICES[(at + by + CHOICES.length) % CHOICES.length]);
+              onEffort(choices[(at + by + choices.length) % choices.length]);
             } else if (event.key === "Enter" || event.key === " ") {
               event.preventDefault();
               setOpen(false);
@@ -90,7 +95,7 @@ export function EffortPicker({
           }}
           className="flex flex-col px-1 outline-none"
         >
-          {CHOICES.map((choice) => {
+          {choices.map((choice) => {
             const on = choice === effort;
             return (
               <div

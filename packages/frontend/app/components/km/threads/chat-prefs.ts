@@ -9,7 +9,7 @@
  */
 import { useCallback, useSyncExternalStore } from "react";
 
-import { canPlan, isEffort, takesEffort } from "./composer-options";
+import { canPlan, effortsFor, isEffort } from "./composer-options";
 import {
   type RunEffort,
   type RunMode,
@@ -181,7 +181,8 @@ export function defaultMode(vendor: string): RunMode | null {
 
 /** The effort a New chat with `vendor` starts on, or null to keep its last pick (or its CLI's own). */
 export function defaultEffort(vendor: string): RunEffort | null {
-  return takesEffort(vendor) ? readChatPrefs().defaultEffort : null;
+  const effort = readChatPrefs().defaultEffort;
+  return effort !== null && effortsFor(vendor).includes(effort) ? effort : null;
 }
 
 /** Notify when an answer finishes. */

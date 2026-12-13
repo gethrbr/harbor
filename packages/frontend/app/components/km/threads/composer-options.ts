@@ -19,9 +19,32 @@ const PLANNERS: ReadonlySet<string> = new Set([
   "opencode",
 ]);
 
-const THINKERS: ReadonlySet<string> = new Set(["claude", "codex", "copilot"]);
+export const EFFORTS: readonly RunEffort[] = [
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+];
 
-export const EFFORTS: readonly RunEffort[] = ["low", "medium", "high"];
+/**
+ * The levels each agent's CLI takes. Claude Code takes all five (`claude --help`:
+ * low, medium, high, xhigh, max). Codex and Copilot take more only on some models,
+ * and a level the model does not take stops the run, so they get the three every
+ * model takes.
+ */
+const LEVELS: Readonly<Record<string, readonly RunEffort[]>> = {
+  claude: EFFORTS,
+  codex: ["low", "medium", "high"],
+  copilot: ["low", "medium", "high"],
+};
+
+/** The effort levels this agent takes; none for one whose CLI takes no level. */
+export function effortsFor(
+  vendor: string | null | undefined,
+): readonly RunEffort[] {
+  return vendor ? (LEVELS[vendor] ?? []) : [];
+}
 
 /** The agent can be run in plan mode from Harbor. */
 export function canPlan(vendor: string | null | undefined): boolean {
@@ -30,7 +53,7 @@ export function canPlan(vendor: string | null | undefined): boolean {
 
 /** The agent's CLI takes an effort level. */
 export function takesEffort(vendor: string | null | undefined): boolean {
-  return vendor !== null && vendor !== undefined && THINKERS.has(vendor);
+  return effortsFor(vendor).length > 0;
 }
 
 /** The mode a run goes with: plan falls back to Look only on an agent that cannot plan. */
@@ -43,7 +66,7 @@ export function runEffortFor(
   effort: RunEffort | null,
   vendor: string | null,
 ): RunEffort | null {
-  return takesEffort(vendor) ? effort : null;
+  return effort !== null && effortsFor(vendor).includes(effort) ? effort : null;
 }
 
 const EFFORT_KEY = "harbor.threads.effort";
@@ -62,7 +85,9 @@ export function readEfforts(): Record<string, RunEffort> {
     if (typeof parsed !== "object" || parsed === null) return {};
     const kept: Record<string, RunEffort> = {};
     for (const [vendor, value] of Object.entries(parsed)) {
-      if (isEffort(value)) kept[vendor] = value;
+      if (isEffort(value) && effortsFor(vendor).includes(value)) {
+        kept[vendor] = value;
+      }
     }
     return kept;
   } catch {

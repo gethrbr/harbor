@@ -86,7 +86,7 @@ describe("the stored prefs", () => {
       JSON.stringify({
         defaultAgent: "vim",
         defaultMode: "yolo",
-        defaultEffort: "max",
+        defaultEffort: "turbo",
         notifyOnFinish: "no",
         worktreeByDefault: true,
       }),

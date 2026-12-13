@@ -93,7 +93,18 @@ const AGENT_NAME: Readonly<Record<string, string>> = {
 const RUN_MODES: readonly RunMode[] = ['ask', 'edits', 'full', 'plan'];
 
 /** The effort levels the page may ask for. */
-export const RUN_EFFORTS: readonly RunEffort[] = ['low', 'medium', 'high'];
+export const RUN_EFFORTS: readonly RunEffort[] = ['low', 'medium', 'high', 'xhigh', 'max'];
+
+/**
+ * The levels each agent's CLI takes (the page offers the same, composer-options.ts).
+ * Claude Code takes all five (`claude --help`). Codex and Copilot take more only on
+ * some models, and a level the model does not take stops the run.
+ */
+export function effortsFor(vendor: string): readonly RunEffort[] {
+  if (vendor === 'claude') return RUN_EFFORTS;
+  if (vendor === 'codex' || vendor === 'copilot') return ['low', 'medium', 'high'];
+  return [];
+}
 
 /** A fresh UUID v4, as the page makes for a new chat (and as `claude --session-id` needs). */
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -237,7 +248,11 @@ export function checkSendRequest(request: unknown, imageOwner?: ImageOwner): Che
     return { error: 'Harbor could not send this: that model name is not one Harbor can pass on.' };
   }
   if (effort !== undefined && effort !== null && !(RUN_EFFORTS as readonly unknown[]).includes(effort)) {
-    return { error: 'Harbor could not send this: choose how hard the agent thinks (low, medium or high).' };
+    return { error: 'Harbor could not send this: choose how hard the agent thinks (low, medium, high, extra high or max).' };
+  }
+  const levels: readonly string[] = effortsFor(vendor);
+  if (typeof effort === 'string' && levels.length > 0 && !levels.includes(effort)) {
+    return { error: `Harbor could not send this: ${agentName(vendor)} does not take that effort level. Choose low, medium or high.` };
   }
   // Images are paths Harbor wrote itself, never any file the page names.
   const images: string[] = [];

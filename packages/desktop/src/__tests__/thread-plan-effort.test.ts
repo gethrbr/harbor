@@ -95,13 +95,18 @@ describe('effort', () => {
     expect(claudeArgs(send({ mode: 'ask', lookOnly: true }))).not.toContain('--chrome');
   });
 
-  it('takes only low, medium or high', () => {
+  it('takes only the levels the agent takes', () => {
     const base = { id: 'chat-1', vendor: 'claude', cwd, text: 'hi', mode: 'edits', newChat: false, model: null };
     expect(checkSendRequest({ ...base, effort: 'high' })).toMatchObject({ effort: 'high' });
     expect(checkSendRequest({ ...base, effort: null })).not.toHaveProperty('effort');
     expect(checkSendRequest(base)).not.toHaveProperty('effort');
     expect(checkSendRequest({ ...base, effort: '--yolo' })).toEqual({
-      error: 'Harbor could not send this: choose how hard the agent thinks (low, medium or high).',
+      error: 'Harbor could not send this: choose how hard the agent thinks (low, medium, high, extra high or max).',
+    });
+    expect(checkSendRequest({ ...base, effort: 'max' })).toMatchObject({ effort: 'max' });
+    expect(checkSendRequest({ ...base, effort: 'xhigh' })).toMatchObject({ effort: 'xhigh' });
+    expect(checkSendRequest({ ...base, vendor: 'codex', effort: 'max' })).toEqual({
+      error: 'Harbor could not send this: Codex does not take that effort level. Choose low, medium or high.',
     });
   });
 });

@@ -19,7 +19,10 @@ import {
   useChatPrefs,
 } from "@/components/km/threads/chat-prefs";
 import { MODE_WORDS, modesFor } from "@/components/km/threads/composer";
-import { EFFORTS, takesEffort } from "@/components/km/threads/composer-options";
+import {
+  effortsFor,
+  takesEffort,
+} from "@/components/km/threads/composer-options";
 import { forgetKeptDrafts } from "@/components/km/threads/drafts";
 import {
   agentName,
@@ -47,6 +50,8 @@ const EFFORT_NAMES: Record<RunEffort, string> = {
   low: "Low",
   medium: "Medium",
   high: "High",
+  xhigh: "Extra high",
+  max: "Max",
 };
 
 /** The select value for a mode or effort pref; null is "Last used". */
@@ -218,7 +223,13 @@ export function ChatsSettings(): React.ReactElement {
           }
           control={(field) => (
             <Select
-              value={thinks ? optionOf(prefs.defaultEffort) : LAST_USED}
+              value={
+                thinks &&
+                prefs.defaultEffort !== null &&
+                effortsFor(vendor).includes(prefs.defaultEffort)
+                  ? optionOf(prefs.defaultEffort)
+                  : LAST_USED
+              }
               disabled={!thinks}
               onValueChange={(next) => {
                 const effort = next === LAST_USED ? null : (next as RunEffort);
@@ -235,7 +246,7 @@ export function ChatsSettings(): React.ReactElement {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value={LAST_USED}>Last used</SelectItem>
-                {EFFORTS.map((effort) => (
+                {effortsFor(vendor).map((effort) => (
                   <SelectItem key={effort} value={effort}>
                     {EFFORT_NAMES[effort]}
                   </SelectItem>
