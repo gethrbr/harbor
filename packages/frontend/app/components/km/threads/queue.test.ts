@@ -229,6 +229,29 @@ describe("the queue while the agent answers", () => {
     expect(result.current.run?.running).toBe(false);
   });
 
+  it("Send now on a message taken out of the line before the agent stopped pauses the rest, as a stop does", async () => {
+    const { result } = renderHook(() =>
+      useThreadRun(chat, "ask", null, () => undefined),
+    );
+    await act(() => result.current.send("first"));
+    await act(() => result.current.send("second"));
+    await act(() => result.current.send("third"));
+    const second = result.current.queue?.items[0]?.id ?? "";
+    act(() => result.current.queue?.sendNow(second));
+    // Changed your mind while the agent stops: the message goes.
+    act(() => result.current.queue?.remove(second));
+    done("a", 1, false, "Stopped.");
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(bridge.sent.map((sent) => sent.text)).toEqual(["first"]);
+    // What is left waits for you with Resume, never stuck with no way on.
+    expect(result.current.queue?.items.map((item) => item.text)).toEqual([
+      "third",
+    ]);
+    expect(result.current.queue?.paused).toBe("You stopped Claude Code.");
+  });
+
   it("Stop pressed before the app has the run still stops it once the run starts", async () => {
     const { result } = renderHook(() =>
       useThreadRun(chat, "ask", null, () => undefined),

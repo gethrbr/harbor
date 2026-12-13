@@ -812,10 +812,11 @@ function onEvent(event: ThreadRunEvent): void {
 
   const queue = queues.get(queueId);
   if (!queue || queue.items.length === 0) return;
-  if (slot.sendNow !== null) {
-    // "Send now": the run was stopped for this one.
-    const chosen = slot.sendNow;
-    slot.sendNow = null;
+  const chosen = slot.sendNow;
+  slot.sendNow = null;
+  // "Send now": the run was stopped for this one, unless you took it out of
+  // the line meanwhile; then the rest waits as after any stop.
+  if (chosen !== null && queue.items.some((each) => each.id === chosen)) {
     queue.paused = null;
     // Stopped for it, or the answer ended on its own first.
     sendQueued(queueId, chosen, !event.ok && slot.run.error === "Stopped.");
