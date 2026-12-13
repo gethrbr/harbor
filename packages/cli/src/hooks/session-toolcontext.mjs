@@ -52,7 +52,7 @@ import {
   wrapRedelivery,
   said,
 } from './_shared.mjs';
-import { modeOf, observeCommand, reasonFor, recordFire } from './_guardrail.mjs';
+import { modeOf, noteGuardStop, observeCommand, reasonFor, recordFire } from './_guardrail.mjs';
 import { leakedSecrets } from './_leak-catch.mjs';
 import { classifyTarget } from './_target-class.mjs';
 import { noteRefusal, personOnlyVerb } from './_allow-once.mjs';
@@ -496,7 +496,7 @@ function emitDecision(decision, text) {
  * paused once with the rule's words and the same call run again goes through. Not
  * gated on `toolGuard`. Fails open: any error shows nothing.
  */
-async function guardActions(toolName, toolInput, { cwd, sessionId, originUrl, config }) {
+async function guardActions(toolName, toolInput, { cwd, sessionId, stopSessionId = null, originUrl, config }) {
   try {
     if (decided) return;
     const actions =
@@ -531,6 +531,24 @@ async function guardActions(toolName, toolInput, { cwd, sessionId, originUrl, co
       hits.flatMap((h) => h.rules.map((r) => r.id))
     );
     const asksPerson = vendor === 'claude' && hits.some((h) => h.rules.some((r) => r.mode === 'ask'));
+    if (asksPerson) {
+      // The chat's approval card names the rule it asks about (`harbor thread`, the desktop's
+      // held-rule reader): the first rule that needs the person, as a guard stop does.
+      const rule = hits.flatMap((h) => h.rules).find((r) => r.mode === 'ask');
+      const isCommand = toolName === 'Bash';
+      noteGuardStop(
+        stopSessionId,
+        {
+          mode: 'hold',
+          via: isCommand ? 'command' : 'mcp',
+          subject: isCommand ? (typeof toolInput?.command === 'string' ? toolInput.command : '') : toolName,
+          id: rule.id,
+          why: typeof rule.text === 'string' ? rule.text : '',
+        },
+        'asked',
+        redactSecrets
+      );
+    }
     await emitDecision(asksPerson ? 'ask' : 'deny', actionNotice(hits, { asksPerson }));
   } catch {
     // Fail open: nothing shown.
@@ -548,9 +566,12 @@ async function guardActions(toolName, toolInput, { cwd, sessionId, originUrl, co
  * remembered by its code, so `harbor allow-once` and `harbor dispute` can name
  * the rule; an ask is remembered too.
  */
-async function decide(stop, config, originUrl, cwd) {
+async function decide(stop, config, originUrl, cwd, stopSessionId) {
   if (stop === null || config.toolGuard !== true) return false;
   const asks = stop.mode === 'hold' && vendor === 'claude';
+  // Per session, for the chat that shows it (`harbor thread`), kept on this machine.
+  // `stopSessionId` is null under a capture pause, which means "stop recording what I do".
+  noteGuardStop(stopSessionId, stop, asks ? 'asked' : 'denied', redactSecrets);
   noteRefusal({
     code: stop.code,
     ruleId: stop.id,
@@ -975,7 +996,7 @@ async function main() {
      * With capture paused and the guard off there is nothing left to do.
      */
     if (!arms.capture && config.toolGuard !== true) {
-      await guardActions(toolName, toolInput, { cwd, sessionId, originUrl, config });
+      await guardActions(toolName, toolInput, { cwd, sessionId, stopSessionId: arms.capture ? sessionId : null, originUrl, config });
       return;
     }
     // Arm in a minute: a guardrail armed on another machine lands in the background, and this
@@ -986,7 +1007,7 @@ async function main() {
     // `originUrl` travels with the fire so the drain can file it in the Space this
     // repo is bound to. It is already resolved and normalised above, and it is the one
     // field of a fire row that leaves the machine.
-    const { blocking: commandBlocking } = observeCommand(command, cwd, sessionId, originUrl, {
+    const { blocking: commandBlocking, liftedStop } = observeCommand(command, cwd, sessionId, originUrl, {
       record: arms.capture,
       allowOnce: config.toolGuard === true,
     });
@@ -1013,10 +1034,13 @@ async function main() {
     // that field) and `config.toolGuard === true` (the machine-wide, opt-in switch).
     // The schema will not store `mode != OBSERVE` without replay evidence
     // (`guardrails_enforcing_needs_evidence`). See `emitDecision` for the wire.
-    const denied = await decide(blocking, config, originUrl, cwd);
+    const denied = await decide(blocking, config, originUrl, cwd, arms.capture ? sessionId : null);
+    // A person's allow-once let this exact command through: written down for the chat's
+    // approval gate, which then answers Claude Code's own prompt for it without asking again.
+    if (blocking === null && liftedStop && arms.capture) noteGuardStop(sessionId, liftedStop, 'lifted', redactSecrets);
     shellReads?.countObserved();
     // A guardrail that already answered wins; the action rule never stacks on top of it.
-    if (!decided) await guardActions(toolName, toolInput, { cwd, sessionId, originUrl, config });
+    if (!decided) await guardActions(toolName, toolInput, { cwd, sessionId, stopSessionId: arms.capture ? sessionId : null, originUrl, config });
     // The session row's count, under the ledger's own capture gate. At most once a
     // minute it posts, after the decision is already on stdout, and the post carries
     // counts, never the command: the one request this arm makes (`_session-row.mjs`,
@@ -1058,7 +1082,7 @@ async function main() {
       originUrl,
       { record: arms.capture, allowOnce: config.toolGuard === true }
     );
-    const denied = await decide(blocking, config, originUrl, cwd);
+    const denied = await decide(blocking, config, originUrl, cwd, arms.capture ? sessionId : null);
     // the observe rules are matched only once the decision is on stdout, so
     // no rule that merely watches can hold back one that stops.
     countObserved();
@@ -1087,7 +1111,7 @@ async function main() {
       originUrl,
       { record: arms.capture, allowOnce: config.toolGuard === true }
     );
-    const denied = await decide(blocking, config, originUrl, cwd);
+    const denied = await decide(blocking, config, originUrl, cwd, arms.capture ? sessionId : null);
     countObserved();
     if (arms.capture) await noteToolCall({ input, sessionId, cwd }, denied);
     return;
@@ -1129,14 +1153,14 @@ async function main() {
       record: arms.capture,
       allowOnce: config.toolGuard === true,
     });
-    await decide(blocking, config, originUrl, cwd);
+    await decide(blocking, config, originUrl, cwd, arms.capture ? sessionId : null);
     return;
   }
 
   if (event === 'PreToolUse' && mcpCallOf(toolName, toolInput) !== null) {
     const arms = repoArms(config, originUrl);
     if (!arms.capture && config.toolGuard !== true) {
-      await guardActions(toolName, toolInput, { cwd, sessionId, originUrl, config });
+      await guardActions(toolName, toolInput, { cwd, sessionId, stopSessionId: arms.capture ? sessionId : null, originUrl, config });
       return;
     }
     startGuardrailRefresh();
@@ -1145,8 +1169,8 @@ async function main() {
       record: arms.capture,
       allowOnce: config.toolGuard === true,
     });
-    const denied = await decide(blocking, config, originUrl, cwd);
-    if (!decided) await guardActions(toolName, toolInput, { cwd, sessionId, originUrl, config });
+    const denied = await decide(blocking, config, originUrl, cwd, arms.capture ? sessionId : null);
+    if (!decided) await guardActions(toolName, toolInput, { cwd, sessionId, stopSessionId: arms.capture ? sessionId : null, originUrl, config });
     if (arms.capture) await noteToolCall({ input, sessionId, cwd }, denied);
   }
 }

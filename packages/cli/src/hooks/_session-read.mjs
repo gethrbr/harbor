@@ -4,6 +4,7 @@
 
 import { closeSync, openSync, readSync, statSync } from 'node:fs';
 import { isHostNotice } from './_capture-hints.mjs';
+import { ownWords } from './_carried.mjs';
 import { GET_KNOWLEDGE_TOOL_SUFFIX, KG_FENCE, LEARNING_REF, MAX_APPLIED_ORDINALS, MAX_LEARNING_REFS, MAX_MCP_SERVED_KEYS, RECORD_TOOL_SUFFIX, SERVED_LINE, TEXT_BLOCK_TYPES, attributeCitations, citedOrdinalsIn, codexMcpRefText, hookAttachmentText, normalizeEntry, renderedOrdinals, toolResultText, verdictsIn } from './_citations.mjs';
 import { forEachLineSync } from './_home.mjs';
 import { parseTranscriptLine } from './_transcript.mjs';
@@ -139,7 +140,8 @@ export function readPreviousTurn(transcriptPath, currentPrompt) {
     }
     if (message.role !== 'user') continue;
     if (message.blocks.some((b) => b?.type === 'tool_result')) continue;
-    const said = textOf(message.blocks);
+    // The person's own words: a chat Harbor carried in ahead of them (`_carried.mjs`) is no turn of theirs.
+    const said = ownWords(textOf(message.blocks));
     // A peer's report opens with plain words, so the tag test alone misses it.
     if (!said || said.startsWith('<') || said.startsWith('[Request interrupted') || isHostNotice(said)) {
       continue;
@@ -230,11 +232,12 @@ export function readPickedTurn(transcriptPath) {
     if (message?.role !== 'user') continue;
     if (message.blocks.some((b) => b?.type === 'tool_result')) continue;
     // Lines kept: a quote is matched inside one line the person typed.
-    const said = message.blocks
-      .filter((b) => (TEXT_BLOCK_TYPES.has(b?.type) || b?.type === 'input_text') && typeof b.text === 'string')
-      .map((b) => b.text)
-      .join('\n')
-      .trim();
+    const said = ownWords(
+      message.blocks
+        .filter((b) => (TEXT_BLOCK_TYPES.has(b?.type) || b?.type === 'input_text') && typeof b.text === 'string')
+        .map((b) => b.text)
+        .join('\n')
+    ).trim();
     if (!said || said.startsWith('<') || said.startsWith('[Request interrupted') || isHostNotice(said)) continue;
     typed.push(said);
   }
@@ -366,7 +369,7 @@ export function scrapeSessionTranscript(transcriptPath, finalMessage = '') {
             });
           }
         }
-        if (!text.includes('lrn_')) continue;
+        if (!text.includes('lrn_') && !text.includes('pref_')) continue;
         const refs = refsByToolUse.get(block.tool_use_id) ?? new Set();
         for (const match of text.matchAll(LEARNING_REF)) refs.add(match[1]);
         refsByToolUse.set(block.tool_use_id, refs);

@@ -53,7 +53,6 @@ import {
 } from '@/lib/kg/action-guard-rules';
 import { extrasBeside } from '@/lib/kg/bundle-extras';
 import { CLI_HOOK_SURFACE } from '@/lib/kg/citation-return-leg';
-import { hookUnrankedHelpKinds } from '@/lib/kg/help-kind';
 import {
   inferredScopeNote,
   withInferredScopeNote,
@@ -86,13 +85,13 @@ import {
 } from '@/services/knowledge-graph.service';
 import { computeLoopMetrics } from '@/services/loop-metrics.service';
 import {
-  nativeRuleAtomIds,
-  parseHostAgent,
-} from '@/services/native-rules.service';
-import {
   preferenceLinesForServe,
   withPreferences,
 } from '@/services/personal-preferences.service';
+import {
+  pickPromptRecall,
+  resolveBundleBudget,
+} from '@/services/prompt-recall.service';
 import { serviceRegistry } from '@/services/service-registry';
 import {
   citationPromptShown,
@@ -175,16 +174,8 @@ const NOT_IN_SPACE_HEADER = 'X-Harbor-Not-In-Space';
  */
 const NEARBY_HEADER = 'X-Harbor-Nearby';
 
-/**
- * The most ranked rules one hook recall pushes into the agent. With no reader
- * to drop what does not apply, the count is what bounds the junk: replayed on
- * 2,275 real prompts at cosine 0.35, three a recall served 1.3 rules on average
- * with 44% of them junk, and nothing on 82% of prompts where nothing applied.
- * Always-on directives are not counted.
- */
-const HOOK_MAX_RANKED_ATOMS = 3;
-/** Move C: a lookup answers with the fact that names the term, or two, never a bundle. */
-const LOOKUP_MAX_RANKED_ATOMS = 2;
+// `HOOK_MAX_RANKED_ATOMS` and `LOOKUP_MAX_RANKED_ATOMS` moved to
+// `services/prompt-recall.service.ts`, beside the selection that reads them.
 const LOOKUP_MAX_TERMS = 3;
 const LOOKUP_TERM_MAX_CHARS = 64;
 
@@ -282,32 +273,6 @@ async function respondWithPreferencesOnly(
     atomIds: [],
   });
   return true;
-}
-
-/**
- * The char budget one bundle may fill: the workspace manager's cap is
- * authoritative, and a client-supplied budget can only shrink it further.
- */
-async function resolveBundleBudget(
-  workspaceId: string,
-  charBudget: unknown
-): Promise<number> {
-  const workspaceRow = await prisma.workspace.findUnique({
-    where: { id: workspaceId },
-    select: { contextCharBudget: true },
-  });
-  const clientCap =
-    typeof charBudget === 'number' &&
-    Number.isFinite(charBudget) &&
-    charBudget > 0
-      ? Math.floor(charBudget)
-      : Number.POSITIVE_INFINITY;
-  return clampContextCharBudget(
-    Math.min(
-      workspaceRow?.contextCharBudget ?? CONTEXT_DEFAULT_CHAR_BUDGET,
-      clientCap
-    )
-  );
 }
 
 /** A served-set key as `servedLine` prints it and the hook's regex reads it. */
@@ -811,115 +776,91 @@ export const postSessionBundle = async (
     const howTosPending: Promise<readonly HowToIndexItem[]> = servesPreferences
       ? howToTitlesFor({ workspaceId, userId, spaceId: resolvedSpaceId })
       : Promise.resolve([]);
-    const [served, nativeRules, principal] = await Promise.all([
-      servedPending,
-      nativeRuleAtomIds(prisma, {
-        workspaceId,
-        agent: parseHostAgent(agent),
-        repoBindingId: resolvedRepoBindingId,
-        originUrl: typeof originUrl === 'string' ? originUrl : undefined,
-      }),
-      // The doc ACL for the asker. Read beside the three
-      // above rather than after them: what the agent already holds is the
-      // rank's input, so the rank waits for it, and every read before the
-      // rank is time the hook's wait does not get back.
-      kg.resolveTransportPrincipal({
-        userId,
-        // This bundle IS the agent's prompt.
-        audience: 'model',
-      }),
-    ]);
-    // What the agent already holds: this session's served set (1a) and the
-    // rules it read from the repo's own file at start (1b).
-    const agentAlreadyHas = [...(served ?? []), ...nativeRules];
     // Move C: a lookup's terms, read once for the slot count and the filter.
     const lookup = lookupTermsFor(retrievalSource, lookupTerms);
-    const bundleStartedAt = Date.now();
-    const result: KnowledgeContextResult = await kg.buildContextForRun({
-      workspaceId,
-      spaceId: resolvedSpaceId,
-      deadlineAt: bundleStartedAt + resolveBundleDeadlineMs(req.body),
-      // A prompt recall serves what the reader passed or nothing. The tool pull
-      // runs under the reader's floor on purpose, so it keeps the fusion order.
-      requireReaderVerdict: retrievalSource === 'SESSION_BUNDLE',
-      // Live on the first prompt, measured on later ones.
-      rerankMode: rerankModeForHookRecall(
-        retrievalSource === 'TOOL_CONTEXT'
-          ? 'pull'
-          : includeAlwaysInject === false
-            ? 'delta'
-            : 'first',
-        workspaceId
-      ),
-      maxRankedAtoms:
-        lookup !== undefined ? LOOKUP_MAX_RANKED_ATOMS : HOOK_MAX_RANKED_ATOMS,
-      // On a lookup, only facts that contain a term.
-      lookupTerms: lookup,
-      // On a thin prompt the turn before it is already in the query, so the
-      // reader reads it there and not twice.
-      conversation:
-        turnBefore === undefined && typeof conversation === 'string'
-          ? conversation
-          : undefined,
-      queryHint: signal.queryText,
-      // The whole budget: the person's preferences and the how-to list take
-      // what this leaves (`extrasBeside`), never the other way round.
-      charBudget: resolvedBudget,
-      // Recall this person's own personal preferences too (mirrors the bearer path).
-      principal,
-      // Low-signal turn → ranked recall suppressed, always-on block returned alone.
-      relevanceSuppressed,
-      // Delta turns (turns 2..N) send false so standing directives inject once.
-      includeAlwaysInject:
-        typeof includeAlwaysInject === 'boolean' ? includeAlwaysInject : true,
-      // The ranked slots go to atoms the agent does not already have.
-      excludeAtomIds: agentAlreadyHas.length > 0 ? agentAlreadyHas : undefined,
-      // Process advice and style take none of them.
-      unrankedHelpKinds: hookUnrankedHelpKinds(),
-      // On the pull, the rules anchored to this file come first.
-      anchorPath:
-        retrievalSource === 'TOOL_CONTEXT' &&
-        typeof toolPath === 'string' &&
-        toolPath.length > 0 &&
-        toolPath.length <= 1024
-          ? toolPath
-          : undefined,
-      // The pull's block renders lean and is priced as it renders, so a fact
-      // fits its 700 chars. Wording only; scope and ranking are untouched.
-      pull: retrievalSource === 'TOOL_CONTEXT',
-      fileOnlyReads:
-        retrievalSource === 'TOOL_CONTEXT' && fileOnlyReads === true,
-      // Number the served atoms `[#n]` so the agent can name back which ones it
-      // applied. Continues this session's numbering, so an atom re-served on a
-      // later prompt keeps its number. The row written below carries the same
-      // numbers (the assigner only reads; the caller owns the write).
-      assignOrdinals: sessionOrdinalAssigner(prisma, {
+    // The pick itself is shared with the app's typing preview
+    // (`prompt-recall.service.ts`) and writes nothing; everything this route
+    // records about it happens below.
+    const { result, served, nativeRules, rankStartedAt } =
+      await pickPromptRecall({
         workspaceId,
         userId,
-        sessionId,
-      }),
-      // Asks the agent (`CITATION_PROMPT_HOOK`) to end its final message with
-      // `harbor-applied: #3 #7` so the hook can scrape which atoms it applied.
-      // Without it the citation rate cannot be measured on this surface, since
-      // `CITATION_PROMPT_TOOL` does not work here: `postContextCitation` drops
-      // any call with no MCP session id, and the CLI's hook has none.
-      //
-      // `citationPromptShown` is the same deterministic hash the report path
-      // stamps `promptShown` with, so the serve and the report agree.
-      // `KG_CITATION_PROMPT=on` asks every session; unset splits sessions 50/50.
-      //
-      // The pull gets the line without the `Harbor:` sentence, so a fact fits
-      // its 700 chars (`CITATION_PROMPT_PULL`).
-      citationPrompt: citationPromptShown(sessionId)
-        ? retrievalSource === 'TOOL_CONTEXT'
-          ? CITATION_PROMPT_PULL
-          : CITATION_PROMPT_HOOK
-        : undefined,
-    });
+        spaceId: resolvedSpaceId,
+        repoBindingId: resolvedRepoBindingId,
+        originUrl: typeof originUrl === 'string' ? originUrl : undefined,
+        agent,
+        served: servedPending ?? Promise.resolve(null),
+        deadlineMs: resolveBundleDeadlineMs(req.body),
+        // A prompt recall serves what the reader passed or nothing. The tool pull
+        // runs under the reader's floor on purpose, so it keeps the fusion order.
+        requireReaderVerdict: retrievalSource === 'SESSION_BUNDLE',
+        // Live on the first prompt, measured on later ones.
+        rerankMode: rerankModeForHookRecall(
+          retrievalSource === 'TOOL_CONTEXT'
+            ? 'pull'
+            : includeAlwaysInject === false
+              ? 'delta'
+              : 'first',
+          workspaceId
+        ),
+        lookupTerms: lookup,
+        // On a thin prompt the turn before it is already in the query, so the
+        // reader reads it there and not twice.
+        conversation:
+          turnBefore === undefined && typeof conversation === 'string'
+            ? conversation
+            : undefined,
+        queryText: signal.queryText,
+        charBudget: resolvedBudget,
+        // Low-signal turn → ranked recall suppressed, always-on block returned alone.
+        relevanceSuppressed,
+        // Delta turns (turns 2..N) send false so standing directives inject once.
+        includeAlwaysInject:
+          typeof includeAlwaysInject === 'boolean' ? includeAlwaysInject : true,
+        // On the pull, the rules anchored to this file come first.
+        anchorPath:
+          retrievalSource === 'TOOL_CONTEXT' &&
+          typeof toolPath === 'string' &&
+          toolPath.length > 0 &&
+          toolPath.length <= 1024
+            ? toolPath
+            : undefined,
+        // The pull's block renders lean and is priced as it renders, so a fact
+        // fits its 700 chars. Wording only; scope and ranking are untouched.
+        pull: retrievalSource === 'TOOL_CONTEXT',
+        fileOnlyReads:
+          retrievalSource === 'TOOL_CONTEXT' && fileOnlyReads === true,
+        // Number the served atoms `[#n]` so the agent can name back which ones it
+        // applied. Continues this session's numbering, so an atom re-served on a
+        // later prompt keeps its number. The row written below carries the same
+        // numbers (the assigner only reads; the caller owns the write).
+        assignOrdinals: sessionOrdinalAssigner(prisma, {
+          workspaceId,
+          userId,
+          sessionId,
+        }),
+        // Asks the agent (`CITATION_PROMPT_HOOK`) to end its final message with
+        // `harbor-applied: #3 #7` so the hook can scrape which atoms it applied.
+        // Without it the citation rate cannot be measured on this surface, since
+        // `CITATION_PROMPT_TOOL` does not work here: `postContextCitation` drops
+        // any call with no MCP session id, and the CLI's hook has none.
+        //
+        // `citationPromptShown` is the same deterministic hash the report path
+        // stamps `promptShown` with, so the serve and the report agree.
+        // `KG_CITATION_PROMPT=on` asks every session; unset splits sessions 50/50.
+        //
+        // The pull gets the line without the `Harbor:` sentence, so a fact fits
+        // its 700 chars (`CITATION_PROMPT_PULL`).
+        citationPrompt: citationPromptShown(sessionId)
+          ? retrievalSource === 'TOOL_CONTEXT'
+            ? CITATION_PROMPT_PULL
+            : CITATION_PROMPT_HOOK
+          : undefined,
+      });
 
     // The server's share of hook latency. Read the p95 off this line before
     // moving the client timeout.
-    const bundleMs = Date.now() - bundleStartedAt;
+    const bundleMs = Date.now() - rankStartedAt;
     histogram('kg.context.bundle_ms', bundleMs, { surface: 'cli-hook' });
     // The person's preferences and the how-to list, in what the rules left.
     const { preferences, howTos } = extrasBeside({
@@ -1388,6 +1329,7 @@ export const postSessionReport = async (
     const bridged = Array.isArray(learningRefs)
       ? await bridgeSessionCaptures(prisma, {
           workspaceId,
+          userId,
           sessionId,
           learningRefs: learningRefs.filter(
             (ref): ref is string => typeof ref === 'string'

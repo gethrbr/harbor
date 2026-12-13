@@ -47,6 +47,28 @@ export function nameDevApp(plist = DEV_PLIST, { allowOutside = false } = {}) {
   return changed;
 }
 
+/**
+ * Dictation's words for the macOS permission prompts, as the packaged app has them
+ * (electron-builder.yml, mac.extendInfo). The dev Electron already names the
+ * microphone; speech recognition it does not. Returns the keys it added.
+ */
+export const DEV_USAGE = {
+  NSSpeechRecognitionUsageDescription: 'Harbor turns what you say into text in the reply box.',
+};
+
+export function describeDevDictation(plist = DEV_PLIST, { allowOutside = false } = {}) {
+  if (!allowOutside && !resolve(plist).startsWith(electronDir + sep)) {
+    throw new Error(`dev-name: ${plist} is not inside node_modules/electron, so it was left alone.`);
+  }
+  const added = [];
+  for (const [key, words] of Object.entries(DEV_USAGE)) {
+    if (read(plist, key) !== null) continue;
+    execFileSync('plutil', ['-replace', key, '-string', words, plist]);
+    added.push(key);
+  }
+  return added;
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const plist = process.argv[2] ?? DEV_PLIST;
   if (process.platform !== 'darwin') {
@@ -58,6 +80,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   }
   try {
     const changed = nameDevApp(plist);
+    describeDevDictation(plist);
     if (changed.length > 0) console.log(`dev-name: the dev Electron is now named ${DEV_NAME}.`);
   } catch (err) {
     console.error(err instanceof Error ? err.message : String(err));

@@ -27,12 +27,17 @@ import machineListRouter from './machine-list.routes';
 import machineReportRouter from './machine-report.routes';
 import mcpProxyRouter from './mcp-proxy.routes';
 import mcpSetupRouter from './mcp-setup.routes';
+import memoryMeterRouter from './memory-meter.routes';
+import memoryWeekRouter from './memory-week.routes';
 import outsideReposRouter from './outside-repos.routes';
 import personalPreferencesRouter from './personal-preferences.routes';
+import recallPreviewRouter from './recall-preview.routes';
 import recommendationRouter from './recommendation.routes';
 import repoBindingRouter from './repo-binding.routes';
 import retirementRouter from './retirement.routes';
 import runnerTokenRouter from './runner-token.routes';
+import sessionLearningsRouter from './session-learnings.routes';
+import sessionRulesRouter from './session-rules.routes';
 import spaceReachRouter from './space-reach.routes';
 import spacesRouter from './spaces.routes';
 import unansweredQuestionsRouter from './unanswered-questions.routes';
@@ -134,6 +139,18 @@ export function createApiRouter(): Router {
   router.use('/workspaces/:workspaceId/context/conflicts', conflictRouter);
   // The Impact Overview on Home.
   router.use('/workspaces/:workspaceId/context/impact', impactRouter);
+  // The memory meter: rules repeated, mistakes blocked, corrections learned.
+  router.use(
+    '/workspaces/:workspaceId/context/memory-meter',
+    memoryMeterRouter
+  );
+  // The meter's last 7 days, day by day, for the line on Home.
+  router.use('/workspaces/:workspaceId/context/memory-week', memoryWeekRouter);
+  // The Threads page's typing preview: what the prompt hook would send.
+  router.use(
+    '/workspaces/:workspaceId/context/recall-preview',
+    recallPreviewRouter
+  );
   // The first-run checklist.
   router.use(
     '/workspaces/:workspaceId/context/getting-started',
@@ -146,6 +163,16 @@ export function createApiRouter(): Router {
   // The receipts subject-death wrote: what went, why, and what would have
   // made an undecidable claim decidable.
   router.use('/workspaces/:workspaceId/context/retirements', retirementRouter);
+  // What Harbor learned from one chat's agent sessions (`harbor thread`).
+  router.use(
+    '/workspaces/:workspaceId/context/session-learnings',
+    sessionLearningsRouter
+  );
+  // The rules one chat got, and whether anything says the agent broke them.
+  router.use(
+    '/workspaces/:workspaceId/context/session-rules',
+    sessionRulesRouter
+  );
   // The pruning + verification lanes.
   router.use('/workspaces/:workspaceId/context/queues', contextQueueRouter);
   // The questions the agents asked and nobody

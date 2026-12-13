@@ -3,6 +3,7 @@
  * the left, the tab's one "New ..." button on the right. Shared, so Rules,
  * Notes, Harbor rules and Skills put the same controls in the same place.
  */
+import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 /** The bar itself: 44px, a hairline under it. */
@@ -22,6 +23,22 @@ export function chipClass(on: boolean): string {
   return cn(CHIP, on ? CHIP_ON : CHIP_OFF);
 }
 
-/** A quiet 28px button: 0.5px edge, 8px corners, 12px/500 (Linear's secondary). */
-export const QUIET_BUTTON =
-  "h-7 gap-1 rounded-lg bg-transparent px-2.5 text-xs shadow-[inset_0_0_0_0.5px_hsl(var(--button-edge))]";
+/**
+ * A filter as the Threads list draws it (`thread-list.tsx` FilterChip): a
+ * ghost 28px dropdown, tertiary words and a chevron; raised grey once
+ * something is picked, so a narrowed list says why it is short.
+ */
+export function ghostFilterClass(on: boolean): string {
+  return cn(
+    "h-7 flex-none gap-1 whitespace-nowrap rounded-lg px-2 text-xs font-medium shadow-none",
+    on
+      ? "bg-neutral-200 text-text-primary hover:bg-neutral-200"
+      : "text-text-tertiary hover:bg-accent hover:text-text-secondary",
+  );
+}
+
+/**
+ * A bar's action: shadcn's outline Button at `sm` (ui/button.tsx), spelled
+ * out so a Button drawn with any variant, or a plain element, gets it whole.
+ */
+export const QUIET_BUTTON = buttonVariants({ variant: "outline", size: "sm" });

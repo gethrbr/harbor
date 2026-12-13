@@ -172,8 +172,10 @@ export {
   MAX_CAPTURE_HINTS,
   isHostLine,
   isHostNotice,
+  isHostCommand,
   captureHints,
   renderCaptureTrigger,
+  steeredEntry,
 } from './_capture-hints.mjs';
 export {
   SENTINEL_NAMES,

@@ -129,95 +129,42 @@ describe("NavMain", () => {
     firstLook.seen = true;
   });
 
-  it("lists Home and To fix, then one row per thing you manage, then the views", () => {
+  it("lists five rows: Home, Threads, To fix, Memory and Projects", () => {
     renderAt("/fix");
-    expect(rows()).toEqual([
-      "Home",
-      "To fix",
-      "Learnings",
-      "Rules files",
-      "Agent memory",
-      "Skills",
-      "Tools",
-      "Blocked commands",
-      "Spaces",
-      "Projects",
-      "Who gets what",
-      "Graph",
-      "Changes",
-      "Handoffs",
-    ]);
+    expect(rows()).toEqual(["Home", "Threads", "To fix", "Memory", "Projects"]);
     expect(
       screen.getAllByRole("link").map((a) => a.getAttribute("href")),
     ).toEqual([
       "/home",
+      "/threads",
       "/fix",
       "/knowledge?type=learnings",
-      "/knowledge",
-      "/knowledge?type=notes",
-      "/knowledge?type=skills",
-      "/tools",
-      "/blocked",
-      "/spaces",
       "/projects",
-      "/coverage",
-      "/knowledge?view=graph",
-      "/changes",
-      "/handoffs",
     ]);
-    // No agent rows and no old page names.
+    // No old page names as rows: they are tabs of Memory and Projects now.
     for (const gone of [
       "Knowledge",
-      "Agents",
-      "Overview",
-      "Instructions",
-      "Memory",
-      "Rules",
-      "History",
-      "Guardrails",
+      "Learnings",
+      "Rules files",
+      "Agent memory",
+      "Spaces",
+      "Changes",
+      "Handoffs",
+      "Graph",
     ]) {
       expect(screen.queryByRole("link", { name: gone })).toBeNull();
     }
-    // To fix carries the open count as a notification: solid red.
+    // To fix carries the open count quietly: the bare number, no red pill.
     const toFix = screen.getByRole("link", { name: /^To fix/ });
     expect(within(toFix).getByTitle("2 need you")).toHaveClass(
+      "text-text-tertiary",
+    );
+    expect(within(toFix).getByTitle("2 need you")).not.toHaveClass(
       "bg-badge-alert",
-    );
-    // One count per source: two rules in files, no learnings or memories here.
-    expect(
-      within(screen.getByRole("link", { name: /^Rules files/ })).getByTitle(
-        "2 rules",
-      ),
-    ).toBeTruthy();
-    expect(
-      within(screen.getByRole("link", { name: /^Learnings/ })).getByTitle(
-        "0 learnings",
-      ),
-    ).toBeTruthy();
-    expect(
-      within(screen.getByRole("link", { name: /^Agent memory/ })).getByTitle(
-        "0 memories",
-      ),
-    ).toBeTruthy();
-    // Each source says on hover what it holds and where it comes from.
-    expect(screen.getByRole("link", { name: /^Learnings/ })).toHaveAttribute(
-      "title",
-      expect.stringMatching(/learned from your sessions/),
-    );
-    expect(screen.getByRole("link", { name: /^Rules files/ })).toHaveAttribute(
-      "title",
-      expect.stringMatching(/CLAUDE\.md, AGENTS\.md/),
-    );
-    expect(screen.getByRole("link", { name: /^Agent memory/ })).toHaveAttribute(
-      "title",
-      expect.stringMatching(/saved on their own/),
     );
     // A "+" beside the picker adds a project by hand.
     expect(screen.getByRole("button", { name: "Add a project" })).toBeTruthy();
-    // Nothing hides under "More". Spaces is a row of its own, counted, also
-    // with one Space (decided 2026-12-08).
     expect(screen.queryByText(/more/i)).toBeNull();
-    expect(screen.getByRole("link", { name: /Spaces/ })).toHaveTextContent("2");
   });
 
   it("shows First look until it has been seen", () => {
@@ -256,24 +203,27 @@ describe("NavMain", () => {
 
   it.each([
     ["/fix", "To fix"],
-    ["/knowledge", "Rules files"],
-    ["/knowledge?type=rules", "Rules files"],
-    ["/knowledge?type=learnings", "Learnings"],
-    ["/knowledge?type=harbor", "Learnings"],
-    ["/knowledge?view=graph", "Graph"],
-    ["/review", "Learnings"],
-    ["/library", "Learnings"],
-    ["/library?edit=r1", "Learnings"],
-    ["/knowledge/how-tos/how-1", "Learnings"],
-    ["/library/graph", "Learnings"],
-    ["/knowledge?type=notes", "Agent memory"],
-    ["/knowledge?type=skills", "Skills"],
-    ["/skills", "Skills"],
-    ["/tools", "Tools"],
-    ["/blocked", "Blocked commands"],
-    ["/spaces", "Spaces"],
-    ["/changes", "Changes"],
-    ["/handoffs", "Handoffs"],
+    ["/knowledge", "Memory"],
+    ["/knowledge?type=rules", "Memory"],
+    ["/knowledge?type=learnings", "Memory"],
+    ["/knowledge?type=harbor", "Memory"],
+    ["/knowledge?view=graph", "Memory"],
+    ["/review", "Memory"],
+    ["/library", "Memory"],
+    ["/library?edit=r1", "Memory"],
+    ["/knowledge/how-tos/how-1", "Memory"],
+    ["/library/graph", "Memory"],
+    ["/knowledge?type=notes", "Memory"],
+    ["/knowledge?type=skills", "Memory"],
+    ["/skills", "Memory"],
+    ["/tools", "Memory"],
+    ["/blocked", "Memory"],
+    ["/changes", "Memory"],
+    ["/handoffs", "Memory"],
+    ["/projects", "Projects"],
+    ["/spaces", "Projects"],
+    ["/coverage", "Projects"],
+    ["/threads", "Threads"],
   ])("at %s lights only %s", (entry, row) => {
     renderAt(entry);
     expect(lit()).toEqual([row]);

@@ -160,22 +160,26 @@ function heartbeatDue(sessionId) {
  * Post one event for this session, carrying the counts since the last post. `session` is
  * `{ input, sessionId, cwd }`: the raw payload and the two values `adoptHookInput` normalised.
  *
- * Returns `{ others, replaced, newRules }`, each null when absent: the other sessions on this
+ * Returns `{ others, replaced, newRules, learned }`, each null when absent: the other sessions on this
  * repo (named once, at the session's start), the served rules since replaced, and the rules
  * put live since the last prompt (the server's `rulesAt` is kept and sent back as
- * `rulesSince`). Never throws. `statedHashes` rides a prompt's post: fingerprints of the
+ * `rulesSince`), and on a chat's first prompt with `leftOffSince` the rules put live since
+ * the chats its "where you left off" brief names. Never throws. `statedHashes` rides a prompt's post: fingerprints of the
  * lines its rule note quoted, never the words, so the server can tell a person's line from
  * an agent's.
  */
-export async function reportSessionEvent(session, event, { statedHashes = [] } = {}) {
+export async function reportSessionEvent(session, event, { statedHashes = [], leftOffSince = null } = {}) {
   let others = null;
   let replaced = null;
   let newRules = null;
+  let learned = null;
   try {
-    const data = await postEvent(session, event, statedHashes);
+    const data = await postEvent(session, event, statedHashes, leftOffSince);
     if (Array.isArray(data?.others)) others = data.others;
     if (Array.isArray(data?.replaced)) replaced = data.replaced;
     if (Array.isArray(data?.newRules)) newRules = data.newRules;
+    // "Where you left off" (`_left-off.mjs`): the rules put live since the chats it names.
+    if (Array.isArray(data?.learned)) learned = data.learned;
     if (typeof data?.rulesAt === 'string') keepRulesCursor(session.sessionId, data.rulesAt);
   } catch {
     // The row is bookkeeping; a hook never fails on it.
@@ -184,7 +188,7 @@ export async function reportSessionEvent(session, event, { statedHashes = [] } =
   // first post still has files to clear.
   if (event === 'SessionEnd' && session.sessionId) forgetSession(session.sessionId);
   if (event === 'Stop') pruneSessionRows();
-  return { others, replaced, newRules };
+  return { others, replaced, newRules, learned };
 }
 
 /** The events the server answers `newRules` on, so the two that carry a cursor. */
@@ -217,7 +221,7 @@ function keepRulesCursor(sessionId, rulesAt) {
   }
 }
 
-async function postEvent({ input, sessionId, cwd }, event, statedHashes) {
+async function postEvent({ input, sessionId, cwd }, event, statedHashes, leftOffSince = null) {
   if (!EVENTS.has(event) || !sessionId || !cwd) return null;
   // The engagement gate every other egress in these hooks passes, in the same
   // order: a repo the workspace has not bound tells the server nothing.
@@ -257,6 +261,7 @@ async function postEvent({ input, sessionId, cwd }, event, statedHashes) {
       blocked: counts.blocked,
       ...(reason !== '' ? { reason } : {}),
       ...(rulesSince ? { rulesSince } : {}),
+      ...(event === 'UserPromptSubmit' && typeof leftOffSince === 'string' ? { leftOffSince } : {}),
       ...(vouched.length > 0 ? { statedHashes: vouched } : {}),
     },
     SESSION_EVENT_TIMEOUT_MS

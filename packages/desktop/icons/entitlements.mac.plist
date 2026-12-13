@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Harbor.app's entitlements (electron-builder.yml, mac.entitlements), also
+     given to its nested programs (entitlementsInherit): Electron's helpers,
+     node-pty's spawn-helper and dictation's harbor-dictation. They take effect
+     under the hardened runtime, which an Apple-signed build turns on; the
+     ad-hoc build today has it off, so they change nothing there yet. -->
+<plist version="1.0">
+<dict>
+  <!-- Electron's V8 needs these under the hardened runtime. -->
+  <key>com.apple.security.cs.allow-jit</key>
+  <true/>
+  <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+  <true/>
+  <key>com.apple.security.cs.disable-library-validation</key>
+  <true/>
+  <!-- Dictation in the reply box: the hardened runtime refuses the microphone,
+       with no prompt, to an app (and its helpers) that does not claim it. -->
+  <key>com.apple.security.device.audio-input</key>
+  <true/>
+</dict>
+</plist>

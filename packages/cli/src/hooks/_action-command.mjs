@@ -2645,7 +2645,7 @@ const HOME_FILE = /^[^.].*\.(?:json|jsonl|mjs|cjs|js|lock|pid|env|toml|on)$/;
 export const HOME_NAMES = new Set([
   'action-shadow', 'bin', 'capture', 'cli-sessions', 'cursor-note-told', 'daily-at', 'guardrails-refreshed-at',
   'handoff', 'install-secret', 'local', 'locks', 'lookups', 'origins-refreshed-at', 'server', 'session-row',
-  'sessions-seen', 'toolcontext',
+  'sessions-seen', 'toolcontext', 'turn-check',
 ]);
 /**
  * A word the shell writes as it reads: letters, digits and `. _ - , + : @ %`, nothing it

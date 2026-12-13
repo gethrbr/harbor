@@ -9,7 +9,7 @@
 //
 // Local only: no request, no ledger row. A check is a question, not a fire.
 
-import { activeRules, guardrail, resolveCommand, type MachineRule } from '../guardrail-rules.js';
+import { activeRules, fileFamily, guardrail, resolveCommand, type MachineRule } from '../guardrail-rules.js';
 import { effectiveOrigin } from '../origin.js';
 import { printable, printableLines } from '../printable.js';
 import { readSyncedConfig } from '../state.js';
@@ -100,6 +100,93 @@ export async function runCheck(opts: CheckOptions): Promise<CheckResult> {
       tooWide: wide.get(rule.id) ?? null,
     })),
   };
+}
+
+/** How a file was changed, as the file rules tell writes apart: `edit` an existing file, `write` a new one. */
+export type FileChangeTool = 'edit' | 'write';
+
+export interface FileTarget {
+  readonly path: string;
+  readonly tool: FileChangeTool;
+}
+
+export interface FileCheckMatch {
+  readonly ruleId: string;
+  readonly mode: string;
+  /** The rule in its own words: a synced rule's title, or a built-in rule's reason. */
+  readonly rule: string;
+}
+
+export interface FileCheckResult {
+  readonly originUrl: string;
+  readonly toolGuard: boolean;
+  /** Only the files a rule matches, in the order asked. */
+  readonly files: readonly { readonly path: string; readonly matches: readonly FileCheckMatch[] }[];
+}
+
+/** Files checked at most in one call: a bigger change is checked in its first 2,000. */
+export const FILE_CHECK_MAX = 2_000;
+
+export class NoFilesError extends Error {
+  constructor() {
+    super('Name the files to check after a bare --: harbor check --files -- src/db/migration.sql write:.env.local');
+    this.name = 'NoFilesError';
+  }
+}
+
+/**
+ * The files `harbor check --files` was asked about. Each word is a path, from `cwd` or
+ * absolute, checked as an edit of a file that exists; `write:<path>` checks it as a new
+ * file, and `edit:<path>` says the default out loud. The rules tell the two apart: adding
+ * a migration is the right move, editing one that already ran is not.
+ */
+export function fileTargets(words: readonly string[]): FileTarget[] {
+  return words.flatMap((word): FileTarget[] => {
+    const tool: FileChangeTool = word.startsWith('write:') ? 'write' : 'edit';
+    const path = word.replace(/^(?:write|edit):/, '');
+    return path === '' ? [] : [{ path, tool }];
+  });
+}
+
+/**
+ * Which file rules in force here match a change to each file: the hook's own file
+ * matcher, on this machine's rules, so the answer is the one the guard gives an agent
+ * that writes the file. Every rule that is turned on counts, whatever its mode; a
+ * built-in rule nobody turned on matches nothing. Local only, like `check`.
+ */
+export async function runFileCheck(opts: { readonly cwd: string; readonly files: readonly FileTarget[] }): Promise<FileCheckResult> {
+  if (opts.files.length === 0) throw new NoFilesError();
+  const config = await readSyncedConfig();
+  const originUrl = effectiveOrigin(opts.cwd, config?.origins ?? []);
+  if (originUrl === '') throw new NoRepoToCheckError(opts.cwd, outsideReposNote(config, opts.cwd));
+  const rules = activeRules(originUrl).file;
+  const files: { path: string; matches: FileCheckMatch[] }[] = [];
+  if (rules.length > 0) {
+    for (const target of opts.files.slice(0, FILE_CHECK_MAX)) {
+      const call = {
+        tool: target.tool === 'write' ? 'Write' : 'Edit',
+        path: fileFamily.absolutePath(target.path, opts.cwd),
+        cwd: opts.cwd,
+      };
+      const matches = fileFamily.fileCandidatesFor(call, rules).map((rule) => ({
+        ruleId: rule.id,
+        mode: guardrail.modeOf(rule),
+        rule: typeof rule.why === 'string' && rule.why.trim() !== '' ? rule.why.trim() : rule.id,
+      }));
+      if (matches.length > 0) files.push({ path: target.path, matches });
+    }
+  }
+  return { originUrl, toolGuard: config?.toolGuard === true, files };
+}
+
+export function renderFileCheck(result: FileCheckResult): string {
+  if (result.files.length === 0) return 'No file rule in this repo matches these changes.';
+  const lines: string[] = [];
+  for (const file of result.files) {
+    lines.push(printable(file.path));
+    for (const match of file.matches) lines.push(`    ${printable(match.ruleId)} (${match.mode}): ${printable(match.rule)}`);
+  }
+  return lines.join('\n');
 }
 
 const EFFECT = {

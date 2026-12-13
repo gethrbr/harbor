@@ -19,6 +19,7 @@ import { homedir, uptime } from 'node:os';
 import { delimiter, isAbsolute, join, resolve } from 'node:path';
 
 import { installSecretFile } from '../auth/local-login.js';
+import { askYes } from '../console-prompt.js';
 import { DEFAULT_LOCAL_SERVER } from '../endpoints.js';
 import { displayPath, harborDir } from '../paths.js';
 
@@ -26,8 +27,8 @@ import { displayPath, harborDir } from '../paths.js';
 export const LOCAL_IMAGE_REPO = 'ghcr.io/gethrbr/harbor-local';
 
 const AI_KEYS = [
-  { name: 'OPENAI_API_KEY', label: 'OpenAI API key' },
-  { name: 'ANTHROPIC_API_KEY', label: 'Anthropic API key' },
+  { name: 'OPENAI_API_KEY', label: 'OpenAI API key', vendor: 'OpenAI' },
+  { name: 'ANTHROPIC_API_KEY', label: 'Anthropic API key', vendor: 'Anthropic' },
 ] as const;
 
 export const KEYS_HELP =
@@ -42,14 +43,18 @@ export const NO_KEY_NEEDED =
 /** The `harbor.env` line that stops the app's background jobs. */
 export const BACKGROUND_JOBS_SWITCH = 'HARBOR_BACKGROUND_JOBS';
 
-/** Tell the person what the app keeps running on this machine, and how to stop it. */
-export function backgroundJobsNote(envText: string, envFile: string): string {
+/**
+ * Tell the person what the app keeps running on this machine, and how to stop it.
+ * The app reads `harbor.env` only when it starts, so the way out is a stop and a start:
+ * a second `harbor local` leaves a running, current app as it is.
+ */
+export function backgroundJobsNote(envText: string, envFile: string, command = 'harbor'): string {
   const off = parseEnvFile(envText).get(BACKGROUND_JOBS_SWITCH)?.trim().toLowerCase() === 'off';
   if (off) return `background jobs are off (${BACKGROUND_JOBS_SWITCH}=off in ${envFile}).`;
   return (
     'while it runs, Harbor tidies your knowledge in the background on this machine: ' +
     'nightly and weekly clean-up, hourly labelling of new rules, and a daily recheck of websites you imported. ' +
-    `To turn this off, add ${BACKGROUND_JOBS_SWITCH}=off to ${envFile} and run this again.`
+    `To turn this off, add ${BACKGROUND_JOBS_SWITCH}=off to ${envFile}, then run ${command} local stop and ${command} local.`
   );
 }
 
@@ -71,6 +76,11 @@ export interface LocalDeps {
   readonly run: (command: string, args: readonly string[], show: boolean) => Promise<RunResult>;
   /** Hidden input, or null when there is no terminal to ask on. */
   readonly askHidden: ((question: string) => Promise<string>) | null;
+  /**
+   * A `[y/N]` question, true only for a yes. Null or not given when there is
+   * no terminal to ask on (no TTY, or CI): nothing that needs a yes is done.
+   */
+  readonly askYesNo?: ((question: string) => Promise<boolean>) | null;
   readonly fetchImpl: typeof fetch;
   readonly say: (line: string) => void;
   readonly sleep: (ms: number) => Promise<void>;
@@ -331,7 +341,7 @@ async function askKeys(deps: LocalDeps, current: ReadonlyMap<string, string>): P
   return given;
 }
 
-/** Keys already in the environment (`OPENAI_API_KEY=... npx harborloop local`), taken as given. */
+/** Keys already in the environment (`OPENAI_API_KEY=... npx harborloop local`). */
 function keysFromEnv(env: NodeJS.ProcessEnv): Record<string, string> {
   const keys: Record<string, string> = {};
   for (const key of AI_KEYS) {
@@ -339,6 +349,67 @@ function keysFromEnv(env: NodeJS.ProcessEnv): Record<string, string> {
     if (value) keys[key.name] = value;
   }
   return keys;
+}
+
+/**
+ * Which of the keys found in the environment the first start saves. A key in the
+ * shell was set for other tools, so none is saved without a yes: on a terminal
+ * each is asked about (Enter is no); with no terminal (no TTY, CI) none is
+ * saved, and one line says how to add it.
+ */
+async function keysToSave(
+  deps: LocalDeps,
+  found: Readonly<Record<string, string>>,
+  envFile: string
+): Promise<Record<string, string>> {
+  const present = AI_KEYS.filter((key) => (found[key.name] ?? '') !== '');
+  if (present.length === 0) return {};
+  const ask = deps.askYesNo ?? null;
+  if (ask === null) {
+    const names = present.map((key) => key.name).join(' and ');
+    deps.say(
+      `found ${names} in your environment and did not save it (no terminal to ask on). ` +
+        `To use it, run ${deps.command} local keys in a terminal, or add it to ${displayPath(envFile)}, ` +
+        `then run ${deps.command} local stop and ${deps.command} local.`
+    );
+    return {};
+  }
+  const saved: Record<string, string> = {};
+  for (const key of present) {
+    const yes = await ask(
+      `found ${key.name} in your environment. Save it for Harbor? Text from uploaded documents and your corrections would then go to ${key.vendor} to draft rules.`
+    );
+    if (yes) saved[key.name] = found[key.name] ?? '';
+  }
+  return saved;
+}
+
+/** A `[y/N]` question on this terminal, or null with no terminal (no TTY, or CI). */
+export function terminalAskYesNo(env: NodeJS.ProcessEnv): ((question: string) => Promise<boolean>) | null {
+  const ci = (env['CI'] ?? '').trim().toLowerCase();
+  if (process.stdin.isTTY !== true || (ci !== '' && ci !== 'false' && ci !== '0')) return null;
+  return (question) => askYes(question);
+}
+
+/**
+ * The first start's word on AI keys. A key the person agreed to save means text
+ * now goes to its maker, so they are told which one and how to stop that:
+ * "nothing leaves it" would not be true.
+ */
+function sayFirstStartKeys(deps: LocalDeps, keys: Readonly<Record<string, string>>, envFile: string): void {
+  const taken = AI_KEYS.filter((key) => (keys[key.name] ?? '') !== '');
+  if (taken.length === 0) {
+    deps.say(NO_KEY_NEEDED);
+    deps.say(`an AI key turns on a few extras; add one any time with: ${deps.command} local keys`);
+    return;
+  }
+  const names = taken.map((key) => key.name).join(' and ');
+  const vendors = taken.map((key) => key.vendor).join(' and ');
+  deps.say(
+    `found ${names} in your environment and saved it in ${displayPath(envFile)}. ` +
+      `Harbor will send text from uploaded documents and your corrections to ${vendors} to draft rules. ` +
+      `To stop that, empty the value in that file, then run ${deps.command} local stop and ${deps.command} local.`
+  );
 }
 
 /** Docker or native, for this machine: an install made with Docker stays on Docker. */
@@ -584,9 +655,9 @@ async function runNativeUp(deps: LocalDeps, options: LocalOptions): Promise<void
       );
     }
     deps.say(`first start: making this install's secrets in ${displayPath(where.envFile)}`);
-    deps.say(NO_KEY_NEEDED);
-    deps.say(`an AI key turns on a few extras; add one any time with: ${deps.command} local keys`);
-    envText = newEnvFile(keysFromEnv(deps.env), 'native');
+    const keys = await keysToSave(deps, keysFromEnv(deps.env), where.envFile);
+    sayFirstStartKeys(deps, keys, where.envFile);
+    envText = newEnvFile(keys, 'native');
     await writePrivate(where.envFile, envText);
   } else {
     await chmod(where.envFile, 0o600);
@@ -617,7 +688,7 @@ async function runNativeUp(deps: LocalDeps, options: LocalOptions): Promise<void
   if (running !== null && !install && prepared === installed) {
     await saveStart();
     await waitReady(deps, url, `See what it said in ${displayPath(where.logFile)}`, () => !deps.signal(running, 0));
-    deps.say(backgroundJobsNote(envText, displayPath(where.envFile)));
+    deps.say(backgroundJobsNote(envText, displayPath(where.envFile), deps.command));
     return;
   }
   if (running !== null) {
@@ -669,7 +740,7 @@ async function runNativeUp(deps: LocalDeps, options: LocalOptions): Promise<void
   await saveStart();
   const pid = deps.startDetached(deps.nodePath, args, where.logFile);
   await waitReady(deps, url, `See what it said in ${displayPath(where.logFile)}`, () => !deps.signal(pid, 0));
-  deps.say(backgroundJobsNote(envText, displayPath(where.envFile)));
+  deps.say(backgroundJobsNote(envText, displayPath(where.envFile), deps.command));
 }
 
 /**
@@ -702,9 +773,9 @@ export async function runLocalUp(deps: LocalDeps, options: LocalOptions = {}): P
       );
     }
     deps.say(`first start: making this install's secrets in ${displayPath(envFile)}`);
-    deps.say(NO_KEY_NEEDED);
-    deps.say(`an AI key turns on a few extras; add one any time with: ${deps.command} local keys`);
-    envText = newEnvFile(keysFromEnv(deps.env));
+    const keys = await keysToSave(deps, keysFromEnv(deps.env), envFile);
+    sayFirstStartKeys(deps, keys, envFile);
+    envText = newEnvFile(keys);
     await writePrivate(envFile, envText);
   } else {
     await chmod(envFile, 0o600);
@@ -729,7 +800,7 @@ export async function runLocalUp(deps: LocalDeps, options: LocalOptions = {}): P
     throw new LocalSetupError(`Docker could not start Harbor (docker compose exited ${up.code}). Its message is above.`);
   }
   await waitReady(deps, DEFAULT_LOCAL_SERVER, `See what it said with: docker compose -p ${localProject(deps.env)} logs harbor`);
-  deps.say(backgroundJobsNote(envText, displayPath(envFile)));
+  deps.say(backgroundJobsNote(envText, displayPath(envFile), deps.command));
 }
 
 /** `harbor local keys`: ask for both keys (Enter keeps one) and restart the app on them. */

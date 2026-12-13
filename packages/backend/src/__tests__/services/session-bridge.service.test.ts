@@ -96,7 +96,24 @@ function makeFakePrisma(seed: Chunk[]) {
     },
   };
 
-  return { prisma, rows, findManyCalls, updateManyCalls };
+  const preferenceUpdates: unknown[] = [];
+  const withPreferences = {
+    ...prisma,
+    personalPreference: {
+      updateMany: jest.fn(async (args: unknown) => {
+        preferenceUpdates.push(args);
+        return { count: 1 };
+      }),
+    },
+  };
+
+  return {
+    prisma: withPreferences,
+    rows,
+    findManyCalls,
+    updateManyCalls,
+    preferenceUpdates,
+  };
 }
 
 const asPrisma = (p: unknown): PrismaClient => p as PrismaClient;
@@ -123,6 +140,7 @@ describe('bridgeSessionCaptures', () => {
       ambiguous: 0,
       unknown: 0,
       alreadyStamped: 0,
+      preferencesLinked: 0,
     });
     expect(rows[0].agentSessionId).toBe(AGENT_SESSION);
   });
@@ -322,6 +340,89 @@ describe('bridgeSessionCaptures', () => {
     expect(rows[0].agentSessionId).toBeNull();
   });
 
+  it("binds the caller's own preference named by a pref_ ref, write-once", async () => {
+    const { prisma, findManyCalls, preferenceUpdates } = makeFakePrisma([]);
+
+    const result = await bridgeSessionCaptures(asPrisma(prisma), {
+      workspaceId: WORKSPACE,
+      userId: 'u_me',
+      sessionId: AGENT_SESSION,
+      learningRefs: ['pref_cmabc123', 'pref_cmabc123', 'pref_bad-id', 'pref_'],
+    });
+
+    expect(result.preferencesLinked).toBe(1);
+    expect(preferenceUpdates).toEqual([
+      {
+        where: {
+          workspaceId: WORKSPACE,
+          userId: 'u_me',
+          id: { in: ['cmabc123'] },
+          agentSessionId: null,
+        },
+        data: { agentSessionId: AGENT_SESSION },
+      },
+    ]);
+    // A pref_ ref is never looked up as a capture.
+    expect(findManyCalls).toHaveLength(0);
+  });
+
+  it('binds no preference without the reporting person', async () => {
+    const { prisma, preferenceUpdates } = makeFakePrisma([]);
+
+    const result = await bridgeSessionCaptures(asPrisma(prisma), {
+      workspaceId: WORKSPACE,
+      sessionId: AGENT_SESSION,
+      learningRefs: ['pref_cmabc123'],
+    });
+
+    expect(result.preferencesLinked).toBe(0);
+    expect(preferenceUpdates).toHaveLength(0);
+  });
+
+  it('binds captures and preferences from one report, each its own way', async () => {
+    const { prisma, rows, preferenceUpdates } = makeFakePrisma([
+      {
+        id: 'c1',
+        workspaceId: WORKSPACE,
+        shortId: 'lrn_abcd',
+        agentSessionId: null,
+      },
+    ]);
+
+    const result = await bridgeSessionCaptures(asPrisma(prisma), {
+      workspaceId: WORKSPACE,
+      userId: 'u_me',
+      sessionId: AGENT_SESSION,
+      learningRefs: ['lrn_abcd', 'pref_cmabc123'],
+    });
+
+    expect(result).toEqual({
+      stamped: 1,
+      ambiguous: 0,
+      unknown: 0,
+      alreadyStamped: 0,
+      preferencesLinked: 1,
+    });
+    expect(rows[0].agentSessionId).toBe(AGENT_SESSION);
+    expect(preferenceUpdates).toHaveLength(1);
+  });
+
+  it('never throws when the preference bind fails', async () => {
+    const { prisma } = makeFakePrisma([]);
+    prisma.personalPreference.updateMany.mockImplementation(async () => {
+      throw new Error('db is down');
+    });
+
+    await expect(
+      bridgeSessionCaptures(asPrisma(prisma), {
+        workspaceId: WORKSPACE,
+        userId: 'u_me',
+        sessionId: AGENT_SESSION,
+        learningRefs: ['pref_cmabc123'],
+      })
+    ).resolves.toMatchObject({ preferencesLinked: 0 });
+  });
+
   it('never throws: the report’s real job is reinforcement', async () => {
     const { prisma } = makeFakePrisma([]);
     prisma.stagedMemoryChunk.findMany.mockImplementation(async () => {
@@ -339,6 +440,7 @@ describe('bridgeSessionCaptures', () => {
       ambiguous: 0,
       unknown: 0,
       alreadyStamped: 0,
+      preferencesLinked: 0,
     });
   });
 });

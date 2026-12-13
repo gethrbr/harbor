@@ -1,6 +1,6 @@
 /**
  * How-tos: one page per job the workspace's agents repeat, written and edited by
- * the agents themselves.
+ * the agents themselves, or by a person in the app (`useSaveHowTo`).
  *
  * The types below are
  * that contract by hand; the routes live under
@@ -192,6 +192,46 @@ export async function decideHowToRevision(
   return res.data.data;
 }
 
+/** The ceilings the backend puts on a how-to (`how-to-text.ts`), checked here first. */
+export const HOW_TO_LIMITS = {
+  title: { min: 3, max: 120 },
+  whenToUse: { min: 5, max: 300 },
+  body: { min: 20, max: 8_000 },
+} as const;
+
+/**
+ * A how-to a person writes. Without `spaceId` the Space is the one the chat's
+ * repo (`originUrl`) is bound to, else the workspace's only one.
+ */
+export interface SaveHowToInput {
+  title: string;
+  whenToUse: string;
+  body: string;
+  spaceId?: string;
+  originUrl?: string;
+}
+
+/** What a save answers: the page, and whether it was new or already said this. */
+export interface SavedHowTo {
+  id: string;
+  title: string;
+  version: number;
+  created: boolean;
+  unchanged: boolean;
+  live: boolean;
+}
+
+async function createHowTo(
+  workspaceId: string,
+  input: SaveHowToInput,
+): Promise<SavedHowTo> {
+  const res = await api.post<ApiResponse<SavedHowTo>>(
+    howTosPath(workspaceId),
+    input,
+  );
+  return res.data.data;
+}
+
 /** Answers with no page: an archived how-to is gone from the list and the page route. */
 async function archiveHowTo(
   workspaceId: string,
@@ -367,5 +407,20 @@ export function useArchiveHowTo() {
     onError: (error) => {
       toastApiError("Couldn't archive the how-to", error, "archive how-to");
     },
+  });
+}
+
+/**
+ * A person saves a how-to (a chat's Save as how-to, Knowledge's New how-to).
+ * It is live at once. A failure is left to the caller, which shows it in the
+ * form the words are still in.
+ */
+export function useSaveHowTo() {
+  const workspaceId = useWorkspaceStore((s) => s.activeWorkspace?.id) ?? "";
+  const invalidate = useInvalidateHowTo();
+
+  return useMutation({
+    mutationFn: (input: SaveHowToInput) => createHowTo(workspaceId, input),
+    onSuccess: (saved) => invalidate(saved.id),
   });
 }

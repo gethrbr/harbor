@@ -1,0 +1,414 @@
+// The Threads page's New chat draft: New chat waits until the draft's first
+// message is out, then starts another draft; and a draft's run that ends
+// opens its new chat only while the person is still on that draft.
+//
+// The page is rendered whole. Mocked at module boundaries: the server
+// (axios, the house fake), the desktop bridge (`window.harbor`), the run
+// hook (`useThreadRun`, driven by the test), and the heavy views the page
+// draws (the list, the chat, the New chat page, the side panel and the
+// terminal), each a stub that shows which chat or draft is on screen.
+import { useSyncExternalStore } from "react";
+
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { useLocation } from "react-router";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { fakeApi, renderAt } from "@/components/km/test-kit";
+import { HOLD_MS } from "@/components/km/threads/held-view";
+import type {
+  AgentThread,
+  ThreadDetail,
+  ThreadsBridge,
+} from "@/components/km/threads/model";
+import type {
+  LiveRun,
+  RunTarget,
+} from "@/components/km/threads/use-thread-run";
+
+import ThreadsPage from "./threads";
+
+type Api = ReturnType<typeof fakeApi>;
+type OnDone = (sessionId: string | null) => void;
+
+/** The runs the fake `useThreadRun` keeps, per chat or draft id, as the real store does. */
+const hoisted = vi.hoisted(() => ({
+  api: null as unknown,
+  runs: new Map<string, unknown>(),
+  doneFor: new Map<string, (sessionId: string | null) => void>(),
+  listeners: new Set<() => void>(),
+  version: 0,
+  forgotten: [] as string[],
+  /** Each draw of a chat: its id, and whether it showed the empty "reading" state. */
+  drawn: [] as { id: string; reading: boolean; lines: number }[],
+  /** Reads of "chat-late" that come back before its file has any messages. */
+  emptyReads: 0,
+}));
+
+const api = (): Api => hoisted.api as Api;
+
+function bump(): void {
+  hoisted.version += 1;
+  for (const listener of hoisted.listeners) listener();
+}
+
+vi.mock("@/lib/api/axios", () => ({
+  default: {
+    get: (...args: Parameters<Api["get"]>) => api().get(...args),
+    post: (...args: Parameters<Api["post"]>) => api().post(...args),
+    patch: (...args: Parameters<Api["patch"]>) => api().patch(...args),
+    delete: (...args: Parameters<Api["delete"]>) => api().delete(...args),
+  },
+}));
+
+vi.mock("framer-motion", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("framer-motion")>()),
+  useReducedMotion: () => true,
+}));
+
+// The run hook, as far as the page reads it: one run per target id, and the
+// newest `onDone` each target was given, which the real store calls when
+// that target's answer ends (`doneFor` in use-thread-run.ts).
+vi.mock("@/components/km/threads/use-thread-run", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/components/km/threads/use-thread-run")
+  >()),
+  forgetDraft: (draftId: string) => {
+    hoisted.forgotten.push(draftId);
+  },
+  useThreadRun: (
+    thread: RunTarget | null,
+    _mode: unknown,
+    _model: unknown,
+    onDone: OnDone,
+  ) => {
+    useSyncExternalStore(
+      (listener) => {
+        hoisted.listeners.add(listener);
+        return () => hoisted.listeners.delete(listener);
+      },
+      () => hoisted.version,
+    );
+    if (thread) hoisted.doneFor.set(thread.id, onDone);
+    const run = thread
+      ? ((hoisted.runs.get(thread.id) as LiveRun) ?? null)
+      : null;
+    const send = async (text: string): Promise<boolean> => {
+      if (!thread) return false;
+      const started: LiveRun = {
+        prompt: text,
+        sentAt: new Date().toISOString(),
+        parts: [],
+        running: true,
+        error: null,
+      };
+      hoisted.runs.set(thread.id, started);
+      bump();
+      return true;
+    };
+    return {
+      run,
+      send,
+      steer: async () => false,
+      stop: () => undefined,
+      retry: () => undefined,
+      clear: () => undefined,
+      queue: null,
+    };
+  },
+}));
+
+// The views the page draws, each saying which chat or draft it shows.
+vi.mock("@/components/km/threads/thread-list", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/components/km/threads/thread-list")
+  >()),
+  ThreadList: ({
+    threads,
+    onOpen,
+  }: {
+    threads: readonly AgentThread[];
+    onOpen: (id: string) => void;
+  }) => (
+    <ul>
+      {threads.map((thread) => (
+        <li key={thread.id}>
+          <button type="button" onClick={() => onOpen(thread.id)}>
+            Open {thread.id}
+          </button>
+        </li>
+      ))}
+    </ul>
+  ),
+}));
+
+vi.mock("@/components/km/threads/thread-view", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/components/km/threads/thread-view")
+  >()),
+  ThreadView: ({
+    thread,
+    reading,
+    lines,
+  }: {
+    thread: AgentThread;
+    reading?: unknown;
+    lines?: readonly unknown[];
+  }) => {
+    hoisted.drawn.push({
+      id: thread.id,
+      reading: Boolean(reading),
+      lines: lines?.length ?? 0,
+    });
+    return <p data-testid="shown">chat {thread.id}</p>;
+  },
+}));
+
+vi.mock("@/components/km/threads/new-chat", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/components/km/threads/new-chat")
+  >()),
+  NewChatView: ({
+    threadId,
+    send,
+  }: {
+    threadId: string;
+    send: (text: string) => Promise<boolean>;
+  }) => (
+    <div>
+      <p data-testid="shown">draft {threadId}</p>
+      <button type="button" onClick={() => void send("Fix the login page")}>
+        Send the first message
+      </button>
+    </div>
+  ),
+}));
+
+vi.mock("@/components/km/threads/side-panel", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/components/km/threads/side-panel")
+  >()),
+  ThreadSidePanel: () => null,
+}));
+
+vi.mock("@/components/km/threads/terminal-drawer", () => ({
+  TerminalButton: () => null,
+  TerminalDrawer: () => null,
+}));
+
+function thread(id: string, at: string): AgentThread {
+  return {
+    id,
+    vendor: "claude",
+    originUrl: null,
+    repo: "shop",
+    branch: "main",
+    cwd: "/Users/dev/shop",
+    at,
+    prompts: [{ at, text: `Work on ${id}` }],
+    reply: null,
+    delivery: { start: 1, updates: 0, afterCompact: 0, nothingNew: 0 },
+  };
+}
+
+function detailOf(id: string): ThreadDetail {
+  return {
+    id,
+    vendor: "claude",
+    source: "transcript",
+    messages: [],
+    events: [],
+    truncated: false,
+  };
+}
+
+/** The chats `harbor threads --json` lists; a test adds the new one when its run ends. */
+let listed: AgentThread[] = [];
+
+function installBridge(): void {
+  const bridge: ThreadsBridge = {
+    threads: async () => ({ ok: true, threads: [...listed] }),
+    thread: async (id) => {
+      // A new chat reads slower than the page holds the last view (HOLD_MS),
+      // as a Copilot or Cursor chat can: the case that folded to empty.
+      if (id === "chat-new") {
+        await new Promise((done) => setTimeout(done, HOLD_MS + 300));
+        // After its first answer, a chat holds at least the person's message.
+        return {
+          ok: true,
+          thread: {
+            ...detailOf(id),
+            messages: [{ role: "user", text: "first", at: null }],
+          },
+        };
+      }
+      // Copilot and Cursor write a chat's file a moment after the answer
+      // ends: the first reads of this one find no messages yet.
+      if (id === "chat-late") {
+        if (hoisted.emptyReads > 0) {
+          hoisted.emptyReads -= 1;
+          return { ok: true, thread: detailOf(id) };
+        }
+        return {
+          ok: true,
+          thread: {
+            ...detailOf(id),
+            messages: [
+              { role: "user", text: "handoff pick", at: null },
+              { role: "agent", text: "Picked it up.", at: null },
+            ],
+          },
+        };
+      }
+      return { ok: true, thread: detailOf(id) };
+    },
+    sendToThread: async () => ({ ok: true, runId: "run-1" }),
+  };
+  window.harbor = bridge as typeof window.harbor;
+}
+
+function LocationProbe(): React.ReactElement {
+  return <output data-testid="search">{useLocation().search}</output>;
+}
+
+function renderNewChat(): void {
+  renderAt(
+    "/threads?new",
+    [{ path: "/threads", element: <ThreadsPage /> }],
+    <LocationProbe />,
+  );
+}
+
+function newChatButton(): HTMLElement {
+  return screen.getByRole("button", { name: "New chat" });
+}
+
+function shownDraftId(): string {
+  const text = screen.getByTestId("shown").textContent ?? "";
+  expect(text).toMatch(/^draft /);
+  return text.replace(/^draft /, "");
+}
+
+/** Sends the draft's first message and returns the draft id it went out on. */
+async function sendFirstMessage(): Promise<string> {
+  await screen.findByText("Send the first message");
+  const draftId = shownDraftId();
+  fireEvent.click(screen.getByText("Send the first message"));
+  await waitFor(() => expect(hoisted.runs.has(draftId)).toBe(true));
+  return draftId;
+}
+
+/** The draft's run ends with its new chat in the list, as the agent writes it. */
+async function finishRun(draftId: string, sessionId: string): Promise<void> {
+  listed = [thread(sessionId, "2026-12-13T10:00:00.000Z"), ...listed];
+  const done = hoisted.doneFor.get(draftId);
+  expect(done).toBeDefined();
+  await act(async () => {
+    done?.(sessionId);
+  });
+  await waitFor(() => expect(hoisted.forgotten).toContain(draftId), {
+    timeout: 4000,
+  });
+}
+
+beforeEach(() => {
+  hoisted.api = fakeApi();
+  hoisted.runs.clear();
+  hoisted.doneFor.clear();
+  hoisted.listeners.clear();
+  hoisted.forgotten = [];
+  hoisted.drawn = [];
+  hoisted.emptyReads = 0;
+  listed = [
+    thread("chat-a", "2026-12-13T09:00:00.000Z"),
+    thread("chat-b", "2026-12-13T08:00:00.000Z"),
+  ];
+  installBridge();
+});
+
+afterEach(() => {
+  window.harbor = undefined;
+  window.localStorage.clear();
+});
+
+describe("New chat while a new chat draft is open", () => {
+  it("is disabled on a fresh draft that has not been sent", async () => {
+    renderNewChat();
+    await screen.findByText("Send the first message");
+    expect(newChatButton()).toBeDisabled();
+  });
+
+  it("becomes enabled once the first message is sent and opens a new empty draft", async () => {
+    renderNewChat();
+    const firstDraft = await sendFirstMessage();
+
+    await waitFor(() => expect(newChatButton()).toBeEnabled());
+    fireEvent.click(newChatButton());
+
+    await waitFor(() => expect(shownDraftId()).not.toBe(firstDraft));
+    expect(hoisted.runs.has(shownDraftId())).toBe(false);
+    expect(newChatButton()).toBeDisabled();
+  });
+});
+
+describe("A new chat's run ending", () => {
+  it("leaves the person on the chat they moved to", async () => {
+    renderNewChat();
+    const draftId = await sendFirstMessage();
+
+    fireEvent.click(screen.getByText("Open chat-a"));
+    await waitFor(() =>
+      expect(screen.getByTestId("shown")).toHaveTextContent("chat chat-a"),
+    );
+
+    await finishRun(draftId, "chat-new");
+
+    expect(screen.getByTestId("shown")).toHaveTextContent("chat chat-a");
+    expect(screen.getByTestId("search")).toHaveTextContent("thread=chat-a");
+  });
+
+  it("opens the new chat when the person is still on its draft", async () => {
+    renderNewChat();
+    const draftId = await sendFirstMessage();
+
+    await finishRun(draftId, "chat-new");
+
+    await waitFor(() =>
+      expect(screen.getByTestId("shown")).toHaveTextContent("chat chat-new"),
+    );
+    expect(screen.getByTestId("search")).toHaveTextContent("thread=chat-new");
+  });
+
+  it("opens the new chat already read, never folding to the empty reading state first", async () => {
+    renderNewChat();
+    const draftId = await sendFirstMessage();
+
+    await finishRun(draftId, "chat-new");
+
+    await waitFor(
+      () =>
+        expect(screen.getByTestId("shown")).toHaveTextContent("chat chat-new"),
+      { timeout: 4000 },
+    );
+    const draws = hoisted.drawn.filter((draw) => draw.id === "chat-new");
+    expect(draws.length).toBeGreaterThan(0);
+    expect(draws.filter((draw) => draw.reading)).toEqual([]);
+  });
+
+  it("opens a chat whose file comes late with its messages, never empty first", async () => {
+    hoisted.emptyReads = 2;
+    renderNewChat();
+    const draftId = await sendFirstMessage();
+
+    await finishRun(draftId, "chat-late");
+
+    await waitFor(
+      () =>
+        expect(screen.getByTestId("shown")).toHaveTextContent("chat chat-late"),
+      { timeout: 4000 },
+    );
+    const draws = hoisted.drawn.filter((draw) => draw.id === "chat-late");
+    expect(draws.length).toBeGreaterThan(0);
+    expect(draws.filter((draw) => draw.lines === 0)).toEqual([]);
+    expect(hoisted.emptyReads).toBe(0);
+  });
+});

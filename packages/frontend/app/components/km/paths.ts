@@ -41,6 +41,8 @@ export const KM_PATHS = {
   /** Spaces and the repos bound to each (`harbor spaces`, `harbor bind`). */
   spaces: "/spaces",
   handoffs: "/handoffs",
+  /** Every agent chat on this computer and what Harbor did in it. */
+  threads: "/threads",
 } as const;
 
 /** Old addresses that open a renamed page, query kept (`moved.tsx`). */

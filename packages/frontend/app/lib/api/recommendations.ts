@@ -223,6 +223,12 @@ export interface Recommendation {
    */
   originRepoUrl?: string | null;
   /**
+   * The agent sessions it was captured in (the queue's list only), so a chat
+   * on Threads can show what it left waiting. Empty or absent when no agent
+   * session captured it, or on a server older than the field.
+   */
+  sessionIds?: string[];
+  /**
    * Why it waits for a person, as a sentence that completes "Waiting
    * because". Null when nothing decided to hold it (a person posted it).
    */

@@ -79,7 +79,7 @@ export const KIND_LABELS: Record<FindingKind, string> = {
   "memory-stale": "An old memory",
   "memory-old": "An old project memory",
   "memory-unlisted": "Memories Claude can't find",
-  missed: "A file no agent reads",
+  missed: "A file an agent never reads",
   cut: "Too long, the end is cut off",
   unused: "Never used",
   "dead-end": "Tried and dropped",

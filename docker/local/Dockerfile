@@ -152,7 +152,10 @@ USER harbor
 
 # What does not change between installs. The secrets come from the env file
 # the installer writes (harbor-local.sh), never from the image.
+# CHECKPOINT_DISABLE: the entrypoint's `prisma migrate deploy` must not report to
+# checkpoint.prisma.io (launcher.mjs says what it would send).
 ENV NODE_ENV=production \
+    CHECKPOINT_DISABLE=1 \
     HARBOR_EDITION=local \
     PORT=4100 \
     HARBOR_DATA_DIR=/data/objects \

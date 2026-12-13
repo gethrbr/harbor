@@ -219,6 +219,31 @@ export function setupRows(report: SetupReport): SetupRow[] {
   return rows;
 }
 
+/**
+ * Where a fix shared by several agents is shown: once, under the last agent
+ * that needs it, saying how many it fixes ("harbor init" sets up every agent
+ * at once, so six copies of it read as six jobs). Maps a row's id to how many
+ * agents its line fixes, 0 for a row whose line is shown further down. A row
+ * not in the map shows its own line.
+ */
+export function sharedFixes(rows: readonly SetupRow[]): Map<string, number> {
+  const byCommand = new Map<string, string[]>();
+  for (const row of rows) {
+    if (!row.agent || row.state !== "warn" || row.canUpdate || !row.command) {
+      continue;
+    }
+    byCommand.set(row.command, [...(byCommand.get(row.command) ?? []), row.id]);
+  }
+  const shown = new Map<string, number>();
+  for (const ids of byCommand.values()) {
+    if (ids.length < 2) continue;
+    ids.forEach((id, at) =>
+      shown.set(id, at === ids.length - 1 ? ids.length : 0),
+    );
+  }
+  return shown;
+}
+
 /** The agents Harbor is connected to: each agent row that is ok. */
 export function connectedAgents(rows: readonly SetupRow[]): AgentId[] {
   return rows.flatMap((row) =>

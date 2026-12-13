@@ -16,6 +16,7 @@ import { useHistory, useKnowledgeItems } from "@/components/km/api";
 import { harborBridge } from "@/components/km/bridge";
 import { EmptyState } from "@/components/km/empty-state";
 import { versionsBridge } from "@/components/km/file-versions";
+import { ListError } from "@/components/km/list-error";
 import { SortHead, sortRows, useListSort } from "@/components/km/list-sort";
 import { LockedHint } from "@/components/km/locked-hint";
 import {
@@ -34,6 +35,10 @@ import {
   PageNote,
   PageScroll,
 } from "@/components/km/page-frame";
+import {
+  LIST_ROW_FOCUS,
+  usePageListKeys,
+} from "@/components/km/page-list-keys";
 import { Loading, OptionMark, PageBar } from "@/components/km/parts";
 import { KM_NAMES, KM_PATHS } from "@/components/km/paths";
 import { undoHistory, useDecisions } from "@/components/km/session-store";
@@ -42,7 +47,6 @@ import {
   ChangeVersionsPane,
   FileVersionsPane,
 } from "@/components/km/versions-pane";
-import { LoadError } from "@/components/shared/load-error";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { Change, HistoryEntry } from "@/lib/api/knowledge-contract";
@@ -159,6 +163,7 @@ function byDay(
 const HISTORY_SORTS = ["change", "what", "when"] as const;
 
 export default function HistoryRoute(): React.ReactElement {
+  usePageListKeys({ opens: false });
   const history = useHistory();
   const { sort, onSort } = useListSort(HISTORY_SORTS);
   const items = useKnowledgeItems();
@@ -186,8 +191,8 @@ export default function HistoryRoute(): React.ReactElement {
     return (
       <>
         <PageBar title={KM_NAMES.history} />
-        <div className="px-8 pt-8">
-          <LoadError
+        <div className="pt-4">
+          <ListError
             what={KM_NAMES.history}
             onRetry={() => void history.refetch()}
             retrying={history.isFetching}
@@ -256,8 +261,10 @@ export default function HistoryRoute(): React.ReactElement {
       {/* The bar names the page and says what it holds; the h1 is for
           screen readers. */}
       <h1 className="sr-only">{KM_NAMES.history}</h1>
-      {entries.length > 0 && <PageNote>{headline(entries, now)}</PageNote>}
+      {/* The note is inside the layout, so an open pane stands full height
+          under the page bar (`side-pane.tsx`). */}
       <SidePaneLayout>
+        {entries.length > 0 && <PageNote>{headline(entries, now)}</PageNote>}
         <PageScroll>
           {entries.length > 0 && (
             <ListHead cols={HISTORY_COLS} sortable>
@@ -307,12 +314,18 @@ export default function HistoryRoute(): React.ReactElement {
                 const isUndone =
                   entry.undoneAt !== null || undone.has(entry.id);
                 return (
+                  // No pane of its own: J and K move focus row to row, Tab
+                  // reaches Restore and Undo, and Esc after Restore comes back here.
                   <div
                     key={entry.id}
+                    data-list-row=""
+                    tabIndex={-1}
+                    aria-current={restoring === entry.id ? "true" : undefined}
                     className={cn(
                       LIST_GRID,
                       HISTORY_COLS,
                       LIST_ROW,
+                      LIST_ROW_FOCUS,
                       restoring === entry.id && LIST_ROW_OPEN,
                     )}
                   >

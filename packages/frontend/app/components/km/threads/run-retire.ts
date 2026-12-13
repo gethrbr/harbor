@@ -1,0 +1,52 @@
+/**
+ * When a finished live answer may give way to the chat as read from disk.
+ *
+ * The live answer is drawn from what the agent printed; once it ends, the next
+ * read of the chat takes its place. Copilot and Cursor write their chat file a
+ * moment after the answer ends, so the first read after it can hold neither the
+ * message nor the reply: retired on that read, the answer vanished and came back
+ * a read later. It gives way only to a read that holds a reply after the message.
+ */
+import type { ThreadDetail } from "./model";
+import type { LiveRun } from "./use-thread-run";
+
+/** Leeway for clocks: the agent stamps the message a little after Harbor sent it. */
+const CLOCK_SLACK_MS = 5000;
+
+/** The words two texts are compared by: no spacing, at most the first 60 characters. */
+function opening(text: string): string {
+  return text.replace(/\s+/g, " ").trim().slice(0, 60);
+}
+
+/**
+ * Whether `detail` holds the answer to `run`: an agent message after the
+ * person's message. Found by time where the agent stamps its messages, else by
+ * the words of the message sent.
+ */
+export function readHoldsAnswer(
+  detail: ThreadDetail | undefined,
+  run: Pick<LiveRun, "prompt" | "sentAt" | "sentText">,
+): boolean {
+  if (!detail) return false;
+  const messages = detail.messages;
+  const sent = Date.parse(run.sentAt);
+  if (Number.isFinite(sent)) {
+    const after = messages.filter((message) => {
+      const at = message.at === null ? Number.NaN : Date.parse(message.at);
+      return Number.isFinite(at) && at >= sent - CLOCK_SLACK_MS;
+    });
+    if (after.some((message) => message.role === "agent")) return true;
+  }
+  const words = [run.prompt, run.sentText ?? ""].map(opening).filter(Boolean);
+  if (words.length === 0) return false;
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (message?.role !== "user") continue;
+    const said = opening(message.text);
+    if (!words.some((word) => said.includes(word) || word.includes(said))) {
+      continue;
+    }
+    return messages.slice(index + 1).some((later) => later.role === "agent");
+  }
+  return false;
+}

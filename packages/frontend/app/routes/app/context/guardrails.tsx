@@ -5,6 +5,7 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { AlertTriangle, ChevronRight } from "lucide-react";
 import { useLocation, useNavigate } from "react-router";
 
+import { ListError } from "@/components/km/list-error";
 import { SKELETON_BAR } from "@/components/km/list-skeleton";
 import { type ListSort, sortRows } from "@/components/km/list-sort";
 import {
@@ -20,6 +21,7 @@ import {
   PageTabRow,
   pageTabClass,
 } from "@/components/km/page-frame";
+import { usePageListKeys } from "@/components/km/page-list-keys";
 import {
   PANE_ACTION,
   PaneBody,
@@ -31,7 +33,6 @@ import {
 import { PageBar } from "@/components/km/parts";
 import { SidePane, SidePaneLayout } from "@/components/km/side-pane";
 import { DiscardDraftDialog } from "@/components/shared/discard-draft-dialog";
-import { LoadError } from "@/components/shared/load-error";
 import { StatRow } from "@/components/shared/stat-row";
 import { WhyDisabled } from "@/components/shared/why-disabled";
 import {
@@ -144,47 +145,43 @@ export function meta() {
 }
 
 /**
- * Two colours, and each means one thing. Red is a fire that would have
+ * One colour, and it means one thing. Amber is a fire that would have
  * destroyed something that does not come back (`source`, `home`); every other
- * bucket is one quiet grey, told apart by the words in the legend.
+ * bucket stays in the line's grey, told apart by its words.
  * Green or teal would read as "good" or "ours", which regenerable output is
- * not. `bar` colours only the legend's dots under What it caught.
+ * not. `tone` colours only the counts under What it caught.
  */
 const BUCKET_STYLE: Record<
   string,
-  { bar: string; label: string; hint?: string }
+  { tone?: string; label: string; hint?: string }
 > = {
   source: {
-    bar: "bg-status-warning",
+    tone: "text-status-warning",
     label: "source trees",
     hint: "src/ app/ packages/ prisma/ docs/ migrations/ scripts/",
   },
   home: {
-    bar: "bg-status-warning",
+    tone: "text-status-warning",
     label: "agent home",
     hint: "~  $HOME  .harbor  .claude  .codex  .cursor",
   },
   unknown: {
-    bar: "bg-neutral-400",
     label: "unresolved paths",
     hint: "a path still holding a $VAR, or a command naming no path at all",
   },
   other: {
-    bar: "bg-neutral-400",
     label: "other paths",
     hint: "a real path matching none of the others",
   },
   build: {
-    bar: "bg-neutral-300",
     label: "build output",
     hint: "dist/ build/ out/ node_modules/ .next/ coverage/ target/  ·  .log .tgz .map",
   },
   scratch: {
-    bar: "bg-neutral-300",
     label: "scratch",
     hint: "/tmp/ scratchpad/ .cache/ /var/folders/  ·  any tmp or temp dir",
   },
-  unclassified: { bar: "bg-neutral-300", label: "unclassified" },
+  unclassified: { label: "unclassified" },
 };
 
 /**
@@ -302,7 +299,8 @@ function approvedText(matcher: McpApprovedMatcher): string {
   return `Tool servers · ${count} approved`;
 }
 
-function matcherTitle(matcher: GuardrailMatcher): string {
+/** What a rule catches, in one line: the same words its row on Blocked commands shows. */
+export function matcherTitle(matcher: GuardrailMatcher): string {
   if (isMcpMatcher(matcher)) return mcpText(matcher);
   if (isMcpApprovedMatcher(matcher)) return approvedText(matcher);
   const bucketSuffix = matcher.targetClass?.length
@@ -870,16 +868,11 @@ function CaughtSection({
       {graded ? (
         <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-text-secondary">
           {ordered.map(({ bucket, count }) => (
-            <span key={bucket} className="inline-flex items-center gap-1.5">
-              <span
-                className={cn(
-                  "size-2 rounded-full",
-                  reads
-                    ? "bg-neutral-400"
-                    : (BUCKET_STYLE[bucket]?.bar ?? "bg-muted"),
-                )}
-              />
-              {count} {BUCKET_STYLE[bucket]?.label ?? bucket}
+            <span key={bucket}>
+              <span className={cn(!reads && BUCKET_STYLE[bucket]?.tone)}>
+                {count}
+              </span>{" "}
+              {BUCKET_STYLE[bucket]?.label ?? bucket}
             </span>
           ))}
         </div>
@@ -947,6 +940,7 @@ function GuardrailRow({
           rule shows what it matches instead. */}
       <button
         type="button"
+        data-list-row=""
         onClick={onOpen}
         aria-current={open ? "true" : undefined}
         aria-label={`Details for ${guardrail.title}`}
@@ -1341,9 +1335,37 @@ const ACTION_BUTTON: Record<GuardrailMode, string> = {
   OBSERVE: "Start counting",
 };
 
+/**
+ * A command line as the dialog's one box splits it: the first word is the
+ * program, words starting with "-" are flags (except "--", which is a word),
+ * and the rest are its words.
+ */
+function splitCommandLine(line: string): {
+  program: string;
+  argv: string[];
+  flags: string[];
+} {
+  const [program = "", ...rest] = line.trim().split(/\s+/).filter(Boolean);
+  const isFlag = (token: string) => token.startsWith("-") && token !== "--";
+  return {
+    program,
+    argv: rest.filter((token) => !isFlag(token)),
+    flags: rest.filter(isFlag),
+  };
+}
+
+/** A command an agent ran, to open the dialog on as a new rule (Threads' "Always ask me"). */
+export interface GuardrailFromCommand {
+  command: string;
+  title: string;
+  /** What the dialog's choice starts on. */
+  mode: GuardrailMode;
+}
+
 export function GuardrailDialog({
   guardrail,
   prefill,
+  fromCommand,
   open,
   onOpenChange,
 }: {
@@ -1354,6 +1376,12 @@ export function GuardrailDialog({
    * /knowledge, and saved bound to that rule. Never combined with `guardrail`.
    */
   prefill?: GuardrailDraft;
+  /**
+   * A NEW rule for a command an agent ran, from a chat on Threads: the box
+   * holds the command and the choice starts on `mode`. Never combined with
+   * `guardrail` or `prefill`.
+   */
+  fromCommand?: GuardrailFromCommand;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -1364,14 +1392,21 @@ export function GuardrailDialog({
   // person reads and edits the same boxes either way. The empty `id` never
   // leaves: `buildMatcher` names a new rule on save.
   const seeded: GuardrailMatcher | undefined =
-    existing ?? (prefill?.matcher ? { id: "", ...prefill.matcher } : undefined);
+    existing ??
+    (prefill?.matcher
+      ? { id: "", ...prefill.matcher }
+      : fromCommand
+        ? { id: "", ...splitCommandLine(fromCommand.command) }
+        : undefined);
   /**
    * The matcher boxes stay editable on an armed rule. The dialog says, right
    * above them, when the edit reaches the agents.
    */
   const editingLiveRule = editing && guardrail.mode !== "OBSERVE";
 
-  const [title, setTitle] = useState(guardrail?.title ?? prefill?.title ?? "");
+  const [title, setTitle] = useState(
+    guardrail?.title ?? prefill?.title ?? fromCommand?.title ?? "",
+  );
   // "Enforce this" only: the rule's Spaces, and the one this guardrail goes in.
   const ruleSpaces = prefill?.spaces ?? [];
   const [spaceId, setSpaceId] = useState<string | null>(
@@ -1399,14 +1434,19 @@ export function GuardrailDialog({
    * in Observe as before, then Block or Ask me first moves it up through the
    * same mode change its row makes (`PATCH /:id/mode`).
    */
-  const [action, setAction] = useState<GuardrailMode>("BLOCK");
+  const [action, setAction] = useState<GuardrailMode>(
+    fromCommand?.mode ?? "BLOCK",
+  );
   /** The command as one line, kept in step with the stored program, words and flags. */
   const [commandLine, setCommandLine] = useState(() =>
-    commandText({
-      program: draft.program,
-      argv: splitTokens(draft.argv),
-      flags: splitTokens(draft.flags),
-    }),
+    // A command from a chat reads as the agent ran it, not reordered.
+    fromCommand
+      ? fromCommand.command.trim().split(/\s+/).join(" ")
+      : commandText({
+          program: draft.program,
+          argv: splitTokens(draft.argv),
+          flags: splitTokens(draft.flags),
+        }),
   );
 
   // Every way into this dialog mounts it fresh, so the first render's values
@@ -1441,13 +1481,8 @@ export function GuardrailDialog({
    */
   const onCommandLine = (line: string) => {
     setCommandLine(line);
-    const [program = "", ...rest] = line.trim().split(/\s+/).filter(Boolean);
-    const isFlag = (token: string) => token.startsWith("-") && token !== "--";
-    set({
-      program,
-      argv: rest.filter((token) => !isFlag(token)).join(" "),
-      flags: rest.filter(isFlag).join(" "),
-    });
+    const { program, argv, flags } = splitCommandLine(line);
+    set({ program, argv: argv.join(" "), flags: flags.join(" ") });
   };
 
   const matcherError = matcherDraftError(draft);
@@ -2222,8 +2257,11 @@ export function GuardrailsTable({
   statByKey,
   commandById,
   sort = { col: null, dir: "asc" },
+  openFirst = null,
 }: {
   rows: readonly Guardrail[];
+  /** The rule whose pane opens first: `?rule=<id>`, a chat's link to the rule that stopped a call. */
+  openFirst?: string | null;
   /** The rows the search leaves in the list; every row when not given. */
   shown?: readonly Guardrail[];
   statByKey: ReadonlyMap<string, GuardrailStat>;
@@ -2239,7 +2277,7 @@ export function GuardrailsTable({
     where: (row) => statByKey.get(row.matcher.id)?.fires ?? 0,
     status: (row) => modeRank(row.mode),
   });
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(openFirst);
   const closePane = useCallback(() => setOpenId(null), []);
   // One deleted while open closes its pane with it.
   const opened = rows.find((row) => row.id === openId) ?? null;
@@ -2280,6 +2318,8 @@ export function GuardrailsTable({
 const NO_RAN: readonly RanAgainstRule[] = [];
 
 function GuardrailsPage(): React.ReactElement {
+  // J, K and the arrows walk the commands, yours and the library's alike.
+  usePageListKeys({ opens: true });
   // The sentence bar sits on top; the pane it opens sits beside the list.
   const drafter = useIntentDrafter(matcherTitle);
   const {
@@ -2368,6 +2408,7 @@ function GuardrailsPage(): React.ReactElement {
         statByKey={statByKey}
         commandById={commandById}
         sort={sort}
+        openFirst={new URLSearchParams(location.search).get("rule")}
       />
     );
   };
@@ -2379,97 +2420,102 @@ function GuardrailsPage(): React.ReactElement {
       <h1 className="sr-only">{KM_NAMES.blocked}</h1>
       {/* Two equal halves of the page, one click apart: commands your agents
           run, and the MCP servers they call (decided 2026-12-09: the servers
-          were buried under every command). */}
-      <PageTabRow label="What Harbor stops">
-        <button
-          type="button"
-          aria-pressed={tab === "commands"}
-          onClick={() => tabParam.set(null)}
-          className={pageTabClass(tab === "commands")}
-        >
-          Commands{" "}
-          <span className={PAGE_TAB_COUNT}>
-            {isLoading ? "" : rows.length.toLocaleString("en-US")}
-          </span>
-          {isLoading ? null : <span className={PAGE_TAB_COUNT}>on</span>}
-        </button>
-        <button
-          type="button"
-          aria-pressed={tab === "mcp"}
-          onClick={() => tabParam.set("mcp")}
-          className={pageTabClass(tab === "mcp")}
-        >
-          MCP servers{" "}
-          <span className={PAGE_TAB_COUNT}>
-            {serverCount === null ? "" : serverCount.toLocaleString("en-US")}
-          </span>
-        </button>
-      </PageTabRow>
-      {enforce ? (
-        <GuardrailDialog
-          key={enforce.conventionId}
-          prefill={enforce}
-          open
-          onOpenChange={(next) => {
-            if (!next) setEnforce(null);
-          }}
-        />
-      ) : null}
-      {/* The library waits on the same read: with no rows it would mark every
+          were buried under every command). The tab row is inside the side
+          pane layout, so an open command's pane stands full height under the
+          page bar, its head on the tab row's line (`side-pane.tsx`). */}
+      <SidePaneLayout>
+        <PageTabRow label="What Harbor stops">
+          <button
+            type="button"
+            aria-pressed={tab === "commands"}
+            onClick={() => tabParam.set(null)}
+            className={pageTabClass(tab === "commands")}
+          >
+            Commands{" "}
+            <span className={PAGE_TAB_COUNT}>
+              {isLoading ? "" : rows.length.toLocaleString("en-US")}
+            </span>
+            {isLoading ? null : <span className={PAGE_TAB_COUNT}>on</span>}
+          </button>
+          <button
+            type="button"
+            aria-pressed={tab === "mcp"}
+            onClick={() => tabParam.set("mcp")}
+            className={pageTabClass(tab === "mcp")}
+          >
+            MCP servers{" "}
+            <span className={PAGE_TAB_COUNT}>
+              {serverCount === null ? "" : serverCount.toLocaleString("en-US")}
+            </span>
+          </button>
+        </PageTabRow>
+        {enforce ? (
+          <GuardrailDialog
+            key={enforce.conventionId}
+            prefill={enforce}
+            open
+            onOpenChange={(next) => {
+              if (!next) setEnforce(null);
+            }}
+          />
+        ) : null}
+        {/* The library waits on the same read: with no rows it would mark every
           command off and offer to add the ones already blocking. */}
-      {rulesFailed ? (
-        <PageScroll>
-          <div className={cn(PAGE_GUTTER, "pt-8")}>
-            <LoadError
-              what={kmMany("blocked")}
-              onRetry={() => refetch()}
-              retrying={isFetching}
-            />
-          </div>
-        </PageScroll>
-      ) : (
-        <>
-          {/* Saying it in a sentence is the first way in: on top, its own card. */}
-          {draftsAvailable && tab === "commands" && (
-            <div className={cn(PAGE_EDGE, "flex-none pt-4")}>
-              <div className={cn(PAGE_CARD, "p-4")}>
-                <IntentBar drafter={drafter} />
-              </div>
+        {rulesFailed ? (
+          <PageScroll>
+            <div className="pt-2">
+              <ListError
+                className="px-4"
+                what={kmMany("blocked")}
+                onRetry={() => refetch()}
+                retrying={isFetching}
+              />
             </div>
-          )}
-          {tab === "mcp" ? (
-            <SidePaneLayout>
-              <PageScroll>
-                {isLoading ? (
-                  <GuardrailsSkeleton />
-                ) : (
-                  <ApprovedServers guardrail={approvedList} />
-                )}
-              </PageScroll>
-            </SidePaneLayout>
-          ) : (
-            <GuardrailLibrary
-              guardrails={rows}
-              feed={feed}
-              ran={ran}
-              onCount={isLoading ? null : rows.length}
-              tools={
-                // `harbor check`: ask about one command before an agent
-                // tries it, in a popover so it never pushes the list down.
-                <CommandCheckButton nameOf={nameOf} />
-              }
-              action={<NewGuardrailButton />}
-              note={
-                rows.some((row) => row.mode !== "OBSERVE") ? (
-                  <EnforcementReach />
-                ) : null
-              }
-              lead={onNow}
-              pane={drafter.pane}
-            />
-          )}
-        </>
-      )}
+          </PageScroll>
+        ) : (
+          <>
+            {/* Saying it in a sentence is the first way in: on top, its own card. */}
+            {draftsAvailable && tab === "commands" && (
+              <div className={cn(PAGE_EDGE, "flex-none pt-4")}>
+                <div className={cn(PAGE_CARD, "p-4")}>
+                  <IntentBar drafter={drafter} />
+                </div>
+              </div>
+            )}
+            {tab === "mcp" ? (
+              <SidePaneLayout>
+                <PageScroll>
+                  {isLoading ? (
+                    <GuardrailsSkeleton />
+                  ) : (
+                    <ApprovedServers guardrail={approvedList} />
+                  )}
+                </PageScroll>
+              </SidePaneLayout>
+            ) : (
+              <GuardrailLibrary
+                guardrails={rows}
+                feed={feed}
+                ran={ran}
+                onCount={isLoading ? null : rows.length}
+                tools={
+                  // `harbor check`: ask about one command before an agent
+                  // tries it, in a popover so it never pushes the list down.
+                  <CommandCheckButton nameOf={nameOf} />
+                }
+                action={<NewGuardrailButton />}
+                note={
+                  rows.some((row) => row.mode !== "OBSERVE") ? (
+                    <EnforcementReach />
+                  ) : null
+                }
+                lead={onNow}
+                pane={drafter.pane}
+              />
+            )}
+          </>
+        )}
+      </SidePaneLayout>
     </>
   );
 }

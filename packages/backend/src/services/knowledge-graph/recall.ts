@@ -202,6 +202,13 @@ export async function buildContextForRun(
      */
     rerankMode?: RerankMode;
     /**
+     * `never`: the query embed is not paid for; the semantic arm reads the
+     * query-embed cache or stays empty, as on an embed outage. A model that runs
+     * on this machine is free and still embeds. Set by the app's recall preview,
+     * which asks on every pause in typing. Absent embeds as usual.
+     */
+    paidEmbed?: 'never';
+    /**
      * Serve at most this many atoms, always-on first. Set only by the agent
      * API (`POST /context/agent/recall`), whose caller asks for a count. The
      * cap is applied to the final selection BEFORE render, so the block, the
@@ -925,7 +932,11 @@ export async function buildContextForRun(
       prosePool,
       semanticReadFloor,
       workspaceId,
-      { deadlineAt, billedTo: billedPersonOf(principal) }
+      {
+        deadlineAt,
+        billedTo: billedPersonOf(principal),
+        ...(args.paidEmbed ? { paidEmbed: args.paidEmbed } : {}),
+      }
     );
     semanticCosine = semanticArm.cosines;
     semanticMaxCosine = semanticArm.maxCosine;

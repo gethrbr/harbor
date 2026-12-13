@@ -32,7 +32,9 @@ function ClientToaster() {
   if (!mounted) return null;
   return (
     <Toaster
-      position="bottom-right"
+      // Bottom left, over the list's foot: bottom right it sat on the reply
+      // box and its Send, the one place a person is about to click.
+      position="bottom-left"
       theme={theme}
       closeButton
       duration={4000}
@@ -41,18 +43,20 @@ function ClientToaster() {
         // dark-theme surfaces that clash with light mode) and drive the look
         // from design-system tokens instead. We keep sonner's colored type icons for affordance.
         classNames: {
+          // Night: OpenBot's toast (2026-12-13), #242424 with 14px corners
+          // and an edge of white at 3.5%.
           toast:
-            "!bg-card !border !border-neutral-200 !text-text-primary !rounded-lg !pr-10",
+            "!bg-card !border !border-neutral-200 !text-text-primary !rounded-lg !pr-10 dark:!bg-neutral-100 dark:!border-white/[0.035] dark:!rounded-[14px] dark:!px-4 dark:!py-3",
           // The text takes the room left by the icon and Undo, and never
           // shrinks to a letter-wide column when the description is long.
           content: "!min-w-0 !flex-1",
           title: "!text-sm !font-medium !text-text-primary",
-          description: "!text-xs !text-text-tertiary",
-          // The secondary Button, sm (ui/button.tsx): a toast's Undo is the
-          // one action in it, not the page's primary, so a pill with an edge
-          // and not sonner's filled Ink square.
+          description: "!text-xs !text-text-tertiary dark:!text-text-secondary",
+          // The outline Button, sm (ui/button.tsx): a toast's Undo is the
+          // one action in it, not the page's primary, so shadcn's outline
+          // and not sonner's filled Ink square. `!` outranks sonner's own.
           actionButton:
-            "!h-7 !shrink-0 !rounded-lg !px-2.5 !font-display !text-sm !font-medium !bg-card !text-text-primary !shadow-[inset_0_0_0_1px_hsl(var(--button-edge))] hover:!bg-button-secondary-hover active:!bg-button-secondary-pressed",
+            "!h-7 !shrink-0 !rounded-lg !border !border-solid !border-border !px-2.5 !text-[0.8rem] !font-medium !bg-card !text-foreground !shadow-none hover:!bg-muted active:translate-y-px dark:!border-input dark:!bg-input/30 dark:hover:!bg-input/50",
           cancelButton: "!bg-neutral-100 !text-text-secondary",
           // Inside the toast, top right: sonner hangs it off the top-left
           // corner, where it sat outside a toast lifted over the side pane.

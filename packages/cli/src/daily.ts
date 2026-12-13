@@ -18,7 +18,7 @@ import {
   resolveCredentials,
   writeAuth,
 } from './auth/store.js';
-import { refreshCliRelease } from './cli-release.js';
+import { refreshCliRelease, updateCheckOffBy } from './cli-release.js';
 import type { Endpoints } from './endpoints.js';
 import { installProjectOrigin } from './providers/claude.js';
 import { sendRepoFacts } from './repo-facts.js';
@@ -207,6 +207,8 @@ async function postReport(input: {
  * harborloop is out (`hooks/_upgrade.mjs`).
  */
 async function checkRelease(fetchImpl: typeof fetch | undefined, now: Date): Promise<DailyArm> {
+  const offBy = updateCheckOffBy();
+  if (offBy !== null) return skipped(`The update check is off (${offBy}).`);
   try {
     const check = await refreshCliRelease({ now, ...(fetchImpl ? { fetchImpl } : {}) });
     switch (check.kind) {

@@ -21,7 +21,7 @@ export interface CorrectionBody {
   answer: string;
 }
 
-/** The prose the person typed, with pasted material and host markup removed. */
+/** The prose the person typed, with pasted material, host markup and a carried chat removed. */
 export function typedProse(prompt: unknown): string;
 /** Whether a prompt carries enough of the person's own words to send. */
 export function worthSending(prompt: unknown): boolean;

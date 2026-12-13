@@ -56,6 +56,8 @@ export const HOOK_FILES: readonly string[] = [
   '_transcript.mjs',
   '_live-changes.mjs',
   '_capture-hints.mjs',
+  // What the person typed apart from a chat the Threads page carried into the message.
+  '_carried.mjs',
   '_citations.mjs',
   '_context-loss.mjs',
   '_session-read.mjs',
@@ -129,6 +131,13 @@ export const HOOK_FILES: readonly string[] = [
   // Harbor Handoffs. `session-context.mjs` and `session-capture.mjs` import it at module
   // scope, so a missing copy is an import error on every prompt and every Stop.
   '_handoff.mjs',
+  // "Where you left off", read off the handoff snapshots. `session-context.mjs` imports it
+  // at module scope, so a missing copy is an import error on every prompt.
+  '_left-off.mjs',
+  '_title.mjs',
+  // The turn check. `session-capture.mjs` imports it at module scope, so a missing copy is
+  // an import error on every Stop.
+  '_turn-check.mjs',
   // The session row's reporter. Four hooks import it at module scope, so a missing
   // copy is an import error on every prompt, tool call, Stop and SessionEnd.
   '_session-row.mjs',

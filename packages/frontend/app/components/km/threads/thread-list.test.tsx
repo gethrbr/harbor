@@ -1,0 +1,283 @@
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { memorySentence } from "./memory-card";
+import type { AgentThread } from "./model";
+import { SEEN_KEY } from "./seen";
+import {
+  listItems,
+  showRowByKey,
+  ThreadList,
+  type ThreadRowActions,
+} from "./thread-list";
+
+const NOW = new Date("2026-12-10T12:00:00.000Z");
+
+function thread(overrides: Partial<AgentThread> = {}): AgentThread {
+  const made: AgentThread = {
+    id: "s1",
+    vendor: "claude",
+    originUrl: null,
+    repo: "harbor-cloud",
+    branch: "main",
+    cwd: "/Users/me/harbor",
+    at: "2026-12-10T11:10:00.000Z",
+    prompts: [{ text: "fix the login", at: "2026-12-10T11:00:00.000Z" }],
+    reply: null,
+    delivery: { start: 1, updates: 0, afterCompact: 0, nothingNew: 0 },
+    ...overrides,
+  };
+  // The CLI names a chat (`title`); here, by its first prompt, so these tests stay on the list.
+  return { ...made, title: made.title ?? made.prompts[0]?.text };
+}
+
+const THREADS = [
+  thread({
+    id: "open",
+    prompts: [{ text: "open one", at: NOW.toISOString() }],
+  }),
+  thread({
+    id: "moved",
+    at: "2026-12-10T11:50:00.000Z",
+    prompts: [{ text: "שלום עולם", at: "2026-12-10T11:00:00.000Z" }],
+  }),
+  thread({
+    id: "busy",
+    vendor: "codex",
+    at: "2026-12-10T11:55:00.000Z",
+    prompts: [{ text: "still going", at: "2026-12-10T11:00:00.000Z" }],
+  }),
+  thread({
+    id: "old",
+    at: "2026-12-09T09:00:00.000Z",
+    prompts: [{ text: "yesterday's", at: "2026-12-09T09:00:00.000Z" }],
+  }),
+];
+
+function renderList(onOpen = vi.fn()): ReturnType<typeof render> {
+  return render(
+    <ThreadList
+      threads={THREADS}
+      total={THREADS.length}
+      openId="open"
+      onOpen={onOpen}
+      filter={{ query: "", repo: null, agent: null }}
+      onFilter={vi.fn()}
+      repos={[]}
+      agents={[]}
+      now={NOW}
+      running={new Set(["busy"])}
+    />,
+  );
+}
+
+function row(name: string): HTMLElement {
+  const found = screen
+    .getAllByRole("button")
+    .find((button) => button.textContent?.includes(name));
+  if (!found) throw new Error(`No row for ${name}`);
+  return found;
+}
+
+describe("listItems", () => {
+  it("puts a heading with its count before each day", () => {
+    const items = listItems(THREADS, NOW);
+    expect(items.map((item) => item.kind)).toEqual([
+      "day",
+      "thread",
+      "thread",
+      "thread",
+      "day",
+      "thread",
+    ]);
+    expect(items[0]).toMatchObject({ label: "Today", count: 3 });
+    expect(items[4]).toMatchObject({ label: "Yesterday", count: 1 });
+  });
+});
+
+describe("ThreadList", () => {
+  afterEach(() => window.localStorage.clear());
+
+  it("marks a thread that moved on since you looked, but not the open one or a running one", () => {
+    window.localStorage.setItem(
+      SEEN_KEY,
+      JSON.stringify({ since: "2026-12-10T11:30:00.000Z", at: {} }),
+    );
+    renderList();
+    expect(
+      within(row("שלום עולם")).getByText("New since you last looked."),
+    ).toBeInTheDocument();
+    expect(
+      within(row("open one")).queryByText("New since you last looked."),
+    ).toBeNull();
+    expect(
+      within(row("still going")).queryByText("New since you last looked."),
+    ).toBeNull();
+    expect(
+      within(row("yesterday's")).queryByText("New since you last looked."),
+    ).toBeNull();
+  });
+
+  it("says a running thread is answering instead of its time", () => {
+    renderList();
+    expect(
+      within(row("still going")).getByText("Answering"),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps a right-to-left title in its own direction", () => {
+    renderList();
+    expect(screen.getByText("שלום עולם")).toHaveAttribute("dir", "auto");
+  });
+
+  it("opens the thread a row is for", () => {
+    const onOpen = vi.fn();
+    renderList(onOpen);
+    fireEvent.click(row("yesterday's"));
+    expect(onOpen).toHaveBeenCalledWith("old");
+    expect(row("open one")).toHaveAttribute("aria-current", "true");
+  });
+});
+
+describe("memorySentence", () => {
+  it("lists what Harbor sent, in plain words", () => {
+    expect(
+      memorySentence(
+        thread({
+          delivery: { start: 1, updates: 2, afterCompact: 1, nothingNew: 4 },
+        }),
+      ),
+    ).toBe(
+      "Harbor gave Claude Code the rules with the first prompt, 2 updates as the work moved and the rules again once after compaction.",
+    );
+  });
+
+  it("says when Harbor sent nothing", () => {
+    expect(
+      memorySentence(
+        thread({
+          delivery: { start: 0, updates: 0, afterCompact: 0, nothingNew: 3 },
+        }),
+      ),
+    ).toMatch(/^Harbor sent nothing in this chat\./);
+  });
+});
+
+describe("ThreadList keys", () => {
+  afterEach(() => {
+    document.body.replaceChildren();
+  });
+
+  it("End, Home, PageDown and the arrows move to a row and open it", () => {
+    const onOpen = vi.fn();
+    renderList(onOpen);
+    const first = row("open one");
+    first.focus();
+    fireEvent.keyDown(first, { key: "End" });
+    expect(document.activeElement).toBe(row("yesterday's"));
+    expect(onOpen).toHaveBeenLastCalledWith("old");
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: "Home" });
+    expect(document.activeElement).toBe(first);
+    expect(onOpen).toHaveBeenLastCalledWith("open");
+    fireEvent.keyDown(first, { key: "PageDown" });
+    expect(document.activeElement).toBe(row("yesterday's"));
+    fireEvent.keyDown(document.activeElement as HTMLElement, {
+      key: "ArrowUp",
+    });
+    expect(onOpen).toHaveBeenCalledTimes(4);
+  });
+
+  it("J and K on a row move focus with the open row, and hover waits for the pointer", () => {
+    const onOpen = vi.fn();
+    renderList(onOpen);
+    const first = row("open one");
+    first.focus();
+    fireEvent.keyDown(first, { key: "j" });
+    expect(document.activeElement).not.toBe(first);
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    const list = first.closest("[data-thread-list]") as HTMLElement;
+    expect(list.hasAttribute("data-key-nav")).toBe(true);
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: "k" });
+    expect(document.activeElement).toBe(first);
+    fireEvent.pointerMove(list);
+    expect(list.hasAttribute("data-key-nav")).toBe(false);
+    // Cmd+J is not a list key.
+    fireEvent.keyDown(first, { key: "j", metaKey: true });
+    expect(document.activeElement).toBe(first);
+  });
+
+  it("a page key that opens a thread brings the focus ring along from the list", () => {
+    renderList();
+    const first = row("open one");
+    first.focus();
+    showRowByKey("old");
+    expect(document.activeElement).toBe(row("yesterday's"));
+    // Focus elsewhere stays there.
+    const box = document.createElement("textarea");
+    document.body.append(box);
+    box.focus();
+    showRowByKey("open");
+    expect(document.activeElement).toBe(box);
+    box.remove();
+  });
+
+  it("keeps the key from the page, so the page does not move a second time", () => {
+    renderList();
+    const first = row("open one");
+    const press = new KeyboardEvent("keydown", {
+      key: "ArrowDown",
+      bubbles: true,
+      cancelable: true,
+    });
+    first.dispatchEvent(press);
+    expect(press.defaultPrevented).toBe(true);
+  });
+});
+
+describe("the row menu's keys", () => {
+  function openMenu(actions: ThreadRowActions): HTMLElement {
+    render(
+      <ThreadList
+        threads={THREADS}
+        total={THREADS.length}
+        openId="open"
+        onOpen={vi.fn()}
+        filter={{ query: "", repo: null, agent: null }}
+        onFilter={vi.fn()}
+        repos={[]}
+        agents={[]}
+        now={NOW}
+        running={new Set()}
+        actions={actions}
+      />,
+    );
+    const button = screen.getAllByRole("button", { name: "Thread actions" })[0];
+    fireEvent.pointerDown(button, { button: 0, pointerType: "mouse" });
+    return screen.getByRole("menu");
+  }
+
+  it("P, E and N do what the menu shows, on that row, and close it", () => {
+    const actions = { rename: vi.fn(), pin: vi.fn(), archive: vi.fn() };
+    fireEvent.keyDown(openMenu(actions), { key: "p" });
+    expect(actions.pin).toHaveBeenCalledWith(THREADS[0].id, true);
+    expect(screen.queryByRole("menu")).toBeNull();
+
+    fireEvent.keyDown(openMenu(actions), { key: "e" });
+    expect(actions.archive).toHaveBeenCalledWith(THREADS[0].id, true);
+
+    // N opens the row's name field; the rename itself is saved on Enter.
+    fireEvent.keyDown(openMenu(actions), { key: "n" });
+    expect(
+      screen.getByRole("textbox", { name: "Thread name" }),
+    ).toBeInTheDocument();
+  });
+
+  it("leaves other keys and Cmd+P to the menu", () => {
+    const actions = { rename: vi.fn(), pin: vi.fn(), archive: vi.fn() };
+    const menu = openMenu(actions);
+    fireEvent.keyDown(menu, { key: "p", metaKey: true });
+    fireEvent.keyDown(menu, { key: "x" });
+    expect(actions.pin).not.toHaveBeenCalled();
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+  });
+});

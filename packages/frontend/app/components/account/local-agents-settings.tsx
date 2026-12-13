@@ -17,6 +17,8 @@
 import { Link } from "react-router";
 
 import { useSummary } from "@/components/km/api";
+import { agentSetupWords } from "@/components/km/doctor-health";
+import { useDoctorReport } from "@/components/km/doctor-query";
 import { HiddenProjectsSettings } from "@/components/km/hidden-projects";
 import { dayLabel, timeLabel } from "@/components/km/model";
 import { useEditors } from "@/components/km/open-file";
@@ -29,14 +31,19 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import type { AgentId, KnowledgeSessions } from "@/lib/api/knowledge-contract";
+import type {
+  AgentId,
+  EditorChoice,
+  KnowledgeSessions,
+} from "@/lib/api/knowledge-contract";
 import { useMcpConnectionStatus } from "@/lib/api/mcp-setup";
 import { pageRhythm } from "@/lib/page-layout";
 import { thisComputer } from "@/lib/platform-words";
 import { cn } from "@/lib/utils";
 import {
-  SettingsBlock,
+  SettingsCode,
   SettingsRow,
+  type SettingsRowField,
   SettingsSection,
 } from "@/routes/app/settings/_components/settings-primitives";
 
@@ -75,76 +82,110 @@ export function lastSessionOf(
 const COMMANDS: readonly { readonly run: string; readonly does: string }[] = [
   {
     run: "harbor doctor",
-    does: "checks every part and gives the fix for anything broken",
+    does: "Checks every part and gives the fix for anything broken.",
   },
   {
     run: "harbor bind",
-    does: "turns Harbor on in another project; run it in that folder",
+    does: "Turns Harbor on in another project. Run it in that folder.",
   },
-  { run: "harbor local", does: "sets up an agent you installed after Harbor" },
+  { run: "harbor local", does: "Sets up an agent you installed after Harbor." },
   {
     run: "harbor uninstall",
-    does: "takes Harbor out of every agent on this machine",
+    does: "Takes Harbor out of every agent on this machine.",
   },
 ];
 
 function AgentRow({
   agent,
   connected,
+  words,
   lastActiveAt,
 }: {
   agent: LocalAgent;
   connected: boolean;
+  /** doctor's word on this agent ("Needs harbor init"), the card's own source. */
+  words: string;
   lastActiveAt: string | null;
 }): React.ReactElement {
   return (
-    <li className="flex items-center justify-between gap-4 py-2 text-sm">
-      <span className="text-text-primary">{agent.title}</span>
-      <span className="flex items-center gap-2 text-xs text-text-tertiary">
-        {connected && lastActiveAt ? (
-          <span>
-            Last session{" "}
-            {/* "Today at 12:47 PM", the way History says a time. */}
-            {dayLabel(lastActiveAt, new Date())} at {timeLabel(lastActiveAt)}
-          </span>
-        ) : null}
-        {/* A badge with one word, as every status in the app (decided
-            2026-12-09). "Not set up with Harbor", never "not on this
-            machine": the checks above may have found it installed. */}
-        <span
-          className={cn(
-            "inline-flex h-5 items-center whitespace-nowrap rounded-md px-1.5 font-medium",
-            connected
-              ? "bg-status-success/15 text-status-success"
-              : "bg-status-warning/15 text-status-warning",
-          )}
-        >
-          {connected ? "Set up" : "Not set up with Harbor"}
+    <SettingsRow
+      as="li"
+      label={agent.title}
+      control={
+        <span className="flex items-center gap-4 text-xs text-text-tertiary">
+          {connected && lastActiveAt ? (
+            <span>
+              Last session{" "}
+              {/* "Today at 12:47 PM", the way History says a time. */}
+              {dayLabel(lastActiveAt, new Date())} at {timeLabel(lastActiveAt)}
+            </span>
+          ) : null}
+          {/* The words alone, in grey: six green chips or dots in a column
+              read louder than what they say. "Not set up with Harbor", never
+              "not on this machine": the checks above may have found it
+              installed. */}
+          <span className="whitespace-nowrap text-text-secondary">{words}</span>
         </span>
-      </span>
-    </li>
+      }
+    />
   );
+}
+
+/**
+ * What the list says about an agent. doctor's report when the desktop app has
+ * one, the same one "Is Harbor working" reads: the server's list of agents
+ * that hold a token said "Set up" while doctor found their hooks needing
+ * `harbor init` (12-13). The token list is the answer only where doctor
+ * cannot run (a plain browser).
+ */
+export function agentWords(
+  doctorWords: string | null,
+  connected: boolean,
+): string {
+  if (doctorWords !== null) return doctorWords;
+  return connected ? "Set up" : "Not set up with Harbor";
 }
 
 export function LocalAgentsSettings(): React.ReactElement {
   const { data: status } = useMcpConnectionStatus();
   const { data: summary } = useSummary();
+  const {
+    lockedWhy,
+    query: { data: report, error },
+  } = useDoctorReport();
+  // In the app, wait for doctor rather than show the token list's answer
+  // first and flip it a moment later.
+  const waiting = lockedWhy === null && !report && !error;
 
   return (
     <div className={cn("flex flex-col", pageRhythm.sections)}>
       <SettingsSection title="Your agents">
-        <SettingsBlock>
-          <ul className="flex flex-col divide-y divide-border">
-            {LOCAL_AGENTS.map((agent) => (
+        {/* Rows straight in the card, 16px in, as SettingsRow sits: a
+            SettingsBlock around them padded the list twice. */}
+        <ul
+          aria-label="Your agents"
+          className="flex flex-col divide-y divide-border"
+        >
+          {LOCAL_AGENTS.map((agent) => {
+            const connected =
+              status?.providers?.includes(agent.provider) ?? false;
+            const words = waiting
+              ? "Checking"
+              : agentWords(
+                  report ? agentSetupWords(report, agent.agent) : null,
+                  connected,
+                );
+            return (
               <AgentRow
                 key={agent.provider}
                 agent={agent}
-                connected={status?.providers?.includes(agent.provider) ?? false}
+                connected={words === "Set up"}
+                words={words}
                 lastActiveAt={lastSessionOf(summary?.sessions, agent.agent)}
               />
-            ))}
-          </ul>
-        </SettingsBlock>
+            );
+          })}
+        </ul>
       </SettingsSection>
 
       <OpenFilesIn />
@@ -166,20 +207,46 @@ export function LocalAgentsSettings(): React.ReactElement {
       <HiddenProjectsSettings />
 
       <SettingsSection title="From the command line">
-        <SettingsBlock>
-          <ul className="flex flex-col gap-1.5 text-xs text-text-tertiary">
-            {COMMANDS.map((command) => (
-              <li key={command.run}>
-                <code className="font-mono text-xs text-text-secondary">
-                  {command.run}
-                </code>{" "}
-                {command.does}
-              </li>
-            ))}
-          </ul>
-        </SettingsBlock>
+        {/* One row per command, as every settings card lists its things. */}
+        {COMMANDS.map((command) => (
+          <SettingsRow
+            key={command.run}
+            label={<SettingsCode>{command.run}</SettingsCode>}
+            description={command.does}
+          />
+        ))}
       </SettingsSection>
     </div>
+  );
+}
+
+/**
+ * The one editor choice the desktop app keeps (`useEditors`), as a select.
+ * "Open files in" here and "Open in editor" under Settings, Chats both draw
+ * it, so the two always show the same editor.
+ */
+export function EditorSelect({
+  field,
+  choice,
+  choose,
+}: {
+  field: SettingsRowField;
+  choice: EditorChoice;
+  choose: (name: string) => void;
+}): React.ReactElement {
+  return (
+    <Select value={choice.chosen} onValueChange={choose}>
+      <SelectTrigger {...field} className="w-[220px]">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {choice.found.map((name) => (
+          <SelectItem key={name} value={name}>
+            {name}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }
 
@@ -196,18 +263,7 @@ function OpenFilesIn(): React.ReactElement | null {
         label="Open files in"
         description="The editor a rule, memory or skill file opens in."
         control={(field) => (
-          <Select value={choice.chosen} onValueChange={choose}>
-            <SelectTrigger {...field} className="w-[220px]">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {choice.found.map((name) => (
-                <SelectItem key={name} value={name}>
-                  {name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <EditorSelect field={field} choice={choice} choose={choose} />
         )}
       />
     </SettingsSection>

@@ -113,7 +113,7 @@ describe("main's list of calls", () => {
 
   it('names a handler main.ts registers for each, so the page can trust it', () => {
     for (const name of mainCapabilities()) {
-      expect(main, `main.ts registers CHANNELS.${name}`).toMatch(new RegExp(`ipcMain\\.(handle|on)\\(CHANNELS\\.${name}\\b`));
+      expect(main, `main.ts registers CHANNELS.${name}`).toMatch(new RegExp(`ipcMain\\.(handle|on)\\(\\s*CHANNELS\\.${name}\\b`));
     }
   });
 

@@ -786,3 +786,86 @@ export async function guardrailDraftsAvailable(s: Session): Promise<boolean | nu
     return null;
   }
 }
+
+// ─── Threads: what one chat taught Harbor ────────────────────────────
+
+/** Where a learning stands: waiting, given to agents, or undone/dismissed/archived. */
+export type SessionLearningStatus = 'staged' | 'live' | 'dismissed';
+
+/** One thing Harbor learned from a chat's agent session (`GET /context/session-learnings`). */
+export interface SessionLearning {
+  /** The staged capture's id. */
+  readonly id: string;
+  /** `lrn_xxxx`, the id the agent was shown, when it has one. */
+  readonly shortId: string | null;
+  /** The rule as Harbor wrote it down. */
+  readonly text: string;
+  /** `CONVENTION`, `PATTERN`, `GOTCHA` or `FACT`; null when the capture named none. */
+  readonly kind: string | null;
+  readonly status: SessionLearningStatus;
+  /** When it was captured, ISO. */
+  readonly createdAt: string;
+  /** Which of the asked session ids it came from. */
+  readonly sessionId: string;
+  /** The person's own words it came from, when the prompt hook vouched for them. */
+  readonly said: string | null;
+  /** The review item it became, once suggested. */
+  readonly recommendationId: string | null;
+  /** The rule it landed as, once approved. */
+  readonly rule: { readonly type: 'convention' | 'fact'; readonly id: string } | null;
+}
+
+const LEARNING_STATUSES: readonly string[] = ['staged', 'live', 'dismissed'];
+
+function stringOrNullField(value: unknown): string | null {
+  return typeof value === 'string' && value !== '' ? value : null;
+}
+
+/** One row of the answer, or null when it is not one. */
+export function parseSessionLearning(value: unknown): SessionLearning | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const row = value as Record<string, unknown>;
+  const { id, text, status, createdAt, sessionId } = row;
+  if (typeof id !== 'string' || typeof text !== 'string' || typeof createdAt !== 'string' || typeof sessionId !== 'string') {
+    return null;
+  }
+  if (typeof status !== 'string' || !LEARNING_STATUSES.includes(status)) return null;
+  const rule = row['rule'] as Record<string, unknown> | null | undefined;
+  return {
+    id,
+    shortId: stringOrNullField(row['shortId']),
+    text,
+    kind: stringOrNullField(row['kind']),
+    status: status as SessionLearningStatus,
+    createdAt,
+    sessionId,
+    said: stringOrNullField(row['said']),
+    recommendationId: stringOrNullField(row['recommendationId']),
+    rule:
+      rule && (rule['type'] === 'convention' || rule['type'] === 'fact') && typeof rule['id'] === 'string'
+        ? { type: rule['type'], id: rule['id'] }
+        : null,
+  };
+}
+
+/**
+ * What Harbor learned from these agent sessions: the signed-in person's own
+ * captures, oldest first. `timeoutMs` bounds the wait, since `harbor thread`
+ * answers the chat with or without it.
+ */
+export async function listSessionLearnings(
+  s: Session,
+  sessionIds: readonly string[],
+  timeoutMs?: number,
+  signal?: AbortSignal
+): Promise<SessionLearning[]> {
+  const query = `session-learnings?sessionIds=${encodeURIComponent(sessionIds.join(','))}`;
+  const body = await apiRequest<unknown>(context(s, query), {
+    bearer: s.token,
+    ...(timeoutMs === undefined ? {} : { timeoutMs }),
+    ...(signal === undefined ? {} : { signal }),
+  });
+  const rows = unwrap<unknown>(body, 'session-learnings');
+  if (!Array.isArray(rows)) return [];
+  return rows.map(parseSessionLearning).filter((row): row is SessionLearning => row !== null);
+}

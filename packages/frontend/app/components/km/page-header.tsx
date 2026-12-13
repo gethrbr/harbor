@@ -30,7 +30,7 @@ export function PageHeader({
         <h1 className="text-[22px] font-semibold tracking-[-0.01em] text-text-primary">
           {title}
         </h1>
-        <p className="mt-1.5 max-w-[72ch] text-[14px] leading-6 text-text-secondary">
+        <p className="mt-1.5 max-w-[72ch] text-sm leading-6 text-text-secondary">
           {line}
         </p>
       </div>
@@ -63,7 +63,7 @@ export function PageSection({
             {title}
           </h2>
           {line && (
-            <p className="mt-1 max-w-[72ch] text-[14px] leading-6 text-text-secondary">
+            <p className="mt-1 max-w-[72ch] text-sm leading-6 text-text-secondary">
               {line}
             </p>
           )}

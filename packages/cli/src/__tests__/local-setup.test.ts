@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   LOCAL_COMPOSE_YML,
+  NO_KEY_NEEDED,
   backgroundJobsNote,
   localAppInstalled,
   localImage,
@@ -55,6 +56,8 @@ interface Fake {
 
 function fake(options: {
   answers?: string[] | null;
+  /** Answers to `[y/N]` questions, in order; null (the default) is no terminal. */
+  yes?: boolean[] | null;
   docker?: (args: readonly string[]) => RunResult;
   ready?: boolean;
 } = {}): Fake {
@@ -62,6 +65,7 @@ function fake(options: {
   const said: string[] = [];
   const asked: string[] = [];
   const answers = options.answers === undefined ? null : options.answers;
+  const yes = options.yes ?? null;
   const deps: LocalDeps = {
     env: { HARBOR_LOCAL_HOME: localDir, HARBOR_LOCAL_DOCKER: '1' },
     run: async (command, args) => {
@@ -74,6 +78,13 @@ function fake(options: {
         : async (question) => {
             asked.push(question);
             return answers.shift() ?? '';
+          },
+    askYesNo:
+      yes === null
+        ? null
+        : async (question) => {
+            asked.push(question);
+            return yes.shift() ?? false;
           },
     fetchImpl: (async () => new Response('{}', { status: options.ready === false ? 503 : 200 })) as typeof fetch,
     say: (line) => said.push(line),
@@ -118,6 +129,22 @@ describe('the compose file it writes', () => {
   });
 });
 
+describe('what the app sends on its own', () => {
+  const dockerDir = dirname(REPO_COMPOSE);
+
+  it("turns the Prisma CLI's checkpoint report off in every process the launcher starts", async () => {
+    const launcher = await readFile(join(dockerDir, 'server', 'launcher.mjs'), 'utf8');
+    expect(launcher).toContain("const NO_PRISMA_CHECKPOINT = { CHECKPOINT_DISABLE: '1' };");
+    // `prepare` (prisma generate), `migrate deploy`, and the env the backend and MCP server share.
+    expect(launcher.match(/\.\.\.NO_PRISMA_CHECKPOINT/g) ?? []).toHaveLength(3);
+  });
+
+  it('turns it off in the Docker image too, where the entrypoint runs migrate deploy', async () => {
+    const dockerfile = await readFile(join(dockerDir, 'Dockerfile'), 'utf8');
+    expect(dockerfile).toMatch(/^\s+CHECKPOINT_DISABLE=1 \\$/m);
+  });
+});
+
 describe('harbor local, the first time', () => {
   it('refuses a moved port in Docker before starting anything, since the image serves 4100', async () => {
     const { deps, calls } = fake();
@@ -153,6 +180,9 @@ describe('harbor local, the first time', () => {
     expect(said.join('\n')).toContain('Harbor is running at http://localhost:4100');
     expect(said.join('\n')).toContain('Harbor tidies your knowledge in the background on this machine');
     expect(said.join('\n')).toContain('add HARBOR_BACKGROUND_JOBS=off to');
+    // The app reads harbor.env only when it starts: a second `harbor local` alone keeps it running as it was.
+    expect(said.join('\n')).toContain('then run npx harborloop local stop and npx harborloop local.');
+    expect(said.join('\n')).not.toContain('run this again');
   });
 
   it('says the background jobs are off when harbor.env turns them off', () => {
@@ -169,11 +199,67 @@ describe('harbor local, the first time', () => {
     expect(parseEnvFile(await readFile(envFile(), 'utf8')).get('OPENAI_API_KEY')).toBe('');
   });
 
-  it('keeps keys given in the environment', async () => {
-    const { deps } = fake();
+  it('asks before saving a key found in the environment, naming it and where text would go', async () => {
+    const { deps, said, asked } = fake({ yes: [true] });
     const withKey = { ...deps, env: { ...deps.env, OPENAI_API_KEY: 'sk-from-env' } };
     await runLocalUp(withKey);
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toContain('OPENAI_API_KEY');
+    expect(asked[0]).toContain('would then go to OpenAI');
+    expect(asked[0]).not.toContain('sk-from-env');
     expect(parseEnvFile(await readFile(envFile(), 'utf8')).get('OPENAI_API_KEY')).toBe('sk-from-env');
+    const words = said.join('\n');
+    expect(words).toContain('found OPENAI_API_KEY in your environment and saved it in');
+    expect(words).toContain('to OpenAI to draft rules');
+    expect(words).not.toContain('Anthropic');
+    // With a key saved, "nothing leaves it" would be false.
+    expect(words).not.toContain(NO_KEY_NEEDED);
+    expect(words).not.toContain('sk-from-env');
+  });
+
+  it('saves no key from the environment when the answer is no (Enter)', async () => {
+    const { deps, said, asked } = fake({ yes: [false, false] });
+    const withKeys = { ...deps, env: { ...deps.env, OPENAI_API_KEY: 'sk-openai', ANTHROPIC_API_KEY: 'sk-ant' } };
+    await runLocalUp(withKeys);
+    expect(asked).toHaveLength(2);
+    expect(asked[1]).toContain('ANTHROPIC_API_KEY');
+    expect(asked[1]).toContain('would then go to Anthropic');
+    const env = parseEnvFile(await readFile(envFile(), 'utf8'));
+    expect(env.get('OPENAI_API_KEY')).toBe('');
+    expect(env.get('ANTHROPIC_API_KEY')).toBe('');
+    expect(said.join('\n')).toContain(NO_KEY_NEEDED);
+  });
+
+  it('saves only the key said yes to', async () => {
+    const { deps } = fake({ yes: [false, true] });
+    const withKeys = { ...deps, env: { ...deps.env, OPENAI_API_KEY: 'sk-openai', ANTHROPIC_API_KEY: 'sk-ant' } };
+    await runLocalUp(withKeys);
+    const env = parseEnvFile(await readFile(envFile(), 'utf8'));
+    expect(env.get('OPENAI_API_KEY')).toBe('');
+    expect(env.get('ANTHROPIC_API_KEY')).toBe('sk-ant');
+  });
+
+  it('with no terminal (CI), saves no key from the environment and says how to add it in one line', async () => {
+    const { deps, said, asked } = fake();
+    const withKey = { ...deps, env: { ...deps.env, ANTHROPIC_API_KEY: 'sk-ant' } };
+    await runLocalUp(withKey);
+    expect(asked).toEqual([]);
+    expect(parseEnvFile(await readFile(envFile(), 'utf8')).get('ANTHROPIC_API_KEY')).toBe('');
+    const lines = said.filter((line) => line.includes('ANTHROPIC_API_KEY'));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain('did not save it');
+    expect(lines[0]).toContain('npx harborloop local keys');
+    expect(lines[0]).toContain('npx harborloop local stop and npx harborloop local');
+    expect(said.join('\n')).not.toContain('sk-ant');
+    expect(said.join('\n')).toContain(NO_KEY_NEEDED);
+  });
+
+  it('with no terminal, the native app saves no key from the environment either', async () => {
+    const { deps, said } = nativeFake({ env: { ANTHROPIC_API_KEY: 'sk-ant' } });
+    await runLocalUp(deps);
+    const text = await readFile(join(nativeState(), 'harbor.env'), 'utf8');
+    expect(parseEnvFile(text).get('ANTHROPIC_API_KEY') ?? '').toBe('');
+    expect(said.join('\n')).toContain('found ANTHROPIC_API_KEY in your environment and did not save it');
   });
 
   it('never makes new secrets over a database that is still there', async () => {

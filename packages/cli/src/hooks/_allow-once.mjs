@@ -234,7 +234,7 @@ function canonicalVerb(verb) {
  * way the CLI finds it if both skip the same values.
  */
 export const CLI_VALUE_FLAGS = new Set([
-  'workspace', 'project', 'cwd', 'days', 'because', 'server', 'server-package', 'space',
+  'workspace', 'project', 'cwd', 'days', 'because', 'server', 'server-package', 'space', 'image',
 ]);
 
 /**

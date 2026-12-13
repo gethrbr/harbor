@@ -29,6 +29,8 @@ export interface HandoffPageRow {
   readonly branch: string | null;
   readonly headSha: string | null;
   readonly vendor: string | null;
+  /** The agent session that wrote it, so the Threads page can show it in that chat. */
+  readonly sessionId: string | null;
   readonly createdAt: string;
   readonly offerUntil: string;
   readonly pickedAt: string | null;
@@ -61,6 +63,7 @@ function rowOf(row: HandoffWithPeople, callerId: string): HandoffPageRow {
     branch: row.branch,
     headSha: row.headSha,
     vendor: row.vendor,
+    sessionId: row.sessionId,
     createdAt: row.createdAt.toISOString(),
     offerUntil: row.offerUntil.toISOString(),
     pickedAt: row.pickedAt?.toISOString() ?? null,

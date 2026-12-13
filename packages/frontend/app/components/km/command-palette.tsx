@@ -1,11 +1,11 @@
 /**
- * ⌘K: find a rule, or jump to a screen.
+ * ⌘K: find a rule or an agent chat, start a chat, or jump to a screen.
  *
  * Search is over the rules' own words, on this Mac. Answers written by a
  * language model wait for the thinker (a later release), so nothing here pretends
  * to answer a question.
  */
-import { useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
 import { ArrowRight, BookOpen } from "lucide-react";
 import { useNavigate } from "react-router";
@@ -29,6 +29,13 @@ import { cn } from "@/lib/utils";
 import { useKnowledgeItems } from "./api";
 import { kindOf } from "./manager";
 import { isSolo, reachOf, soloName } from "./model";
+import {
+  PaletteChatActions,
+  PaletteChats,
+  paletteFilter,
+  useChatThreads,
+} from "./palette-chats";
+import { PaletteThreadActions } from "./palette-thread-actions";
 import { ReachPill } from "./parts";
 import { KM_NAMES, KM_PATHS } from "./paths";
 import { useFoundAgents } from "./summary";
@@ -39,7 +46,7 @@ import { useFoundAgents } from "./summary";
  * shared `CommandDialog`, which other dialogs still use at their own size.
  */
 const PALETTE_CLASS =
-  "max-w-[640px] gap-0 overflow-hidden rounded-3xl border-[0.5px] border-border bg-popover p-0 shadow-float sm:rounded-3xl";
+  "max-w-[640px] gap-0 overflow-hidden rounded-3xl border-[0.5px] border-edge bg-popover p-0 shadow-float sm:rounded-3xl";
 const COMMAND_CLASS = [
   "rounded-none bg-transparent",
   "[&_[cmdk-input-wrapper]]:h-11 [&_[cmdk-input-wrapper]]:border-b-[0.5px] [&_[cmdk-input-wrapper]]:px-4",
@@ -69,35 +76,61 @@ export function CommandPalette({
   const [query, setQuery] = useState("");
   const { agents: found } = useFoundAgents();
   const solo = isSolo(found);
+  const threads = useChatThreads(open);
+  // The clock is read once per opening, so "4m" holds still while you type.
+  const [clock, setClock] = useState(() => ({ open, now: new Date() }));
+  if (clock.open !== open) setClock({ open, now: new Date() });
+  const { now } = clock;
+  const filter = useMemo(() => paletteFilter(threads, now), [threads, now]);
 
   const go = (to: string): void => {
     onOpenChange(false);
     setQuery("");
     void navigate(to);
   };
+  // An action on the open chat runs once the palette has closed, and the
+  // cursor is not handed back to where it was: a field the action opens
+  // (rename) keeps it.
+  const keepFocus = useRef(false);
+  const run = (action: () => void): void => {
+    keepFocus.current = true;
+    onOpenChange(false);
+    setQuery("");
+    window.setTimeout(action, 0);
+  };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         className={cn(PALETTE_CLASS, "[&>button:last-child]:hidden")}
+        onCloseAutoFocus={(event) => {
+          if (!keepFocus.current) return;
+          keepFocus.current = false;
+          event.preventDefault();
+        }}
       >
-        <Command className={COMMAND_CLASS}>
+        <Command className={COMMAND_CLASS} filter={filter}>
           <DialogTitle className="sr-only">Ask or jump to</DialogTitle>
           <DialogDescription className="sr-only">
-            Search what your agents know, or go to a screen.
+            Search what your agents know and your agent chats, or go to a
+            screen.
           </DialogDescription>
           <CommandInput
             value={query}
             onValueChange={setQuery}
             placeholder={
-              solo
+              (solo
                 ? `Search what ${soloName(found)} knows`
-                : "Search what your agents know"
+                : "Search what your agents know") +
+              (threads.length > 0 ? ", or a chat" : "")
             }
             className="h-11 text-sm placeholder:text-text-tertiary max-sm:text-base"
           />
           <CommandList className="max-h-[400px] py-1">
             <CommandEmpty>Nothing matches. Try other words.</CommandEmpty>
+            <PaletteThreadActions onRun={run} />
+            <PaletteChats query={query} threads={threads} now={now} onGo={go} />
+            <PaletteChatActions onGo={go} />
             {(items.data?.length ?? 0) > 0 && (
               <CommandGroup heading="What it knows">
                 {(items.data ?? []).map((item) => {

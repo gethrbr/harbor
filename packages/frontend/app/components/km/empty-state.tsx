@@ -49,7 +49,7 @@ export function EmptyState({
         <EmptyTitle className="text-sm font-medium tracking-normal text-text-primary">
           {title}
         </EmptyTitle>
-        <EmptyDescription className="text-[13px] leading-5 text-text-secondary">
+        <EmptyDescription className="text-xs leading-5 text-text-secondary">
           {description}
         </EmptyDescription>
       </EmptyHeader>

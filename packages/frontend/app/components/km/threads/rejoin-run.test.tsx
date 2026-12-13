@@ -1,0 +1,273 @@
+// A page that lost the answer the app still runs (a reload, Cmd+R, a renderer
+// crash) shows it again, and a message sent into it waits in line instead of
+// failing with "still answering".
+import {
+  act,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { usePendingApprovals } from "./approvals-store";
+import { ReplyBox } from "./composer";
+import type { ThreadRunEvent, ThreadRunning } from "./model";
+import { LiveAnswer } from "./thread-view";
+import {
+  HANDOVER_MS,
+  resetRuns,
+  type RunTarget,
+  stillAnswering,
+  useThreadRun,
+} from "./use-thread-run";
+
+const bridge = vi.hoisted(() => ({
+  listeners: [] as ((event: unknown) => void)[],
+  sent: [] as Record<string, unknown>[],
+  running: null as unknown,
+  asked: [] as string[],
+  /** What each send answers, in order; the rest start a run. */
+  replies: [] as unknown[],
+}));
+
+vi.mock("./model", async (original) => ({
+  ...(await original<typeof import("./model")>()),
+  threadsBridge: () => ({
+    sendToThread: (request: Record<string, unknown>) => {
+      bridge.sent.push(request);
+      const reply = bridge.replies.shift() ?? {
+        ok: true,
+        runId: `sent-${bridge.sent.length}`,
+      };
+      return Promise.resolve(reply);
+    },
+    stopThread: () => Promise.resolve({ ok: true }),
+    threadRunning: (threadId: string) => {
+      bridge.asked.push(threadId);
+      return Promise.resolve(bridge.running);
+    },
+    onThreadEvent: (listener: (event: unknown) => void) => {
+      bridge.listeners.push(listener);
+      return () => undefined;
+    },
+  }),
+}));
+
+function emit(event: ThreadRunEvent): void {
+  act(() => {
+    for (const listener of bridge.listeners) listener(event);
+  });
+}
+
+const chat: RunTarget = {
+  id: "a",
+  vendor: "claude",
+  cwd: "/w",
+  newChat: false,
+};
+
+const STARTED = new Date(Date.now() - 90_000).toISOString();
+
+const live = (more: Partial<ThreadRunning> = {}): ThreadRunning => ({
+  runId: "r9",
+  vendor: "claude",
+  startedAt: STARTED,
+  text: "fix the cart",
+  mode: "edits",
+  model: "opus",
+  effort: null,
+  events: [
+    { runId: "r9", threadId: "a", kind: "text", text: "Looking at the cart." },
+    {
+      runId: "r9",
+      threadId: "a",
+      kind: "tool",
+      name: "Read",
+      detail: "src/cart.ts",
+    },
+  ],
+  ...more,
+});
+
+/** The box and the live answer, as the chat column draws them. */
+function Chat({ onDone }: { onDone: () => void }): React.ReactElement {
+  const { run, send, stop, queue } = useThreadRun(
+    chat,
+    "edits",
+    "opus",
+    onDone,
+  );
+  return (
+    <>
+      {run && <LiveAnswer run={run} agent="Claude Code" threadId="a" />}
+      <ReplyBox
+        placeholder="Message Claude Code…"
+        label="Send to Claude Code"
+        hint={null}
+        busy={run?.running ?? false}
+        agent="Claude Code"
+        queue={queue}
+        onSubmit={(text) => send(text)}
+        onStop={stop}
+      />
+    </>
+  );
+}
+
+/** The page's words as one line: streamed words are drawn a word at a time. */
+const shown = (): string =>
+  (document.body.textContent ?? "").replace(/\s+/g, " ");
+
+beforeEach(() => {
+  resetRuns();
+  bridge.listeners.length = 0;
+  bridge.sent.length = 0;
+  bridge.asked.length = 0;
+  bridge.replies.length = 0;
+  bridge.running = null;
+});
+
+describe("a chat whose answer the app still runs", () => {
+  it("shows it on open as if the page had sent it: Stop, the reply so far, and its time", async () => {
+    bridge.running = live();
+    const onDone = vi.fn();
+    render(<Chat onDone={onDone} />);
+    expect(await screen.findByRole("button", { name: "Stop" })).toBeEnabled();
+    expect(screen.getByText("fix the cart")).toBeInTheDocument();
+    expect(shown()).toContain("Looking at the cart.");
+    expect(bridge.asked).toEqual(["a"]);
+
+    // It goes on streaming, and its end reads the chat again.
+    emit({ runId: "r9", threadId: "a", kind: "text", text: " Fixed it." });
+    expect(shown()).toContain("Fixed it.");
+    emit({ runId: "r9", threadId: "a", kind: "done", ok: true });
+    expect(onDone).toHaveBeenCalledWith("a");
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+  });
+
+  it("counts the answer's time from when it was sent, not from the reload", async () => {
+    bridge.running = live();
+    const { result } = renderHook(() =>
+      useThreadRun(chat, "ask", null, () => undefined),
+    );
+    await waitFor(() => expect(result.current.run?.running).toBe(true));
+    expect(result.current.run?.sentAt).toBe(STARTED);
+    expect(result.current.run?.parts).toEqual([
+      { kind: "text", text: "Looking at the cart." },
+      { kind: "tool", name: "Read", detail: "src/cart.ts" },
+    ]);
+  });
+
+  it("brings back an approval card that was waiting, once", async () => {
+    const ask = {
+      approvalId: "ap1",
+      tool: "Bash",
+      action: "run" as const,
+      detail: "npm test",
+      note: null,
+      body: null,
+      diff: null,
+      file: null,
+    };
+    const card: ThreadRunEvent = {
+      runId: "r9",
+      threadId: "a",
+      kind: "approval",
+      approval: ask as never,
+    };
+    bridge.running = live({ events: [card] });
+    const cards = renderHook(() => usePendingApprovals("a"));
+    // The card also came live to this page before it asked.
+    emit(card);
+    renderHook(() => useThreadRun(chat, "ask", null, () => undefined));
+    await waitFor(() => expect(bridge.asked).toEqual(["a"]));
+    cards.rerender();
+    expect(cards.result.current).toHaveLength(1);
+  });
+
+  it("asks nothing for a chat with no answer running, and shows Send", async () => {
+    render(<Chat onDone={() => undefined} />);
+    await waitFor(() => expect(bridge.asked).toEqual(["a"]));
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+  });
+
+  it("asks nothing for a new chat", () => {
+    renderHook(() =>
+      useThreadRun({ ...chat, newChat: true }, "ask", null, () => undefined),
+    );
+    expect(bridge.asked).toEqual([]);
+  });
+});
+
+describe("a send that meets 'still answering'", () => {
+  it("knows the app's words for it, for every agent", () => {
+    expect(stillAnswering("Claude Code is still answering in this chat.")).toBe(
+      true,
+    );
+    expect(stillAnswering("Codex is still answering in this chat.")).toBe(true);
+    expect(stillAnswering("Claude Code could not start: ENOENT")).toBe(false);
+  });
+
+  it("waits first in line with no error, shows the running answer, and goes when it ends", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { result } = renderHook(() =>
+        useThreadRun(chat, "edits", "opus", () => undefined),
+      );
+      await act(async () => {
+        await Promise.resolve();
+      });
+      // The page did not know the run when it opened; it started since (a race).
+      bridge.running = live();
+      bridge.replies.push({
+        ok: false,
+        error: "Claude Code is still answering in this chat.",
+      });
+      let taken = false;
+      await act(async () => {
+        taken = await result.current.send("and the tests");
+      });
+      expect(taken).toBe(true);
+      expect(result.current.run?.error).toBeNull();
+      expect(result.current.run?.running).toBe(true);
+      expect(result.current.run?.prompt).toBe("fix the cart");
+      expect(result.current.queue?.items.map((item) => item.text)).toEqual([
+        "and the tests",
+      ]);
+
+      emit({ runId: "r9", threadId: "a", kind: "done", ok: true });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(HANDOVER_MS + 10);
+      });
+      expect(bridge.sent.at(-1)).toMatchObject({
+        id: "a",
+        text: "and the tests",
+        mode: "edits",
+        model: "opus",
+      });
+      expect(result.current.queue).toBeNull();
+      expect(result.current.run?.prompt).toBe("and the tests");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("sends at once when the answer ended before the page could rejoin it", async () => {
+    const { result } = renderHook(() =>
+      useThreadRun(chat, "ask", null, () => undefined),
+    );
+    await waitFor(() => expect(bridge.asked).toEqual(["a"]));
+    bridge.replies.push({
+      ok: false,
+      error: "Claude Code is still answering in this chat.",
+    });
+    await act(async () => {
+      await result.current.send("next");
+    });
+    await waitFor(() => expect(bridge.sent).toHaveLength(2));
+    expect(bridge.sent[1]).toMatchObject({ text: "next" });
+    expect(result.current.run?.error).toBeNull();
+    expect(result.current.queue).toBeNull();
+  });
+});

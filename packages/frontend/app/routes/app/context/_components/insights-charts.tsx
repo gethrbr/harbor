@@ -7,7 +7,6 @@
 import { motion, useReducedMotion } from "framer-motion";
 
 import { SPRING, springOrFade } from "@/lib/motion";
-import { sectionTitleClass } from "@/lib/type-roles";
 import { cn } from "@/lib/utils";
 
 /**
@@ -63,7 +62,9 @@ export function ChartCard({
       )}
     >
       <div className="flex items-baseline justify-between gap-3 px-5 pt-4">
-        <h3 className={cn("min-w-0 truncate", sectionTitleClass)}>{title}</h3>
+        <h3 className="min-w-0 truncate text-sm font-semibold leading-5 text-text-primary">
+          {title}
+        </h3>
         {meta ? (
           <span className="shrink-0 text-xs tabular-nums text-text-tertiary">
             {meta}

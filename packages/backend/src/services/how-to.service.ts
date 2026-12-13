@@ -47,6 +47,12 @@ interface HowToSaveAuthor {
    */
   readonly restrictedClient: boolean;
   readonly sessionId: string | null;
+  /**
+   * Who wrote the words: an agent through `harbor_save_how_to` (the default),
+   * or the person in the app. A person's own page goes live at once, as a
+   * rule a person writes does (`convention.service` creates it ACTIVE).
+   */
+  readonly kind?: HowToAuthorKind;
 }
 
 export interface SaveHowToInput {
@@ -73,7 +79,7 @@ interface SaveHowToOutcome {
 
 /** A save of a title a person removed. 409, with a sentence for the agent. */
 export class HowToRemovedError extends AppError {
-  constructor(title: string) {
+  constructor(readonly title: string) {
     super(
       `A person removed the how-to "${title}" from this Space, so it cannot be saved again under that title. Tell the user, or save it under a different title.`,
       409
@@ -82,12 +88,12 @@ export class HowToRemovedError extends AppError {
 }
 
 /**
- * Save an agent's version of a page. The same title in the same Space edits
- * that page; a new title makes one. It goes live at once unless it adds a
- * link, an install, a risky command or a secret the live page did not have,
- * or it edits a live page a different author wrote:
- * then it waits as a held revision and agents keep the live
- * version.
+ * Save an agent's version of a page, or a person's. The same title in the
+ * same Space edits that page; a new title makes one. An agent's goes live at
+ * once unless it adds a link, an install, a risky command or a secret the live
+ * page did not have, or it edits a live page a different author wrote: then
+ * it waits as a held revision and agents keep the live version. A person's
+ * always goes live (`whyItWaits`).
  *
  * Secrets are redacted before anything is stored, as for a learning; the
  * risk check reads the text as sent, so a redacted secret still holds it.
@@ -219,7 +225,7 @@ async function saveOnce(
       status: goesLive ? HowToRevisionStatus.LIVE : HowToRevisionStatus.HELD,
       heldReason,
       baseVersion: liveVersion ?? 0,
-      authorKind: HowToAuthorKind.AGENT,
+      authorKind: author.kind ?? HowToAuthorKind.AGENT,
       authorUserId: author.userId,
       sessionId: author.sessionId?.slice(0, 200) ?? null,
     },
@@ -245,6 +251,9 @@ async function whyItWaits(
   live: HowToText | null,
   sent: HowToText
 ): Promise<HowToHeldReason | null> {
+  // The holds guard against steps an agent picked up from text it read. The
+  // person typing or choosing these words is the reviewer they would wait for.
+  if (author.kind === HowToAuthorKind.PERSON) return null;
   const risky = riskyAddition(live, sent);
   if (risky) return risky;
   if (!existing || !live) return null;

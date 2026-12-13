@@ -3,6 +3,7 @@ import { Router } from 'express';
 import {
   approveHowToRevisionHandler,
   archiveHowToHandler,
+  createHowToHandler,
   getHowTo,
   listHeldHowToEditsHandler,
   listHowToPages,
@@ -11,6 +12,7 @@ import {
 } from '@/controllers/how-to.controller';
 import {
   approveHowToRevisionBodySchema,
+  createHowToBodySchema,
   howToListParamsSchema,
   howToParamsSchema,
   howToRevisionParamsSchema,
@@ -20,7 +22,8 @@ import { validateSchema } from '@/lib/validations/validate-schema';
 
 /**
  * The app's side of how-tos. Agents write them through the MCP
- * proxy; a person reads them here and, with `knowledge.curate` on the page's
+ * proxy, and a person writes one here (`POST /`, live at once); a person
+ * reads them here and, with `knowledge.curate` on the page's
  * Space (checked in the controller), puts a version back, lets a held edit
  * through (into another Space, with curate there too) or declines it, or
  * removes the page.
@@ -31,6 +34,13 @@ router.get(
   '/',
   validateSchema(howToListParamsSchema, 'params'),
   listHowToPages
+);
+
+router.post(
+  '/',
+  validateSchema(howToListParamsSchema, 'params'),
+  validateSchema(createHowToBodySchema, 'body'),
+  createHowToHandler
 );
 
 // Before `/:howToId`, or "held" would be read as an id.

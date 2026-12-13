@@ -31,7 +31,8 @@ import {
   OPEN_IN_APP_HINT,
 } from "@/components/km/bridge";
 import { CleanupList } from "@/components/km/cleanup-list";
-import { QUIET_BUTTON } from "@/components/km/filter-bar";
+import { ghostFilterClass, QUIET_BUTTON } from "@/components/km/filter-bar";
+import { ListError } from "@/components/km/list-error";
 import { SortHead, sortRows, useListSort } from "@/components/km/list-sort";
 import {
   AGENTS,
@@ -57,6 +58,10 @@ import {
   PageScroll,
   PageToolbar,
 } from "@/components/km/page-frame";
+import {
+  LIST_ROW_FOCUS,
+  usePageListKeys,
+} from "@/components/km/page-list-keys";
 import { Details, Loading, PageBar } from "@/components/km/parts";
 import { KM_PATHS } from "@/components/km/paths";
 import { KM_NAMES } from "@/components/km/paths";
@@ -71,7 +76,6 @@ import {
   useDecisions,
 } from "@/components/km/session-store";
 import { useFoundAgents } from "@/components/km/summary";
-import { LoadError } from "@/components/shared/load-error";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -131,6 +135,7 @@ const PART_COLS = "grid-cols-[minmax(0,1fr)_110px_130px_72px]";
 const PART_SORTS = ["part", "kind", "size"] as const;
 
 export default function CostRoute(): React.ReactElement {
+  usePageListKeys({ opens: false });
   const items = useKnowledgeItems();
   const { agents } = useFoundAgents();
   const solo = isSolo(agents);
@@ -187,8 +192,8 @@ export default function CostRoute(): React.ReactElement {
     return (
       <>
         <PageBar title={KM_NAMES.cost} />
-        <div className={cn(PAGE_GUTTER, "py-10")}>
-          <LoadError
+        <div className="pt-4">
+          <ListError
             what="what your agents know"
             onRetry={() => void items.refetch()}
           />
@@ -201,8 +206,8 @@ export default function CostRoute(): React.ReactElement {
       <>
         <PageBar title={KM_NAMES.cost} />
         {actions}
-        <div className={cn(PAGE_GUTTER, "py-10")}>
-          <LoadError
+        <div className="pt-4">
+          <ListError
             what="what your agents read before every message"
             hint="Harbor counts this for each project it has looked at. Open the Harbor app so it can look, then try again."
             onRetry={() => void cost.refetch()}
@@ -646,15 +651,24 @@ function PartRow({
   size: string;
 }): React.ReactElement {
   return (
+    // No pane to open: J and K move focus row to row, and Tab reaches Manage.
     <li
-      className={cn(LIST_GRID, PART_COLS, LIST_ROW, lit && "bg-accent/60")}
+      data-list-row=""
+      tabIndex={-1}
+      className={cn(
+        LIST_GRID,
+        PART_COLS,
+        LIST_ROW,
+        LIST_ROW_FOCUS,
+        lit && "bg-accent/60",
+      )}
       onPointerEnter={onHover ? () => onHover(true) : undefined}
       onPointerLeave={onHover ? () => onHover(false) : undefined}
     >
       <span className="flex min-w-0 items-center gap-3">
         <i
           aria-hidden
-          className={cn("block size-2.5 flex-none rounded-[3px]", shade)}
+          className={cn("block size-2.5 flex-none rounded-sm", shade)}
         />
         <span className={cn(LIST_ROW_TITLE, "shrink")} title={hint}>
           {label}
@@ -708,13 +722,13 @@ function ProjectMenu({
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button
-          variant="outline"
+          variant="ghost"
           size="sm"
           aria-label={`Project: ${active}`}
-          className={cn(QUIET_BUTTON, "max-w-[220px]")}
+          className={cn(ghostFilterClass(false), "max-w-[220px]")}
         >
           <span className="truncate">{active}</span>
-          <ChevronDown aria-hidden />
+          <ChevronDown aria-hidden className="!size-3 opacity-70" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
@@ -769,7 +783,8 @@ function AgentTabs({
           <TabsTrigger
             key={option.key}
             value={option.key}
-            className="h-8 gap-2 rounded-[7px] px-2.5 py-0 text-sm font-medium text-text-secondary transition-colors duration-fast ease-apple hover:bg-accent/60 hover:text-text-primary data-[state=active]:bg-accent data-[state=active]:text-text-primary data-[state=active]:shadow-[inset_0_0_0_1px_hsl(var(--edge))]"
+            // The Threads list's filter look: 28px, 13px, raised grey when on.
+            className="h-7 gap-1.5 rounded-lg px-2 py-0 text-xs font-medium text-text-tertiary shadow-none transition-colors duration-fast hover:bg-accent hover:text-text-secondary data-[state=active]:bg-neutral-200 data-[state=active]:text-text-primary data-[state=active]:shadow-none"
           >
             {option.agent && <AgentLogo id={option.agent} size={14} />}
             {option.label}

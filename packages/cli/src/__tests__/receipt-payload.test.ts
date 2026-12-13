@@ -142,7 +142,9 @@ function run(payload: Record<string, unknown>, hook: string = CONTEXT_HOOK): str
   const result = spawnSync(process.execPath, [hook], {
     input: JSON.stringify(payload),
     encoding: 'utf8',
-    env: { ...process.env, HOME: home, HARBOR_HOME: harborDir },
+    // Each test starts several chats in one folder; the "where you left off" line
+    // (left-off*.test.ts) is not what these tests read.
+    env: { ...process.env, HOME: home, HARBOR_HOME: harborDir, HARBOR_LEFT_OFF: '0' },
   });
   return result.stdout ?? '';
 }

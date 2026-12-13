@@ -412,6 +412,7 @@ function LibraryRow({
     >
       <button
         type="button"
+        data-list-row=""
         onClick={onOpen}
         aria-current={open ? "true" : undefined}
         aria-label={`Details for ${card.command}`}

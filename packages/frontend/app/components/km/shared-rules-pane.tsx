@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/collapsible";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import type { KnowledgeItemView } from "@/lib/api/knowledge-contract";
+import { copyText } from "@/lib/copy-text";
 
 import {
   type Band,
@@ -213,7 +214,7 @@ export function SharedRulesPane({
                       <button
                         type="button"
                         onClick={() => onOpenRule(p.a.id)}
-                        className="w-full truncate py-1 text-left text-[13px] text-text-secondary hover:text-text-primary"
+                        className="w-full truncate py-1 text-left text-xs text-text-secondary hover:text-text-primary"
                       >
                         {ruleWords(p.a)}
                       </button>
@@ -309,7 +310,7 @@ function PairRows({
               key={row.id}
               type="button"
               onClick={() => onOpenRule(row.id)}
-              className="flex w-full min-w-0 gap-2 text-left text-[13px] text-text-secondary hover:text-text-primary"
+              className="flex w-full min-w-0 gap-2 text-left text-xs text-text-secondary hover:text-text-primary"
             >
               <span className="w-20 flex-none truncate text-xs leading-5 text-text-tertiary">
                 {where}
@@ -473,7 +474,7 @@ function CopyLine({
         aria-label="Copy the line"
         className="size-6 flex-none"
         onClick={() => {
-          void navigator.clipboard.writeText(line).then(
+          void copyText(line).then(
             () => {
               setCopied(true);
               window.setTimeout(() => setCopied(false), 1500);

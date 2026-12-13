@@ -1,0 +1,1318 @@
+/**
+ * One answer from the agent, live: the words you sent show at once, then the
+ * agent's reply streams in as the desktop app reads it from the agent
+ * (`harbor:thread-event`), with each tool it used. When it is done the page
+ * reads the whole chat again, so the live copy gives way to the real one.
+ *
+ * While the agent answers, what you send waits in the chat's queue ("Up
+ * next"). When the answer ends well the first one in line goes by itself, on
+ * the mode and model it was written with; when it ends badly (an error, or
+ * you stopped it) the queue waits for you to resume. Runs and queues live
+ * here, outside any view, so they carry on while another chat is open.
+ */
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useSyncExternalStore,
+} from "react";
+
+import { quietCommand } from "./agent-builtins";
+import { onApprovalEvent } from "./approvals-store";
+import { type DraftImage, dropImages, imageBytes } from "./attachments";
+import {
+  BUSY_ELSEWHERE,
+  BUSY_ELSEWHERE_PAUSE,
+  busyElsewhere,
+} from "./busy-elsewhere";
+import { notePlan } from "./live-plan";
+import {
+  type AgentThread,
+  agentName,
+  type HarborSave,
+  type HarborSaveResult,
+  LIVE_STEER_AGENTS,
+  type RunEffort,
+  type RunMode,
+  threadsBridge,
+  type ThreadRunEvent,
+  type ThreadRunning,
+  type ThreadSteerReply,
+} from "./model";
+import { clearPlan, planOf, setPlan } from "./plans";
+import { noticeRunEnd } from "./run-notice";
+
+/** A save the agent asked Harbor for in this answer, and Harbor's answer once it came. */
+export interface LiveSave extends HarborSave {
+  /** Absent until Harbor answers (or for an agent whose tool results the app cannot read). */
+  readonly answer?: HarborSaveResult;
+}
+
+/** One piece of a live answer, in the order it came. */
+export type LivePart =
+  /**
+   * Words. `growing` is the key of words the agent is still writing
+   * (`text-delta`); the finished words take their place and drop the key.
+   */
+  | { kind: "text"; text: string; growing?: string }
+  | { kind: "tool"; name: string; detail: string; saved?: LiveSave }
+  /** Your words, sent with "Send now" while the agent worked: it reads them after its current step. */
+  | { kind: "said"; text: string; at: string };
+
+export interface LiveRun {
+  /** What you sent. */
+  prompt: string;
+  /** Thumbnails of the images you sent with it (object URLs). */
+  images?: string[];
+  sentAt: string;
+  parts: LivePart[];
+  /** Still answering. */
+  running: boolean;
+  /** Why it stopped short, in the app's words; null when it finished. */
+  error: string | null;
+  /**
+   * The agent never got the message: the chat is running in another window
+   * (`busy-elsewhere.ts`). The card keeps the words, with "Continue in a copy"
+   * and "Try again", and no sent bubble shows.
+   */
+  unsent?: boolean;
+  /** What the agent got, when more than `prompt` (a fork's carried chat, a steer's note). */
+  sentText?: string;
+  /**
+   * "Send now and steer": `restarted` when the answer was stopped and this went
+   * as a new turn with a note saying so; `after-finish` when the answer had
+   * already ended, so it went as the next turn and no note was needed.
+   */
+  steer?: "restarted" | "after-finish";
+  /**
+   * A command about the chat itself (`/compact`): the chat shows one quiet
+   * line in these words, not your message, and keeps it after the chat is
+   * read again, since the agent files the command where the chat never shows.
+   */
+  quiet?: { doing: string; done: string };
+  /**
+   * When the agent last printed anything for this answer, shown or not
+   * (epoch ms), for the "may be stuck" line (`stall.ts`). Absent: the send.
+   */
+  heardAt?: number;
+}
+
+/** Whether a part is the growing words named by one of `keys`. */
+function growingIn(part: LivePart, keys: readonly string[]): boolean {
+  return (
+    part.kind === "text" &&
+    part.growing !== undefined &&
+    keys.includes(part.growing)
+  );
+}
+
+/**
+ * Text chunks run together into one part; a tool starts a new one. Words the
+ * agent is still writing grow in a part of their own, in place, and the
+ * finished words take that same place, so nothing moves or shows twice.
+ */
+export function addEvent(
+  parts: readonly LivePart[],
+  event: ThreadRunEvent,
+): LivePart[] {
+  if (event.kind === "text-delta") {
+    const at = parts.findIndex((part) => growingIn(part, [event.key]));
+    const part = parts[at];
+    if (part?.kind === "text") {
+      const next = [...parts];
+      next[at] = { ...part, text: part.text + event.text };
+      return next;
+    }
+    if (event.text === "") return [...parts];
+    return [...parts, { kind: "text", text: event.text, growing: event.key }];
+  }
+  if (event.kind === "text") {
+    const keys = event.replaces ?? [];
+    const first = parts.findIndex((part) => growingIn(part, keys));
+    if (first >= 0) {
+      return parts.flatMap((part, index): LivePart[] => {
+        if (index === first) {
+          return event.text === "" ? [] : [{ kind: "text", text: event.text }];
+        }
+        return growingIn(part, keys) ? [] : [part];
+      });
+    }
+    if (event.text === "") return [...parts];
+    const last = parts[parts.length - 1];
+    if (last?.kind === "text" && last.growing === undefined) {
+      return [
+        ...parts.slice(0, -1),
+        { kind: "text", text: last.text + event.text },
+      ];
+    }
+    return [...parts, { kind: "text", text: event.text }];
+  }
+  if (event.kind === "tool") {
+    return [
+      ...parts,
+      {
+        kind: "tool",
+        name: event.name,
+        detail: event.detail,
+        ...(event.saved ? { saved: event.saved } : {}),
+      },
+    ];
+  }
+  if (event.kind === "harbor-saved") {
+    // Harbor's answer goes on the save it answers.
+    const answer: HarborSaveResult = { ref: event.ref, live: event.live };
+    return parts.map((part) =>
+      part.kind === "tool" && part.saved && part.saved.call === event.call
+        ? { ...part, saved: { ...part.saved, answer } }
+        : part,
+    );
+  }
+  // "done" and "session" add nothing to read.
+  return [...parts];
+}
+
+/** Where the words go: a chat that exists, or a new one (a fresh UUID as its id). */
+export interface RunTarget {
+  id: string;
+  vendor: string;
+  cwd: string | null;
+  newChat: boolean;
+}
+
+/** A thread from the list, as a place to write. */
+export function targetOf(thread: AgentThread | null): RunTarget | null {
+  if (!thread) return null;
+  return {
+    id: thread.id,
+    vendor: thread.vendor,
+    cwd: thread.cwd,
+    newChat: false,
+  };
+}
+
+/** A message waiting for the agent to finish. */
+export interface QueuedMessage {
+  id: string;
+  text: string;
+  images: DraftImage[];
+  mode: RunMode;
+  model: string | null;
+  effort?: RunEffort | null;
+  /** Sent by "Send now and steer": it goes with a note when the answer was cut short. */
+  steer?: boolean;
+  /** What the agent gets instead of `text` ("Stop and retry" of a fork's or a switch's first message). */
+  agentText?: string;
+}
+
+/**
+ * The line before a steered message when the answer was stopped for it. The
+ * agent's CLI is run once per turn, so a steer is a stop and a new turn,
+ * never a message slipped into the running one; the note says so.
+ */
+export const STEER_NOTE =
+  "(Harbor stopped your previous answer before it finished so I could send this. Carry on with this in mind.)";
+
+/** A chat's queue as the box shows it, with what it can do. */
+export interface QueueView {
+  items: readonly QueuedMessage[];
+  /** Why the queue waits for you, or null while it flows. */
+  paused: string | null;
+  remove: (id: string) => void;
+  /** Put a message at `index` in the line. */
+  move: (id: string, index: number) => void;
+  edit: (id: string, text: string) => void;
+  /** Stop the agent (when it runs) and send this one now. */
+  sendNow: (id: string) => void;
+  resume: () => void;
+}
+
+/**
+ * Every live answer on the page, by chat. Opening another chat must not stop
+ * an agent mid-answer (that would throw away paid work), so a run outlives the
+ * view: its words keep arriving here, and the list marks the chat as running.
+ */
+interface Slot {
+  run: LiveRun;
+  runId: string | null;
+  sessionId: string | null;
+  newChat: boolean;
+  onDone: (sessionId: string | null) => void;
+  /** The queued message to send the moment this run has stopped. */
+  sendNow: string | null;
+  /** The agent, for the notification when it ends. */
+  vendor: string;
+  /** The mode it runs in: a plan-mode answer that ends well leaves a plan card. */
+  mode: RunMode;
+  /** The plan the agent handed over through its own tool, when it did. */
+  toolPlan: string | null;
+  /** Where it runs: a new chat in a worktree runs in another folder than the box's. */
+  target: RunTarget;
+  /** What was sent, for "Stop and retry". */
+  model: string | null;
+  effort: RunEffort | null;
+  images: readonly DraftImage[];
+  /** Saves this run made being tied to the chat (`linkSaves`): the chat is read again once they land. */
+  links?: Promise<unknown>[];
+}
+
+interface Queue {
+  items: QueuedMessage[];
+  paused: string | null;
+  /** Where the queue sends: the chat it was written in. */
+  target: RunTarget;
+  /** The next send is waiting for the last answer to settle on the page. */
+  next: ReturnType<typeof setTimeout> | null;
+}
+
+/**
+ * How long a finished answer stays on the page before the next queued
+ * message replaces it, when the chat is not read again sooner.
+ */
+export const HANDOVER_MS = 2500;
+
+const slots = new Map<string, Slot>();
+const queues = new Map<string, Queue>();
+/** The newest `onDone` each chat's view gave, for the runs its queue starts. */
+const doneFor = new Map<string, (sessionId: string | null) => void>();
+const watchers = new Set<() => void>();
+let version = 0;
+let unlisten: (() => void) | null = null;
+let nextQueued = 0;
+
+/**
+ * Ties a learning the agent saved to the chat it was saved in. Harbor's MCP server
+ * files a save under its own connection's id, never the chat's, so without this the
+ * chat finds it again only if the agent's session hook reports it. The run saw both
+ * ids, so the page says so itself. Null where Harbor cannot be asked.
+ */
+export type SaveLinker = (chatId: string, ref: string) => Promise<unknown>;
+let saveLinker: SaveLinker | null = null;
+
+/** Set (or clear, with null) how the page ties a run's saves to its chat. */
+export function linkSaves(link: SaveLinker | null): void {
+  saveLinker = link;
+}
+
+/** Cancels the redraw `changedSoon` asked for, while one waits. */
+let cancelSoon: (() => void) | null = null;
+
+/**
+ * The longest growing words wait for a redraw when no frame comes (a window
+ * in the background gets none), in ms.
+ */
+export const SOON_MAX_MS = 250;
+
+function changed(): void {
+  cancelSoon?.();
+  cancelSoon = null;
+  version += 1;
+  for (const watcher of watchers) watcher();
+}
+
+/**
+ * A redraw on the next frame, for words as they are written: an agent may
+ * send dozens of chunks a second, and the page draws them at most once a
+ * frame, so a long answer streams smoothly. Anything else redraws at once
+ * (`changed`), taking any waiting words with it.
+ */
+function changedSoon(): void {
+  if (cancelSoon !== null) return;
+  const run = (): void => {
+    cancelSoon = null;
+    changed();
+  };
+  const timer = setTimeout(run, SOON_MAX_MS);
+  const frame =
+    typeof requestAnimationFrame === "function"
+      ? requestAnimationFrame(run)
+      : null;
+  cancelSoon = () => {
+    clearTimeout(timer);
+    if (frame !== null) cancelAnimationFrame(frame);
+  };
+}
+
+function revokeUrls(urls: readonly string[]): void {
+  if (typeof URL.revokeObjectURL !== "function") return;
+  for (const url of urls) if (url) URL.revokeObjectURL(url);
+}
+
+/** Forget a chat's live answer, and its thumbnails. */
+/**
+ * The page opened a new chat's thread: the draft id its first answer also
+ * stayed under goes. The answer itself lives on under the chat's own id.
+ */
+export function forgetDraft(draftId: string): void {
+  const slot = slots.get(draftId);
+  if (!slot || slot.newChat) return;
+  slots.delete(draftId);
+  changed();
+}
+
+function dropSlot(threadId: string): void {
+  const slot = slots.get(threadId);
+  if (!slot) return;
+  slots.delete(threadId);
+  revokeUrls(slot.run.images ?? []);
+}
+
+/** The line over a paused queue: what happened, in plain words. */
+function pauseLine(error: string, vendor: string): string {
+  if (error === "Stopped.") return `You stopped ${agentName(vendor)}.`;
+  if (error === BUSY_ELSEWHERE) return BUSY_ELSEWHERE_PAUSE;
+  return `${agentName(vendor)} stopped with an error.`;
+}
+
+/** A failure as the run keeps it: a chat busy in another window in plain words, marked unsent. */
+function failedRun(run: LiveRun, error: string): LiveRun {
+  return busyElsewhere(error)
+    ? { ...run, running: false, error: BUSY_ELSEWHERE, unsent: true }
+    : { ...run, running: false, error };
+}
+
+function pauseAfterFailure(
+  threadId: string,
+  error: string,
+  vendor: string,
+): void {
+  const queue = queues.get(threadId);
+  if (!queue || queue.items.length === 0) return;
+  if (queue.next) clearTimeout(queue.next);
+  queue.next = null;
+  queue.paused = pauseLine(error, vendor);
+  changed();
+}
+
+/**
+ * Send words (and images) to the chat: the bubble shows at once, the images
+ * are kept by the desktop app, then the agent starts. False when nothing
+ * could start at all (no bridge, no folder, or a run already going).
+ */
+async function startRun(
+  target: RunTarget,
+  text: string,
+  images: readonly DraftImage[],
+  mode: RunMode,
+  model: string | null,
+  onDone: (sessionId: string | null) => void,
+  effort: RunEffort | null = null,
+  extra: {
+    /** What the agent gets instead of `text` (the bubble still shows `text`). */
+    agentText?: string;
+    steer?: LiveRun["steer"];
+    /** Run in this folder instead of the target's (a new worktree). */
+    cwd?: string;
+    /** False: the person switched off a new chat's "Where you left off" card. */
+    leftOff?: boolean;
+    /** The chats that card left out, so the agent gets what it showed. */
+    leftOffExclude?: readonly string[];
+    /** A new Claude Code chat that starts as a copy of this one. */
+    forkOf?: string;
+  } = {},
+): Promise<boolean> {
+  const bridge = threadsBridge();
+  const cwd = extra.cwd ?? target.cwd;
+  if (!cwd || !bridge?.sendToThread) return false;
+  if (slots.get(target.id)?.run.running) return false;
+  dropSlot(target.id);
+  // A new message answers the plan card, whatever it says.
+  clearPlan(target.id);
+  const quiet = quietCommand(target.vendor, text);
+  const slot: Slot = {
+    run: {
+      prompt: text,
+      // The thumbnails move to the bubble and are let go with it.
+      images: images.map((image) => image.url),
+      sentAt: new Date().toISOString(),
+      parts: [],
+      running: true,
+      error: null,
+      heardAt: Date.now(),
+      ...(extra.agentText !== undefined ? { sentText: extra.agentText } : {}),
+      ...(extra.steer ? { steer: extra.steer } : {}),
+      // The agent gets these words as they are, so a quiet command runs as one.
+      ...(quiet && extra.agentText === undefined && images.length === 0
+        ? { quiet }
+        : {}),
+    },
+    runId: null,
+    sessionId: target.newChat ? null : target.id,
+    newChat: target.newChat,
+    onDone,
+    sendNow: null,
+    vendor: target.vendor,
+    mode,
+    toolPlan: null,
+    target: { ...target, cwd },
+    model,
+    effort,
+    images: [...images],
+  };
+  slots.set(target.id, slot);
+  changed();
+  const fail = (error: string): true => {
+    slot.run = failedRun(slot.run, error);
+    changed();
+    pauseAfterFailure(target.id, slot.run.error ?? error, target.vendor);
+    return true;
+  };
+
+  let paths: string[] = [];
+  if (images.length > 0) {
+    if (!bridge.attachToThread) {
+      return fail(
+        "Restart Harbor to send images: this window is older than them.",
+      );
+    }
+    try {
+      const kept = await bridge.attachToThread(await imageBytes(images));
+      if (!kept.ok) return fail(kept.error);
+      paths = kept.paths;
+    } catch (err) {
+      return fail(
+        err instanceof Error ? err.message : "Harbor could not keep the image.",
+      );
+    }
+    if (slots.get(target.id) !== slot) return true;
+  }
+  const reply = await bridge.sendToThread({
+    id: target.id,
+    vendor: target.vendor,
+    cwd,
+    text: extra.agentText ?? text,
+    mode,
+    model,
+    newChat: target.newChat,
+    ...(paths.length > 0 ? { images: paths } : {}),
+    ...(effort ? { effort } : {}),
+    ...(extra.leftOff === false && target.newChat ? { leftOff: false } : {}),
+    ...(extra.leftOff !== false &&
+    target.newChat &&
+    (extra.leftOffExclude?.length ?? 0) > 0
+      ? { leftOffExclude: [...(extra.leftOffExclude ?? [])] }
+      : {}),
+    ...(extra.forkOf !== undefined && target.newChat
+      ? { forkOf: extra.forkOf }
+      : {}),
+  });
+  if (slots.get(target.id) !== slot) return true;
+  if (
+    !reply.ok &&
+    stillAnswering(reply.error) &&
+    threadsBridge()?.threadRunning
+  ) {
+    // The agent is still answering an earlier message (a page that lost its run): this
+    // one waits first in line, the running answer shows, and the line goes when it ends.
+    slots.delete(target.id);
+    nextQueued += 1;
+    const queue: Queue = queues.get(target.id) ?? {
+      items: [],
+      paused: null,
+      target: slot.target,
+      next: null,
+    };
+    queue.items = [
+      {
+        id: `queued-${nextQueued}`,
+        text,
+        images: [...images],
+        mode,
+        model,
+        effort,
+        ...(extra.agentText !== undefined
+          ? { agentText: extra.agentText }
+          : {}),
+      },
+      ...queue.items,
+    ];
+    queues.set(target.id, queue);
+    changed();
+    // The answer ended meanwhile: the line goes now.
+    if (!(await rejoinRun(slot.target, onDone))) flush(target.id);
+    return true;
+  }
+  if (!reply.ok) return fail(reply.error);
+  // The run may have finished before its id came back.
+  if (slot.run.running) slot.runId = reply.runId;
+  return true;
+}
+
+/** The app turned a send away because the agent still answers in that chat (thread-runs.ts `stillAnswering`). */
+export function stillAnswering(error: string): boolean {
+  return / is still answering in this chat\.$/.test(error);
+}
+
+/** The chats being asked for their running answer now, so one is asked once at a time. */
+const rejoining = new Set<string>();
+
+/**
+ * Show the answer the app is running in this chat when the page does not
+ * know it (the page reloaded, or its renderer crashed): it shows as if the
+ * page had sent it, with Stop, the reply so far and its time, and when it
+ * ends the chat is read again and the line goes, as after any answer. True
+ * when a run was found.
+ */
+export async function rejoinRun(
+  target: RunTarget,
+  onDone: (sessionId: string | null) => void,
+): Promise<boolean> {
+  const ask = threadsBridge()?.threadRunning;
+  const threadId = target.id;
+  if (!ask || slots.get(threadId)?.run.running || rejoining.has(threadId)) {
+    return false;
+  }
+  rejoining.add(threadId);
+  let found: ThreadRunning | null;
+  try {
+    found = await ask(threadId);
+  } catch {
+    // An app from before a page could ask: nothing to show.
+    found = null;
+  } finally {
+    rejoining.delete(threadId);
+  }
+  // Nothing runs, or the page started an answer itself meanwhile.
+  if (!found || slots.get(threadId)?.run.running) return false;
+  dropSlot(threadId);
+  const quiet = quietCommand(found.vendor, found.text);
+  const slot: Slot = {
+    run: {
+      prompt: found.text,
+      images: [],
+      sentAt: found.startedAt,
+      parts: [],
+      running: true,
+      error: null,
+      heardAt: Date.now(),
+      ...(quiet ? { quiet } : {}),
+    },
+    runId: found.runId,
+    sessionId: threadId,
+    newChat: false,
+    onDone: (sid) => (doneFor.get(threadId) ?? onDone)(sid),
+    sendNow: null,
+    vendor: found.vendor,
+    mode: found.mode,
+    toolPlan: null,
+    target: { ...target, vendor: found.vendor },
+    model: found.model,
+    effort: found.effort,
+    images: [],
+  };
+  slots.set(threadId, slot);
+  // The events so far, as if they had come in now: the reply and any card waiting.
+  for (const event of found.events) {
+    onEvent(event);
+    onApprovalEvent(event);
+  }
+  changed();
+  return true;
+}
+
+/**
+ * Take one message out of the line and send it. `interrupted`: the answer
+ * was stopped for it ("Send now"), which a steered message tells the agent.
+ */
+function sendQueued(
+  threadId: string,
+  itemId: string,
+  interrupted = false,
+): void {
+  const queue = queues.get(threadId);
+  const item = queue?.items.find((each) => each.id === itemId);
+  if (!queue || !item) return;
+  if (queue.next) clearTimeout(queue.next);
+  queue.next = null;
+  queue.items = queue.items.filter((each) => each.id !== itemId);
+  const target = queue.target;
+  if (queue.items.length === 0) queues.delete(threadId);
+  changed();
+  void startRun(
+    target,
+    item.text,
+    item.images,
+    item.mode,
+    item.model,
+    (sid) => doneFor.get(target.id)?.(sid),
+    item.effort ?? null,
+    item.steer
+      ? interrupted
+        ? { agentText: `${STEER_NOTE}\n\n${item.text}`, steer: "restarted" }
+        : { steer: "after-finish" }
+      : item.agentText !== undefined
+        ? { agentText: item.agentText }
+        : {},
+  ).then((started) => {
+    if (started) return;
+    // Nothing started at all: the words go back to the front of the line.
+    const back = queues.get(threadId) ?? {
+      items: [],
+      paused: null,
+      target,
+      next: null,
+    };
+    back.items = [item, ...back.items];
+    back.paused = `${agentName(target.vendor)} could not be reached from here.`;
+    queues.set(threadId, back);
+    changed();
+  });
+}
+
+/** Send the first message in line, unless the line waits for you. */
+function flush(threadId: string): void {
+  const queue = queues.get(threadId);
+  if (!queue) return;
+  if (queue.next) clearTimeout(queue.next);
+  queue.next = null;
+  const first = queue.items[0];
+  if (queue.paused !== null || !first) {
+    changed();
+    return;
+  }
+  sendQueued(threadId, first.id);
+}
+
+/**
+ * A new chat that worked is a real chat now, under the agent's own id: its
+ * queue moves there and carries on in that chat. Answers where it is now.
+ */
+function moveQueue(fromId: string, sessionId: string | null): string {
+  const queue = queues.get(fromId);
+  if (!queue) return sessionId ?? fromId;
+  if (!sessionId) {
+    queue.paused = "Harbor could not find the new chat's id to send the rest.";
+    return fromId;
+  }
+  queues.delete(fromId);
+  queue.target = { ...queue.target, id: sessionId, newChat: false };
+  queues.set(sessionId, queue);
+  return sessionId;
+}
+
+function onEvent(event: ThreadRunEvent): void {
+  // The plan belongs to the person, not the chat: kept even for a chat no longer shown.
+  if (event.kind === "agent-plan") {
+    notePlan(event.plan);
+    return;
+  }
+  const slot = slots.get(event.threadId);
+  if (!slot) return;
+  if (slot.runId !== null && event.runId !== slot.runId) return;
+  // Anything from the agent says it is not stuck; only what shows redraws.
+  slot.run = { ...slot.run, heardAt: Date.now() };
+  if (event.kind === "alive") {
+    changedSoon();
+    return;
+  }
+  if (event.kind === "session") {
+    slot.sessionId = event.sessionId;
+    return;
+  }
+  if (event.kind === "plan") {
+    // Shown by the plan card when the answer ends, not as words in the chat.
+    slot.toolPlan = event.text;
+    return;
+  }
+  if (event.kind !== "done") {
+    slot.run = { ...slot.run, parts: addEvent(slot.run.parts, event) };
+    if (event.kind === "harbor-saved" && event.ref && saveLinker) {
+      // The chat's own id: a new chat's is the agent's, once it said it.
+      const chatId = slot.newChat
+        ? (slot.sessionId ?? event.threadId)
+        : event.threadId;
+      // A failed tie only means the chat may not find it after it is read again; the card stays meanwhile.
+      const link = saveLinker(chatId, event.ref).catch(() => undefined);
+      slot.links = [...(slot.links ?? []), link];
+    }
+    if (event.kind === "text-delta") changedSoon();
+    else changed();
+    return;
+  }
+  slot.run = event.ok
+    ? { ...slot.run, running: false, error: null }
+    : failedRun(slot.run, event.error ?? "The agent stopped without a reply.");
+  slot.runId = null;
+  // The chat the page will know it by: a new one goes by the agent's id.
+  const knownAs = slot.newChat
+    ? (slot.sessionId ?? event.threadId)
+    : event.threadId;
+  noticeRunEnd(knownAs, {
+    vendor: slot.vendor,
+    prompt: slot.run.prompt,
+    error: slot.run.error,
+  });
+  // A plan-mode answer that ended with a plan leaves the plan card. A plan the
+  // agent handed over counts even when its run then reports the hand-over refused.
+  if (slot.mode === "plan" && (event.ok || slot.toolPlan !== null)) {
+    const plan = planOf(slot.toolPlan, slot.run.parts);
+    if (plan) setPlan(knownAs, { ...plan, vendor: slot.vendor });
+  }
+  let queueId = event.threadId;
+  // A new chat that worked lives on as its own thread. Its answer stays on
+  // screen under the draft id too, until the page has opened the thread
+  // (`forgetDraft`): dropped here, the New chat page showed empty for the
+  // moment the list took to learn of the chat, then the chat came back.
+  if (slot.newChat && event.ok && slot.sessionId) {
+    slot.newChat = false;
+    slots.set(slot.sessionId, slot);
+    queueId = moveQueue(event.threadId, slot.sessionId);
+  } else if (slot.newChat && event.ok) {
+    dropSlot(event.threadId);
+    queueId = moveQueue(event.threadId, slot.sessionId);
+  } else if (slot.newChat && slot.sessionId) {
+    // One that failed still became the agent's chat, and the page opens it
+    // there: the answer goes with it, so its error shows under your message.
+    slots.delete(event.threadId);
+    slot.newChat = false;
+    slots.set(slot.sessionId, slot);
+    queueId = moveQueue(event.threadId, slot.sessionId);
+  }
+  changed();
+  // Codex's own Stop hook cannot send it back (`codex exec`), so the page asks
+  // for the turn check and sends the one follow-up itself.
+  if (event.ok && sendsBackFromPage(slot.vendor, slot.mode)) {
+    void sendBackAfter(queueId, slot);
+  }
+  // The chat is read again once the saves it made are tied to it, so they show there.
+  const links = slot.links ?? [];
+  slot.links = [];
+  if (links.length === 0) slot.onDone(slot.sessionId);
+  else {
+    const sessionId = slot.sessionId;
+    void Promise.allSettled(links).then(() => slot.onDone(sessionId));
+  }
+
+  const queue = queues.get(queueId);
+  if (!queue || queue.items.length === 0) return;
+  if (slot.sendNow !== null) {
+    // "Send now": the run was stopped for this one.
+    const chosen = slot.sendNow;
+    slot.sendNow = null;
+    queue.paused = null;
+    // Stopped for it, or the answer ended on its own first.
+    sendQueued(queueId, chosen, !event.ok && slot.run.error === "Stopped.");
+    return;
+  }
+  if (!event.ok) {
+    pauseAfterFailure(queueId, slot.run.error ?? "", queue.target.vendor);
+    return;
+  }
+  if (queue.paused !== null) return;
+  // Let the finished answer settle into the chat first (`clear`), or wait a moment.
+  queue.next = setTimeout(() => flush(queueId), HANDOVER_MS);
+  changed();
+}
+
+/**
+ * The agents whose turn the page checks after it ends: Codex, run as `codex
+ * exec`, whose Stop hook has no way to continue a turn. Claude Code, Cursor,
+ * Copilot and Gemini CLI send it back from their own Stop hook. Plan mode
+ * changes nothing, so there is nothing to check.
+ */
+export function sendsBackFromPage(vendor: string, mode: RunMode): boolean {
+  return vendor === "codex" && mode !== "plan";
+}
+
+/**
+ * Ask for the turn check of the chat that just finished, and when an armed
+ * rule was broken, put the one follow-up at the front of its line: the bubble
+ * says "Harbor sent it back: <rule>", the agent gets the rule, where it came
+ * from and the call. The CLI's latch means one break goes back once, so the
+ * follow-up's own turn cannot loop.
+ */
+async function sendBackAfter(queueId: string, slot: Slot): Promise<void> {
+  const check = threadsBridge()?.checkTurn;
+  const cwd = slot.target.cwd;
+  if (!check || !cwd) return;
+  let answer: Awaited<ReturnType<typeof check>>;
+  try {
+    answer = await check({ threadId: queueId, cwd });
+  } catch {
+    return;
+  }
+  if (!answer.ok || answer.followUp === null) return;
+  nextQueued += 1;
+  const queue: Queue = queues.get(queueId) ?? {
+    items: [],
+    paused: null,
+    target: { ...slot.target, id: queueId, newChat: false },
+    next: null,
+  };
+  queue.items = [
+    {
+      id: `queued-${nextQueued}`,
+      text: answer.notice ?? "Harbor sent it back",
+      images: [],
+      mode: slot.mode,
+      model: slot.model,
+      effort: slot.effort,
+      agentText: answer.followUp,
+    },
+    ...queue.items,
+  ];
+  queues.set(queueId, queue);
+  changed();
+  if (queue.paused !== null || slots.get(queueId)?.run.running) return;
+  if (queue.next === null)
+    queue.next = setTimeout(() => flush(queueId), HANDOVER_MS);
+}
+
+function watch(watcher: () => void): () => void {
+  watchers.add(watcher);
+  if (!unlisten) {
+    const listen = threadsBridge()?.onThreadEvent;
+    if (listen) unlisten = listen(onEvent);
+  }
+  return () => {
+    watchers.delete(watcher);
+  };
+}
+
+/** The chats with an answer coming in now. */
+export function useRunningThreads(): ReadonlySet<string> {
+  const seen = useSyncExternalStore(
+    watch,
+    () => version,
+    () => 0,
+  );
+  return useMemo(() => {
+    void seen;
+    const running = new Set<string>();
+    for (const [id, slot] of slots) if (slot.run.running) running.add(id);
+    return running;
+  }, [seen]);
+}
+
+/** Forget every live answer and queue: for tests. */
+export function resetRuns(): void {
+  for (const queue of queues.values()) if (queue.next) clearTimeout(queue.next);
+  slots.clear();
+  queues.clear();
+  doneFor.clear();
+  unlisten?.();
+  unlisten = null;
+  // `changed` also lets go of a redraw that waits for a frame.
+  changed();
+}
+
+/** Remove a message from a chat's line. */
+export function removeQueued(threadId: string, id: string): void {
+  const queue = queues.get(threadId);
+  const item = queue?.items.find((each) => each.id === id);
+  if (!queue || !item) return;
+  dropImages(item.images);
+  queue.items = queue.items.filter((each) => each !== item);
+  if (queue.items.length === 0) {
+    if (queue.next) clearTimeout(queue.next);
+    queues.delete(threadId);
+  }
+  changed();
+}
+
+/** Move a message to `index` in a chat's line. */
+export function moveQueued(threadId: string, id: string, index: number): void {
+  const queue = queues.get(threadId);
+  const item = queue?.items.find((each) => each.id === id);
+  if (!queue || !item) return;
+  const rest = queue.items.filter((each) => each !== item);
+  const at = Math.max(0, Math.min(index, rest.length));
+  queue.items = [...rest.slice(0, at), item, ...rest.slice(at)];
+  changed();
+}
+
+/** Change a waiting message's words. Empty words and no image remove it. */
+export function editQueued(threadId: string, id: string, text: string): void {
+  const queue = queues.get(threadId);
+  const item = queue?.items.find((each) => each.id === id);
+  if (!queue || !item) return;
+  if (text.trim() === "" && item.images.length === 0) {
+    removeQueued(threadId, id);
+    return;
+  }
+  queue.items = queue.items.map((each) =>
+    each === item ? { ...each, text: text.trim() } : each,
+  );
+  changed();
+}
+
+/** Send one waiting message now, stopping the agent first when it runs. */
+export function sendQueuedNow(threadId: string, id: string): void {
+  const queue = queues.get(threadId);
+  if (!queue?.items.some((each) => each.id === id)) return;
+  queue.paused = null;
+  const slot = slots.get(threadId);
+  if (slot?.run.running) {
+    slot.sendNow = id;
+    changed();
+    void threadsBridge()?.stopThread?.(threadId);
+    return;
+  }
+  sendQueued(threadId, id);
+}
+
+/** The same images with thumbnails of their own: the old ones go with the old answer. */
+function againImages(images: readonly DraftImage[]): DraftImage[] {
+  return images.map((image) => ({
+    ...image,
+    url:
+      image.url !== "" && typeof URL.createObjectURL === "function"
+        ? URL.createObjectURL(image.file)
+        : "",
+  }));
+}
+
+/**
+ * "Stop and retry" for an answer that may be stuck: stop it, and send the
+ * same message again (the same words, images, mode and model) first in line,
+ * ahead of anything waiting. False when nothing runs.
+ */
+export function stopAndRetry(threadId: string): boolean {
+  const slot = slots.get(threadId);
+  if (!slot?.run.running) return false;
+  nextQueued += 1;
+  const id = `queued-${nextQueued}`;
+  const queue: Queue = queues.get(threadId) ?? {
+    items: [],
+    paused: null,
+    target: slot.target,
+    next: null,
+  };
+  queue.items = [
+    {
+      id,
+      text: slot.run.prompt,
+      images: againImages(slot.images),
+      mode: slot.mode,
+      model: slot.model,
+      effort: slot.effort,
+      ...(slot.run.sentText !== undefined
+        ? { agentText: slot.run.sentText }
+        : {}),
+    },
+    ...queue.items,
+  ];
+  queues.set(threadId, queue);
+  sendQueuedNow(threadId, id);
+  return true;
+}
+
+/**
+ * "Send now and steer": the words go at once. While the agent answers, the
+ * answer is stopped and they go as the next turn, first in line, with a note
+ * that the last answer was cut short (`STEER_NOTE`); the bubble says which
+ * happened. When nothing runs it is a plain send.
+ */
+export function steerNow(
+  target: RunTarget,
+  text: string,
+  images: readonly DraftImage[],
+  mode: RunMode,
+  model: string | null,
+  effort: RunEffort | null = null,
+): boolean {
+  if (!target.cwd) return false;
+  const slot = slots.get(target.id);
+  if (!slot?.run.running) return false;
+  nextQueued += 1;
+  const id = `queued-${nextQueued}`;
+  const queue: Queue = queues.get(target.id) ?? {
+    items: [],
+    paused: null,
+    target: slot.target,
+    next: null,
+  };
+  queue.items = [
+    { id, text, images: [...images], mode, model, effort, steer: true },
+    ...queue.items,
+  ];
+  queues.set(target.id, queue);
+  sendQueuedNow(target.id, id);
+  return true;
+}
+
+/**
+ * Whether "Send now" on this agent's running answer reaches it without a
+ * stop: the agent takes more words while it works, and the app can send them.
+ */
+export function steersLive(vendor: string): boolean {
+  return (
+    LIVE_STEER_AGENTS.includes(vendor) &&
+    typeof threadsBridge()?.steerThread === "function"
+  );
+}
+
+/**
+ * "Send now" into the running answer, with no stop: the words go to the
+ * agent, which reads them after its current step, and they show in the
+ * answer at once as yours, marked sent while it worked. False when they did
+ * not go (another agent, an older app, an answer that just ended, images):
+ * the caller then sends them the old way.
+ */
+export async function steerLive(
+  threadId: string,
+  text: string,
+  images: readonly DraftImage[] = [],
+): Promise<boolean> {
+  const slot = slots.get(threadId);
+  if (!slot?.run.running || images.length > 0 || !steersLive(slot.vendor)) {
+    return false;
+  }
+  let reply: ThreadSteerReply | null;
+  try {
+    reply = (await threadsBridge()?.steerThread?.({ threadId, text })) ?? null;
+  } catch {
+    return false;
+  }
+  if (!reply?.ok) return false;
+  // The answer was read into the chat already: the chat shows the words from there.
+  if (slots.get(threadId) !== slot) return true;
+  // The run may have ended while the words went; they still went to it.
+  slot.run = {
+    ...slot.run,
+    parts: [
+      ...slot.run.parts,
+      { kind: "said", text, at: new Date().toISOString() },
+    ],
+  };
+  changed();
+  return true;
+}
+
+/** The message a chat busy elsewhere never got, as it was sent. */
+function unsentSlot(threadId: string): Slot | null {
+  const slot = slots.get(threadId);
+  return slot && !slot.run.running && slot.run.unsent === true ? slot : null;
+}
+
+/**
+ * "Try again" on a message the chat never got (it ran in another window):
+ * the same words, images, mode and model to the same chat. False when there
+ * is no such message.
+ */
+export function tryUnsentAgain(threadId: string): boolean {
+  const slot = unsentSlot(threadId);
+  if (!slot) return false;
+  void startRun(
+    slot.target,
+    slot.run.prompt,
+    againImages(slot.images),
+    slot.mode,
+    slot.model,
+    (sid) => (doneFor.get(threadId) ?? slot.onDone)(sid),
+    slot.effort,
+    slot.run.sentText !== undefined ? { agentText: slot.run.sentText } : {},
+  );
+  return true;
+}
+
+/**
+ * "Continue in a copy" on a message the chat never got: a new Claude Code
+ * chat, `copyId`, starts with the whole chat (`--fork-session`) and gets the
+ * same message. The page opens `copyId` as its new chat to watch the answer,
+ * and the view there hears when it ends. False when there is no such message.
+ */
+export function continueInCopy(threadId: string, copyId: string): boolean {
+  const slot = unsentSlot(threadId);
+  if (!slot || copyId === threadId) return false;
+  const images = againImages(slot.images);
+  dropSlot(threadId);
+  changed();
+  void startRun(
+    { ...slot.target, id: copyId, newChat: true },
+    slot.run.prompt,
+    images,
+    slot.mode,
+    slot.model,
+    (sid) => doneFor.get(copyId)?.(sid),
+    slot.effort,
+    {
+      ...(slot.run.sentText !== undefined
+        ? { agentText: slot.run.sentText }
+        : {}),
+      forkOf: threadId,
+      // A copy carries the chat itself: no "Where you left off" brief.
+      leftOff: false,
+    },
+  );
+  return true;
+}
+
+/** Let a paused line flow again, starting with its first message. */
+export function resumeQueue(threadId: string): void {
+  const queue = queues.get(threadId);
+  if (!queue) return;
+  queue.paused = null;
+  if (slots.get(threadId)?.run.running) {
+    changed();
+    return;
+  }
+  flush(threadId);
+}
+
+/** How one send differs from the box's own settings. */
+export interface SendOptions {
+  /** Send in another mode than the box's ("Build this"). */
+  mode?: RunMode;
+  /** Words the agent gets before the message (a fork's carried chat); the bubble shows only the message. */
+  preface?: string;
+  /** Run in this folder instead of the chat's (a new chat's new worktree). */
+  cwd?: string;
+  /** False: the person switched off a new chat's "Where you left off" card. */
+  leftOff?: boolean;
+  /** The chats that card left out (the one open beside the new chat), by session ids. */
+  leftOffExclude?: readonly string[];
+}
+
+export function useThreadRun(
+  thread: RunTarget | null,
+  mode: RunMode,
+  model: string | null,
+  onDone: (sessionId: string | null) => void,
+  /** How hard the agent thinks; null keeps its own default. */
+  effort: RunEffort | null = null,
+): {
+  run: LiveRun | null;
+  /**
+   * Sends now, or queues while the agent answers. True when the words were
+   * taken. `options.mode` sends in another mode than the box's ("Build this").
+   */
+  send: (
+    text: string,
+    images?: readonly DraftImage[],
+    options?: SendOptions,
+  ) => Promise<boolean>;
+  /**
+   * "Send now": into the running answer where the agent takes it
+   * (`steerLive`), else stop the answer and send this as the next turn (`steerNow`).
+   */
+  steer: (text: string, images?: readonly DraftImage[]) => Promise<boolean>;
+  stop: () => void;
+  /** "Stop and retry": stop the answer and send the same message again. */
+  retry: () => void;
+  clear: () => void;
+  /** The chat's "Up next" line, or null when nothing waits. */
+  queue: QueueView | null;
+} {
+  const threadId = thread?.id ?? null;
+  useSyncExternalStore(
+    watch,
+    () => version,
+    () => 0,
+  );
+  const run = threadId ? (slots.get(threadId)?.run ?? null) : null;
+
+  useEffect(() => {
+    if (threadId) doneFor.set(threadId, onDone);
+  }, [threadId, onDone]);
+
+  // An answer the app runs in this chat that the page lost (a reload) shows again.
+  const rejoinable = thread !== null && !thread.newChat;
+  const latest = useRef({ thread, onDone });
+  latest.current = { thread, onDone };
+  useEffect(() => {
+    const { thread: open, onDone: done } = latest.current;
+    if (!rejoinable || !open || open.id !== threadId) return;
+    void rejoinRun(open, done);
+  }, [threadId, rejoinable]);
+
+  const send = useCallback(
+    async (
+      text: string,
+      images: readonly DraftImage[] = [],
+      options: SendOptions = {},
+    ): Promise<boolean> => {
+      if (!thread || !thread.cwd || !threadsBridge()?.sendToThread) {
+        return false;
+      }
+      const runMode = options.mode ?? mode;
+      const waiting = queues.get(thread.id);
+      const busy =
+        slots.get(thread.id)?.run.running === true ||
+        (waiting?.next ?? null) !== null;
+      if (!busy) {
+        return startRun(thread, text, images, runMode, model, onDone, effort, {
+          ...(options.preface
+            ? { agentText: `${options.preface}\n\n${text}` }
+            : {}),
+          ...(options.cwd ? { cwd: options.cwd } : {}),
+          ...(options.leftOff === false ? { leftOff: false } : {}),
+          ...(options.leftOffExclude?.length
+            ? { leftOffExclude: options.leftOffExclude }
+            : {}),
+        });
+      }
+      nextQueued += 1;
+      const queue: Queue = waiting ?? {
+        items: [],
+        paused: null,
+        // The folder the run went to (a new worktree), not only the box's.
+        target: slots.get(thread.id)?.target ?? thread,
+        next: null,
+      };
+      queue.items = [
+        ...queue.items,
+        {
+          id: `queued-${nextQueued}`,
+          text,
+          images: [...images],
+          mode: runMode,
+          model,
+          effort,
+        },
+      ];
+      queues.set(thread.id, queue);
+      changed();
+      return true;
+    },
+    [thread, mode, model, onDone, effort],
+  );
+
+  const steer = useCallback(
+    async (text: string, images: readonly DraftImage[] = []) => {
+      if (!thread) return false;
+      // Claude Code takes the words into its running answer, with no stop.
+      if (await steerLive(thread.id, text, images)) return true;
+      // Any other agent: stop the answer and send them as the next turn.
+      if (steerNow(thread, text, images, mode, model, effort)) return true;
+      // Nothing runs now: a plain send.
+      return send(text, images);
+    },
+    [thread, mode, model, effort, send],
+  );
+
+  const stop = useCallback(() => {
+    if (!threadId) return;
+    void threadsBridge()?.stopThread?.(threadId);
+  }, [threadId]);
+
+  const retry = useCallback(() => {
+    if (threadId) stopAndRetry(threadId);
+  }, [threadId]);
+
+  const clear = useCallback(() => {
+    if (!threadId || !slots.has(threadId)) return;
+    if (slots.get(threadId)?.run.running) return;
+    dropSlot(threadId);
+    changed();
+    // The answer is part of the chat now: the next one in line may go.
+    if (queues.get(threadId)?.next) flush(threadId);
+  }, [threadId]);
+
+  const items = threadId ? queues.get(threadId)?.items : undefined;
+  const paused = threadId ? (queues.get(threadId)?.paused ?? null) : null;
+  const queue = useMemo((): QueueView | null => {
+    if (!threadId || !items || items.length === 0) return null;
+    return {
+      items,
+      paused,
+      remove: (id) => removeQueued(threadId, id),
+      move: (id, index) => moveQueued(threadId, id, index),
+      edit: (id, text) => editQueued(threadId, id, text),
+      sendNow: (id) => sendQueuedNow(threadId, id),
+      resume: () => resumeQueue(threadId),
+    };
+  }, [threadId, items, paused]);
+
+  return { run, send, steer, stop, retry, clear, queue };
+}

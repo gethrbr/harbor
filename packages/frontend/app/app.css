@@ -7,6 +7,39 @@
 @import "@fontsource-variable/inter/opsz.css";
 @import "@fontsource-variable/jetbrains-mono/wght.css";
 
+/* Hebrew. Inter has none, and Chromium on macOS then falls back to Lucida
+   Grande, whose only faces are Regular and Bold: at the chat's weight 450 it
+   picks Bold, so every Hebrew word read as bold next to regular English. This
+   face maps Hebrew to a system font with real weights: regular up to 549,
+   bold from 550 (font-semibold and up). The macOS system Hebrew (SF Hebrew)
+   is hidden from local(), so Arial Hebrew stands in; Segoe UI and Noto Sans
+   Hebrew cover Windows and Linux. Nothing is downloaded. */
+@font-face {
+  font-family: "Hebrew UI";
+  font-weight: 1 549;
+  src:
+    local("ArialHebrew"),
+    local("Arial Hebrew"),
+    local("SegoeUI"),
+    local("Segoe UI"),
+    local("NotoSansHebrew-Regular"),
+    local("Noto Sans Hebrew");
+  unicode-range: U+0590-05FF, U+FB1D-FB4F;
+}
+
+@font-face {
+  font-family: "Hebrew UI";
+  font-weight: 550 1000;
+  src:
+    local("ArialHebrew-Bold"),
+    local("Arial Hebrew Bold"),
+    local("SegoeUI-Bold"),
+    local("Segoe UI Bold"),
+    local("NotoSansHebrew-Bold"),
+    local("Noto Sans Hebrew Bold");
+  unicode-range: U+0590-05FF, U+FB1D-FB4F;
+}
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -244,6 +277,26 @@
     }
   }
 
+  /* A pane that scrolls without a lit track: the thumb shows faintly, and
+     only while the pointer is over the pane (the chat on Threads). */
+  .quiet-scrollbar {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+    &:hover {
+      scrollbar-color: hsl(var(--neutral-400)) transparent;
+    }
+    &::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    &::-webkit-scrollbar-thumb {
+      background: transparent;
+      border-color: transparent;
+    }
+    &:hover::-webkit-scrollbar-thumb {
+      background: hsl(var(--neutral-400));
+    }
+  }
+
   .hide-scrollbar {
     -ms-overflow-style: none; /* IE and Edge */
     scrollbar-width: none; /* Firefox */
@@ -390,7 +443,10 @@
     --badge-queue-foreground: 36.1 100% 27.1%; /* #8A5300  5.7:1 on the wash */
     --violet: 248.5 38% 52.5%; /* #6558B4  the onboarding's second hue */
     --edge: 180 12% 84%; /* a frame or pill edge, one step past --border */
+    /* A menu or command item under the pointer or keys (`bg-highlight`). */
+    --highlight: 180 14.3% 93.1%; /* #EBF0F0  between Paper and --neutral-150 */
     --border: 180 12% 90.2%; /* #E3E9E9  the hairline every surface separates by */
+    --contrast-border: 188 6.2% 52.7%; /* #7F8C8E  --border under "Increase contrast": 3.2:1 on every Light ground */
     /* The edge of a field and a checkbox: Ink at 26%, a notch over the
        secondary button's edge, so an empty field reads as a field rather than
        plain page. Only form controls read it; surfaces keep `--border`. */
@@ -438,7 +494,7 @@
     --chart-bad: 5.3 71.2% 40.8%; /* #B22B1E  "Looks wrong" */
     --chart-unsure: 39 48.8% 58.6%; /* #C9A562  "Unclear" */
 
-    --radius: 0.375rem; /* 6px, the Element tier (buttons, inputs) */
+    --radius: 0.5rem; /* 8px: rows, buttons, inputs, cards (Linear's control radius, measured 2026-12-12) */
 
     /* The one shadow (tailwind `shadow-float`): menus, popovers, dialogs,
        toasts. Two soft layers in Ink at low alpha; nothing static uses it. */
@@ -540,11 +596,11 @@
        (`duration-base` is `var(--dur-base)`), and `duration-*` also sets
        `animation-duration`, so one utility governs both the enter keyframe and
        the hover transition. */
-    --ease-apple: cubic-bezier(0.32, 0.72, 0, 1);
+    --ease-apple: cubic-bezier(0.23, 1, 0.32, 1); /* OpenBot's ease-out (2026-12-13): a fast start, a long soft landing */
     /* Its mirror, for the return leg. Derived, not chosen: reversing
        cubic-bezier(x1,y1,x2,y2) gives cubic-bezier(1-x2, 1-y2, 1-x1, 1-y1), the
        same method as the `collapsible-down`/`-up` pair in tailwind.config.ts. */
-    --ease-apple-in: cubic-bezier(1, 0, 0.68, 0.28);
+    --ease-apple-in: cubic-bezier(0.68, 0, 0.77, 0);
     /* The disclosure curve and its mirror, shared by a <Collapsible> body
        (`collapsible-down` in tailwind.config.ts) and the chevrons that rotate
        with it. A named token rather than `ease-[cubic-bezier(...)]`, which is
@@ -553,8 +609,13 @@
        this is Material's standard curve, and the chevron must track its panel. */
     --ease-collapse: cubic-bezier(0.2, 0, 0, 1);
     --ease-collapse-in: cubic-bezier(1, 0, 0.8, 1);
-    --dur-fast: 150ms; /* small chrome: tooltips, chevrons. SPRING_FAST's neighbour. */
-    --dur-base: 250ms; /* menus, popovers, dialogs, sheets. SPRING's neighbour. */
+    --dur-fast: 120ms; /* hover, colour, tooltips, chevrons: OpenBot's fast step (2026-12-13) */
+    --dur-base: 160ms; /* menus, popovers, dialogs, sheets: OpenBot's normal step (2026-12-13) */
+    /* The standard curve for state changes (hover, press, colour). CSS's own
+       `ease`, which Linear's rows and buttons run on: a quick start and a
+       soft landing, with no overshoot to read as wobble on a colour fade.
+       Movement and arrival use `--ease-apple`, the spring-like one. */
+    --ease-standard: cubic-bezier(0.25, 0.1, 0.25, 1);
     --dur-press: 100ms; /* The press must land inside the pointer-down, not after it. */
 
     --text-primary: var(--neutral-900);
@@ -697,30 +758,37 @@
     /* The same hierarchy as light, in small OKL steps: the rail under the
        canvas, cards and popovers above it. Separation is the edge's job, since a
        shadow is invisible on a dark field. The tint lives in the grounds only;
-       text greys keep a low chroma floor, or every paragraph reads tinted. */
-    --background: 240 3.2% 6.1%; /* #0f0f10  the window, the mock's paper-2 (landing AppShot, 2026-12-07) */
-    /* Off-white, not white: #FEFEFF on the window was 18.5:1, a glare on long
-       reading. 14.1:1 keeps every word crisp without the halo (2026-12-07). */
-    --foreground: 220 4.9% 88%; /* #DFE0E2  14.1:1: off-white, not the mock's #f7f8f8, which glared on long reading (theme contract, 2026-12-07) */
-    --card: 240 4% 4.9%; /* #0c0c0d  the detail pane: paper at 40% over paper-2 */
-    --card-foreground: 220 4.9% 88%;
-    --popover: 0 0% 10.6%; /* #1B1B1B  Linear's bg-quaternary */
-    --popover-foreground: 220 4.9% 88%;
+       text greys keep a low chroma floor, or every paragraph reads tinted.
+       2026-12-13: Night moved from Linear's near-black to OpenBot's calm
+       greys (Roei: "do like them, I really like it"). */
+    --background: 0 0% 10.2%; /* #1a1a1a  OpenBot's canvas */
+    /* Off-white, not white: pure white on the window glared on long reading.
+       About 14:1 keeps every word crisp without the halo (2026-12-07). */
+    --foreground: 240 4.5% 91.4%; /* #e8e8ea  OpenBot's calm grey (2026-12-13) */
+    --card: 0 0% 11.4%; /* #1d1d1d  OpenBot's calm grey (2026-12-13) */
+    --card-foreground: 240 4.5% 91.4%; /* #e8e8ea  OpenBot's calm grey (2026-12-13) */
+    /* Menus and popovers float one step clear of every plate under them:
+       Linear's menus are #212122 with a 0.5px #3D3C40 edge (measured
+       2026-12-12). At #1B1B1B a menu over a muted band disappeared. */
+    --popover: 240 2.9% 13.7%; /* #222224  OpenBot's calm grey (2026-12-13) */
+    --popover-foreground: 240 4.5% 91.4%; /* #e8e8ea  OpenBot's calm grey (2026-12-13) */
     --primary: 180 6.7% 97.1%; /* #F7F8F8  the white pill */
     --primary-foreground: 210 11.1% 3.5%; /* #08090A */
-    --secondary: 0 0% 10.6%; /* #1B1B1B */
+    --secondary: 0 0% 12.9%; /* #212121  OpenBot's calm grey (2026-12-13) */
     --secondary-foreground: 220 5.7% 89.6%; /* #E3E4E6 */
     /* One step above the card, so logo tiles, the Tabs track and muted bands
        stay visible in Night. */
-    --muted: 0 0% 10.6%; /* #1B1B1B  group headers, tracks */
+    --muted: 0 0% 12.9%; /* #212121  OpenBot's calm grey (2026-12-13) */
     /* #959597 was 6.2:1 and read faint at 12-13px; 7.9:1 reads as quiet, not
        missing. */
-    --muted-foreground: 225 2.4% 66.7%; /* #A8A9AC  7.9:1: readable, not the mock's #878d94, which read faint at 12-13px */
-    --accent: 220 6.1% 9.6%; /* #17181a  paper-3, the selected row and tab */
+    --muted-foreground: 240 1.2% 68.2%; /* #adadaf  OpenBot's calm grey (2026-12-13) */
+    /* Lifted from #17181A (2026-12-12): on the #0F0F10 window a hover at half
+       of it moved 4 levels and read as nothing. Linear's row hover moves 7. */
+    --accent: 0 0% 14.9%; /* #262626  OpenBot's calm grey (2026-12-13) */
     --accent-foreground: 180 6.7% 97.1%;
     /* Words and marks need a light red on Night, a white label needs a dark
        one, and no single red does both, so the confirm fill is its own token. */
-    --destructive: 3.9 86% 58%; /* #F04438  5.1:1 on Night */
+    --destructive: 4.1 85.9% 66.7%; /* #F36B61  6.5:1 on Night, 5.6:1 on a menu, 4.8:1 on its highlighted item (#F04438 was 3.8 there) */
     /* The red fill takes a dark label, like every Night control (the white
        pill has one too): white on #F04438 was 3.8:1, dark is 5.3:1, and 4.5:1
        at the 90% hover. The red itself stays light for words and marks. */
@@ -731,9 +799,14 @@
     --badge-queue: 38 48.4% 12.2%; /* #2E2310  amber on the Night card */
     --badge-queue-foreground: 40.4 100% 67.1%; /* #FFC857  10:1 on the wash */
     --violet: 251.5 70.1% 86.9%; /* #CFC6F5  violet ink */
-    --border: 210 3.4% 11.4%; /* #1c1d1e  rule, the mock's hairline */
-    --edge: 200 3.1% 19%; /* #2f3132  rule-2: the window frame, a pill, the on tab */
-    --input: 220 4.9% 23.9%; /* #3A3C40 */
+    /* The hairline is drawn at 0.5px (tailwind `borderWidth`), one device
+       pixel on Retina, so it takes Linear's panel edge tone to stay visible:
+       #1C1D1E at half the width all but vanished. */
+    --border: 0 0% 16.5%; /* #2a2a2a  OpenBot's calm grey (2026-12-13) */
+    --contrast-border: 240 1.8% 44.7%; /* #707074  --border under "Increase contrast": 3.4:1 on a menu, 3.9:1 on Night */
+    --edge: 0 0% 18.8%; /* #303030  OpenBot's calm grey (2026-12-13) */
+    --highlight: 240 2.1% 18.4%; /* #2e2e30  OpenBot's calm grey (2026-12-13) */
+    --input: 240 1.7% 23.1%; /* #3a3a3c  OpenBot's calm grey (2026-12-13) */
     --ring: 217.5 20.5% 84.7%; /* #D0D6E0  the focus ring */
 
     /* Ink inverts in Night like every control: a near-white fill with Night
@@ -743,8 +816,8 @@
     --action-pressed: 216 9.4% 89.6%; /* #E2E4E7 */
     --action-foreground: 210 11.1% 3.5%; /* #08090A */
     --button-edge: 180 6.7% 97.1% / 0.16; /* white at 16% */
-    --button-secondary-hover: 225 7.1% 11%; /* #1A1B1E */
-    --button-secondary-pressed: 220 4.6% 12.7%; /* #1F2022 */
+    --button-secondary-hover: 0 0% 14.1%; /* #242424  OpenBot's calm grey (2026-12-13) */
+    --button-secondary-pressed: 0 0% 16.5%; /* #2a2a2a  OpenBot's calm grey (2026-12-13) */
     --button-ghost-hover: 180 6.7% 97.1% / 0.06;
     --button-ghost-pressed: 180 6.7% 97.1% / 0.1;
 
@@ -768,34 +841,34 @@
     --chart-unsure: 34.3 48.4% 68.8%; /* #D6B589  amber, "Unclear" */
 
     /* Sidebar: the deepest surface in the elevation ladder */
-    --sidebar-background: 240 5.9% 3.3%; /* #080809  the rail, the mock's paper */
+    --sidebar-background: 0 0% 5.1%; /* #0d0d0d  OpenBot's frame: the rail and the strip round the window */
     --sidebar-foreground: 210 4.3% 82%; /* #cfd1d3  ink-2, a rail row */
     --sidebar-primary: 180 6.7% 97.1%;
     --sidebar-primary-foreground: 210 11.1% 3.5%;
-    --sidebar-accent: 220 6.1% 9.6%; /* #17181a  paper-3, the selected rail row */
+    --sidebar-accent: 0 0% 13.3%; /* #222222  OpenBot's calm grey (2026-12-13) */
     --sidebar-accent-foreground: 180 6.7% 97.1%;
     /* Above the hover, not below it. Night's rail is the deepest surface and
        its states lift off it, so one step further is lighter; a darker press
        would make a row quieter when pushed. */
-    --sidebar-accent-pressed: 0 0% 10.6%; /* #1B1B1B */
-    --sidebar-border: 210 3.4% 11.4%; /* #1c1d1e  rule */
+    --sidebar-accent-pressed: 0 0% 14.9%; /* #262626  OpenBot's calm grey (2026-12-13) */
+    --sidebar-border: 0 0% 13.3%; /* #222222  OpenBot's calm grey (2026-12-13) */
     --sidebar-ring: 217.5 20.5% 84.7%;
-    --sidebar-text-not-active: 225 2.4% 66.7%; /* #A8A9AC  7.9:1: readable, not the mock's #878d94, which read faint at 12-13px */
+    --sidebar-text-not-active: 240 1.2% 68.2%; /* #adadaf  OpenBot's calm grey (2026-12-13) */
 
     /* Neutral ramp: even OKLCH steps. Chroma rises toward the dark end here: the
        tint belongs to the surfaces, and in Night the surfaces are the dark end.
        The mirror image of the light ramp. */
-    --neutral-900: 220 4.9% 88%; /* #DFE0E2  14.1:1: off-white, not the mock's #f7f8f8, which glared on long reading (theme contract, 2026-12-07) */
+    --neutral-900: 240 4.5% 91.4%; /* #e8e8ea  OpenBot's calm grey (2026-12-13) */
     --neutral-800: 222.9 4.3% 82.7%; /* #D1D2D5  between text-primary and -secondary */
     --neutral-700: 210 4.3% 82%; /* #cfd1d3  text-secondary, ink-2 */
-    --neutral-600: 225 2.4% 66.7%; /* #A8A9AC  7.9:1: readable, not the mock's #878d94, which read faint at 12-13px */
+    --neutral-600: 240 1.2% 68.2%; /* #adadaf  OpenBot's calm grey (2026-12-13) */
     --neutral-500: 260 1.7% 34.3%; /* #575659  disabled: Linear's quaternary */
-    --neutral-400: 240 2.5% 23.3%; /* #3A3A3D */
-    --neutral-300: 240 2.2% 17.6%; /* #2C2C2E */
-    --neutral-200: 240 2.4% 16.5%; /* #29292B  the on tab */
-    --neutral-150: 210 2.4% 16.1%; /* #28292A */
-    --neutral-100: 0 0% 10.6%; /* #1B1B1B */
-    --neutral-50: 240 4% 9.8%; /* #18181A  the row hover */
+    --neutral-400: 0 0% 22.7%; /* #3a3a3a  OpenBot's calm grey (2026-12-13) */
+    --neutral-300: 0 0% 18%; /* #2e2e2e  OpenBot's calm grey (2026-12-13) */
+    --neutral-200: 0 0% 16.5%; /* #2a2a2a  OpenBot's calm grey (2026-12-13) */
+    --neutral-150: 0 0% 15.7%; /* #282828  OpenBot's calm grey (2026-12-13) */
+    --neutral-100: 0 0% 14.1%; /* #242424  OpenBot's calm grey (2026-12-13) */
+    --neutral-50: 0 0% 12.9%; /* #212121  OpenBot's calm grey (2026-12-13) */
 
     /* Bulk-action bar: lifted off the canvas so the floating pill reads as
        elevated. See the :root note. */
@@ -814,7 +887,7 @@
     /* Field: see the :root note. The bloom is a cool light rather than white
        (white on near-black is a flare, not a light), and the corners fall to
        black because on dark the vignette is depth. */
-    --canvas-field: 240 3.2% 6.1%; /* #0f0f10  = --background */
+    --canvas-field: 0 0% 10.2%; /* #1a1a1a  OpenBot's calm grey (2026-12-13) */
     --canvas-bloom: rgba(247, 248, 248, 0.04); /* ink, low */
     --canvas-vignette: rgba(0, 0, 0, 0.35);
 
@@ -938,6 +1011,64 @@
        weight heavier, which makes Ink text read bold. */
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    /* Inter's optical size follows the font size (opsz.css), so 13px gets
+       the open text cut and 24px the tight display cut, as Linear does. */
+    font-optical-sizing: auto;
+  }
+
+  /* Headings break into even lines instead of leaving one word alone on the
+     last; paragraphs avoid a lone last word. Both only move where a line
+     breaks, never the size. */
+  h1,
+  h2,
+  h3,
+  h4 {
+    text-wrap: balance;
+  }
+  p,
+  li {
+    text-wrap: pretty;
+  }
+
+  /* Times, counts and sizes line up down a column, and a ticking timer does
+     not shimmer as its digits change width. Only where numbers are the
+     content: <time>, a table cell and anything marked `data-num`. */
+  time,
+  td,
+  [data-num] {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* A lighter icon stroke. lucide draws 2px at 24, which at our 14 to 16px
+     sizes reads a weight heavier than the 13px/500 label beside it; 1.75
+     matches Linear's icons. `:where()` keeps it at zero specificity, so any
+     `stroke-*` utility at a call site still wins. */
+  :where(svg.lucide[stroke-width="2"]) {
+    stroke-width: 1.75;
+  }
+
+  /* Selected words take the brand's quiet tint with the page's own ink, so a
+     selection reads the same in every pane (the stock blue fought the teal);
+     the caret is the ink, never the accent. */
+  ::selection {
+    background-color: hsl(var(--sun) / 0.28);
+    color: inherit;
+  }
+  input,
+  textarea,
+  [contenteditable="true"] {
+    caret-color: hsl(var(--text-primary));
+  }
+
+  /* "Increase contrast" on the Mac: hairlines become edges you can see
+     (3:1 or more), and the meta grey moves up a step. */
+  @media (prefers-contrast: more) {
+    :root {
+      --border: var(--contrast-border);
+      --edge: var(--contrast-border);
+      --text-tertiary: var(--text-secondary);
+      --text-disabled: var(--neutral-600);
+    }
   }
 
   html {
@@ -1287,24 +1418,14 @@ h1[tabindex="-1"]:focus,
   }
 }
 
-/* The app's stage (landing AppShot, 2026-12-07): the rail and the window sit on
-   the mock's paper, lit by one soft white bloom from the top centre. White
-   only, no hue; it lands behind the window's top edge, never on its words. */
+/* The app's stage: the rail and the window sit on the frame. */
 @layer components {
-  .dark .km-stage {
-    background-image: radial-gradient(
-      ellipse 55% 38% at 50% -6%,
-      rgb(255 255 255 / 0.07),
-      rgb(166 172 180 / 0.025) 55%,
-      transparent 78%
-    );
-  }
-  /* The window: rule-2 edge, the top lit, a faint halo, a deep drop. */
+  /* 2026-12-13, OpenBot's frame: no bloom and no halo. The window is a
+     plain #1a1a1a panel with an edge of white at 3.5% on the #0d0d0d frame;
+     layers read by their fill, not by light. */
   .dark .km-window {
-    box-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 0.08),
-      0 0 0 6px rgb(255 255 255 / 0.02),
-      0 50px 120px -30px rgb(0 0 0);
+    box-shadow: none;
+    border-color: rgb(255 255 255 / 0.035) !important;
   }
 }
 
@@ -1325,12 +1446,29 @@ h1[tabindex="-1"]:focus,
   .harbor-mac-app .material-bar {
     -webkit-app-region: drag;
   }
+  /* The rail closed: the page's bar is the window's top-left corner, so its
+     toggle starts 16px clear of the last light, as the rail's mark does. */
+  .harbor-mac-app .material-bar[data-rail-out] > ol {
+    padding-left: 88px;
+  }
   /* First look covers the window, so its title bar is where it is dragged. */
   .harbor-mac-app .first-open-bar {
     -webkit-app-region: drag;
   }
   .harbor-mac-app .km-rail-head :is(button, a, input),
   .harbor-mac-app .material-bar :is(button, a, input, [role="tab"]) {
+    -webkit-app-region: no-drag;
+  }
+  /* Electron hit-tests drag regions above the page, ignoring z-order, so a
+     sheet, dialog or menu drawn over a title bar could not be clicked there
+     (a sheet's close button sat on the bar and did nothing). While one is
+     open the bars stop dragging. */
+  .harbor-mac-app:has(
+      [role="dialog"][data-state="open"],
+      [role="alertdialog"][data-state="open"],
+      [data-radix-popper-content-wrapper]
+    )
+    :is(.km-rail-head, .material-bar, .first-open-bar) {
     -webkit-app-region: no-drag;
   }
 }

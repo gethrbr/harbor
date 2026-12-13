@@ -80,7 +80,7 @@ export function PaneResizeHandle({
     >
       <span
         aria-hidden
-        className="pointer-events-none absolute inset-y-0 left-[3px] w-px bg-transparent transition-colors duration-150 group-hover/resize:bg-ring/50 group-focus-visible/resize:bg-ring group-active/resize:bg-ring/70"
+        className="pointer-events-none absolute inset-y-0 left-[3px] w-px bg-transparent transition-colors duration-fast group-hover/resize:bg-ring/50 group-focus-visible/resize:bg-ring group-active/resize:bg-ring/70"
       />
     </div>
   );

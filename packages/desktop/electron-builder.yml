@@ -18,6 +18,16 @@ files:
   - dist/preload.cjs
   - assets/**
   - package.json
+  # The terminal drawer's node-pty, the one runtime dependency (native, so not
+  # bundled). Its sources and other systems' builds stay out.
+  - node_modules/node-pty/**
+  - "!node_modules/node-pty/{src,deps,scripts,typings}/**"
+  - "!node_modules/node-pty/binding.gyp"
+  # node-pty's build-time headers: not needed once it is built.
+  - "!node_modules/node-addon-api/**"
+# A .node file and spawn-helper cannot run from inside app.asar.
+asarUnpack:
+  - node_modules/node-pty/**
 publish: null
 # Electron fuses, flipped in the built binary before it is signed. Nothing in
 # the app runs its own binary as Node (no process.fork, no ELECTRON_RUN_AS_NODE:
@@ -32,10 +42,27 @@ electronFuses:
   onlyLoadAppFromAsar: true
 mac:
   category: public.app-category.developer-tools
+  # node-pty's Windows builds (about 58 MB) are not a Mac's.
+  files:
+    - "!node_modules/node-pty/prebuilds/win32-*/**"
+    - "!node_modules/node-pty/third_party/**"
   icon: icons/icon.icns
   target:
     - target: zip
       arch: [arm64, x64]
+  # Dictation's helper (native/dictation, built by scripts/build.mjs on a Mac
+  # with Xcode): one universal binary for both builds. A build without it is
+  # skipped with a warning, and the app then shows no mic button.
+  extraResources:
+    - from: native/dictation/build/harbor-dictation
+      to: dictation/harbor-dictation
+  # What macOS shows when dictation first asks. The helper is a child of the
+  # app, so the app's Info.plist must carry both.
+  extendInfo:
+    NSMicrophoneUsageDescription: Harbor listens only while you dictate into the reply box.
+    NSSpeechRecognitionUsageDescription: Harbor turns what you say into text in the reply box.
+  entitlements: icons/entitlements.mac.plist
+  entitlementsInherit: icons/entitlements.mac.plist
   # Ad-hoc signature (codesign -s -): no Apple account, no notarization. It
   # opens with no Gatekeeper prompt only because `harbor app` downloads it with
   # Node, which sets no quarantine flag. Never offer it as a browser download.
@@ -45,6 +72,9 @@ mac:
   notarize: false
 linux:
   category: Development
+  files:
+    - "!node_modules/node-pty/prebuilds/**"
+    - "!node_modules/node-pty/third_party/**"
   icon: icons/icon.png
   target:
     - target: AppImage

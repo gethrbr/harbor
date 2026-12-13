@@ -56,6 +56,21 @@ for agent in claude codex cursor-agent copilot gemini opencode; do
   printf '#!/bin/sh\necho "%s $*" >> "%s/shim.log"\nexit 0\n' "$agent" "$WORK" > "$WORK/bin/$agent"
   chmod +x "$WORK/bin/$agent"
 done
+# Claude Code alone answers a chat run (`claude -p ...`, from the Threads page)
+# with rig/fake-claude.mjs: a short reply, the transcript and the hooks'
+# snapshot, all in the scratch account. Any call without -p only logs, as the
+# shims above do, so the other tests see no change.
+FAKE_CLAUDE="$(cd "$(dirname "$0")" && pwd)/fake-claude.mjs"
+[ -f "$FAKE_CLAUDE" ] || die "no fake claude at $FAKE_CLAUDE"
+cat > "$WORK/bin/claude" <<EOF
+#!/bin/sh
+echo "claude \$*" >> "$WORK/shim.log"
+for arg in "\$@"; do
+  if [ "\$arg" = "-p" ]; then FAKE_CLAUDE_HOME="$H" exec "$NODE" "$FAKE_CLAUDE" "\$@"; fi
+done
+exit 0
+EOF
+chmod +x "$WORK/bin/claude"
 # This checkout's harbor CLI, always in the scratch account. The agents' own
 # folder overrides are dropped: each would point Harbor at the person's real one.
 cat > "$WORK/bin/harbor" <<EOF

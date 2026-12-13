@@ -438,6 +438,16 @@ describe("Skills", () => {
       `${HOME}/skills/old-thing/SKILL.md`,
     );
   });
+
+  it("opens the skill a link names (?skill=), as the Threads panel links it", async () => {
+    await openSkills(
+      `&agent=claude&skill=${encodeURIComponent(`${HOME}/skills/old-thing/SKILL.md`)}`,
+    );
+    const panel = await screen.findByRole("complementary", {
+      name: "Old thing",
+    });
+    expect(within(panel).getByText("What old-thing does")).toBeInTheDocument();
+  });
 });
 
 const OLD_THING = `${HOME}/skills/old-thing/SKILL.md`;

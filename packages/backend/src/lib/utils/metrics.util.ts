@@ -20,7 +20,25 @@
  * answerable from inside the process.
  */
 
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 import logger from './logger';
+
+/**
+ * Set while work runs under `withoutMetrics`: every counter, gauge and
+ * histogram inside it is dropped, the in-process tally included.
+ */
+const metricsOff = new AsyncLocalStorage<true>();
+
+/**
+ * Run `work` with its metrics left out. For a read that repeats a serving path
+ * without serving anything (the app's recall preview, asked on every pause in
+ * typing): its `kg.inject.*` and `kg.context.*` would otherwise read as
+ * recalls that reached an agent.
+ */
+export function withoutMetrics<T>(work: () => Promise<T>): Promise<T> {
+  return metricsOff.run(true, work);
+}
 
 const FORBIDDEN_LABEL_KEYS = new Set([
   'body',
@@ -241,6 +259,7 @@ export function resetCounterTallies(): void {
  * aggregate with SUM/RATE at query time.
  */
 export function counter(metric: string, labels?: MetricLabels, by = 1): void {
+  if (metricsOff.getStore()) return;
   // Sanitized ONCE and shared: `sanitizeLabels` warns when it strips something,
   // and a second call would double that warning for every offending emit.
   const safe = sanitizeLabels(labels);
@@ -256,6 +275,7 @@ export function gauge(
   value: number,
   labels?: MetricLabels
 ): void {
+  if (metricsOff.getStore()) return;
   emit('gauge', metric, value, labels);
 }
 
@@ -268,5 +288,6 @@ export function histogram(
   value: number,
   labels?: MetricLabels
 ): void {
+  if (metricsOff.getStore()) return;
   emit('histogram', metric, value, labels);
 }

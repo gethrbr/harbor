@@ -25,6 +25,8 @@ const SNAPSHOT_OFFER_MS = 72 * 60 * 60 * 1000;
 const SNAPSHOT_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
 const SNAPSHOT_PROMPTS = 3;
 const PROMPT_MAX = 500;
+/** The chat's first ask, kept as its title for "where you left off" (`_left-off.mjs`). */
+const TITLE_MAX = 120;
 const REPLY_MAX = 1500;
 const DIRTY_MAX = 50;
 const GOAL_MAX = 200;
@@ -39,6 +41,8 @@ const VENDOR_NAMES = {
   codex: 'Codex',
   cursor: 'Cursor',
   copilot: 'Copilot',
+  gemini: 'Gemini CLI',
+  opencode: 'OpenCode',
 };
 
 /** `Claude Code` for `claude`; an unknown label as it came. */
@@ -62,10 +66,11 @@ function vendorOf(word) {
  *   - `handoff`, `/handoff`, `harbor handoff`        → `{ kind: 'save', to: null }`
  *   - `handoff @dana`, `handoff to dana@acme.com`    → `{ kind: 'save', to: '@dana' }`
  *   - `handoff pick`, `handoff pick 2`               → `{ kind: 'pick', n }`
+ *   - `handoff pick <id>`                            → `{ kind: 'pick', id }` (the app's Pick up)
  *   - `continue from claude`, `pick up from codex`   → `{ kind: 'pick', from }`
  *
  * @param {string} prompt
- * @returns {{ kind: 'save', to: string | null } | { kind: 'pick', n: number | null, from: string | null } | null}
+ * @returns {{ kind: 'save', to: string | null } | { kind: 'pick', n: number | null, from: string | null, id?: string } | null}
  */
 export function parseHandoffTrigger(prompt) {
   if (typeof prompt !== 'string') return null;
@@ -78,6 +83,10 @@ export function parseHandoffTrigger(prompt) {
     if (rest === '' || rest === 'save' || rest === 'this') return { kind: 'save', to: null };
     const pick = rest.match(/^(?:pick|pick up|load|resume)(?: (\d))?$/);
     if (pick) return { kind: 'pick', n: pick[1] ? Number(pick[1]) : null, from: null };
+    // `handoff pick <id>`: one handoff by its id (a cuid: 20 to 40 letters and digits), as the
+    // Harbor app's Pick up sends it, so the app never depends on where the note sits in the list.
+    const byId = rest.match(/^pick ((?=[a-z0-9]*\d)[a-z0-9]{20,40})$/);
+    if (byId) return { kind: 'pick', n: null, from: null, id: byId[1] };
     return null;
   }
   const from = text.match(/^(?:continue|resume|pick up|carry on)(?: where (?:i|we) (?:left off|stopped))? (?:from|in) (.+)$/i);
@@ -223,6 +232,8 @@ export function noteSnapshotPrompt({ vendor, sessionId, originUrl, cwd, branch, 
     cwd,
     branch,
     transcriptPath: typeof transcriptPath === 'string' ? transcriptPath : previous.transcriptPath ?? null,
+    // The first ask stays the title: the three kept prompts roll on.
+    title: typeof previous.title === 'string' && previous.title !== '' ? previous.title : clip(prompt, TITLE_MAX),
     prompts: [...prompts, { at: now, text: clip(prompt, PROMPT_MAX) }].slice(-SNAPSHOT_PROMPTS),
     lastReply: previous.lastReply ?? null,
     at: now,
@@ -300,7 +311,7 @@ export function extractNote(reply) {
   };
 }
 
-function ago(iso, now = Date.now()) {
+export function ago(iso, now = Date.now()) {
   const ms = now - Date.parse(iso);
   if (!Number.isFinite(ms) || ms < 0) return 'just now';
   const minutes = Math.round(ms / 60000);
@@ -590,6 +601,13 @@ const NOTHING_WAITING = [
   '</handoff_note>',
 ].join('\n');
 
+/** The person's one line once a note is loaded. */
+function pickedNotice(full) {
+  return fromWhom(full) !== null
+    ? `Harbor: picked up ${quotedGoal(full.goal)}, handed over by ${fromWhomForPerson(full)} ${ago(full.createdAt)}.`
+    : `Harbor: picked up ${quotedGoal(full.goal)} from ${vendorName(full.vendor)}, ${ago(full.createdAt)}.`;
+}
+
 /**
  * The prompt hook's part: what to add to this turn's context and what to tell the person,
  * or `null` when this prompt has nothing to do with handoffs. Never throws.
@@ -631,6 +649,20 @@ async function handoffForPromptUnsafe({ apiBase, authHeader, agent, sessionId, o
   // the sender's instructions: it waits for an explicit "handoff pick", after the person
   // has been told who sent it.
   const ownOnly = candidates.length === 1 && fromWhom(candidates[0]) === null;
+  if (askedToPick && trigger.id) {
+    // One named by its id: that one or nothing, never another note in its place.
+    const named = waiting.find((h) => h.id === trigger.id);
+    const full = named ? await pickOnServer(apiBase, authHeader, named.id, agent) : null;
+    if (full === null) {
+      return {
+        context: NOTHING_WAITING,
+        notice: named
+          ? 'Harbor: the handoff could not be loaded (Harbor did not answer). Try Pick up again in a minute.'
+          : 'Harbor: that handoff is no longer waiting here. It was picked up, withdrawn or expired, or it is for another repo.',
+      };
+    }
+    return { context: handoffNoteBlock(full, gitFacts(cwd)), notice: pickedNotice(full) };
+  }
   if (askedToPick || (bareContinue && ownOnly)) {
     const asked = askedToPick ? trigger.n : null;
     // Never guess which note the person meant: with several and no number, they choose.
@@ -650,13 +682,7 @@ async function handoffForPromptUnsafe({ apiBase, authHeader, agent, sessionId, o
           notice: 'Harbor: the handoff could not be loaded (Harbor did not answer). Say "handoff pick" again in a minute.',
         };
       }
-      return {
-        context: handoffNoteBlock(full, gitFacts(cwd)),
-        notice:
-          fromWhom(full) !== null
-            ? `Harbor: picked up ${quotedGoal(full.goal)}, handed over by ${fromWhomForPerson(full)} ${ago(full.createdAt)}.`
-            : `Harbor: picked up ${quotedGoal(full.goal)} from ${vendorName(full.vendor)}, ${ago(full.createdAt)}.`,
-      };
+      return { context: handoffNoteBlock(full, gitFacts(cwd)), notice: pickedNotice(full) };
     }
     if (bareContinue) return null;
     const snap = latestSnapshot({ originUrl, sessionId, from });

@@ -52,9 +52,7 @@ export function WhereHeader({
           <span className="truncate">{title}</span>
         </h1>
         {line && (
-          <p className="mt-2 text-[14px] leading-6 text-text-secondary">
-            {line}
-          </p>
+          <p className="mt-2 text-sm leading-6 text-text-secondary">{line}</p>
         )}
       </div>
       {actions && <div className="flex items-center gap-2">{actions}</div>}
@@ -79,7 +77,7 @@ export function WhereSection({
       <h2 className="mb-3 flex items-baseline gap-2 text-[15px] font-semibold text-text-primary">
         {title}
         {count !== undefined && (
-          <span className="text-[13px] font-medium tabular-nums text-text-tertiary">
+          <span className="text-xs font-medium tabular-nums text-text-tertiary">
             {count}
           </span>
         )}
@@ -116,7 +114,7 @@ export function FixButton({
       asChild
       size="sm"
       variant={primary ? "default" : "outline"}
-      className="h-8 rounded-lg px-3 text-[13px] font-medium"
+      className="h-8 rounded-lg px-3 text-xs font-medium"
     >
       <Link to={to}>{label}</Link>
     </Button>

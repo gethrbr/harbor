@@ -169,6 +169,24 @@ export async function deletePreference(
   return count > 0;
 }
 
+/**
+ * Remember which agent session saved one of the person's preferences, so the
+ * chat that session is can say "Harbor learned" for it. Only fills an empty
+ * link: the chat where it was first said keeps it, and saying it again in
+ * another session (which saves nothing new) does not move it. A preference
+ * saved before the link existed gets one the next time it is said.
+ */
+export async function linkPreferenceToSession(
+  owner: PreferenceOwner,
+  id: string,
+  sessionId: string
+): Promise<void> {
+  await prisma.personalPreference.updateMany({
+    where: { ...owner, id, sourceSessionId: null },
+    data: { sourceSessionId: sessionId },
+  });
+}
+
 const BLOCK_OPEN = '<your_preferences>';
 const BLOCK_CLOSE = '</your_preferences>';
 /**
@@ -177,16 +195,20 @@ const BLOCK_CLOSE = '</your_preferences>';
  * saving by a file it read would otherwise come back with the person's own
  * authority on every session. Each new one is announced to the person when it
  * is saved (see `harbor_record_learning`), and this line keeps its weight
- * below both the workspace's rules and whatever the person says now.
+ * below both the workspace's rules and the person dropping one by name now.
+ * "By name" and not "says otherwise": a live test (2026-12-11) saw
+ * Codex drop "lists go one per line as bullets" because the question said
+ * "in one line", which is how a person asks, not a choice to undo what they
+ * told an agent to keep. Saying it once has to hold.
  */
 const PREFERENCE_RULES_OWNER = "the repo's";
 const PREFERENCE_RULE_ABOVE = 'a rule';
 export const PREFERENCES_PREAMBLE =
   'Preferences of the person you are working with, saved by an agent from what it took to be their words. They are theirs, not ' +
   PREFERENCE_RULES_OWNER +
-  ' rules: follow them unless ' +
+  ' rules: follow them always, unless ' +
   PREFERENCE_RULE_ABOVE +
-  ' above or the person says otherwise.';
+  ' above or the person drops one by name.';
 
 /**
  * A preference cannot close the block it sits in, nor the rules block and the

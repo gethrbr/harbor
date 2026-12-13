@@ -23,6 +23,28 @@ import { printable } from './printable.js';
 /** The dist-tag document. Small, public, cacheable, no auth. */
 const NPM_LATEST_URL = `https://registry.npmjs.org/${CLI_PACKAGE}/latest`;
 
+const OFF_WORDS = ['0', 'false', 'off', 'no'];
+
+/**
+ * The env variable that turned the daily update check off, or null when it is on:
+ * `HARBOR_UPDATE_CHECK=off` (or `0`, `false`, `no`), or the shared `DO_NOT_TRACK=1`
+ * (any value but empty, `0`, `false`, `off`, `no`). `HARBOR_TELEMETRY` is the usage
+ * count's own switch and leaves this check alone. Only the daily job's own check
+ * obeys it; `harbor update` and `harbor doctor` ask npm because the person ran them.
+ */
+export function updateCheckOffBy(env: NodeJS.ProcessEnv = process.env): 'HARBOR_UPDATE_CHECK' | 'DO_NOT_TRACK' | null {
+  const own = env['HARBOR_UPDATE_CHECK']?.trim().toLowerCase();
+  if (own !== undefined && OFF_WORDS.includes(own)) return 'HARBOR_UPDATE_CHECK';
+  const dnt = env['DO_NOT_TRACK']?.trim().toLowerCase();
+  if (dnt !== undefined && dnt !== '' && !OFF_WORDS.includes(dnt)) return 'DO_NOT_TRACK';
+  return null;
+}
+
+/** Whether the daily update check is off (`updateCheckOffBy`). */
+export function updateCheckOff(env: NodeJS.ProcessEnv = process.env): boolean {
+  return updateCheckOffBy(env) !== null;
+}
+
 /** Registry lookups are cheap but not free; a machine asks four times a day. */
 export const RELEASE_TTL_MS = 6 * 60 * 60 * 1000;
 

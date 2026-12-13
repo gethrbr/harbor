@@ -27,7 +27,7 @@ import {
   PageScroll,
   PageToolbar,
 } from "@/components/km/page-frame";
-import { Loading, PageBar } from "@/components/km/parts";
+import { KM_FOCUS, Loading, PageBar } from "@/components/km/parts";
 import { ALL_PROJECTS, KM_NAMES, missingPath } from "@/components/km/paths";
 import { PROJECT_PARAM, withProject } from "@/components/km/picked-project";
 import { useFoundAgents } from "@/components/km/summary";
@@ -113,7 +113,12 @@ function ReachCell({
     <Link
       to={fixPath}
       title={`See the rules ${AGENTS[agent].name} misses here, and give them`}
-      className="inline-flex h-5 items-center whitespace-nowrap rounded-md bg-status-warning/15 px-1.5 text-xs font-medium text-status-warning hover:bg-status-warning/25"
+      // The words in ink, no chip or dot: a column of amber marks read as
+      // a wall of warnings.
+      className={cn(
+        "inline-flex h-6 items-center whitespace-nowrap rounded-md px-1.5 -mx-1.5 text-text-primary transition-colors duration-fast hover:bg-accent",
+        KM_FOCUS,
+      )}
     >
       Misses it
     </Link>
@@ -165,7 +170,7 @@ export default function CoverageRoute(): React.ReactElement {
     return (
       <>
         <PageBar title={KM_NAMES.coverage} />
-        <div className="px-8 pt-8">
+        <div className="px-6 pt-4">
           <LoadError
             what="what your agents get"
             retrying={loading.isFetching}

@@ -87,8 +87,8 @@ function AgentRow({ row }: { row: MachineAgent }): React.ReactElement {
     <>
       <AgentLogo id={row.agent} size={20} />
       <div className="min-w-0 flex-1">
-        <p className="text-[14px] font-medium text-text-primary">{name}</p>
-        <div className="mt-1 text-[13px]">
+        <p className="text-sm font-medium text-text-primary">{name}</p>
+        <div className="mt-1 text-xs">
           {row.found ? (
             <ConnectionLine row={row} />
           ) : (
@@ -99,7 +99,7 @@ function AgentRow({ row }: { row: MachineAgent }): React.ReactElement {
         </div>
       </div>
       {row.found && (
-        <span className="hidden flex-none text-right text-[13px] tabular-nums text-text-tertiary md:block">
+        <span className="hidden flex-none text-right text-xs tabular-nums text-text-tertiary md:block">
           {counts.join(" · ")}
           {used && <span className="block">{used}</span>}
         </span>
@@ -157,7 +157,7 @@ function RescanButton(): React.ReactElement | null {
       size="sm"
       disabled={reading}
       onClick={() => void rescan()}
-      className="h-8 gap-2 rounded-lg px-3 text-[13px] font-medium"
+      className="h-8 gap-2 rounded-lg px-3 text-xs font-medium"
     >
       <RefreshCw
         aria-hidden
@@ -235,7 +235,7 @@ export default function MachinesRoute(): React.ReactElement {
             ))}
           </ul>
           {rows.some((r) => r.found && r.connected === false) && (
-            <p className="mt-3 text-[13px] leading-5 text-text-tertiary">
+            <p className="mt-3 text-xs leading-5 text-text-tertiary">
               To set up an agent you installed after Harbor, run{" "}
               <code className="font-mono text-text-secondary">
                 harbor local
@@ -244,7 +244,7 @@ export default function MachinesRoute(): React.ReactElement {
             </p>
           )}
         </WhereSection>
-        <p className="text-[14px] leading-6 text-text-tertiary">
+        <p className="text-sm leading-6 text-text-tertiary">
           Harbor shows {thisComputer()} for now. Your other machines will show
           up here later.
         </p>

@@ -407,18 +407,26 @@ Harbor adds its own entries and touches nothing else in these files. `harbor uni
 
 ### Network calls
 
-| Call | When |
-|---|---|
-| npm registry | when you install or update: `harborloop`, then the app package `harborloop-server` |
-| `registry.npmjs.org/harborloop/latest` | the update check: once a day from the daily job, and when you run `harbor doctor` or `harbor update` |
-| `ghcr.io` and Docker Hub | only with `--docker`: the app image and `postgres:17` |
-| `github.com/gethrbr/harbor/releases` | only when you run `harbor app`: the desktop app and its checksums file |
-| websites you imported | a daily recheck, only for sites you added yourself |
-| OpenAI or Anthropic | only if you add a key with `harbor local keys` |
-| `us.i.posthog.com` | only if you said yes to the usage count: once a week, from the daily job ([What Harbor sends](#what-harbor-sends)) |
+| Call | When | Turn it off |
+|---|---|---|
+| npm registry | when you install or update: `harborloop`, then the app package `harborloop-server` | only when you run it |
+| `cdn.sheetjs.com` | when you install or update: the spreadsheet reader the app uses, which its maker publishes there and not on npm | only when you run it |
+| `registry.npmjs.org/harborloop/latest` | the update check: once a day from the daily job, and when you run `harbor doctor` or `harbor update`. It sends nothing about you; npm sees your IP address | `HARBOR_UPDATE_CHECK=off` (or `DO_NOT_TRACK=1`) in your shell profile stops the daily one |
+| `ghcr.io` and Docker Hub | only with `--docker`: the app image and `postgres:17` | only when you run it |
+| `github.com/gethrbr/harbor/releases` | only when you run `harbor app`: the desktop app and its checksums file | only when you run it |
+| your git remote and GitHub | only when you click Push or Open pull request on a thread in the app | only when you click |
+| websites you imported | a daily recheck, only for sites you added yourself | remove the site, or `HARBOR_BACKGROUND_JOBS=off` in `~/.harbor/local/harbor.env`, then `harbor local stop` and `harbor local` |
+| OpenAI or Anthropic | only if a key is saved: one you add with `harbor local keys`, or one already in your environment that the first `harbor local` asks about and you say yes to (with no terminal to ask on, it saves none). Text from uploaded documents and your corrections goes there to draft rules | empty the key in `~/.harbor/local/harbor.env`, then `harbor local stop` and `harbor local` |
+| `us.i.posthog.com` | only if you said yes to the usage count: once a week, from the daily job ([What Harbor sends](#what-harbor-sends)) | `harbor telemetry off`, or the switch in Settings, Coding agents |
 
-That is the full list. The search model ships inside the app package and is never downloaded at run
-time.
+That is the full list. The app shows the same list in Settings, Coding agents, under "What Harbor
+sends". The search model ships inside the app package, and the English text data the app reads
+images with (tesseract.js) is installed with it; neither is downloaded at run time. The
+database tool the app runs at each start (Prisma) has its own version check, and Harbor turns it off.
+
+**Your agents' sign-in.** To label what a chat cost, Harbor checks which kind of sign-in each agent
+uses: your plan or an API key (`~/.claude.json`, `~/.codex/auth.json`, `~/.gemini/settings.json`).
+It uses the kind only, never a token's value, and sends nothing about your sign-in anywhere.
 
 ### What Harbor sends
 
@@ -443,7 +451,8 @@ discard IP addresses.
 - `harbor telemetry status` prints the exact line it would send next, and when.
 - `harbor telemetry off` turns it off; `harbor telemetry on` turns it on. The app has the same
   switch in Settings, Coding agents.
-- `HARBOR_TELEMETRY=0` or `DO_NOT_TRACK=1` turns it off on that machine whatever you answered.
+- `HARBOR_TELEMETRY=0` or `DO_NOT_TRACK=1` turns it off on that machine whatever you answered
+  (`DO_NOT_TRACK=1` also stops the daily update check).
 - The answer is kept in `~/.harbor/telemetry.json`. CI, tests and runs with no terminal never ask
   and never send.
 
@@ -499,6 +508,8 @@ Everything the web app does day to day, you can do from the terminal.
 | `harbor check "<cmd>"` | which guardrail would stop this command; runs nothing |
 | `harbor guardrail test` | how often each guardrail would have fired over your agents' history |
 | `harbor handoffs` | notes one session left for the next |
+| `harbor threads` | each agent session on this machine: its last prompts and reply, and what Harbor sent it; reads only |
+| `harbor thread <id>` | one thread's whole chat, and when Harbor's memory reached it; reads only |
 | `harbor home` | the numbers: sessions helped, rules sent, catches (`--days 7\|30\|90`) |
 | `harbor context` | what Harbor and your other tools add to every turn (`--agent <id>`: what one agent reads, as the Tools page counts it) |
 | `harbor scan` | your agents and the MCP servers each can reach; sends nothing |
@@ -579,7 +590,8 @@ change can be undone (`harbor rules restore`).
 ## Configuration
 
 Harbor keeps its settings in `~/.harbor/local/harbor.env` (with `--docker`,
-`~/.harbor-local/harbor.env`). After an edit, run `harbor local` again.
+`~/.harbor-local/harbor.env`). The app reads it when it starts, so after an edit run
+`harbor local stop`, then `harbor local`.
 
 | Setting | What it does |
 |---|---|
@@ -587,6 +599,10 @@ Harbor keeps its settings in `~/.harbor/local/harbor.env` (with `--docker`,
 | `HARBOR_BACKGROUND_JOBS=off` | stop the background jobs and keep the app running |
 | `HARBOR_LOCAL_PORT` | run a second install on another port (1024 to 65535; not with `--docker`) |
 | `KG_COSINE_FLOOR` | how close a rule must be to the prompt to be sent (0.32 by default) |
+
+Two go in your shell profile instead, because the daily job runs from your agent's environment:
+`HARBOR_UPDATE_CHECK=off` stops the daily update check, `HARBOR_TELEMETRY=0` keeps the usage count
+off whatever you answered, and `DO_NOT_TRACK=1` does both.
 
 These are the settings Harbor supports. The server reads other variables too (most start with
 `KG_`); they tune recall internally and can change or go away in any release.

@@ -126,8 +126,12 @@ export function verdictsIn(text) {
 // `lrn_xxxx` ref and Claude Code writes every tool result into the transcript, whose filename
 // is the session id. So the bridge is a scrape and does not depend on the model writing anything.
 
-/** `lrn_` refs are minted server-side; the shape is the whole validation. */
-export const LEARNING_REF = /\b(lrn_[A-Za-z0-9]{1,32})\b/g;
+/**
+ * `lrn_` refs are minted server-side; the shape is the whole validation. A kept preference's
+ * reply carries `pref_<id>` instead (it is no capture), read back the same way so the chat of
+ * the session that saved it can show it.
+ */
+export const LEARNING_REF = /\b((?:lrn|pref)_[A-Za-z0-9]{1,32})\b/g;
 export const RECORD_TOOL_SUFFIX = 'record_learning';
 export const MAX_LEARNING_REFS = 100;
 

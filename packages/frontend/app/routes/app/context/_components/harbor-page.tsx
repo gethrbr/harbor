@@ -8,6 +8,7 @@
  * lists are 36px one-line rows with their meta on the right.
  */
 import { PageBar } from "@/components/km/parts";
+import { SidePaneLayout } from "@/components/km/side-pane";
 import { cn } from "@/lib/utils";
 
 /** The header title and actions, then the page body in one padded column. */
@@ -17,6 +18,7 @@ export function HarborPage({
   description,
   actions,
   fullBleed,
+  sidePane,
   className,
   children,
 }: {
@@ -29,9 +31,31 @@ export function HarborPage({
   actions?: React.ReactNode;
   /** The body is a canvas that owns the remaining height (Graph). */
   fullBleed?: boolean;
+  /**
+   * A row opens a pane beside the list (`side-pane.tsx`): the whole body,
+   * its line included, is the list's side, so the pane stands full height
+   * under the bar. Goes with `fullBleed`.
+   */
+  sidePane?: boolean;
   className?: string;
   children: React.ReactNode;
 }): React.ReactElement {
+  const body = (
+    <>
+      {description && (
+        // Every page opens the same way as Projects, Needs you and History:
+        // the bar names the page, so the h1 is for screen readers, and one
+        // plain line says what the page holds. No second, bigger title.
+        <header className={fullBleed ? "px-6 pt-4" : "-mt-1 px-3"}>
+          <h1 className="sr-only">{title}</h1>
+          <p className="max-w-[72ch] text-xs leading-5 text-text-secondary">
+            {description}
+          </p>
+        </header>
+      )}
+      {children}
+    </>
+  );
   return (
     <>
       <PageBar title={title} sub={sub} actions={actions} />
@@ -43,18 +67,7 @@ export function HarborPage({
           className,
         )}
       >
-        {description && (
-          // Every page opens the same way as Projects, Needs you and History:
-          // the bar names the page, so the h1 is for screen readers, and one
-          // plain line says what the page holds. No second, bigger title.
-          <header className={fullBleed ? "px-6 pt-4" : "-mt-1 px-3"}>
-            <h1 className="sr-only">{title}</h1>
-            <p className="max-w-[72ch] text-[13px] leading-5 text-text-secondary">
-              {description}
-            </p>
-          </header>
-        )}
-        {children}
+        {sidePane ? <SidePaneLayout>{body}</SidePaneLayout> : body}
       </div>
     </>
   );

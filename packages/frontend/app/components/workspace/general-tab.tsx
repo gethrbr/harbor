@@ -90,7 +90,6 @@ export function GeneralTab({
               id="name"
               {...form.register("name")}
               placeholder={t("general.workspaceNamePlaceholder")}
-              className="text-sm"
               autoComplete="organization"
             />
             {form.formState.errors.name && (
@@ -112,7 +111,6 @@ export function GeneralTab({
               {...form.register("description")}
               placeholder={t("general.descriptionPlaceholder")}
               rows={2}
-              className="text-sm"
             />
             {form.formState.errors.description && (
               <p className="text-xs text-destructive">

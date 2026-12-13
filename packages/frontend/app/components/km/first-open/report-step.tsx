@@ -120,7 +120,7 @@ export function ReportStep({
                 <Share2 aria-hidden className="size-4 text-text-tertiary" />
               )}
               <span className="min-w-0">
-                <span className="block text-[13px] font-medium text-text-primary">
+                <span className="block text-xs font-medium text-text-primary">
                   {entry.line.title}
                 </span>
                 {entry.line.detail && (

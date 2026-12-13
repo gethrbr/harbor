@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Linked into the helper (__TEXT,__info_plist by scripts/build.mjs), so the
+     Speech framework finds the reason it must show. Harbor.app's own Info.plist
+     (electron-builder.yml, mac.extendInfo) carries the same words. -->
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key>
+  <string>com.gethrbr.harbor.dictation</string>
+  <key>CFBundleName</key>
+  <string>Harbor Dictation</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Harbor listens only while you dictate into the reply box.</string>
+  <key>NSSpeechRecognitionUsageDescription</key>
+  <string>Harbor turns what you say into text in the reply box.</string>
+</dict>
+</plist>

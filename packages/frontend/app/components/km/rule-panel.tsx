@@ -60,6 +60,7 @@ import type {
   ItemTarget,
   KnowledgeItemView,
 } from "@/lib/api/knowledge-contract";
+import { copyText } from "@/lib/copy-text";
 import { shortcut } from "@/lib/platform-words";
 import { cn } from "@/lib/utils";
 
@@ -943,7 +944,7 @@ function CopyPath({ path }: { path: string }): React.ReactElement {
   const [copied, setCopied] = useState(false);
   const copy = async (): Promise<void> => {
     try {
-      await navigator.clipboard.writeText(path);
+      await copyText(path);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1500);
     } catch {
@@ -1194,7 +1195,7 @@ function Activity({
           <li
             key={`${line.who}-${line.what}`}
             className={cn(
-              "relative before:absolute before:-left-[17px] before:top-[5px] before:size-[7px] before:rounded-full before:border before:border-text-tertiary before:bg-card",
+              "relative before:absolute before:-left-[17px] before:top-[5px] before:size-[7px] before:rounded-full before:border before:border-text-tertiary before:bg-background",
               index === lines.length - 1 &&
                 "before:border-text-primary before:bg-text-primary",
             )}

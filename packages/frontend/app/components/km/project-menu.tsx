@@ -43,6 +43,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { toastError } from "@/lib/api/error-toast";
+import { copyText } from "@/lib/copy-text";
 import { RESTART_HARBOR } from "@/lib/desktop-ipc";
 import { showInFileManager } from "@/lib/platform-words";
 import { cn } from "@/lib/utils";
@@ -437,7 +438,7 @@ function RemoveDialog({
         {reason !== null && (
           <p
             id={`remove-reason-${project.id}`}
-            className="text-[13px] leading-5 text-text-secondary"
+            className="text-xs leading-5 text-text-secondary"
           >
             {reason}
           </p>
@@ -486,7 +487,7 @@ function useMenuActions(
         return;
       case "copy":
         if (path === undefined) return;
-        void navigator.clipboard.writeText(path).then(
+        void copyText(path).then(
           () => toast.success("Path copied", { description: path }),
           () => toastError("The path was not copied", path),
         );

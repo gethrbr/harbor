@@ -891,7 +891,7 @@ describe('the skills card', () => {
       )
     );
     expect(found?.question).toBe(
-      'You used 1 of your 3 skills in the last 30 days. Turn off the other 2?'
+      '2 of your 3 skills went unused in 30 days: alpha-notes and gamma-notes. Turn them off?'
     );
     expect(found?.evidence.map((e) => e.text)).toEqual([
       'alpha-notes',
@@ -902,7 +902,7 @@ describe('the skills card', () => {
       'shop-web',
     ]);
     const off = found?.options.find((o) => o.id === 'off');
-    expect(off).toMatchObject({ label: 'Turn them off', suggested: true });
+    expect(off).toMatchObject({ label: 'Turn off 2 skills', suggested: true });
     expect(off?.changes).toEqual([
       {
         type: 'skill-setting',
@@ -1088,7 +1088,7 @@ describe('plugin cards', () => {
     }
     const off = found[0]?.options.find((o) => o.id === 'off');
     expect(off).toMatchObject({
-      label: 'Turn the plugin off',
+      label: 'Turn off posthog',
       suggested: true,
     });
     expect(off?.changes).toEqual([

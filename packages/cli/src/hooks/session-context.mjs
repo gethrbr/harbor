@@ -15,7 +15,17 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { ownWords } from './_carried.mjs';
 import { handoffForPrompt } from './_handoff.mjs';
+import {
+  continuesEarlier,
+  leftOffBlock,
+  leftOffChats,
+  leftOffExcluded,
+  leftOffNotice,
+  leftOffSince,
+  leftOffWanted,
+} from './_left-off.mjs';
 import {
   captureBar,
   adoptHookInput,
@@ -30,6 +40,7 @@ import {
   hostAgentName,
   isCaptureTriggerPrompt,
   isHomeFolder,
+  isHostCommand,
   isHostNotice,
   isUnreachableReason,
   listMarkers,
@@ -888,7 +899,10 @@ async function main() {
   // and file the parent's words as the person's turn. `agentId` is set under Copilot
   // alone (`adoptHookInput`).
   if (agentId) return;
-  const prompt = typeof input?.prompt === 'string' ? input.prompt : '';
+  // Only the person's own words: an earlier chat the Threads page carried into this message
+  // (`_carried.mjs`) is neither what recall searches for nor something they said now, so the
+  // search text, the correction report, the rule note and the handoff snapshot all skip it.
+  const prompt = typeof input?.prompt === 'string' ? ownWords(input.prompt) : '';
   if (!sessionId || !cwd) return;
   // The prompt is required under Claude and Codex, and absent on Cursor's
   // `sessionStart`, which this hook also runs on before there is a prompt to read.
@@ -1060,16 +1074,26 @@ async function main() {
   // other sessions on this repo, the rules replaced since, and the rules put
   // live since the last prompt. The rule note is planned first because the event
   // carries its fingerprints (hashed, never the words): the lines the note asks the
-  // agent to quote as `statedBy`. Local only, and off with the capture arm.
-  const rulePlan = arms.capture && prompt !== '' ? planRuleNote(sessionId, prompt) : null;
+  // agent to quote as `statedBy`. Local only, and off with the capture arm. Never on a
+  // slash command (`/compact keep the API notes`): its words are the command's arguments.
+  const rulePlan = arms.capture && prompt !== '' && !isHostCommand(prompt) ? planRuleNote(sessionId, prompt) : null;
+  // "Where you left off" (`_left-off.mjs`): a chat's first prompt hears of the person's last
+  // chats in this repo, any agent, read off this machine's snapshots. Never on a slash
+  // command, nor when Harbor Code was told not to carry it (`HARBOR_LEFT_OFF=0`), nor in a
+  // session that continues an earlier one (a compaction or a resume: not a new chat).
+  const leftOff =
+    !marker && prompt !== '' && !isHostCommand(prompt) && leftOffWanted() && !continuesEarlier(transcriptPath)
+      ? leftOffChats({ originUrl, sessionId, transcriptPath, exclude: leftOffExcluded() })
+      : [];
   // Harbor Handoffs: `handoff` asks the agent to write the note this turn,
   // `handoff pick` loads one, and a session's first prompt hears of one waiting. Beside the
   // read, so it costs the prompt no extra wait; `null` on a prompt that is none of these.
-  const [, knowledge, { others, replaced, newRules }, , handoff, reviewWaiting] = await Promise.all([
+  const [, knowledge, { others, replaced, newRules, learned }, , handoff, reviewWaiting] = await Promise.all([
     drainOtherSessions(apiBase, authHeader, sessionId),
     recallForTurn(apiBase, authHeader, ctx),
     reportSessionEvent({ input, sessionId, cwd }, event, {
       statedHashes: rulePlan?.hashes ?? [],
+      leftOffSince: leftOffSince(leftOff),
     }),
     // The correction the person may be typing, sent
     // beside the recall so the server can read the rule in it. Capture arm
@@ -1167,12 +1191,15 @@ async function main() {
   // The capture ask the last turn's end could not make quietly (Gemini CLI,
   // `_deferred-capture.mjs`): the agent records first, then answers this message.
   const deferredCapture = prompt !== '' ? takeDeferredCaptureAsk(sessionId) : null;
+  // A picked or listed handoff already says where the work is; the brief would repeat it.
+  const leftOffContext = handoff?.context ? null : leftOffBlock(leftOff, learned);
   const parts = [
     handoff?.context ?? null,
     replacedRulesBlock(replaced),
     knowledge,
     newRulesBlock(newRules, originUrl),
     liveNowBlock(others, Date.now(), originUrl),
+    leftOffContext,
     ruleNote,
     deferredCapture,
     sendBar ? captureBar() : null,
@@ -1205,6 +1232,7 @@ async function main() {
     notInSpaceLine,
     newRulesNotice(newRules, originUrl),
     reviewWaiting,
+    leftOffContext !== null && receiptCapable(agent) ? leftOffNotice(leftOff) : null,
     newInstall && knowledge === null ? newInstallNotice(originUrl) : null,
     announcement?.message ?? null,
     startedLocalApp

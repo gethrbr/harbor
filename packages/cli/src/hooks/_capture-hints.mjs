@@ -3,6 +3,7 @@
 // Node built-ins only, like every hook module, and nothing here may throw to the hook.
 
 import { CAPTURE_TRIGGER_SENTINEL, TOOL_REJECTED_RE } from './_capture-pass.mjs';
+import { ownWords } from './_carried.mjs';
 import { normalizeEntry, toolResultText } from './_citations.mjs';
 import { liveChanges } from './_live-changes.mjs';
 import { repoRelativePath } from './_origin.mjs';
@@ -162,14 +163,50 @@ const TOOL_DENIED_RE = /^\s*Permission to use \w+ (?:has been|was) denied/i;
  * Cursor wraps the prompt as `<timestamp>…</timestamp><user_query>…</user_query>`,
  * so the query is unwrapped first; anything else that opens with a tag is the
  * host or a hook talking (`<command-name>`, `<environment_context>`).
+ *
+ * An earlier chat Harbor carried in ahead of the words (a fork or an agent switch, `_carried.mjs`)
+ * is taken off each block and the query, so a rule said back then is not read as said now.
  */
 export function typedText(blocks) {
   const raw = blocks
     .filter((b) => (b?.type === 'text' || b?.type === 'input_text') && typeof b.text === 'string')
-    .map((b) => b.text)
+    .map((b) => ownWords(b.text))
     .join(' ');
   const query = raw.match(/<user_query>\s*([\s\S]*?)\s*<\/user_query>/);
-  return (query ? query[1] : raw).replace(/\s+/g, ' ').trim();
+  return ownWords(query ? query[1] : raw).replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * A message the person sent while Claude Code was working, as a user record, or `null`.
+ *
+ * Claude Code folds a message typed mid-turn (or written to a `--input-format stream-json`
+ * run's stdin, the desktop app's "Send now") into the running turn, and records it as an
+ * attachment, not a user record: `{type: "attachment", attachment: {type: "queued_command",
+ * prompt, source_uuid, origin?, isMeta?, commandMode?}, timestamp}` (2.1.337), `prompt` a
+ * string or content blocks. It is the person's words, and a real place for a correction, so
+ * the readers here take it as a user record. Only the person's: an `origin` absent or of kind
+ * `human` (Claude Code's own test), not `isMeta` (an intent carried forward), and a
+ * `commandMode` absent or `prompt` (`task-notification` is a background task finishing).
+ * Claude Code writes the folded message only here, so it is counted once.
+ *
+ * @param {unknown} entry one parsed transcript record.
+ * @returns {object|null}
+ */
+export function steeredEntry(entry) {
+  if (entry?.type !== 'attachment') return null;
+  const attachment = entry.attachment;
+  if (attachment?.type !== 'queued_command' || attachment.isMeta === true) return null;
+  if (attachment.commandMode !== undefined && attachment.commandMode !== 'prompt') return null;
+  const origin = attachment.origin;
+  if (origin !== undefined && origin !== null && origin?.kind !== 'human') return null;
+  const prompt = attachment.prompt;
+  if (typeof prompt !== 'string' && !Array.isArray(prompt)) return null;
+  return {
+    type: 'user',
+    timestamp: entry.timestamp ?? attachment.timestamp,
+    ...(entry.isSidechain === true ? { isSidechain: true } : {}),
+    message: { role: 'user', content: prompt },
+  };
 }
 
 /**
@@ -213,6 +250,24 @@ export function isHostNotice(text) {
   if (typeof text !== 'string') return false;
   const head = text.trimStart();
   return head.startsWith('<task-notification>') || head.startsWith('<agent-message') || PEER_MESSAGE_RE.test(head);
+}
+
+/** A slash command as the first word: `/compact`, `/compact keep the API notes`, `/team:deploy`. */
+const SLASH_COMMAND_PROMPT_RE = /^\/[A-Za-z][\w:.-]*(?:\s|$)/;
+
+/**
+ * Is this prompt an order to the host (`/compact keep the API notes`, `/init`, a custom
+ * `/deploy staging`) rather than words to the agent? The Threads page sends the agents'
+ * built-in commands as a turn, and the prompt hook can see them as typed. The words after
+ * the name are arguments for the command, never a rule or a correction the person stated,
+ * so capture takes nothing from them. A path (`/Users/me/a.ts is broken`) is not a command:
+ * its first word holds a second `/`.
+ *
+ * @param {unknown} text the prompt as the hook received it.
+ * @returns {boolean}
+ */
+export function isHostCommand(text) {
+  return typeof text === 'string' && SLASH_COMMAND_PROMPT_RE.test(text.trimStart());
 }
 
 /** Does a typed line read like a standing rule? See `CORRECTION_RE`. */
@@ -294,7 +349,8 @@ function scanCaptureHints(transcriptPath, root, cwd, sinceMs) {
       if (rel) edits.set(rel, (edits.get(rel) ?? 0) + 1);
     }
 
-    const message = normalizeEntry(entry);
+    // A message sent while the agent worked is the person's too (`steeredEntry`).
+    const message = normalizeEntry(steeredEntry(entry) ?? entry);
     if (!message) continue;
     for (const block of message.blocks) {
       if (block?.type === 'tool_use' && SHELL_TOOLS.has(block.name)) {

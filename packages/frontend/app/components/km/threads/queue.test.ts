@@ -1,0 +1,311 @@
+import { act, renderHook } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { type DraftImage, takeImages } from "./attachments";
+import type { ThreadRunEvent } from "./model";
+import {
+  HANDOVER_MS,
+  resetRuns,
+  type RunTarget,
+  useThreadRun,
+} from "./use-thread-run";
+
+const bridge = vi.hoisted(() => ({
+  listeners: [] as ((event: unknown) => void)[],
+  sent: [] as Record<string, unknown>[],
+  stopped: [] as string[],
+  attached: [] as unknown[],
+}));
+
+vi.mock("./model", async (original) => ({
+  ...(await original<typeof import("./model")>()),
+  threadsBridge: () => ({
+    sendToThread: (request: Record<string, unknown>) => {
+      bridge.sent.push(request);
+      return Promise.resolve({ ok: true, runId: `r${bridge.sent.length}` });
+    },
+    stopThread: (id: string) => {
+      bridge.stopped.push(id);
+      return Promise.resolve({ ok: true });
+    },
+    attachToThread: (images: unknown[]) => {
+      bridge.attached.push(images);
+      return Promise.resolve({
+        ok: true,
+        paths: images.map((_, index) => `/tmp/harbor/x/${index}.png`),
+      });
+    },
+    onThreadEvent: (listener: (event: unknown) => void) => {
+      bridge.listeners.push(listener);
+      return () => undefined;
+    },
+  }),
+}));
+
+function emit(event: ThreadRunEvent): void {
+  act(() => {
+    for (const listener of bridge.listeners) listener(event);
+  });
+}
+
+/** The run id of the n-th send (1-based), as the mock answers it. */
+const done = (threadId: string, n: number, ok = true, error?: string): void =>
+  emit({
+    runId: `r${n}`,
+    threadId,
+    kind: "done",
+    ok,
+    ...(error ? { error } : {}),
+  });
+
+const chat: RunTarget = {
+  id: "a",
+  vendor: "claude",
+  cwd: "/w",
+  newChat: false,
+};
+const other: RunTarget = {
+  id: "b",
+  vendor: "codex",
+  cwd: "/w",
+  newChat: false,
+};
+
+function png(name: string): File {
+  return new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], name, {
+    type: "image/png",
+  });
+}
+
+describe("the queue while the agent answers", () => {
+  beforeEach(() => {
+    resetRuns();
+    vi.useFakeTimers();
+    bridge.listeners.length = 0;
+    bridge.sent.length = 0;
+    bridge.stopped.length = 0;
+    bridge.attached.length = 0;
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("queues what is sent meanwhile, and sends it on the same mode and model when the answer ends well", async () => {
+    const { result, rerender } = renderHook(
+      ({ mode }) => useThreadRun(chat, mode, "opus", () => undefined),
+      { initialProps: { mode: "edits" as const } },
+    );
+    await act(() => result.current.send("first"));
+    expect(await act(() => result.current.send("second"))).toBe(true);
+    expect(bridge.sent).toHaveLength(1);
+    expect(result.current.queue?.items.map((item) => item.text)).toEqual([
+      "second",
+    ]);
+    rerender({ mode: "edits" });
+    done("a", 1);
+    // The finished answer stays a moment, then the next one goes.
+    expect(bridge.sent).toHaveLength(1);
+    await act(async () => {
+      vi.advanceTimersByTime(HANDOVER_MS);
+      await Promise.resolve();
+    });
+    expect(bridge.sent[1]).toMatchObject({
+      id: "a",
+      text: "second",
+      mode: "edits",
+      model: "opus",
+    });
+    expect(result.current.queue).toBeNull();
+    expect(result.current.run?.prompt).toBe("second");
+  });
+
+  it("sends the next one as soon as the chat is read again", async () => {
+    const { result } = renderHook(() =>
+      useThreadRun(chat, "ask", null, () => undefined),
+    );
+    await act(() => result.current.send("first"));
+    await act(() => result.current.send("second"));
+    done("a", 1);
+    await act(async () => {
+      result.current.clear();
+      await Promise.resolve();
+    });
+    expect(bridge.sent.map((sent) => sent.text)).toEqual(["first", "second"]);
+  });
+
+  it("pauses on an error, says why, and resumes on request", async () => {
+    const { result } = renderHook(() =>
+      useThreadRun(chat, "ask", null, () => undefined),
+    );
+    await act(() => result.current.send("first"));
+    await act(() => result.current.send("second"));
+    done("a", 1, false, "Credit balance is too low");
+    await act(async () => {
+      vi.advanceTimersByTime(HANDOVER_MS * 2);
+      await Promise.resolve();
+    });
+    expect(bridge.sent).toHaveLength(1);
+    expect(result.current.queue?.paused).toBe(
+      "Claude Code stopped with an error.",
+    );
+    await act(async () => {
+      result.current.queue?.resume();
+      await Promise.resolve();
+    });
+    expect(bridge.sent.map((sent) => sent.text)).toEqual(["first", "second"]);
+  });
+
+  it("pauses when you stop the agent", async () => {
+    const { result } = renderHook(() =>
+      useThreadRun(chat, "ask", null, () => undefined),
+    );
+    await act(() => result.current.send("first"));
+    await act(() => result.current.send("second"));
+    act(() => result.current.stop());
+    done("a", 1, false, "Stopped.");
+    expect(result.current.queue?.paused).toBe("You stopped Claude Code.");
+  });
+
+  it("Send now stops the agent and sends that one the moment it has stopped", async () => {
+    const { result } = renderHook(() =>
+      useThreadRun(chat, "ask", null, () => undefined),
+    );
+    await act(() => result.current.send("first"));
+    await act(() => result.current.send("second"));
+    await act(() => result.current.send("third"));
+    const third = result.current.queue?.items[1]?.id ?? "";
+    act(() => result.current.queue?.sendNow(third));
+    expect(bridge.stopped).toEqual(["a"]);
+    done("a", 1, false, "Stopped.");
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(bridge.sent.map((sent) => sent.text)).toEqual(["first", "third"]);
+    expect(result.current.queue?.items.map((item) => item.text)).toEqual([
+      "second",
+    ]);
+    expect(result.current.queue?.paused).toBeNull();
+  });
+
+  it("removes, edits and reorders what waits", async () => {
+    const { result } = renderHook(() =>
+      useThreadRun(chat, "ask", null, () => undefined),
+    );
+    await act(() => result.current.send("first"));
+    for (const text of ["one", "two", "three"]) {
+      await act(() => result.current.send(text));
+    }
+    const ids = (): string[] =>
+      result.current.queue?.items.map((item) => item.text) ?? [];
+    const idOf = (text: string): string =>
+      result.current.queue?.items.find((item) => item.text === text)?.id ?? "";
+    act(() => result.current.queue?.move(idOf("three"), 0));
+    expect(ids()).toEqual(["three", "one", "two"]);
+    act(() => result.current.queue?.move(idOf("three"), 99));
+    expect(ids()).toEqual(["one", "two", "three"]);
+    act(() => result.current.queue?.edit(idOf("two"), "  two, but better "));
+    expect(ids()).toEqual(["one", "two, but better", "three"]);
+    act(() => result.current.queue?.remove(idOf("one")));
+    expect(ids()).toEqual(["two, but better", "three"]);
+    // Emptied words remove a message with no images.
+    act(() => result.current.queue?.edit(idOf("three"), "   "));
+    expect(ids()).toEqual(["two, but better"]);
+    act(() => result.current.queue?.remove(idOf("two, but better")));
+    expect(result.current.queue).toBeNull();
+  });
+
+  it("keeps each chat's queue while another chat is open, and still sends it", async () => {
+    const { result, rerender } = renderHook(
+      ({ target }) => useThreadRun(target, "ask", null, () => undefined),
+      { initialProps: { target: chat } },
+    );
+    await act(() => result.current.send("first"));
+    await act(() => result.current.send("later"));
+    rerender({ target: other });
+    expect(result.current.queue).toBeNull();
+    done("a", 1);
+    await act(async () => {
+      vi.advanceTimersByTime(HANDOVER_MS);
+      await Promise.resolve();
+    });
+    expect(bridge.sent.map((sent) => sent.id)).toEqual(["a", "a"]);
+    rerender({ target: chat });
+    expect(result.current.run?.prompt).toBe("later");
+  });
+
+  it("a new chat's queue carries on in the chat it became", async () => {
+    const draft: RunTarget = {
+      id: "draft",
+      vendor: "codex",
+      cwd: "/w",
+      newChat: true,
+    };
+    const { result } = renderHook(() =>
+      useThreadRun(draft, "ask", null, () => undefined),
+    );
+    await act(() => result.current.send("start"));
+    await act(() => result.current.send("and then"));
+    emit({
+      runId: "r1",
+      threadId: "draft",
+      kind: "session",
+      sessionId: "cx-1",
+    });
+    done("draft", 1);
+    await act(async () => {
+      vi.advanceTimersByTime(HANDOVER_MS);
+      await Promise.resolve();
+    });
+    expect(bridge.sent[1]).toMatchObject({
+      id: "cx-1",
+      text: "and then",
+      newChat: false,
+    });
+  });
+
+  it("sends images through the desktop app, then their paths with the words", async () => {
+    const { result } = renderHook(() =>
+      useThreadRun(chat, "ask", null, () => undefined),
+    );
+    const { images } = takeImages(0, [png("a.png"), png("b.png")]);
+    vi.useRealTimers();
+    await act(() => result.current.send("what is this", images));
+    expect(bridge.attached[0]).toEqual([
+      { type: "image/png", data: expect.any(Uint8Array) },
+      { type: "image/png", data: expect.any(Uint8Array) },
+    ]);
+    expect(bridge.sent[0]).toMatchObject({
+      text: "what is this",
+      images: ["/tmp/harbor/x/0.png", "/tmp/harbor/x/1.png"],
+    });
+  });
+
+  it("a queued message keeps its images until it goes", async () => {
+    const { result } = renderHook(() =>
+      useThreadRun(chat, "ask", null, () => undefined),
+    );
+    await act(() => result.current.send("first"));
+    const { images } = takeImages(0, [png("shot.png")]);
+    await act(() => result.current.send("", images as DraftImage[]));
+    expect(result.current.queue?.items[0]?.images).toHaveLength(1);
+  });
+});
+
+describe("takeImages", () => {
+  it("takes images only, 10 MB each, five in all, and says what it left out", () => {
+    const text = new File(["x"], "notes.txt", { type: "text/plain" });
+    expect(takeImages(0, [text])).toMatchObject({
+      images: [],
+      error: "The box takes PNG, JPEG, GIF and WebP images.",
+    });
+    const big = new File([new Uint8Array(10 * 1024 * 1024 + 1)], "big.png", {
+      type: "image/png",
+    });
+    expect(takeImages(0, [big]).error).toBe("big.png is over 10 MB.");
+    const six = Array.from({ length: 6 }, (_, index) => png(`${index}.png`));
+    const taken = takeImages(0, six);
+    expect(taken.images).toHaveLength(5);
+    expect(taken.error).toBe("A message carries 5 images at most.");
+    expect(takeImages(4, six).images).toHaveLength(1);
+  });
+});

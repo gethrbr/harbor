@@ -25,6 +25,7 @@ import {
   readJsonFile,
   said,
 } from './_shared.mjs';
+import { ownWords } from './_carried.mjs';
 import { RULE_MODEL } from './_rule-weights.mjs';
 
 /**
@@ -107,7 +108,8 @@ export function promptLines(prompt) {
   const out = [];
   let fence = false;
   let tagBlock = null;
-  for (const raw of prompt.replace(/\r\n?/g, '\n').split('\n')) {
+  // A chat Harbor carried in ahead of the words (`_carried.mjs`) was said before, not now.
+  for (const raw of ownWords(prompt).replace(/\r\n?/g, '\n').split('\n')) {
     const line = raw.trim();
     if (/^(?:```|~~~)/.test(line)) {
       fence = !fence;

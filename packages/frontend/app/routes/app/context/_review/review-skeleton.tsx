@@ -61,7 +61,7 @@ export function ReviewRowsSkeleton({
           {/* The selection gutter, reserved on every row as `InboxRow`
               reserves it. */}
           <div className={REVIEW_CELL}>
-            <Skeleton className="size-4 rounded-[5px]" />
+            <Skeleton className="size-4 rounded-md" />
           </div>
           <div className={REVIEW_CELL}>
             <Skeleton

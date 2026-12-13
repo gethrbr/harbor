@@ -32,8 +32,10 @@ import {
 function LocalRailTitle(): React.ReactElement {
   return (
     // The landing mock's brand (AppShot): the mark and the name in ink, no tile.
-    <div className="flex h-7 items-center gap-2 px-2 text-[13px] font-semibold text-text-primary">
-      <HarbourMark className="size-4" />
+    // An 18px mark on a 20px line: at 16px beside 13px words it read small and
+    // sat low; at 14px the name and the mark share one optical centre.
+    <div className="flex h-7 items-center gap-2 px-2 text-sm font-semibold leading-5 text-text-primary">
+      <HarbourMark className="size-[18px] flex-none" />
       Harbor
     </div>
   );
@@ -48,7 +50,7 @@ function RailSearch(): React.ReactElement {
     <button
       type="button"
       onClick={openSearch}
-      className="mt-1 flex h-[30px] w-full items-center gap-2 rounded-lg border border-sidebar-border px-2 text-left text-[13px] text-text-tertiary transition-colors duration-fast ease-apple hover:border-[hsl(var(--edge))] hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+      className="mt-1 flex h-7 w-full items-center gap-2 rounded-lg border border-sidebar-border px-2 text-left text-xs text-text-tertiary transition-colors duration-fast ease-apple hover:border-[hsl(var(--edge))] hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
     >
       <Search aria-hidden className="size-[15px] shrink-0" />
       Search
@@ -63,6 +65,7 @@ function LocalSettingsRow({ active }: { active: boolean }): React.ReactElement {
         <SidebarNavRow
           label="Settings"
           icon={Settings}
+          className="h-7"
           isActive={active}
           to="/settings"
         />
@@ -169,7 +172,9 @@ export function AppSidebar(_props: { user: User; workspaces: Workspace[] }) {
               one way back and the settings sections. */}
           {inSettings ? (
             <>
-              <SidebarMenu className="mt-4">
+              {/* `mt-3`, the app rows' own start (`km-nav.tsx`), so Back to
+                  app lands where the first app row was. */}
+              <SidebarMenu className="mt-3">
                 <SidebarMenuItem>
                   <SidebarNavRow
                     label="Back to app"
@@ -193,7 +198,7 @@ export function AppSidebar(_props: { user: User; workspaces: Workspace[] }) {
       {/* The rail ends with the account menu (`nav-user.tsx`). The top border
           marks it as a footer rather than a drifted nav row. No Settings row
           here: Settings opens from the workspace menu. */}
-      <SidebarFooter className="border-t border-sidebar-border p-2">
+      <SidebarFooter className="border-t border-sidebar-border px-2 pb-1 pt-0.5">
         <LocalSettingsRow active={inSettings} />
       </SidebarFooter>
       <SidebarRail />

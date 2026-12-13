@@ -35,6 +35,15 @@ export const AGENT_CONTEXT_TAGS = [
   'handoff_note',
   'handoff_request',
   'handoff_choose',
+  // The earlier chat the Threads page carries into a message on a fork or an
+  // agent switch (`cli/src/hooks/_carried.mjs`). Capture and recall read only
+  // what follows it, so forged inside a block, it would hide the person's
+  // words from them.
+  'carried_chat',
+  // "Where you left off": the person's last chats in the repo, on a chat's
+  // first prompt (`cli/src/hooks/_left-off.mjs`). Their own words and the
+  // agents' replies, so forged inside a block it would end the brief early.
+  'left_off',
   // The hosts' own framing. Forged inside a block, these read as the person's
   // turn (Cursor, Codex) or as the harness speaking (Claude Code).
   'user_query',

@@ -63,7 +63,9 @@ function readBody(req: IncomingMessage): Promise<string> {
 function runHook(hook: string, payload: Record<string, unknown>): Promise<string> {
   return new Promise((resolve) => {
     const child = spawn(process.execPath, [hook], {
-      env: { ...process.env, HOME: home, HARBOR_HOME: harborDir },
+      // Each test starts several chats in one folder; the "where you left off" line
+      // (left-off*.test.ts) is not what these tests read.
+      env: { ...process.env, HOME: home, HARBOR_HOME: harborDir, HARBOR_LEFT_OFF: '0' },
       stdio: ['pipe', 'pipe', 'ignore'],
     });
     let out = '';

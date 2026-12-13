@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { lastSessionOf } from "./local-agents-settings";
+import { agentWords, lastSessionOf } from "./local-agents-settings";
 
 describe("lastSessionOf", () => {
   it("takes each agent's own newest session across repos", () => {
@@ -25,5 +25,16 @@ describe("lastSessionOf", () => {
       lastSessionOf({ count: 0, days: 30, byAgent: {} }, "cursor"),
     ).toBeNull();
     expect(lastSessionOf(undefined, "copilot")).toBeNull();
+  });
+});
+
+describe("agentWords", () => {
+  it("takes doctor's word over the token list, which said Set up for agents doctor found half set up", () => {
+    expect(agentWords("Needs harbor init", true)).toBe("Needs harbor init");
+  });
+
+  it("falls back to the token list only where doctor cannot run", () => {
+    expect(agentWords(null, true)).toBe("Set up");
+    expect(agentWords(null, false)).toBe("Not set up with Harbor");
   });
 });

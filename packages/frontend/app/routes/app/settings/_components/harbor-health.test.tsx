@@ -1,9 +1,12 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { LocalAgentsSettings } from "@/components/account/local-agents-settings";
 import {
+  agentSetupWords,
   HEALTH_IN_APP_HINT,
   healthProblems,
+  healthReport,
   healthSummary,
 } from "@/components/km/doctor-health";
 import type { SetupReport } from "@/components/km/setup-checks";
@@ -57,6 +60,54 @@ const BROKEN: SetupReport = {
   ],
 };
 
+/** A hook path doctor says every agent shares, as on the founder's dev rig (12-13). */
+const STALE = {
+  state: "warn" as const,
+  detail:
+    "installed from /Users/me/dev-home/bin: not where this CLI installs them",
+  fix: "harbor init  (re-points them at the hooks folder)",
+};
+
+/** The founder's screenshot of 12-13: ten rows, six of them one fix. */
+const TEN_ROWS: SetupReport = {
+  ...WORKING,
+  checks: [
+    { label: "Version", state: "ok", detail: "0.8.7" },
+    { label: "Local app", state: "ok", detail: "answering" },
+    {
+      label: "MCP target",
+      state: "warn",
+      detail:
+        "http://localhost:4100/mcp from ~/.claude.json (user), but recall reads http://localhost:4220/v1",
+      fix: "harbor init",
+    },
+    {
+      label: "Other Harbor",
+      state: "warn",
+      detail:
+        'in the last 1 day, 19 saves and 6 searches went to "harbor" (http://localhost:4100/mcp, from ~/.claude.json (user)), the latest 2 minutes ago. That is not this Harbor (http://localhost:4220/mcp), so what was saved there never comes back in recall here.',
+      fix: 'remove the "harbor" MCP entry, or point it at http://localhost:4220/mcp',
+    },
+    { label: "Hooks", ...STALE },
+    { label: "Codex", ...STALE },
+    { label: "Cursor", ...STALE },
+    { label: "Copilot", ...STALE },
+    { label: "Gemini CLI", ...STALE },
+    { label: "OpenCode", ...STALE },
+    {
+      label: "Fit",
+      state: "warn",
+      detail: "avg bundle 4.1   2033 of 2041 (100%) served atoms went uncited",
+    },
+    {
+      label: "Recall delivery",
+      state: "warn",
+      detail:
+        "719 of 721 (100%) healthy over 721 prompts: 215 served context · request-failed×1, no-origin×1",
+    },
+  ],
+};
+
 /** Install a desktop bridge with only the calls a test names. */
 function installBridge(calls: Record<string, unknown>): void {
   Object.defineProperty(window, "harbor", {
@@ -92,7 +143,7 @@ describe("Is Harbor working, on Settings", () => {
     expect(screen.queryByRole("list")).toBeNull();
   });
 
-  it("counts what needs a look and lists each in plain words, with the line to run", async () => {
+  it("counts what needs a look and lists each as a bold phrase, a line of why, and the fix", async () => {
     installBridge({ doctor: async () => BROKEN });
     open();
     await screen.findByText("3 things need a look");
@@ -100,10 +151,67 @@ describe("Is Harbor working, on Settings", () => {
       .getAllByRole("listitem")
       .map((item) => item.textContent);
     expect(items).toEqual([
-      "Codex. Found, but not fully set up with Harbor, so it may not get your rules. Run harbor init in your terminal.",
-      'Blocked commands. 2 rule(s) ask to enforce but nothing will be refused. To fix it: remove "toolGuard": false from ~/harbor-home/synced-origins.json.',
-      "Rules reaching your agents. No session got rules in 7 days. Run harbor update in your terminal.",
+      "Codex is not fully set upCodex may not get your rules.Runharbor init",
+      'Blocked commands2 rule(s) ask to enforce but nothing will be refused. To fix it: remove "toolGuard": false from ~/harbor-home/synced-origins.json.',
+      "Rules reaching your agentsNo session got rules in 7 days.Runharbor update",
     ]);
+    expect(
+      screen.getAllByRole("button", { name: /^Copy harbor / }),
+    ).toHaveLength(2);
+  });
+
+  it("turns the founder's ten rows into the two that need him, and a quiet Usage line", async () => {
+    installBridge({ doctor: async () => TEN_ROWS });
+    open();
+    await screen.findByText("2 things need a look");
+    const items = screen
+      .getAllByRole("listitem")
+      .map((item) => item.textContent);
+    expect(items).toEqual([
+      "6 agents are not fully set upClaude Code, Codex, Cursor, Copilot, Gemini CLI and OpenCode may not get your rules.Runharbor init",
+      "Your agents use another HarborYour agents' Harbor tools point at a different Harbor (localhost:4100), so what they save does not show up here.Runharbor init",
+    ]);
+    const card = screen.getByRole("region", { name: "Is Harbor working" });
+    expect(card.textContent).toContain(
+      "Usage: Your agents said they used 8 of the 2,041 rules Harbor sent into your chats. 2 of your last 721 messages went to an agent without Harbor's rules, because Harbor could not be reached at that moment.",
+    );
+    expect(card.textContent).not.toMatch(/Http|—/);
+  });
+
+  it("is one line with the time of the check when nothing needs you", async () => {
+    installBridge({ doctor: async () => WORKING });
+    open();
+    await screen.findByText("Harbor is working");
+    expect(screen.getByText(/^Checked at \d{1,2}:\d{2}\s[AP]M$/)).toBeTruthy();
+    expect(screen.queryByRole("list")).toBeNull();
+  });
+
+  it("says the same as Your agents about every agent", async () => {
+    installBridge({ doctor: async () => TEN_ROWS });
+    renderAt("/settings/agents", [
+      {
+        path: "/settings/agents",
+        element: (
+          <>
+            <HarborHealth />
+            <LocalAgentsSettings />
+          </>
+        ),
+      },
+    ]);
+    await screen.findByText("2 things need a look");
+    const yours = screen.getByRole("list", { name: "Your agents" });
+    for (const name of [
+      "Claude Code",
+      "Codex",
+      "Cursor",
+      "Copilot",
+      "Gemini CLI",
+      "OpenCode",
+    ]) {
+      expect(yours.textContent).toContain(`${name}Needs harbor init`);
+    }
+    expect(yours.textContent).not.toContain("Set up");
   });
 
   it("checks again when asked, and shows the new answer", async () => {
@@ -142,7 +250,7 @@ describe("Is Harbor working, on Settings", () => {
     fireEvent.click(button());
     await screen.findByText("1 thing needs a look");
     expect(screen.getByRole("listitem").textContent).toBe(
-      "Your agents. Harbor could not check your agents: something broke. Run harbor doctor in your terminal to see why.",
+      "Your agentsHarbor could not check your agents: something broke. Run harbor doctor in your terminal to see why.",
     );
   });
 
@@ -195,8 +303,122 @@ describe("what needs a look", () => {
       ],
     });
     expect(
-      problems.filter((problem) => problem.title === "OpenCode"),
-    ).toHaveLength(1);
+      problems.filter((problem) => problem.sub.includes("OpenCode")),
+    ).toEqual([
+      expect.objectContaining({ title: "OpenCode is not fully set up" }),
+    ]);
+  });
+
+  it("says doctor's usage numbers as what they mean, and does not count them", () => {
+    const { problems, usage } = healthReport({
+      ...WORKING,
+      checks: [
+        {
+          label: "Fit",
+          state: "warn",
+          detail:
+            "avg bundle 4.0   1616 of 1621 (100%) served atoms went uncited",
+        },
+        {
+          label: "Recall delivery",
+          state: "warn",
+          detail:
+            "577 of 578 (100%) healthy over 578 prompts: 169 served context · 352 empty bundles, most in gethrbr/harbor-cloud×265 · request-failed×1",
+        },
+      ],
+    });
+    expect(problems).toEqual([]);
+    expect(usage).toEqual([
+      "Your agents said they used 5 of the 1,621 rules Harbor sent into your chats.",
+      "1 of your last 578 messages went to an agent without Harbor's rules, because Harbor could not be reached at that moment.",
+    ]);
+    for (const line of usage) {
+      expect(line).not.toMatch(/atoms|bundle|×|request-failed/);
+    }
+  });
+
+  it("still counts messages that keep going out without rules", () => {
+    const [recall] = healthProblems({
+      ...WORKING,
+      checks: [
+        {
+          label: "Recall delivery",
+          state: "warn",
+          detail: "90 of 100 (90%) healthy over 100 prompts · timeout×10",
+        },
+      ],
+    });
+    expect(recall?.title).toBe("Rules reaching your agents");
+    expect(recall?.sub).toContain("Check again after your next few chats.");
+  });
+
+  it("says another Harbor once, with its address in lowercase", () => {
+    const problems = healthProblems(TEN_ROWS).filter(
+      (problem) => problem.id === "another-harbor",
+    );
+    expect(problems).toHaveLength(1);
+    expect(problems[0]?.sub).toContain("(localhost:4100)");
+    const onlyOther = healthProblems({
+      ...WORKING,
+      checks: (TEN_ROWS.checks ?? []).filter(
+        (check) => check.label === "Other Harbor",
+      ),
+    });
+    expect(onlyOther).toEqual([
+      expect.objectContaining({
+        id: "another-harbor",
+        fix: 'remove the "harbor" MCP entry, or point it at http://localhost:4220/mcp',
+      }),
+    ]);
+  });
+
+  it("keeps an address doctor starts a line with in lowercase", () => {
+    const [line] = healthProblems({
+      ...WORKING,
+      checks: [
+        {
+          label: "Endpoint",
+          state: "warn",
+          detail: "http://localhost:4220/v1 is slow",
+        },
+      ],
+    });
+    expect(line?.sub).toBe("http://localhost:4220/v1 is slow.");
+  });
+
+  it("gives Your agents the card's word for each agent", () => {
+    expect(agentSetupWords(TEN_ROWS, "codex")).toBe("Needs harbor init");
+    expect(agentSetupWords(WORKING, "codex")).toBe("Set up");
+    expect(agentSetupWords(WORKING, "gemini")).toBe("Not set up with Harbor");
+    expect(agentSetupWords({ ...WORKING, checks: null }, "codex")).toBeNull();
+  });
+
+  it("merges agents that share one fix into one row, and keeps another fix apart", () => {
+    const problems = healthProblems({
+      ...WORKING,
+      checks: [
+        { label: "Codex", state: "warn", detail: "x", fix: "harbor init" },
+        { label: "Cursor", state: "warn", detail: "x", fix: "harbor init" },
+        {
+          label: "Hooks",
+          state: "warn",
+          detail: "installed hooks do not match this CLI",
+          fix: "harbor update",
+        },
+      ],
+    });
+    expect(problems.map((problem) => problem.title)).toEqual([
+      "Claude Code has an old link to Harbor",
+      "2 agents are not fully set up",
+    ]);
+  });
+
+  it("keeps doctor's words when its detail does not parse", () => {
+    const [fit] = healthProblems({
+      ...WORKING,
+      checks: [{ label: "Fit", state: "warn", detail: "nothing to count" }],
+    });
+    expect(fit?.sub).toBe("Nothing to count.");
   });
 
   it("says the count in words", () => {

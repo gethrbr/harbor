@@ -23,6 +23,24 @@ import type { SemanticArmResult } from './types';
 import type { KnowledgeGraphService } from '../knowledge-graph.service';
 
 /**
+ * The local edition's model runs on this machine: no provider, no spend and
+ * no usage row (`@harbor/ai` `local-embeddings.ts`). The hosted model is a
+ * paid call with a metered row.
+ */
+const QUERY_EMBED_IS_FREE = KG_EMBEDDING_MODEL.startsWith('local/');
+
+/** How a recall's query embed may run. */
+export interface QueryEmbedOptions {
+  deadlineAt?: number;
+  billedTo?: string;
+  /**
+   * `never`: a paid embed is not made; the cache answers or the semantic arm
+   * stays empty. Set by the app's recall preview. Absent means embed as usual.
+   */
+  paidEmbed?: 'never';
+}
+
+/**
  * Best-effort semantic embedding for a prose atom body. Called at capture, before
  * the synchronous manifest mutator, so the vector can be woven into the new entry.
  * It never blocks or fails capture:
@@ -195,7 +213,7 @@ export async function embedQuery(
   this: KnowledgeGraphService,
   query: string,
   workspaceId: string,
-  opts: { deadlineAt?: number; billedTo?: string } = {}
+  opts: QueryEmbedOptions = {}
 ): Promise<number[] | null> {
   const trimmed = query.trim();
   if (trimmed.length === 0) return null;
@@ -203,6 +221,9 @@ export async function embedQuery(
   // A metered row here would report cost for a call that never happened.
   const cached = queryEmbedCacheGet(trimmed);
   if (cached) return cached;
+  // A caller that may not spend gets the cache or nothing, unless the model
+  // runs on this machine and costs nothing.
+  if (opts.paidEmbed === 'never' && !QUERY_EMBED_IS_FREE) return null;
   // Spend what the caller has left,
   // or nothing. This is the one vendor call BEFORE the reader, and it took
   // the package's own 15 s cap with two retries while the reader after it
@@ -306,7 +327,7 @@ export async function computeSemanticCosines(
   // The hook path's deadline, forwarded to the query embed. Absent on the
   // MCP search paths, which keep the package cap. `billedTo` is the person
   // whose prompt this is (`billedPersonOf`), forwarded to the embed's row.
-  opts: { deadlineAt?: number; billedTo?: string } = {}
+  opts: QueryEmbedOptions = {}
 ): Promise<SemanticArmResult> {
   const out = new Map<string, number>();
   // `scored` is the half that makes an outage distinguishable from a

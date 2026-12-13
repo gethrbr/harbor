@@ -53,11 +53,17 @@ function useLockedWhy(): string | null {
 export function CommandCheck({
   nameOf,
   bare = false,
+  projectId,
 }: {
   /** How the page names a rule the CLI names by its id; the id when it has no name. */
   nameOf?: (rule: string) => string;
   /** Drawn inside a popover: no card or page edge of its own. */
   bare?: boolean;
+  /**
+   * The project to check in, when the page knows it some other way than its
+   * address (a chat's project on Threads); null checks every project.
+   */
+  projectId?: string | null;
 }): React.ReactElement {
   const headingId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -65,7 +71,8 @@ export function CommandCheck({
   const [answer, setAnswer] = useState<Answer>({ kind: "idle" });
   // Only the newest question's answer is shown.
   const asked = useRef(0);
-  const project = projectIn(useLocation().search);
+  const picked = projectIn(useLocation().search);
+  const project = projectId !== undefined ? projectId : picked;
   const lockedWhy = useLockedWhy();
 
   const check = (): void => {

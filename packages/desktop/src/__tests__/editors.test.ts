@@ -78,10 +78,13 @@ describe('what opens and what is only shown in Finder', () => {
 });
 
 describe('the main process', () => {
-  // `shell.openPath` runs the OS default for the extension: Xcode for .md.
+  // `shell.openPath` runs the OS default for the extension: Xcode for .md. Its
+  // one use is the viewer of `openFileByKind`, which gets only an image, PDF,
+  // video or sound file (`VIEWER_EXTENSIONS`, file-preview.test.ts).
   it('never opens a file with the OS default handler', () => {
     const main = readFileSync(join(__dirname, '..', 'main.ts'), 'utf8');
-    expect(main).not.toContain('shell.openPath(');
+    expect(main.split('shell.openPath(').length - 1).toBe(1);
+    expect(main).toContain('openWithViewer: (file) => shell.openPath(file)');
     expect(main).toContain('openInEditor(');
   });
 });

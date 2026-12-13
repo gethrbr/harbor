@@ -19,17 +19,27 @@ const config: Config = {
        * `mono` is the data face for counts, durations, token meters and code.
        */
       fontFamily: {
+        // Apple's own face first on a Mac, as OpenBot sets it (2026-12-13);
+        // Inter elsewhere.
         sans: [
+          "-apple-system",
+          "BlinkMacSystemFont",
           "Inter Variable",
           "Inter",
+          // Hebrew at its real weight (app.css explains why).
+          "Hebrew UI",
           "ui-sans-serif",
           "system-ui",
           "sans-serif",
         ],
         // Inter at weight 500 for heads and buttons.
         display: [
+          "-apple-system",
+          "BlinkMacSystemFont",
           "Inter Variable",
           "Inter",
+          // Hebrew at its real weight (app.css explains why).
+          "Hebrew UI",
           "ui-sans-serif",
           "system-ui",
           "sans-serif",
@@ -164,12 +174,25 @@ const config: Config = {
           dotenv: "hsl(var(--tool-dotenv))",
           aws: "hsl(var(--tool-aws))",
         },
+        // Four text steps, as Linear's text-primary to -quaternary. `disabled`
+        // and `quaternary` are one value: the faintest words (a placeholder,
+        // "Nobody yet"), never a sentence someone must read.
         text: {
           primary: "hsl(var(--text-primary))",
           secondary: "hsl(var(--text-secondary))",
           tertiary: "hsl(var(--text-tertiary))",
+          quaternary: "hsl(var(--text-disabled))",
+          disabled: "hsl(var(--text-disabled))",
         },
         border: "hsl(var(--border))",
+        // The edge of anything that floats (menus, popovers, the command
+        // menu): one step past `border`, so a Night menu does not melt into
+        // the page under it. Linear draws its menus the same way.
+        edge: "hsl(var(--edge))",
+        // A menu or command item under the pointer or the keyboard. Its own
+        // token because `accent` is the selected-row fill, which sits under
+        // the popover's tone in Night and would vanish inside a menu.
+        highlight: "hsl(var(--highlight))",
         input: "hsl(var(--input))",
         ring: "hsl(var(--ring))",
         chart: {
@@ -326,17 +349,33 @@ const config: Config = {
         lifted: "var(--shadow-lifted)",
       },
       /**
-       * Corners: controls 4px (`--radius`, `lg`), 3 / 2px under it, cards and
-       * panels 6 / 8px (`xl` / `2xl`), the rare sheet 12px (`3xl`). Capsules
-       * (`rounded-full`) stay capsules: avatars, dots, switches, counts.
+       * Corners, three tiers (measured off Linear, 2026-12-12: rows, menu
+       * items and controls 8px, menus and the window's panel 12px):
+       * - 12px `3xl`: what floats or frames (menus, popovers, the command
+       *   menu, sheets, the main panel).
+       * - 8px `lg` / `xl` / `2xl` (`--radius`): rows, buttons, inputs, cards.
+       * - 6px `md`: a control inside a control (a chip, a key cap, a tile).
+       * - 4px `sm`: checkboxes and tiny marks.
+       * Fixed values, not `calc(var(--radius) - n)`: an odd 5px or 7px corner
+       * is what made rows and nav items disagree. Capsules (`rounded-full`)
+       * stay capsules: avatars, dots, switches, counts, view pills.
        */
       borderRadius: {
+        sm: "4px",
+        md: "6px",
         lg: "var(--radius)",
-        md: "calc(var(--radius) - 1px)",
-        sm: "calc(var(--radius) - 2px)",
-        xl: "6px",
+        xl: "8px",
         "2xl": "8px",
         "3xl": "12px",
+      },
+      /**
+       * Hairlines. Linear draws every edge at 0.5px: one device pixel on a
+       * Retina screen, where a 1px border is two and reads heavy. Chrome
+       * rounds a sub-pixel border up to one device pixel, so a 1x screen
+       * still gets a full 1px line. `border-2` and up are unchanged.
+       */
+      borderWidth: {
+        DEFAULT: "0.5px",
       },
       backgroundImage: {
         "primary-action": "var(--primary-action)",
@@ -346,28 +385,34 @@ const config: Config = {
        * small text gets a little air. Anchored on the page `<h1>` at 20px
        * (-0.02em); `sm` and `base` sit at zero.
        *
-       * `letterSpacing` only, no `lineHeight`: a bare size emits `font-size`
-       * alone and leading is inherited from the body (`app.css`). A
+       * Each size sets its own line height (see below); a `leading-*` or
        * `tracking-*` class at a call site still wins.
        */
       fontSize: {
         /**
          * The floor of the scale: nothing under 12px ships. The working sizes
          * moved up one step on 2026-12-07 ("it's hard on the eyes"): body and
-         * list rows are `sm` 14px, meta is `xs` 13px. Tracking continues the
-         * ramp one notch past `xs`.
+         * list rows are `sm` 14px, meta is `xs` 13px.
+         *
+         * Each step carries a whole-pixel line height (2026-12-12). Inherited
+         * `1.5` gave 13px text a 19.5px line, so rows and labels landed on
+         * half pixels and drifted against their icons. The pairs follow
+         * Vercel's Geist copy scale (13/20, 14/20, 16/24); a `leading-*`
+         * class at the call site still wins. Linear and Geist both keep 12 to
+         * 14px at normal tracking (Inter's optical size does the work), so the
+         * small steps sit at zero and only display sizes pull in.
          */
-        "2xs": ["12px", { letterSpacing: "0.01em" }],
-        xs: ["13px", { letterSpacing: "0.004em" }],
-        sm: ["14px", { letterSpacing: "0em" }],
-        base: ["14px", { letterSpacing: "0em" }],
-        lg: ["16px", { letterSpacing: "-0.008em" }],
-        xl: ["18px", { letterSpacing: "-0.014em" }],
-        "2xl": ["20px", { letterSpacing: "-0.02em" }],
-        "3xl": ["24px", { letterSpacing: "-0.024em" }],
-        "4xl": ["28px", { letterSpacing: "-0.028em" }],
-        "5xl": ["32px", { letterSpacing: "-0.03em" }],
-        "6xl": ["36px", { letterSpacing: "-0.032em" }],
+        "2xs": ["12px", { lineHeight: "16px", letterSpacing: "0em" }],
+        xs: ["13px", { lineHeight: "20px", letterSpacing: "0em" }],
+        sm: ["14px", { lineHeight: "20px", letterSpacing: "0em" }],
+        base: ["14px", { lineHeight: "20px", letterSpacing: "0em" }],
+        lg: ["16px", { lineHeight: "24px", letterSpacing: "-0.008em" }],
+        xl: ["18px", { lineHeight: "26px", letterSpacing: "-0.014em" }],
+        "2xl": ["20px", { lineHeight: "28px", letterSpacing: "-0.02em" }],
+        "3xl": ["24px", { lineHeight: "32px", letterSpacing: "-0.024em" }],
+        "4xl": ["28px", { lineHeight: "36px", letterSpacing: "-0.028em" }],
+        "5xl": ["32px", { lineHeight: "40px", letterSpacing: "-0.03em" }],
+        "6xl": ["36px", { lineHeight: "44px", letterSpacing: "-0.032em" }],
       },
       /**
        * Timing: the same three numbers `app.css` uses, so a `duration-base` in a
@@ -377,11 +422,18 @@ const config: Config = {
        * hover transition on an element.
        */
       transitionDuration: {
+        // A bare `transition-colors` runs at `fast` (150ms, Linear's row and
+        // button hover), so no hover anywhere falls back to a stock value.
+        DEFAULT: "var(--dur-fast)",
         press: "var(--dur-press)",
         fast: "var(--dur-fast)",
         base: "var(--dur-base)",
       },
       transitionTimingFunction: {
+        // The standard curve for every state change (hover, press, colour);
+        // `apple` is the spring-like one for things that move or arrive.
+        DEFAULT: "var(--ease-standard)",
+        standard: "var(--ease-standard)",
         apple: "var(--ease-apple)",
         // The return leg. Pair them: a surface that enters on `ease-apple`
         // leaves on `ease-apple-in`, never on the same curve run backwards by

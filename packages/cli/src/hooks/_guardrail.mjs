@@ -12,7 +12,7 @@
 // the bucket and the arity, never the operands.
 
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { HARBOR_DIR, gitRoot, hostAgentName, normalizeOriginUrl } from './_shared.mjs';
@@ -653,6 +653,57 @@ export function recordFire(row) {
 }
 
 /**
+ * What the guard stopped, per agent session: `harbor thread <id>` reads it so the chat can say
+ * "Harbor stopped `<command>`" at the turn it happened. The fires ledger above cannot answer
+ * that: the Stop hook's drain rotates it away and the upload keeps no command. This file stays
+ * on this machine, holds only stops (a block refused, a hold asked), and every row names its
+ * session. Past `GUARD_STOPS_MAX_BYTES` the file moves to `guard-stops.1.jsonl`, replacing the
+ * one there, so at most two files' worth is kept.
+ */
+export const GUARD_STOPS_PATH = join(HARBOR_DIR, 'guard-stops.jsonl');
+export const GUARD_STOPS_OLD_PATH = join(HARBOR_DIR, 'guard-stops.1.jsonl');
+const GUARD_STOPS_MAX_BYTES = 1024 * 1024;
+/** The longest command or file line a stop row keeps. */
+export const GUARD_STOP_SUBJECT_MAX = 500;
+
+/**
+ * Append one stop. `stop` is what `settle` chose; `outcome` is `denied` or `asked`, or
+ * `lifted` when a person's `harbor allow-once` let this exact call through (the desktop's
+ * approval gate reads that row as the person's yes; `harbor thread` shows only stops). The
+ * subject passes through `redact` first, so a secret typed into a command stays out of the
+ * file. Best-effort: a stop that cannot be written down is still a stop.
+ */
+export function noteGuardStop(sessionId, stop, outcome, redact = (text) => text) {
+  try {
+    if (typeof sessionId !== 'string' || sessionId === '' || stop === null || typeof stop !== 'object') return;
+    mkdirSync(HARBOR_DIR, { recursive: true, mode: 0o700 });
+    try {
+      if (statSync(GUARD_STOPS_PATH).size > GUARD_STOPS_MAX_BYTES) renameSync(GUARD_STOPS_PATH, GUARD_STOPS_OLD_PATH);
+    } catch {
+      // No file yet: the append below creates it.
+    }
+    const subject = typeof stop.subject === 'string' ? redact(stop.subject).slice(0, GUARD_STOP_SUBJECT_MAX) : '';
+    const row = {
+      at: new Date().toISOString(),
+      sessionId,
+      outcome,
+      mode: stop.mode,
+      via: typeof stop.via === 'string' ? stop.via : 'command',
+      subject,
+      ruleId: typeof stop.id === 'string' ? stop.id : '',
+      rule: typeof stop.why === 'string' ? stop.why : '',
+      ...(typeof stop.guardrailId === 'string' ? { guardrailId: stop.guardrailId } : {}),
+      ...(typeof stop.code === 'string' ? { code: stop.code } : {}),
+      // Only on a `lifted` row: the reason the person typed to `harbor allow-once`.
+      ...(typeof stop.exceptionReason === 'string' ? { reason: redact(stop.exceptionReason) } : {}),
+    };
+    appendFileSync(GUARD_STOPS_PATH, `${JSON.stringify(row)}\n`, { encoding: 'utf8', mode: 0o600 });
+  } catch {
+    // best-effort.
+  }
+}
+
+/**
  * The whole observe arm: resolve, match, count. Returns the number of fires recorded
  * so a test can assert on it; the hook ignores the value.
  *
@@ -702,6 +753,12 @@ export function observeCommand(command, cwd, sessionId, originUrl, options = {})
   let fired = 0;
   /** The candidate that STOPS this command, if any: the strongest, after allow-once. */
   let blocking = null;
+  /**
+   * The rule a person's allow-once lifted for this command, with the reason they typed, or
+   * null: the hook writes it down (`noteGuardStop`, outcome `lifted`) so the chat can say
+   * the person already allowed this exact command.
+   */
+  let liftedStop = null;
   try {
     // Read once per invocation, not once per resolved call: a hook on PreToolUse is
     // on the latency path of every Bash tool call in the session.
@@ -732,6 +789,12 @@ export function observeCommand(command, cwd, sessionId, originUrl, options = {})
     // The refused candidate carries this call's operands, so `{{targets}}` in its remedy
     // renders the paths the developer actually typed.
     blocking = stop;
+    if (lifted !== null) {
+      let strongest = null;
+      for (const stopper of stoppers) if (strongest === null || MODE_RANK[stopper.mode] > MODE_RANK[strongest.mode]) strongest = stopper;
+      const { exceptionReason } = exceptionFields(lifted, strongest.code);
+      liftedStop = { ...strongest, ...(exceptionReason === undefined ? {} : { exceptionReason }) };
+    }
     for (const { call, candidate, mode, targets, targetClass, code } of matched) {
       if (record) recordFire({
         at: new Date().toISOString(),
@@ -766,7 +829,7 @@ export function observeCommand(command, cwd, sessionId, originUrl, options = {})
   } catch {
     // best-effort: fail open, exactly like everything else on this path.
   }
-  return { fired, blocking };
+  return { fired, blocking, liftedStop };
 }
 
 /**

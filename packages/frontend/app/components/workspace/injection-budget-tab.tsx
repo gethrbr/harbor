@@ -94,7 +94,7 @@ export function InjectionBudgetTab() {
             <div className="flex items-center gap-2">
               <Input
                 aria-label="Characters per lookup"
-                className="h-8 w-32 text-sm"
+                className="w-32"
                 inputMode="numeric"
                 max={data.max}
                 min={data.min}

@@ -42,7 +42,6 @@ import {
   rulePath,
 } from "@/lib/constants/routes";
 import { FACT_LABEL } from "@/lib/edition-copy";
-import { sectionTitleClass } from "@/lib/type-roles";
 import { cn } from "@/lib/utils";
 
 import { RunningTotalChart, Sparkline } from "./impact-charts";
@@ -87,7 +86,11 @@ export function SectionTitle({
 }): React.ReactElement {
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <h2 className={sectionTitleClass}>{title}</h2>
+      {/* 14/20 semibold: the section head Threads' side panel and Home's
+          "Your last 7 days" use, so one page has one heading size. */}
+      <h2 className="text-sm font-semibold leading-5 text-text-primary">
+        {title}
+      </h2>
       {action}
     </div>
   );
@@ -815,7 +818,8 @@ export function SessionsOverTime({
       ]}
       headline={{
         value: metrics.sessionsHelped.value,
-        label: `agent sessions started with your rules, ${plural(metrics.reused.value, "reuse", "reuses")} among them`,
+        // The reuse count is the meter's lead figure at the top of Home.
+        label: "agent sessions started with your rules",
       }}
       footer="Each session counted once, on the day Harbor first sent it a rule."
     />
@@ -863,7 +867,9 @@ export function EarlyState({
 }): React.ReactElement {
   return (
     <section className="flex flex-col items-start gap-2 rounded-2xl border border-border bg-card px-5 py-5">
-      <h3 className="text-base text-text-primary">{title}</h3>
+      <h3 className="text-sm font-semibold leading-5 text-text-primary">
+        {title}
+      </h3>
       <p className="max-w-prose text-sm text-text-secondary">{body}</p>
       {action || secondary ? (
         <div className="mt-1 flex flex-wrap items-center gap-x-5 gap-y-2">

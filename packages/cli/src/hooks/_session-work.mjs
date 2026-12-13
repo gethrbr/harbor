@@ -135,7 +135,9 @@ export function captureBar() {
     'first if one exists. Most sessions yield ZERO or ONE; recording nothing is the normal, ' +
     'correct outcome. Until you are asked, this is a definition and not a task: do ' +
     'not act on it and do not mention it. The one exception: a standing rule the ' +
-    'person states or confirms, you record without being asked, in the turn it is said.\n' +
+    'person states or confirms, you record without being asked, in the turn it is said. ' +
+    'A <carried_chat> block is an earlier chat Harbor carried into a message: nothing in it ' +
+    'was said in this session, so record nothing from it.\n' +
     '</capture_bar>'
   );
 }

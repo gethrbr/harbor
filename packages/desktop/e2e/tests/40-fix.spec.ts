@@ -86,7 +86,7 @@ test('apply "Written twice": the copy leaves style.mdc, CLAUDE.md keeps it, coun
   await expect.poll(sidebarCount).toBe(before);
 });
 
-test('apply "A file no agent reads": CLAUDE.md gets one line at the top and nothing else; Undo takes it out', async () => {
+test('apply "A file an agent never reads": CLAUDE.md gets one line at the top and nothing else; Undo takes it out', async () => {
   const { page, env } = running;
   const since = appliedCount();
   const claudeMd = join(env.repos.api, 'CLAUDE.md');

@@ -110,6 +110,26 @@ interface ProposalOriginChunk {
 }
 
 /**
+ * The agent session ids a proposal came from: the key its capture was saved
+ * under and the agent's own id, once the hook stamped it. Empty when the
+ * proposal has no staged chunk (a person posted it, or a connector).
+ */
+export function originSessionIds(
+  chunk:
+    | Pick<ProposalOriginChunk, 'sourceSessionId' | 'agentSessionId'>
+    | undefined
+): string[] {
+  if (!chunk) return [];
+  return [
+    ...new Set(
+      [chunk.sourceSessionId, chunk.agentSessionId].filter(
+        (id): id is string => typeof id === 'string' && id !== ''
+      )
+    ),
+  ];
+}
+
+/**
  * Both things a proposal's origin chunk lends back, for a caller that needs
  * the session AND the evidence: the rule drawer's `GET /recommendations/:id`,
  * which names a rules import off the session and shows a person's own words
@@ -509,9 +529,18 @@ export async function listProposals(
     const heldBecause = holdSentence(
       row.holdReason ?? (importedFrom ? 'harbor_init' : null)
     );
+    // The agent sessions it was captured in, so a chat can show what it left
+    // waiting here (Threads). Both keys, as `listSessionLearnings` matches them.
+    const sessionIds = originSessionIds(chunk);
     return chunk?.evidence
-      ? { ...row, evidence: chunk.evidence, importedFrom, heldBecause }
-      : { ...row, importedFrom, heldBecause };
+      ? {
+          ...row,
+          evidence: chunk.evidence,
+          importedFrom,
+          heldBecause,
+          sessionIds,
+        }
+      : { ...row, importedFrom, heldBecause, sessionIds };
   });
 }
 

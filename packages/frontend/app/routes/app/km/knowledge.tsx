@@ -48,6 +48,7 @@ import {
   ArrowUpRight,
   ChevronDown,
   GripVertical,
+  ListFilter,
   Search,
   MoreHorizontal,
   Pencil,
@@ -57,14 +58,13 @@ import {
   X,
   FileText,
   SearchX,
-  CircleAlert,
   ScanSearch,
 } from "lucide-react";
 import { Link, Navigate, useLocation, useSearchParams } from "react-router";
 import { toast } from "sonner";
 
 import { AgentLogo } from "@/components/km/agent-logo";
-import { AgentLogos } from "@/components/km/agent-logos";
+import { AgentReachShort, reachPhrase } from "@/components/km/agent-logos";
 import {
   CancelledError,
   DecisionError,
@@ -81,7 +81,7 @@ import {
   EVERYWHERE_PLACE,
 } from "@/components/km/copies";
 import { EmptyState } from "@/components/km/empty-state";
-import { chipClass } from "@/components/km/filter-bar";
+import { chipClass, ghostFilterClass } from "@/components/km/filter-bar";
 import { useDraggableBar } from "@/components/km/floating-bar";
 import {
   EXPIRED,
@@ -96,6 +96,7 @@ import {
   type KnowledgeLinks,
   knowledgeLinks,
 } from "@/components/km/knowledge-links";
+import { ListError } from "@/components/km/list-error";
 import { ListSkeleton } from "@/components/km/list-skeleton";
 import {
   type ListSort,
@@ -140,6 +141,7 @@ import {
   memoryKindWord,
   withMemoryKind,
 } from "@/components/km/memory-kinds";
+import { MemoryMeterLine } from "@/components/km/memory-meter";
 import {
   AGENTS,
   flagsByItem,
@@ -279,7 +281,7 @@ const FLASH_MS = 1600;
 
 /** A pick box: a row's, a group head's, or the search row's for all shown. */
 const PICK_BOX = cn(
-  "size-4 rounded-[4px] border-input bg-background",
+  "size-4 rounded-sm border-input bg-background",
   "data-[state=checked]:border-text-primary data-[state=checked]:bg-text-primary data-[state=checked]:text-background",
   "data-[state=indeterminate]:border-text-tertiary data-[state=indeterminate]:bg-neutral-200 data-[state=indeterminate]:text-text-secondary [&_svg]:size-3",
 );
@@ -384,23 +386,14 @@ function KnowledgeLoader({
     return (
       <>
         <PageBar title={title} />
-        <EmptyState
-          icon={CircleAlert}
-          title="Harbor couldn’t read your rules"
-          description={`Harbor on ${thisComputer()} didn’t answer, so nothing is shown rather than an empty list. Check that Harbor is running, then try again.`}
-          action={
-            <Button
-              variant="outline"
-              size="sm"
-              aria-busy={retrying || undefined}
-              onClick={() => {
-                void items.refetch();
-                void findings.refetch();
-              }}
-            >
-              Try again
-            </Button>
-          }
+        <ListError
+          className="pt-4"
+          message={`Harbor couldn’t read your rules: Harbor on ${thisComputer()} didn’t answer, so nothing is shown rather than an empty list. Check that Harbor is running, then retry.`}
+          retrying={retrying}
+          onRetry={() => {
+            void items.refetch();
+            void findings.refetch();
+          }}
         />
       </>
     );
@@ -409,7 +402,15 @@ function KnowledgeLoader({
     return (
       <>
         <PageBar title={title} />
-        <Skeleton />
+        <Skeleton
+          tabs={
+            !frame &&
+            !graph &&
+            atKnowledge &&
+            (typeFrom(searchParams) === "notes" ||
+              typeFrom(searchParams) === null)
+          }
+        />
       </>
     );
   }
@@ -673,6 +674,36 @@ function KnowledgeScreen({
       ? sameOrder(byColumn(sortRows(aged, sort)), same)
       : byColumn(sortRows(aged, sort));
   const visible = inThisView.filter((i) => matchesSearch(i, query));
+  // A column that says the same on every row shown is noise: it is said once
+  // in the count line instead, and its column takes no room (2026-12-12).
+  const whereOf = (item: KnowledgeItemView): string => {
+    const n = placesOf(item).length;
+    return n > 1 ? `${n} places` : placeName(item);
+  };
+  const readingOf = (item: KnowledgeItemView): readonly AgentId[] =>
+    allKnow(item) ? agents : (readersById.get(item.id) ?? []);
+  const [firstShown] = visible;
+  const oneWhere =
+    firstShown &&
+    visible.length > 1 &&
+    visible.every((i) => whereOf(i) === whereOf(firstShown))
+      ? whereOf(firstShown)
+      : null;
+  const whoKey = (item: KnowledgeItemView): string =>
+    [...readingOf(item)].sort().join(",");
+  const oneWho =
+    firstShown &&
+    visible.length > 1 &&
+    visible.every((i) => whoKey(i) === whoKey(firstShown))
+      ? readingOf(firstShown)
+      : null;
+  const sharedWords = [
+    oneWhere &&
+      (oneWhere.endsWith(" places")
+        ? `each in ${oneWhere}`
+        : `all in ${oneWhere}`),
+    oneWho && reachPhrase(oneWho, agents),
+  ].filter(Boolean);
   const byScope = groupByScope(visible, repoNames, agents);
   // Ordered by date, the project holding the newest (or oldest) row comes
   // first, so the first row of the list is the newest of all of them.
@@ -1193,67 +1224,78 @@ function KnowledgeScreen({
         title={frame?.title ?? KM_NAMES.knowledge}
         actions={frame?.actions}
       />
-      {/* The list's segments, as tabs: every rule or what one agent gets;
+      {/* The list and the one pane beside it, opened and closed the way
+          every page's pane is (`side-pane.tsx`). The tab row is inside, so
+          the pane stands full height under the page bar with its head on the
+          tab row's line. The page's own keys close it, so the slots leave Esc
+          alone. */}
+      <SidePaneLayout>
+        {/* The list's segments, as tabs: every rule or what one agent gets;
           on Notes, the kinds of note. The view switch sits on their right. */}
-      {atKnowledge && !frame && (
-        <PageTabRow
-          label={type === "notes" ? "Kinds of note" : "Rules by agent"}
-        >
-          {showReach && (
-            <>
-              <button
-                type="button"
-                aria-pressed={view.by !== "agent"}
-                onClick={() => setParams(withView(searchParams, { by: "all" }))}
-                className={pageTabClass(view.by !== "agent")}
-              >
-                All{" "}
-                <span className={PAGE_TAB_COUNT}>
-                  {reachRules.length.toLocaleString("en-US")}
-                </span>
-              </button>
-              {reach.map((r) => {
-                const on = view.by === "agent" && view.id === r.agent;
-                return (
+        {atKnowledge &&
+          !frame &&
+          (showReach || (type === "notes" && !noRules && !graphView)) && (
+            <PageTabRow
+              label={type === "notes" ? "Kinds of note" : "Rules by agent"}
+            >
+              {showReach && (
+                <>
                   <button
-                    key={r.agent}
                     type="button"
-                    aria-pressed={on}
-                    title={`The rules ${AGENTS[r.agent].name} gets`}
+                    aria-pressed={view.by !== "agent"}
                     onClick={() =>
-                      setParams(
-                        withView(searchParams, { by: "agent", id: r.agent }),
-                      )
+                      setParams(withView(searchParams, { by: "all" }))
                     }
-                    className={pageTabClass(on)}
+                    className={pageTabClass(view.by !== "agent")}
                   >
-                    <AgentLogo id={r.agent} size={14} />
-                    {AGENTS[r.agent].name}{" "}
+                    All{" "}
                     <span className={PAGE_TAB_COUNT}>
-                      {r.gets.toLocaleString("en-US")}
+                      {reachRules.length.toLocaleString("en-US")}
                     </span>
                   </button>
-                );
-              })}
-            </>
-          )}
-          {type === "notes" && !noRules && !graphView && (
-            <MemoryKindTabs
-              // The same rows the list counts, before the kind is picked.
-              items={ofType.filter(
-                (i) =>
-                  inView(i, view, facts) && (!staleOnly || isStale(i, now)),
+                  {reach.map((r) => {
+                    const on = view.by === "agent" && view.id === r.agent;
+                    return (
+                      <button
+                        key={r.agent}
+                        type="button"
+                        aria-pressed={on}
+                        title={`The rules ${AGENTS[r.agent].name} gets`}
+                        onClick={() =>
+                          setParams(
+                            withView(searchParams, {
+                              by: "agent",
+                              id: r.agent,
+                            }),
+                          )
+                        }
+                        className={pageTabClass(on)}
+                      >
+                        <AgentLogo id={r.agent} size={14} />
+                        {AGENTS[r.agent].name}{" "}
+                        <span className={PAGE_TAB_COUNT}>
+                          {r.gets.toLocaleString("en-US")}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </>
               )}
-              value={memoryKind}
-              onChange={(kind) => setParams(withMemoryKind(searchParams, kind))}
-            />
+              {type === "notes" && !noRules && !graphView && (
+                <MemoryKindTabs
+                  // The same rows the list counts, before the kind is picked.
+                  items={ofType.filter(
+                    (i) =>
+                      inView(i, view, facts) && (!staleOnly || isStale(i, now)),
+                  )}
+                  value={memoryKind}
+                  onChange={(kind) =>
+                    setParams(withMemoryKind(searchParams, kind))
+                  }
+                />
+              )}
+            </PageTabRow>
           )}
-        </PageTabRow>
-      )}
-      {/* The list and the one pane beside it, opened and closed the way
-          every page's pane is (`side-pane.tsx`). The page's own keys close
-          it, so the slots leave Esc alone. */}
-      <SidePaneLayout>
         <div className="relative flex min-h-0 flex-col [container-name:km-list] [container-type:inline-size]">
           {/* The bar above names the page; this one quiet line says what
               is in it, as the mock's rows do, without a second title. */}
@@ -1378,11 +1420,19 @@ function KnowledgeScreen({
             {/* The Graph says what it shows in its own count line, for the
                 project in view; a count of every row here would contradict it. */}
             {graphView ? null : (
-              <span className="flex-none text-xs tabular-nums text-text-tertiary group-data-[pane]/pane:hidden">
-                {query
-                  ? `${visible.length.toLocaleString()} of ${inThisView.length.toLocaleString()}`
-                  : countWord(inThisView.length, type)}
-              </span>
+              <>
+                <span className="flex-none text-xs tabular-nums text-text-tertiary group-data-[pane]/pane:hidden">
+                  {query
+                    ? `${visible.length.toLocaleString()} of ${inThisView.length.toLocaleString()}`
+                    : countWord(inThisView.length, type)}
+                </span>
+                {/* What every row shares, said once instead of a column. */}
+                {sharedWords.length > 0 && (
+                  <span className="min-w-0 truncate text-xs text-text-tertiary group-data-[pane]/pane:hidden">
+                    {sharedWords.map((words) => `· ${words}`).join(" ")}
+                  </span>
+                )}
+              </>
             )}
             {/* The gap's own fix where the gap is seen (fresh-eyes F5):
                 in "Missing for Cursor", give Cursor every rule listed. */}
@@ -1435,11 +1485,16 @@ function KnowledgeScreen({
               </Button>
             )}
           </div>
+          {/* Learnings says what memory saved you as one quiet line of
+              numbers under its toolbar; a framed list does not. */}
+          {!frame && type === "learnings" && !graphView && (
+            <MemoryMeterLine place="learnings" className="px-6 pt-3" />
+          )}
 
           {graphView ? (
             <section
               aria-label="Graph"
-              className="relative mx-6 mb-6 mt-4 flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-card"
+              className="relative mt-3 flex min-h-0 flex-1 flex-col overflow-hidden border-t border-border"
             >
               {noRules ? (
                 <NothingRead onAdd={() => setAdding(true)} />
@@ -1487,7 +1542,15 @@ function KnowledgeScreen({
             <section
               aria-label={type ? typeLabel(type) : KM_NAMES.knowledge}
               data-knowledge-list=""
-              className="mx-6 mb-6 mt-4 flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-card"
+              data-one-where={oneWhere ? "" : undefined}
+              data-one-who={oneWho ? "" : undefined}
+              style={
+                {
+                  ...(oneWhere ? { "--km-where": "0px" } : {}),
+                  ...(oneWho ? { "--km-who": "0px" } : {}),
+                } as React.CSSProperties
+              }
+              className="mx-2 mt-2 flex min-h-0 flex-1 flex-col overflow-hidden [&[data-one-where]_.km-col-where]:invisible [&[data-one-who]_.km-col-who]:invisible"
             >
               {!noRules && visible.length > 0 && (
                 <ColumnHead
@@ -1850,7 +1913,7 @@ type ListLine =
  * places each line LINE_PX below the last, so a head drawn any taller (a gap
  * above it) would overlap the row under it.
  */
-const LINE_PX = 40;
+const LINE_PX = 44;
 
 /**
  * The mock's table (AppShot `as__head`, `as__rows li`): the rule, From, Given
@@ -1858,8 +1921,10 @@ const LINE_PX = 40;
  * The date column fits its name and the sort arrow: at 56px "Added" read
  * "Add..." (2026-12-09).
  */
-const COLS = "grid-cols-[minmax(0,1fr)_148px_150px_72px_76px]";
-const COLS_NOTES = "grid-cols-[minmax(0,1fr)_148px_150px_88px]";
+const COLS =
+  "grid-cols-[minmax(0,1fr)_var(--km-where,148px)_var(--km-who,150px)_72px_76px]";
+const COLS_NOTES =
+  "grid-cols-[minmax(0,1fr)_var(--km-where,148px)_var(--km-who,150px)_88px]";
 /**
  * With the pane open the list is about 600px at a 1280px window, and the
  * full columns left a rule three letters ("The ..."). The pane already says
@@ -1874,7 +1939,8 @@ const COLS_COMPACT_RULES = "grid-cols-[minmax(0,1fr)_var(--km-who,150px)_72px]";
  * Memory on All: the note's kind as quiet words in its own narrow column, not
  * a bordered pill on every row ("Project note" fifteen times was noise).
  */
-const COLS_NOTES_KIND = "grid-cols-[minmax(0,1fr)_96px_148px_150px_88px]";
+const COLS_NOTES_KIND =
+  "grid-cols-[minmax(0,1fr)_96px_var(--km-where,148px)_var(--km-who,150px)_88px]";
 const COLS_COMPACT_KIND =
   "grid-cols-[minmax(0,1fr)_96px_var(--km-who,150px)_88px]";
 /*
@@ -1928,7 +1994,7 @@ function ColumnHead({
       className={cn(
         ROW_GRID,
         columns(notes, compact, kind),
-        "relative h-8 flex-none border-b border-border text-xs text-text-tertiary",
+        "relative h-8 flex-none border-b border-border text-2xs text-text-tertiary",
       )}
     >
       <div className="absolute left-4 top-1/2 grid -translate-y-1/2 place-items-center">
@@ -1942,12 +2008,14 @@ function ColumnHead({
       />
       {kind && <span>Kind</span>}
       {!compact && (
-        <SortHead
-          label="Where"
-          col="where"
-          sort={columnSort}
-          onSort={onColumnSort}
-        />
+        <span className="km-col-where min-w-0 overflow-hidden">
+          <SortHead
+            label="Where"
+            col="where"
+            sort={columnSort}
+            onSort={onColumnSort}
+          />
+        </span>
       )}
       <span className="km-col-who min-w-0 overflow-hidden">
         <SortHead
@@ -2163,13 +2231,13 @@ function GroupHead({
 }): React.ReactElement {
   return (
     <div className="bg-background">
-      <h3 className="group/head relative flex h-10 items-center gap-2.5 border-b border-border/70 bg-muted/25 pl-11 pr-4 text-xs font-medium text-text-tertiary">
+      <h3 className="group/head relative flex h-11 items-end gap-2 pb-2 pl-11 pr-4 text-xs font-medium text-text-tertiary">
         {/* In the rows' gutter, like theirs, always shown. */}
         <Checkbox
           checked={pick}
           aria-label={`Pick all ${group.items.length} in ${group.name}`}
           onCheckedChange={onPick}
-          className={cn(PICK_BOX, "absolute left-4 top-1/2 -translate-y-1/2")}
+          className={cn(PICK_BOX, "absolute bottom-2.5 left-4")}
         />
         {group.name}
         <span className="font-normal tabular-nums text-text-tertiary">
@@ -2278,7 +2346,7 @@ function PickBar({
                   aria-label="Move the bar (double-click to put it back)"
                   title="Drag to move. Double-click to put it back."
                   className={cn(
-                    "-mr-0.5 grid h-8 w-4 flex-none touch-none place-items-center rounded-[6px] text-text-tertiary outline-none hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-ring",
+                    "-mr-0.5 grid h-8 w-4 flex-none touch-none place-items-center rounded-md text-text-tertiary outline-none hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-ring",
                     drag.dragging ? "cursor-grabbing" : "cursor-grab",
                   )}
                   {...drag.grip}
@@ -2430,8 +2498,7 @@ const BAR_ONE_LINE_MIN_PX = 500;
 const BAR_ROOM_PX = 78;
 
 /** The bar's buttons feel like buttons: an 8px corner and a faint fill. */
-const BAR_HOVER =
-  "rounded-[8px] hover:bg-black/[0.05] dark:hover:bg-white/[0.06]";
+const BAR_HOVER = "rounded-lg hover:bg-black/[0.05] dark:hover:bg-white/[0.06]";
 
 /** Whether the element is at least `min` wide, kept up to date as it resizes. */
 function useWideEnough(min: number): {
@@ -2660,7 +2727,7 @@ function Filters({
           size="sm"
           aria-pressed={false}
           onClick={() => onView({ by: "unread" })}
-          className={chipClass(false)}
+          className={cn(ghostFilterClass(false), KM_FOCUS)}
         >
           No agent reads{" "}
           <span className="font-normal tabular-nums">{unreadCount}</span>
@@ -2671,9 +2738,11 @@ function Filters({
           <Button
             variant="ghost"
             size="sm"
-            className="h-7 flex-none gap-1.5 rounded-lg px-2 text-xs font-medium text-text-secondary hover:text-text-primary"
+            className={cn(ghostFilterClass(false), KM_FOCUS)}
           >
+            <ListFilter aria-hidden className="!size-3.5 flex-none" />
             Filter
+            <ChevronDown aria-hidden className="!size-3 flex-none opacity-70" />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent
@@ -2966,13 +3035,14 @@ const RuleRow = memo(function RuleRow({
         // Placed by the virtual list; only the rows in view are drawn.
         ROW_GRID,
         columns(notes, compact, kindColumn),
-        "group absolute left-0 right-0 top-0 h-10 border-b border-border/60 text-[13px] text-text-secondary transition-colors",
-        // The mock's open row: paper-3 with an ink edge on its left.
+        // The Threads row: 44px, 8px corners, no hairline; hover and the
+        // open row light the same two steps.
+        "group absolute left-0 right-0 top-0 h-11 rounded-lg text-2xs text-text-tertiary transition-colors duration-fast",
         selected
-          ? "bg-accent/80 text-text-primary shadow-[inset_2px_0_0_hsl(var(--foreground))]"
+          ? "bg-accent text-text-primary"
           : picked
             ? "bg-accent/60"
-            : "hover:bg-accent/40",
+            : "hover:bg-accent/60 active:bg-accent",
       )}
     >
       <AnimatePresence>
@@ -2983,7 +3053,7 @@ const RuleRow = memo(function RuleRow({
             animate={{ opacity: 0 }}
             exit={{ opacity: 0 }}
             transition={{ duration: FLASH_MS / 1000, ease: "easeOut" }}
-            className="pointer-events-none absolute inset-0 bg-accent"
+            className="pointer-events-none absolute inset-0 rounded-lg bg-accent"
           />
         )}
       </AnimatePresence>
@@ -3044,12 +3114,15 @@ const RuleRow = memo(function RuleRow({
         )}
       </span>
       {kindColumn && (
-        <span className="truncate text-xs text-text-tertiary">
+        <span className="truncate text-text-tertiary">
           {memoryKindWord(item) ?? RULE_KIND_ONE[kindOf(item.source.kind)]}
         </span>
       )}
       {!compact && (
-        <span className="truncate text-text-tertiary" title={where}>
+        <span
+          className="km-col-where truncate text-text-tertiary"
+          title={where}
+        >
           {where}
         </span>
       )}
@@ -3057,7 +3130,7 @@ const RuleRow = memo(function RuleRow({
           it, faint for the ones that don't. No colour: the tabs above answer
           "what does Codex get". */}
       <span className="km-col-who min-w-0 overflow-hidden">
-        <AgentLogos readers={reading} agents={agents} />
+        <AgentReachShort readers={reading} agents={agents} />
       </span>
       {!notes && (
         <span className="truncate text-right tabular-nums text-text-tertiary">
@@ -3219,11 +3292,14 @@ function NothingRead({ onAdd }: { onAdd: () => void }): React.ReactElement {
 }
 
 /** The screen's own shape while the first read is on the way. */
-function Skeleton(): React.ReactElement {
+function Skeleton({ tabs }: { tabs: boolean }): React.ReactElement {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {/* The tab row's height, so the list below lands where it will sit. */}
-      <div aria-hidden className="h-9 flex-none border-b border-border" />
+      {/* The tab row's height where the page has one (Rules files, Agent
+          memory), so the list below lands where it will sit. */}
+      {tabs && (
+        <div aria-hidden className="h-11 flex-none border-b border-border" />
+      )}
       <ListSkeleton what="what your agents know" cols={COLS} />
     </div>
   );

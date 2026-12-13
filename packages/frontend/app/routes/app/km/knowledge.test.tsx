@@ -19,6 +19,7 @@ import { KnowledgeManagerNav } from "@/components/km/km-nav";
 import { inType } from "@/components/km/manager";
 import { usePickedProject } from "@/components/km/picked-project";
 import { fakeApi, fixtures, renderAt } from "@/components/km/test-kit";
+import { AppHeaderBar } from "@/components/navigation/app-header-bar";
 import type {
   HarborBridge,
   ItemRelocateBody,
@@ -57,6 +58,10 @@ vi.mock("sonner", () => ({ toast: hoisted.toast }));
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
 HTMLCanvasElement.prototype.getContext = (() =>
   null) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+// The header bar watches a scroll sentinel; jsdom does not scroll.
+vi.mock("@/hooks/use-scroll-edge", () => ({
+  useScrollEdge: () => () => {},
+}));
 
 // Each test renders all the fixture rules in jsdom; on a busy machine that
 // alone can pass the 5 s default.
@@ -87,14 +92,18 @@ vi.mock("@/components/ui/sidebar", () => {
       ) : (
         <button type="button">{children}</button>
       ),
+    // The header bar's toggle, drawn while no sidebar provider is above it.
+    SidebarTrigger: () => null,
     useSidebarOptional: () => null,
   };
 });
 
+/** The sidebar and the header bar, whose tabs are Memory's pages, beside the page. */
 function open(path = "/knowledge"): void {
   const at = path.split("?")[0];
   const screen = (page: React.ReactElement): React.ReactElement => (
     <>
+      <AppHeaderBar />
       <nav aria-label="Sidebar">
         <KnowledgeManagerNav />
       </nav>
@@ -417,11 +426,15 @@ describe("What your agents know: the list", () => {
     expect(inList(SNAPSHOT)).toBe(false);
   });
 
-  it("the sidebar lights Rules; the page title says what it is", async () => {
+  it("the sidebar lights Memory and the bar lights Rules files; the page title says what it is", async () => {
     open();
     const sidebar = await screen.findByRole("navigation", { name: "Sidebar" });
     expect(
-      await within(sidebar).findByRole("link", { name: /^Rules/ }),
+      await within(sidebar).findByRole("link", { name: /^Memory/ }),
+    ).toHaveAttribute("aria-current", "page");
+    const tabs = screen.getByRole("navigation", { name: "Memory pages" });
+    expect(
+      within(tabs).getByRole("link", { name: "Rules files" }),
     ).toHaveAttribute("aria-current", "page");
     await ready();
     expect(meta()).toEqual([{ title: "What your agents know | Harbor" }]);
@@ -494,7 +507,7 @@ describe("What your agents know: the list", () => {
     expect(box).toHaveValue("");
   });
 
-  it("a row shows every agent's logo, says who reads it, and keeps its actions in one menu", async () => {
+  it("a row says who reads it in the fewest marks, and keeps its actions in one menu", async () => {
     open();
     await ready();
     const row = rowOf(PNPM);
@@ -521,14 +534,15 @@ describe("What your agents know: the list", () => {
     expect(
       await screen.findByRole("columnheader", { name: "Added" }),
     ).toHaveAttribute("aria-sort", "descending");
-    // Who gets it, as the agents' logos: one label says who reads it, and
-    // each logo says on hover whether that agent does.
+    // Who gets it, in the fewest marks: two readers by their short names,
+    // never a strip of every agent's logo; the hover names who misses it.
     const who = within(row).getByRole("img", {
       name: "Read by Claude Code, Cursor",
     });
-    expect(within(who).getByTitle("Claude Code reads it")).toBeInTheDocument();
-    expect(within(who).getByTitle("Cursor reads it")).toBeInTheDocument();
-    expect(within(who).getByTitle("Codex doesn't read it")).toBeInTheDocument();
+    expect(who).toHaveTextContent("Claude and Cursor");
+    expect(who.getAttribute("title")).toMatch(
+      /^Read by Claude Code, Cursor\. Not by Codex/,
+    );
     // F10: the row carries no hash id (the pane's head keeps it).
     expect(row.textContent).not.toMatch(/#[0-9a-z]{6}/i);
     fireEvent.pointerEnter(row);
@@ -1926,12 +1940,13 @@ describe("What your agents know: New rule", () => {
       { target: { value: "Ask before adding a dependency" } },
     );
     fireEvent.click(within(sheet).getByRole("button", { name: "Add rule" }));
-    const sidebar = screen.getByRole("navigation", { name: "Sidebar" });
     // The add, the save and the reread take a moment on a busy run.
     await waitFor(
       () =>
         expect(
-          within(sidebar).getByRole("link", { name: /^Learnings/ }),
+          within(
+            screen.getByRole("navigation", { name: "Memory pages" }),
+          ).getByRole("link", { name: "Learnings" }),
         ).toHaveAttribute("aria-current", "page"),
       { timeout: 5000 },
     );

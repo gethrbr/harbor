@@ -5,7 +5,6 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { KIND_LABELS } from "@/components/km/model";
-import { PAGE_CARD } from "@/components/km/page-frame";
 import { useDecisions } from "@/components/km/session-store";
 import { fakeApi, fixtures, renderAt } from "@/components/km/test-kit";
 import {
@@ -460,13 +459,13 @@ describe("Needs you", () => {
     // Every group shows: a short list folds nothing away.
     expect(cards).toHaveLength(8);
     expect(screen.queryByRole("button", { name: /^Show \d+ more/ })).toBeNull();
-    // One card holds the list; each group is one row in it, a hairline
-    // between rows (decided 2026-12-09: a dense list, not a stack of cards).
+    // A dense list on the panel, no card around it: each group is one
+    // Threads row, 44px with 8px corners and no hairline (2026-12-12).
     const list = screen.getByRole("list", { name: "Things to fix" });
-    expect(list.parentElement).toHaveClass(...PAGE_CARD.split(" "));
+    expect(list.parentElement).not.toHaveClass("border");
     for (const card of cards) {
-      expect(card).not.toHaveClass("rounded-lg");
-      expect(card).toHaveClass("border-b");
+      expect(card).toHaveClass("rounded-lg", "h-11");
+      expect(card).not.toHaveClass("border-b");
     }
     // No hash ids and no group names on the surface; no pane until asked.
     expect(screen.queryByText(/#[0-9a-z]{6}/)).toBeNull();

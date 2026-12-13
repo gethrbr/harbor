@@ -258,7 +258,7 @@ describe('observeCommand', () => {
   });
 
   it('counts nothing with no rules armed', () => {
-    expect(g.observeCommand('git reset --hard', '/repo', 's', ORIGIN)).toEqual({ fired: 0, blocking: null });
+    expect(g.observeCommand('git reset --hard', '/repo', 's', ORIGIN)).toEqual({ fired: 0, blocking: null, liftedStop: null });
   });
 });
 

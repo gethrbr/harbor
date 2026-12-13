@@ -203,6 +203,8 @@ describe('restoring', () => {
     await mkdir(gone);
     await writeFile(join(gone, 'c.md'), 'c1');
     await keepVersion(join(gone, 'c.md'), { reason: 'before Harbor changed it', changeId: 'chg-2' });
+    // Versions are ordered by when they were kept: a later millisecond makes d.md newer.
+    await new Promise((done) => setTimeout(done, 5));
     await writeFile(join(work, 'd.md'), 'd1');
     await keepVersion(join(work, 'd.md'), { reason: 'before Harbor changed it', changeId: 'chg-2' });
     await writeFile(join(work, 'd.md'), 'd2');

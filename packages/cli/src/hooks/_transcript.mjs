@@ -5,7 +5,7 @@
 import { execFileSync } from 'node:child_process';
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
-import { isHostLine, typedText } from './_capture-hints.mjs';
+import { isHostCommand, isHostLine, steeredEntry, typedText } from './_capture-hints.mjs';
 import { normalizeEntry } from './_citations.mjs';
 import { GEMINI_TOOL_NAMES, copilotToolInputAsClaude, stringField } from './_host.mjs';
 import { GENERATED_PATH_SEGMENTS, entryWithinWindow, sessionEditedRepoFiles, sessionRanWritingCommand, transcriptEntries } from './_session-work.mjs';
@@ -369,9 +369,6 @@ function transcriptStartedAt(transcriptPath) {
  */
 export const CONVERSATION_PROMPTS = 5;
 
-/** A bare slash command (`/compact`, `/clear`): typed, but an order to the host. */
-const SLASH_COMMAND_RE = /^\/[a-z][\w:-]*$/i;
-
 /**
  * What the person typed in this record, or `null` when it is not their message.
  *
@@ -381,10 +378,14 @@ const SLASH_COMMAND_RE = /^\/[a-z][\w:-]*$/i;
  * background task finishing or a peer reporting back, which a session can hold
  * dozens of while the person says nothing.
  *
- * @param {unknown} entry one parsed transcript record.
+ * A message the person sent while the agent worked, which Claude Code records as a
+ * `queued_command` attachment, is theirs too (`steeredEntry`).
+ *
+ * @param {unknown} record one parsed transcript record.
  * @returns {string|null}
  */
-export function personPrompt(entry) {
+export function personPrompt(record) {
+  const entry = steeredEntry(record) ?? record;
   if (entry?.isMeta === true || entry?.isSidechain === true || entry?.isCompactSummary === true) return null;
   if (entry?.promptSource === 'system') return null;
   const kind = entry?.origin?.kind;
@@ -393,7 +394,8 @@ export function personPrompt(entry) {
   if (!message || message.role !== 'user') return null;
   if (message.blocks.some((b) => b?.type === 'tool_result')) return null;
   const said = typedText(message.blocks);
-  if (said === '' || isHostLine(said) || SLASH_COMMAND_RE.test(said)) return null;
+  // A slash command (`/compact`, `/compact keep the API notes`) is typed, but an order to the host.
+  if (said === '' || isHostLine(said) || isHostCommand(said)) return null;
   return said;
 }
 

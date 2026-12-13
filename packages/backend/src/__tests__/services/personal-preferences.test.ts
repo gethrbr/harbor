@@ -7,6 +7,7 @@ const personalPreference = {
   upsert: jest.fn(),
   findMany: jest.fn(),
   deleteMany: jest.fn(),
+  updateMany: jest.fn(),
 };
 
 jest.mock('@/lib/utils/db', () => ({ prisma: { personalPreference } }));
@@ -23,6 +24,7 @@ jest.mock('@/lib/utils/logger', () => ({
 import {
   deletePreference,
   keepPreference,
+  linkPreferenceToSession,
   PERSONAL_PREFERENCE_MAX_CHARS,
   PERSONAL_PREFERENCES_MAX_PER_PERSON,
   PREFERENCE_FROM_RESTRICTED_CLIENT_MESSAGE,
@@ -224,6 +226,19 @@ describe('deletePreference', () => {
   });
 });
 
+describe('linkPreferenceToSession', () => {
+  it("links only the caller's own row, and only when it has no session yet", async () => {
+    personalPreference.updateMany.mockResolvedValue({ count: 1 });
+
+    await linkPreferenceToSession(OWNER, 'pp_1', 'mcp_9');
+
+    expect(personalPreference.updateMany).toHaveBeenCalledWith({
+      where: { ...OWNER, id: 'pp_1', sourceSessionId: null },
+      data: { sourceSessionId: 'mcp_9' },
+    });
+  });
+});
+
 describe('the served block', () => {
   it('is null for a person who keeps none', () => {
     expect(renderPreferencesBlock([])).toBeNull();
@@ -247,7 +262,16 @@ describe('the served block', () => {
 
     expect(block).not.toContain('stated');
     expect(block).toContain('saved by an agent');
-    expect(block).toContain('or the person says otherwise');
+    expect(block).toContain('or the person drops one by name');
+  });
+
+  it('holds a preference against a request only worded another way', () => {
+    // Live test 2026-12-11: "in one line" made Codex drop "lists as bullets".
+    const block = renderPreferencesBlock(['Lists go one item per line.'])!;
+
+    expect(block).toContain('follow them always');
+    expect(block).toContain('by name');
+    expect(block).not.toContain('says otherwise');
   });
 
   it('fits a smaller ceiling when the budget gives it one', () => {

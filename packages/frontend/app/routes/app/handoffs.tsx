@@ -17,6 +17,7 @@ import { ArrowRightLeft } from "lucide-react";
 import { useSearchParams } from "react-router";
 
 import { EmptyState } from "@/components/km/empty-state";
+import { ListError } from "@/components/km/list-error";
 import { SkeletonHead, SkeletonRows } from "@/components/km/list-skeleton";
 import { SortHead, sortRows, useListSort } from "@/components/km/list-sort";
 import {
@@ -29,6 +30,7 @@ import {
   PAGE_GUTTER,
   PageScroll,
 } from "@/components/km/page-frame";
+import { usePageListKeys } from "@/components/km/page-list-keys";
 import {
   PANE_ACTION,
   PaneBody,
@@ -40,7 +42,6 @@ import {
   PaneTitle,
 } from "@/components/km/pane-frame";
 import { SidePane, SidePaneLayout } from "@/components/km/side-pane";
-import { LoadError } from "@/components/shared/load-error";
 import { Button } from "@/components/ui/button";
 import {
   HANDOFFS_CAP,
@@ -64,13 +65,13 @@ const TITLE = "Handoffs";
  * wide window also its branch, the agent that wrote it and who it is for.
  */
 const HANDOFF_COLS =
-  "grid-cols-[minmax(0,1fr)_120px_64px] lg:grid-cols-[minmax(0,1fr)_120px_160px_104px_104px_64px]";
+  "grid-cols-[minmax(0,1fr)_120px_64px] lg:grid-cols-[minmax(0,1fr)_120px_160px_var(--ho-agent,104px)_var(--ho-for,104px)_64px]";
 
 /** A column only a wide window has room for. */
 const WIDE_ONLY = "hidden lg:block";
 
 /** A row's quiet cell: one line, tertiary. */
-const CELL = "min-w-0 truncate text-xs text-text-tertiary";
+const CELL = "min-w-0 truncate text-2xs text-text-tertiary";
 
 export function meta(): { title: string }[] {
   return [{ title: "Handoffs · Harbor" }];
@@ -236,6 +237,8 @@ function HandoffRowLine({
           open && LIST_ROW_OPEN,
           "w-full cursor-pointer text-left",
         )}
+        data-list-row=""
+        aria-current={open ? "true" : undefined}
         onClick={() => onOpen(row.id)}
       >
         <span className="flex min-w-0 items-center gap-2.5">
@@ -257,11 +260,11 @@ function HandoffRowLine({
         <span className={cn(CELL, WIDE_ONLY)} title={row.branch ?? undefined}>
           {row.branch ?? ""}
         </span>
-        <span className={cn(CELL, WIDE_ONLY)}>
-          {row.vendor ? vendorName(row.vendor) : ""}
+        <span className={cn(CELL, WIDE_ONLY, "ho-col-agent")}>
+          {agentWords(row)}
         </span>
-        <span className={cn(CELL, WIDE_ONLY)}>
-          {row.to ? `To ${row.to.name}` : "To you"}
+        <span className={cn(CELL, WIDE_ONLY, "ho-col-for")}>
+          {forWords(row)}
         </span>
         <span
           className={cn(CELL, "text-right tabular-nums")}
@@ -272,6 +275,27 @@ function HandoffRowLine({
       </button>
     </li>
   );
+}
+
+/** The Agent column's words: who saved it. */
+function agentWords(row: HandoffRow): string {
+  return row.vendor ? vendorName(row.vendor) : "";
+}
+
+/** The For column's words: who it is for. */
+function forWords(row: HandoffRow): string {
+  return row.to ? `To ${row.to.name}` : "To you";
+}
+
+/** The one value every row has in a column, or null when they differ. */
+function sameIn(
+  rows: readonly HandoffRow[],
+  words: (row: HandoffRow) => string,
+): string | null {
+  const [first] = rows;
+  if (!first || rows.length < 2) return null;
+  const value = words(first);
+  return value && rows.every((row) => words(row) === value) ? value : null;
 }
 
 /** The columns the handoffs sort by, within each group. */
@@ -311,14 +335,47 @@ function HandoffsList({
     ),
   })).filter((group) => group.rows.length > 0);
   const head = { sort, onSort };
+  // A column with the same words on every row is said once above the list,
+  // and takes no room (2026-12-12: "Claude Code" and "To you" on every row).
+  const oneAgent = sameIn(rows, agentWords);
+  const oneFor = sameIn(rows, forWords);
+  const shared = [
+    oneAgent && `all saved by ${oneAgent}`,
+    oneFor && `all ${oneFor.charAt(0).toLowerCase()}${oneFor.slice(1)}`,
+  ].filter(Boolean);
   return (
-    <>
+    <div
+      data-one-agent={oneAgent ? "" : undefined}
+      data-one-for={oneFor ? "" : undefined}
+      style={
+        {
+          ...(oneAgent ? { "--ho-agent": "0px" } : {}),
+          ...(oneFor ? { "--ho-for": "0px" } : {}),
+        } as React.CSSProperties
+      }
+      className="[&[data-one-agent]_.ho-col-agent]:invisible [&[data-one-for]_.ho-col-for]:invisible"
+    >
+      {shared.length > 0 && (
+        <p className={cn("pb-1 pt-1 text-2xs text-text-tertiary", PAGE_GUTTER)}>
+          {rows.length} handoffs · {shared.join(" · ")}
+        </p>
+      )}
       <ListHead cols={HANDOFF_COLS} sortable>
         <SortHead label="Handoff" col="goal" {...head} />
         <SortHead label="Project" col="project" {...head} />
         <SortHead label="Branch" col="branch" className={WIDE_ONLY} {...head} />
-        <SortHead label="Agent" col="agent" className={WIDE_ONLY} {...head} />
-        <SortHead label="For" col="for" className={WIDE_ONLY} {...head} />
+        <SortHead
+          label="Agent"
+          col="agent"
+          className={cn(WIDE_ONLY, "ho-col-agent")}
+          {...head}
+        />
+        <SortHead
+          label="For"
+          col="for"
+          className={cn(WIDE_ONLY, "ho-col-for")}
+          {...head}
+        />
         <SortHead
           label="Saved"
           col="saved"
@@ -347,7 +404,7 @@ function HandoffsList({
           </ul>
         </section>
       ))}
-    </>
+    </div>
   );
 }
 
@@ -548,6 +605,8 @@ function HandoffsPage(): React.ReactElement {
     [setParams],
   );
   const close = useCallback((): void => setOpenId(null), [setOpenId]);
+  // J, K and the arrows walk the handoffs, as on Learnings and Threads.
+  usePageListKeys({ opens: true });
 
   return (
     // The bar names the page and says what it holds, so the page passes no
@@ -560,8 +619,8 @@ function HandoffsPage(): React.ReactElement {
           {isLoading ? (
             <HandoffsSkeleton />
           ) : isError || !data ? (
-            <div className={cn("pt-8", PAGE_GUTTER)}>
-              <LoadError
+            <div className="pt-4">
+              <ListError
                 what="handoffs"
                 onRetry={() => void refetch()}
                 retrying={isFetching}

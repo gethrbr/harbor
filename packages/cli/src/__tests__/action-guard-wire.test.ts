@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { blocksFromLog } from '../commands/thread.js';
+
 const TOOL_HOOK = fileURLToPath(new URL('../../hooks/session-toolcontext.mjs', import.meta.url));
 const ORIGIN = 'https://github.com/acme/widgets.git';
 const RULE =
@@ -108,7 +110,7 @@ function call(toolName: string, toolInput: Record<string, unknown>, session = 's
       ...extra,
     }),
     encoding: 'utf8',
-    env: { ...process.env, HOME: home, HARBOR_HOME: harborDir, ...env },
+    env: { ...process.env, HOME: home, HARBOR_HOME: harborDir, CODEX_HOME: join(home, '.codex'), ...env },
   });
   return { stdout: result.stdout, stderr: result.stderr, status: result.status };
 }
@@ -297,5 +299,81 @@ describe('every guarded action, by the labelled rule', () => {
   it("never touches Harbor's own tools", async () => {
     await backend([{ id: 'ka_s', text: SEND_RULE, mode: 'ask', names: [] }]);
     expect(parse(call('mcp__harbor__harbor_record_learning', { content: 'never send on Friday' }))).toBeNull();
+  });
+});
+
+/** The rows the guard wrote to this machine's stop log, for `harbor thread` and the desktop's approval card. */
+function stopLog(): string {
+  try {
+    return readFileSync(join(harborDir, 'guard-stops.jsonl'), 'utf8');
+  } catch {
+    return '';
+  }
+}
+
+const stopRows = (): Array<Record<string, unknown>> =>
+  stopLog()
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => JSON.parse(line) as Record<string, unknown>);
+
+describe('an action rule that asks the person is written to the stop log', () => {
+  it('a Claude Code ask on a pay-per-use command writes one asked row, secrets masked', async () => {
+    await backend([{ id: 'ka_1', text: RULE }]);
+    const key = 'sk-ant-api03-' + 'a'.repeat(80);
+    const command = `ANTHROPIC_API_KEY=${key} ${SPEND}`;
+    expect(run(command, 's1')?.hookSpecificOutput?.permissionDecision).toBe('ask');
+    const rows = stopRows();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      sessionId: 's1',
+      outcome: 'asked',
+      mode: 'hold',
+      via: 'command',
+      ruleId: 'ka_1',
+      rule: RULE,
+    });
+    const subject = rows[0]!['subject'] as string;
+    expect(subject).not.toContain(key);
+    expect(subject).toContain(SPEND);
+    expect(Number.isFinite(Date.parse(rows[0]!['at'] as string))).toBe(true);
+    // `harbor thread` reads it as a held line.
+    const blocks = blocksFromLog(stopLog(), 's1');
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0]).toMatchObject({ outcome: 'asked', mode: 'hold', via: 'command', ruleId: 'ka_1', rule: RULE, subject, code: null });
+  });
+
+  it('a Claude Code ask on an MCP send writes the tool name as the subject', async () => {
+    await backend([{ id: 'ka_s', text: SEND_RULE, mode: 'ask', names: [] }]);
+    const tool = 'mcp__claude_ai_Gmail__send_message';
+    expect(parse(call(tool, { to: 'a@b.co', body: 'hi' }, 's1'))?.hookSpecificOutput?.permissionDecision).toBe('ask');
+    const rows = stopRows();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ sessionId: 's1', outcome: 'asked', mode: 'hold', via: 'mcp', subject: tool, ruleId: 'ka_s', rule: SEND_RULE });
+    expect(stopLog()).not.toContain('a@b.co');
+    expect(blocksFromLog(stopLog(), 's1')).toMatchObject([{ outcome: 'asked', via: 'mcp', subject: tool, rule: SEND_RULE }]);
+  });
+
+  it('writes nothing for a rule that only pauses the call (never mode)', async () => {
+    await backend([{ id: 'ka_d', text: DEPLOY_RULE, mode: 'never', names: ['gh run rerun'] }]);
+    expect(run('gh run rerun 42603967088 --failed', 's1')?.hookSpecificOutput?.permissionDecision).toBe('deny');
+    expect(stopRows()).toHaveLength(0);
+  });
+
+  it('Codex and Cursor, refused rather than asked, write no asked row', async () => {
+    await backend([{ id: 'ka_1', text: RULE }]);
+    expect(run(SPEND, 'c1', { turn_id: 'turn-1' })?.hookSpecificOutput?.permissionDecision).toBe('deny');
+    const cursor = JSON.parse(call('Bash', { command: SPEND }, 'u1', { cursor_version: '2026.10.01' }).stdout) as { permission?: string };
+    expect(cursor.permission).toBe('deny');
+    expect(stopRows().filter((row) => row['outcome'] === 'asked')).toHaveLength(0);
+  });
+
+  it('under a capture pause the person is still asked, and nothing is written', async () => {
+    await backend([{ id: 'ka_1', text: RULE }]);
+    const cfg = JSON.parse(readFileSync(join(harborDir, 'synced-origins.json'), 'utf8')) as Record<string, unknown>;
+    writeFileSync(join(harborDir, 'synced-origins.json'), JSON.stringify({ ...cfg, pause: { global: 'capture' } }));
+    expect(run(SPEND, 's1')?.hookSpecificOutput?.permissionDecision).toBe('ask');
+    expect(parse(call('mcp__claude_ai_Gmail__send_message', { to: 'a@b.co' }, 's2'))?.hookSpecificOutput?.permissionDecision).toBe('ask');
+    expect(stopRows()).toHaveLength(0);
   });
 });

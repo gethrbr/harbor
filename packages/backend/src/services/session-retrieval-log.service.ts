@@ -1084,6 +1084,11 @@ export async function resolveSessionCaptureScope(
 
 /** Server-minted, so the shape is the whole validation (`lrn_` + base36-ish). */
 const LEARNING_REF_PATTERN = /^lrn_[A-Za-z0-9]{1,32}$/;
+/**
+ * A kept preference's ref: `pref_` + the preference's own id. It rides the
+ * same list, since the hook reads both out of `record_learning` results.
+ */
+const PREFERENCE_REF_PATTERN = /^pref_([A-Za-z0-9]{1,32})$/;
 /** Matches the hook's own cap; a longer list is a client that is not ours. */
 export const MAX_LEARNING_REFS = 100;
 
@@ -1096,6 +1101,11 @@ interface SessionBridgeResult {
   unknown: number;
   /** Already bound (a replayed report). Write-once, so these are left alone. */
   alreadyStamped: number;
+  /**
+   * The caller's own preferences newly bound to this agent session. Kept
+   * apart from the four above, which account for the `lrn_` refs only.
+   */
+  preferencesLinked: number;
 }
 
 const EMPTY_BRIDGE: SessionBridgeResult = {
@@ -1103,7 +1113,70 @@ const EMPTY_BRIDGE: SessionBridgeResult = {
   ambiguous: 0,
   unknown: 0,
   alreadyStamped: 0,
+  preferencesLinked: 0,
 };
+
+/**
+ * Bind this agent session's captures, and the preferences it saved, to the id
+ * its recall was logged under.
+ *
+ * A preference is the person's own and private, so a `pref_` ref binds only a
+ * row of `userId`'s: without one, none is bound. It is write-once like a
+ * capture, so the session that first saved it keeps it. Never throws.
+ */
+export async function bridgeSessionCaptures(
+  prisma: PrismaClient,
+  args: {
+    workspaceId: string;
+    /** The AGENT-side key - Claude Code's `session_id`. */
+    sessionId: string;
+    learningRefs: readonly string[];
+    /** The reporting person. Only their own preferences are bound. */
+    userId?: string;
+  }
+): Promise<SessionBridgeResult> {
+  const [captures, preferencesLinked] = await Promise.all([
+    bridgeCaptureRefs(prisma, args),
+    bridgePreferenceRefs(prisma, args),
+  ]);
+  return { ...captures, preferencesLinked };
+}
+
+/** Bind the preferences named by `pref_` refs. The count bound; 0 on failure. */
+async function bridgePreferenceRefs(
+  prisma: PrismaClient,
+  args: {
+    workspaceId: string;
+    sessionId: string;
+    learningRefs: readonly string[];
+    userId?: string;
+  }
+): Promise<number> {
+  const { workspaceId, sessionId, userId } = args;
+  if (!userId) return 0;
+  const ids = [
+    ...new Set(
+      args.learningRefs
+        .map((ref) => PREFERENCE_REF_PATTERN.exec(ref)?.[1])
+        .filter((id): id is string => id !== undefined)
+    ),
+  ].slice(0, MAX_LEARNING_REFS);
+  if (ids.length === 0) return 0;
+  try {
+    const { count } = await prisma.personalPreference.updateMany({
+      where: { workspaceId, userId, id: { in: ids }, agentSessionId: null },
+      data: { agentSessionId: sessionId },
+    });
+    return count;
+  } catch (err) {
+    logger.warn('[session-retrieval] preference bridge failed (non-blocking)', {
+      workspaceId,
+      sessionId,
+      error: err instanceof Error ? err.message : 'unknown',
+    });
+    return 0;
+  }
+}
 
 /**
  * Bind this agent session's captures to the id its recall was logged under.
@@ -1116,15 +1189,14 @@ const EMPTY_BRIDGE: SessionBridgeResult = {
  * Write-once: `agentSessionId: null` in the update predicate means a racing
  * second report stamps nothing. Never throws.
  */
-export async function bridgeSessionCaptures(
+async function bridgeCaptureRefs(
   prisma: PrismaClient,
   args: {
     workspaceId: string;
-    /** The AGENT-side key - Claude Code's `session_id`. */
     sessionId: string;
     learningRefs: readonly string[];
   }
-): Promise<SessionBridgeResult> {
+): Promise<Omit<SessionBridgeResult, 'preferencesLinked'>> {
   const { workspaceId, sessionId } = args;
   const refs = [...new Set(args.learningRefs)]
     .filter((ref) => LEARNING_REF_PATTERN.test(ref))
