@@ -8,6 +8,12 @@
 <p align="center">Your coding agents in one app, with one memory they all share.</p>
 
 <p align="center">
+  <a href="https://github.com/gethrbr/harbor/stargazers"><img src="https://img.shields.io/github/stars/gethrbr/harbor?style=flat&label=stars" alt="GitHub stars"></a>
+  <a href="https://www.npmjs.com/package/harborloop"><img src="https://img.shields.io/npm/v/harborloop?label=npm" alt="npm version"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/gethrbr/harbor" alt="MIT license"></a>
+</p>
+
+<p align="center">
   <a href="#install"><strong>Install</strong></a> ·
   <a href="docs/guide.md">Guide</a> ·
   <a href="docs/how-it-works.md">How it works</a> ·
@@ -21,6 +27,10 @@
 
 Harbor Code runs the coding agents on your machine in one app, and gives them one memory. Correct
 Claude Code once, and Codex follows the same rule in its next chat.
+
+Guardrails stop `git push --force`, `rm -r` and `git reset --hard` before they run, in every agent.
+And on 122 pull requests merged in 15 public repos, Harbor served the rule the agent needed more
+often than mem0, basic-memory and claude-mem ([benchmark](#benchmark)).
 
 It works with Claude Code, Codex, Cursor, GitHub Copilot, Gemini CLI and OpenCode. If an agent is
 set up on your computer, Harbor connects it.
