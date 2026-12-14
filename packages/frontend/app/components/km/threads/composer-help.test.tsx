@@ -104,6 +104,15 @@ describe("what the words at the cursor open", () => {
       text: "handoff pick",
     });
     expect(harborCommand("/clear")).toEqual({ kind: "clear" });
+    // Words on more than one line are still the command's.
+    expect(harborCommand("/second is this safe?\nsee the diff")).toEqual({
+      kind: "second",
+      text: "is this safe?\nsee the diff",
+    });
+    expect(harborCommand("/handoff to codex\nkeep the tests")).toEqual({
+      kind: "handoff",
+      text: "handoff to codex\nkeep the tests",
+    });
     expect(harborCommand("/review this")).toBeNull();
     expect(harborCommand("/rules")).toBeNull();
   });
@@ -257,6 +266,25 @@ describe("the box's / menu", () => {
     expect(onClear).toHaveBeenCalledOnce();
     expect(onSubmit).not.toHaveBeenCalled();
     expect(box()).toHaveValue("");
+  });
+
+  it("forgets the chat's draft when /clear leaves the chat", async () => {
+    // The page closes the chat at once, as /clear opens New chat.
+    const leave = { now: (): void => undefined };
+    const { unmount } = setup({ onClear: () => leave.now() });
+    leave.now = unmount;
+    type("/cl");
+    fireEvent.click(await screen.findByRole("option", { name: /\/clear/ }));
+    expect(readDraft("t1")).toBe("");
+  });
+
+  it("sends with Cmd+Enter while the menu is open, as it says", async () => {
+    const { onClear, onSubmit } = setup();
+    type("/cl");
+    await screen.findByRole("option", { name: /\/clear/ });
+    fireEvent.keyDown(box(), { key: "Enter", metaKey: true });
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith("/cl"));
+    expect(onClear).not.toHaveBeenCalled();
   });
 
   it("closes on Escape and moves with the arrows", async () => {

@@ -346,7 +346,7 @@ export function harborCommand(text: string): HarborCommand | null {
   const words = text.trim();
   const rule = /^\/rule(?:\s+([\s\S]*))?$/.exec(words);
   if (rule) return { kind: "rule", text: (rule[1] ?? "").trim() };
-  const handoff = /^\/handoff(?:\s+(.*))?$/.exec(words);
+  const handoff = /^\/handoff(?:\s+([\s\S]*))?$/.exec(words);
   // Harbor's hooks read a prompt that is "handoff" (or "handoff pick").
   if (handoff) {
     const rest = (handoff[1] ?? "").trim();
@@ -359,7 +359,7 @@ export function harborCommand(text: string): HarborCommand | null {
   if (howto) return { kind: "howto", text: (howto[1] ?? "").trim() };
   const recall = /^\/(?:recall|memory)(?:\s+([\s\S]*))?$/.exec(words);
   if (recall) return { kind: "recall", text: (recall[1] ?? "").trim() };
-  const second = /^\/second(?:\s+(.*))?$/.exec(words);
+  const second = /^\/second(?:\s+([\s\S]*))?$/.exec(words);
   if (second) return { kind: "second", text: (second[1] ?? "").trim() };
   if (/^\/clear$/.test(words)) return { kind: "clear" };
   return null;

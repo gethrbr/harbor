@@ -45,6 +45,19 @@ describe("ReplyBox keys", () => {
     expect(onSubmit).toHaveBeenLastCalledWith("and the tests");
   });
 
+  it("keeps a message too long to send in the box, says why, and never steers it", () => {
+    const onSteer = vi.fn().mockResolvedValue(true);
+    const { onSubmit } = setup({ busy: true, onSteer, queue: null });
+    const long = "x".repeat(20_001);
+    fireEvent.change(box(), { target: { value: long } });
+    fireEvent.keyDown(box(), { key: "Enter", metaKey: true, shiftKey: true });
+    fireEvent.keyDown(box(), { key: "Enter", metaKey: true });
+    expect(onSteer).not.toHaveBeenCalled();
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(box()).toHaveValue(long);
+    expect(screen.getByText(/at most 20,000/)).toBeInTheDocument();
+  });
+
   it("empties the box the moment you send, before the agent has started", async () => {
     let finish: (taken: boolean) => void = () => undefined;
     const onSubmit = vi.fn(

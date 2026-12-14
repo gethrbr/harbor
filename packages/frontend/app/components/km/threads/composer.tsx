@@ -96,6 +96,7 @@ import {
   StashButton,
   stashWords,
 } from "@/components/km/threads/stash";
+import { SEND_LIMIT } from "@/components/km/threads/switches";
 import { useDictation } from "@/components/km/threads/use-dictation";
 import type { QueueView } from "@/components/km/threads/use-thread-run";
 import { cn } from "@/lib/utils";
@@ -708,8 +709,10 @@ export function ReplyBox({
       return;
     }
     if (item.insert === null) {
-      // /clear acts at once.
+      // /clear acts at once. The chat closes in the same render, before the box
+      // saves its draft, so the draft is emptied here, or "/clear" came back.
       place("", 0);
+      clearBox();
       help?.onClear?.();
       return;
     }
@@ -827,6 +830,7 @@ export function ReplyBox({
     setCommandNote(null);
     if (command?.kind === "clear" && help?.onClear) {
       place("", 0);
+      clearBox();
       help.onClear();
       return;
     }
@@ -891,6 +895,14 @@ export function ReplyBox({
       return;
     }
     const words = command?.kind === "handoff" ? command.text : text.trim();
+    // The app refuses a longer message: said here, with the words kept, before
+    // "Send now" stops a running answer for a message that then never goes.
+    if (words.length > SEND_LIMIT) {
+      setCommandNote(
+        `This message is ${words.length.toLocaleString("en-US")} characters, and one message takes at most ${SEND_LIMIT.toLocaleString("en-US")}. Shorten it or send it in parts.`,
+      );
+      return;
+    }
     const sent = images;
     const go = via === "steer" && onSteer ? onSteer : onSubmit;
     // The box empties the moment you send, not once the agent has started
@@ -1081,8 +1093,12 @@ export function ReplyBox({
                       setActive(to);
                       return;
                     }
+                    // Cmd+Enter sends even with the menu open, as the box says.
                     if (
-                      (event.key === "Enter" && !event.shiftKey) ||
+                      (event.key === "Enter" &&
+                        !event.shiftKey &&
+                        !event.metaKey &&
+                        !event.ctrlKey) ||
                       event.key === "Tab"
                     ) {
                       const item = items[shownActive];
