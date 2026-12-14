@@ -5,11 +5,12 @@
  * turn 2" with Undo. Data comes from the desktop app's checkpoints
  * (`turn-checkpoints.ts`); a turn run outside Harbor has none and shows nothing.
  */
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   type UseQueryResult,
   useMutation,
+  useQueries,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
@@ -31,6 +32,7 @@ import {
   type CheckpointTurn,
   checkpointsBridge,
   filesChanged,
+  mergeSessions,
   type ThreadTurnsReply,
   type TurnDiffReply,
 } from "./turn-checkpoints";
@@ -44,34 +46,64 @@ const EMPTY: { turns: CheckpointTurn[]; reverts: CheckpointRevert[] } = {
 };
 
 /**
- * The turns Harbor ran in this chat, read when the chat opens and again when a
- * run in it ends. Empty where the app cannot keep checkpoints.
+ * The turns Harbor ran in this chat, in every agent session it moved through
+ * (`threadIds`), read when the chat opens and again when a run in it ends.
+ * Empty where the app cannot keep checkpoints.
  */
 export function useTurnCheckpoints(
-  threadId: string,
+  threadIds: readonly string[],
   cwd: string | null,
   running: boolean,
-): UseQueryResult<{ turns: CheckpointTurn[]; reverts: CheckpointRevert[] }> {
-  const query = useQuery({
-    queryKey: [...TURNS_KEY, threadId, cwd],
-    queryFn: async () => {
-      const read = checkpointsBridge()?.threadTurns;
-      if (!read || !cwd) return EMPTY;
-      const reply: ThreadTurnsReply = await read({ threadId, cwd });
-      if (!reply.ok) throw new Error(reply.error);
-      return { turns: reply.turns, reverts: reply.reverts };
-    },
-    enabled: Boolean(cwd && checkpointsBridge()?.threadTurns),
-    staleTime: 2_000,
-    retry: false,
+): {
+  data: { turns: CheckpointTurn[]; reverts: CheckpointRevert[] } | undefined;
+} {
+  const enabled = Boolean(cwd && checkpointsBridge()?.threadTurns);
+  // Stable, so the merged turns stay the same object until a read changes them.
+  const combine = useCallback(
+    (
+      results: readonly {
+        data?: typeof EMPTY;
+        refetch: () => Promise<unknown>;
+      }[],
+    ) => ({
+      data: results.some((result) => result.data !== undefined)
+        ? mergeSessions(
+            threadIds.map((threadId, index) => ({
+              threadId,
+              ...(results[index]?.data ?? EMPTY),
+            })),
+          )
+        : undefined,
+      refetch: (): void => {
+        for (const result of results) void result.refetch();
+      },
+    }),
+    [threadIds],
+  );
+  const { data, refetch } = useQueries({
+    queries: threadIds.map((threadId) => ({
+      queryKey: [...TURNS_KEY, threadId, cwd],
+      queryFn: async (): Promise<typeof EMPTY> => {
+        const read = checkpointsBridge()?.threadTurns;
+        if (!read || !cwd) return EMPTY;
+        const reply: ThreadTurnsReply = await read({ threadId, cwd });
+        if (!reply.ok) throw new Error(reply.error);
+        return { turns: reply.turns, reverts: reply.reverts };
+      },
+      enabled,
+      staleTime: 2_000,
+      retry: false,
+    })),
+    combine,
   });
+  const again = useRef(refetch);
+  again.current = refetch;
   const wasRunning = useRef(running);
-  const { refetch } = query;
   useEffect(() => {
-    if (wasRunning.current && !running) void refetch();
+    if (wasRunning.current && !running) again.current();
     wasRunning.current = running;
-  }, [running, refetch]);
-  return query;
+  }, [running]);
+  return { data };
 }
 
 const QUIET_BUTTON = cn(

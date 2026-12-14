@@ -113,10 +113,10 @@ import {
 } from "./stream-model";
 import { ChatSubagents } from "./subagents-block";
 import { SwitchCard } from "./switch-card";
-import { splitSwitched } from "./switches";
+import { groupOf, splitSwitched, useSwitchGroups } from "./switches";
 import { FIND_EVENT, ThreadFind } from "./thread-find";
 import { RevertedLine, TurnChanges, useTurnCheckpoints } from "./turn-changes";
-import { placeMarks, type TurnMark } from "./turn-checkpoints";
+import { placeMarks, turnKey, type TurnMark } from "./turn-checkpoints";
 import {
   type LiveRun,
   type QueueView,
@@ -761,7 +761,16 @@ export function ThreadView({
   const turnAgents = useMemo(() => agentMarks(drawn), [drawn]);
   // Turns Harbor ran here, each with its changes and a way back (checkpoints).
   const running = live?.running ?? false;
-  const checkpoints = useTurnCheckpoints(thread.id, thread.cwd, running);
+  // A chat that moved between agents ran turns in each of its sessions.
+  const switchGroups = useSwitchGroups();
+  const sessionIds = useMemo(
+    () =>
+      groupOf(switchGroups, thread.id)?.segments.map(
+        (segment) => segment.sessionId,
+      ) ?? [thread.id],
+    [switchGroups, thread.id],
+  );
+  const checkpoints = useTurnCheckpoints(sessionIds, thread.cwd, running);
   const marks = useMemo(
     () =>
       placeMarks(
@@ -785,8 +794,8 @@ export function ThreadView({
   const markOf = (mark: TurnMark): React.ReactElement | null =>
     !thread.cwd ? null : mark.kind === "turn" ? (
       <TurnChanges
-        key={`turn ${mark.checkpoint.turn}`}
-        threadId={thread.id}
+        key={`turn ${turnKey(mark.checkpoint)}`}
+        threadId={mark.checkpoint.threadId ?? thread.id}
         cwd={thread.cwd}
         checkpoint={mark.checkpoint}
         chatTurn={mark.chatTurn}
@@ -795,7 +804,7 @@ export function ThreadView({
     ) : (
       <RevertedLine
         key={`revert ${mark.revert.id}`}
-        threadId={thread.id}
+        threadId={mark.revert.threadId ?? thread.id}
         cwd={thread.cwd}
         revert={mark.revert}
         chatTurn={mark.chatTurn}

@@ -7,6 +7,7 @@ import { RevertedLine, TurnChanges } from "./turn-changes";
 import {
   type CheckpointTurn,
   type CheckpointsBridge,
+  mergeSessions,
   type PlacedLine,
   placeMarks,
 } from "./turn-checkpoints";
@@ -107,6 +108,56 @@ describe("placing turn lines in a chat", () => {
     );
     expect(marks.get(4)).toEqual([
       expect.objectContaining({ kind: "revert", chatTurn: 1 }),
+    ]);
+  });
+});
+
+describe("a chat that moved between agents", () => {
+  const at = (minute: number): string =>
+    `2026-12-11T10:${String(minute).padStart(2, "0")}:00.000Z`;
+  const lines: PlacedLine[] = [
+    { kind: "message", role: "user", text: "fix the bug", at: at(0) },
+    { kind: "message", role: "agent", text: "done", at: at(1) },
+    { kind: "message", role: "user", text: "now tests", at: at(10) },
+    { kind: "message", role: "agent", text: "added", at: at(11) },
+  ];
+
+  it("shows each session's turns, each counted from 1, in the order they ran", () => {
+    const { turns, reverts } = mergeSessions([
+      // The newest session first, as the list knows it.
+      {
+        threadId: "codex-9",
+        turns: [
+          { ...TURN, prompt: "now tests", startedAt: at(10), endedAt: at(11) },
+        ],
+        reverts: [],
+      },
+      {
+        threadId: "claude-1",
+        turns: [TURN],
+        reverts: [{ id: "r1", turn: 1, at: at(5), files: 2 }],
+      },
+    ]);
+    const marks = placeMarks(lines, turns, reverts);
+    expect(marks.get(1)).toEqual([
+      expect.objectContaining({
+        kind: "turn",
+        chatTurn: 1,
+        checkpoint: expect.objectContaining({ threadId: "claude-1" }),
+      }),
+      // The first agent's revert keeps its own turn's number, not the second agent's turn 1.
+      expect.objectContaining({
+        kind: "revert",
+        chatTurn: 1,
+        revert: expect.objectContaining({ threadId: "claude-1" }),
+      }),
+    ]);
+    expect(marks.get(3)).toEqual([
+      expect.objectContaining({
+        kind: "turn",
+        chatTurn: 2,
+        checkpoint: expect.objectContaining({ threadId: "codex-9" }),
+      }),
     ]);
   });
 });
