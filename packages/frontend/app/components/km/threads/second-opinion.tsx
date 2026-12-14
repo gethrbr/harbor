@@ -101,7 +101,8 @@ export function OpinionPanel({
   /** The chat's own answer and its agent. */
   first: { vendor: string; text: string };
   onKeep: () => void;
-  onContinue: () => void;
+  /** Null while the chat's own answer runs: a switch then waits for its end. */
+  onContinue: (() => void) | null;
   onClose: () => void;
   onStop: () => void;
   onRetry: () => void;
@@ -205,7 +206,17 @@ export function OpinionPanel({
                 Try again
               </Button>
             )}
-            <Button variant="outline" size="sm" onClick={onContinue}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={onContinue ?? undefined}
+              disabled={onContinue === null}
+              title={
+                onContinue === null
+                  ? "Wait for the answer to end first."
+                  : undefined
+              }
+            >
               Continue with {name}
             </Button>
           </>
@@ -402,10 +413,14 @@ export function useSecondOpinion(input: {
               });
               closeOpinion(chatId);
             }}
-            onContinue={() => {
-              pick(opinion.vendor, opinion.model);
-              closeOpinion(chatId);
-            }}
+            onContinue={
+              busy
+                ? null
+                : () => {
+                    pick(opinion.vendor, opinion.model);
+                    closeOpinion(chatId);
+                  }
+            }
             onClose={() => closeOpinion(chatId)}
             onStop={() => stopOpinion(chatId)}
             onRetry={() => void ask(opinion.vendor, opinion.model)}
@@ -429,7 +444,7 @@ export function useSecondOpinion(input: {
         </>
       );
     },
-    [chatId, kept, opinion, chatVendor, pick, ask, choose],
+    [chatId, kept, opinion, chatVendor, pick, ask, choose, busy],
   );
 
   const opinionFor = useCallback(

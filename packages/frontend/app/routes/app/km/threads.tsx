@@ -1535,6 +1535,9 @@ export default function ThreadsPage(): React.ReactElement {
         if (lastMine) forkFrom(lastMine);
       },
       switchAgent: (vendor) => {
+        // Not while an answer runs, as the agent picker: the switch would ride
+        // on a message queued for the agent still answering.
+        if (run?.running) return;
         // Back to the chat's own agent cancels a picked switch.
         agentSwitch.pick(vendor, null);
         focusReplyBox();
