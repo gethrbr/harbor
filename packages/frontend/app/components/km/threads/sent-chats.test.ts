@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { listItems } from "./thread-list";
 import { sentChatRow } from "./sent-chats";
+import { listItems } from "./thread-list";
 
 describe("sentChatRow", () => {
   it("draws a sent new chat under its project at once, titled by your words", () => {

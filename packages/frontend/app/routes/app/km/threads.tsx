@@ -179,6 +179,7 @@ import {
   useKeptOpinions,
   withoutOpinions,
 } from "@/components/km/threads/second-opinion-model";
+import { type SentChat, sentChatRow } from "@/components/km/threads/sent-chats";
 import {
   FLOATING_WIDTH,
   SIDE_WIDTH,
@@ -206,7 +207,6 @@ import {
   inboxOrder,
   needsYouElsewhere,
 } from "@/components/km/threads/thread-inbox";
-import { type SentChat, sentChatRow } from "@/components/km/threads/sent-chats";
 import {
   RENAME_EVENT,
   showRowByKey,
