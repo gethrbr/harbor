@@ -9,7 +9,7 @@
  */
 import { useMemo } from "react";
 
-import { ArrowRightLeft, ChevronDown } from "lucide-react";
+import { ArrowRightLeft } from "lucide-react";
 
 import { AgentLogo } from "@/components/km/agent-logo";
 import { HarbourMark, KM_FOCUS } from "@/components/km/parts";
@@ -236,21 +236,26 @@ export function HandOffButton({
       <DropdownMenuTrigger asChild>
         <Button
           variant="ghost"
+          size="icon"
           disabled={disabled}
+          aria-label={busy ? "Handing off" : "Hand off"}
           title={
             busy
               ? "Handing off: the agent is writing its note"
               : (disabledReason ??
                 "Hand this work to another agent, with a note it carries on from")
           }
+          // An icon like the header's other buttons (founder, 12-14); the
+          // words are its name and its hover.
           className={cn(
-            "h-6 flex-none gap-1 rounded-md px-1.5 text-xs text-text-tertiary hover:text-text-primary [&_svg]:size-3.5",
+            "size-6 flex-none rounded-md text-text-tertiary hover:text-text-primary [&_svg]:size-3.5",
             KM_FOCUS,
           )}
         >
-          <ArrowRightLeft aria-hidden />
-          {busy ? "Handing off" : "Hand off"}
-          {!busy && <ChevronDown aria-hidden className="!size-3" />}
+          <ArrowRightLeft
+            aria-hidden
+            className={cn(busy && "motion-safe:animate-pulse")}
+          />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-[220px]">
