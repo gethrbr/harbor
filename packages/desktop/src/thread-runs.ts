@@ -78,6 +78,11 @@ const SETTLE_MS = 30_000;
 export const RUN_TIMEOUT_MS = 30 * 60_000;
 /** How long a stopped agent gets to exit on SIGTERM before SIGKILL. */
 export const KILL_GRACE_MS = 3_000;
+/**
+ * How long an agent whose answer ended on its own gets to exit before the next message
+ * kills it: Claude Code runs its SessionEnd hooks first (Harbor's report has 5 s of them).
+ */
+export const EXIT_GRACE_MS = 15_000;
 /** The most a tool line says. */
 export const MAX_TOOL_DETAIL = 200;
 /** The most of the agent's stderr a failure shows. */
@@ -895,6 +900,8 @@ export interface ThreadRunsOptions {
   env: NodeJS.ProcessEnv;
   timeoutMs?: number;
   killGraceMs?: number;
+  /** How long an agent whose answer ended on its own gets to exit; `EXIT_GRACE_MS` when left out. */
+  exitGraceMs?: number;
   /** How often, at most, a run says it is still printing; `ALIVE_EVERY_MS` when left out. */
   aliveEveryMs?: number;
   /** How long a run waits for Claude Code's next turn once its last own agent is done; `SETTLE_MS` when left out. */
@@ -1029,6 +1036,7 @@ export class ThreadRuns {
   private readonly killGraceMs: number;
   private readonly aliveEveryMs: number;
   private readonly settleMs: number;
+  private readonly exitGraceMs: number;
   private readonly newRunId: () => string;
   private readonly attachments: ThreadRunsOptions['attachments'];
   private readonly approvals: ApprovalServer | undefined;
@@ -1047,6 +1055,7 @@ export class ThreadRuns {
     this.killGraceMs = options.killGraceMs ?? KILL_GRACE_MS;
     this.aliveEveryMs = options.aliveEveryMs ?? ALIVE_EVERY_MS;
     this.settleMs = options.settleMs ?? SETTLE_MS;
+    this.exitGraceMs = options.exitGraceMs ?? EXIT_GRACE_MS;
     this.newRunId = options.newRunId ?? randomUUID;
     this.attachments = options.attachments;
     this.approvals = options.approvals;
@@ -1137,16 +1146,25 @@ export class ThreadRuns {
     if (typeof threadId !== 'string') return;
     const run = this.runOf(threadId);
     if (run === undefined || !run.finished) return;
-    const exited = await Promise.race([
-      run.exited.then(() => true),
-      new Promise<boolean>((resolve) => setTimeout(() => resolve(false), this.killGraceMs + 1_000).unref()),
-    ]);
-    if (exited) return;
+    // A stopped agent was sent SIGTERM and goes within the kill grace. One whose answer
+    // ended on its own is still running its exit hooks: killed at the kill grace, it lost
+    // Harbor's session report, and the next agent started beside it on the same chat.
+    const grace = run.killTimer !== null ? this.killGraceMs + 1_000 : this.exitGraceMs;
+    if (await this.exitsWithin(run, grace)) return;
     // Its answer ended but its agent never exited (a Mac that slept mid-turn): it answers no
     // more, so it is killed and the chat freed. Kept, it turned every send away as "still
     // answering" while `rejoin` found nothing to show, and the page re-sent forever.
     if (this.runs.get(run.threadId) === run) this.runs.delete(run.threadId);
     this.end(run, STOPPED);
+    await this.exitsWithin(run, this.killGraceMs + 1_000);
+  }
+
+  /** Whether the run's agent exits within `ms`. */
+  private exitsWithin(run: Run, ms: number): Promise<boolean> {
+    return Promise.race([
+      run.exited.then(() => true),
+      new Promise<boolean>((resolve) => setTimeout(() => resolve(false), ms).unref()),
+    ]);
   }
 
   /**
@@ -1390,6 +1408,10 @@ export class ThreadRuns {
         aliveAt = now;
         this.say(run, { runId, threadId: id, kind: 'alive' });
       }
+      // Claude Code's next turn after its own agent is done may start with nothing shown
+      // (thinking, a tool call still streaming): the wait counts from its last word, not
+      // from the agent's end, or a long think was cut off as the end of the answer.
+      if (run.settle !== null && !run.finished) this.settleLater(run);
       pending += chunk;
       const lines = pending.split('\n');
       pending = lines.pop() ?? '';
@@ -1493,7 +1515,12 @@ export class ThreadRuns {
   /** The last agent of an answer that went on is done: the run ends unless Claude Code takes its next turn soon. */
   private settleLater(run: Run): void {
     if (run.settle !== null) clearTimeout(run.settle);
-    run.settle = setTimeout(() => this.finish(run, true), this.settleMs);
+    run.settle = setTimeout(() => {
+      run.settle = null;
+      // Words sent while it worked and not yet taken in: their turn follows and ends the run.
+      if ((run.live?.waiting.size ?? 0) > 0) return;
+      this.finish(run, true);
+    }, this.settleMs);
     run.settle.unref();
   }
 

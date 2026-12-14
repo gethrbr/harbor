@@ -124,6 +124,14 @@ if (text === 'reply') {
   say({ type: 'result', subtype: 'success', is_error: false, result: 'Done.' });
   process.on('SIGTERM', () => undefined);
   setInterval(() => undefined, 1000);
+} else if (text === 'slow exit') {
+  // Answers, then takes a while to exit once its stdin closes (Claude Code's SessionEnd hooks).
+  const fs = require('node:fs');
+  process.on('SIGTERM', () => { fs.writeFileSync('sigterm', 'yes'); process.exit(143); });
+  assistant([{ type: 'text', text: 'Done.' }]);
+  say({ type: 'result', subtype: 'success', is_error: false, result: 'Done.' });
+  process.stdin.on('end', () => setTimeout(() => { fs.writeFileSync('session-end', 'yes'); process.exit(0); }, 1500));
+  setInterval(() => undefined, 1000);
 } else if (text === 'wait') {
   // Answers in two parts: the second when one more line comes in.
   assistant([{ type: 'text', text: 'Working.' }]);
@@ -155,10 +163,19 @@ if (text === 'reply') {
     if (kind === 'shell') return;
     say({ type: 'system', subtype: 'task_notification', task_id: 'bg1', status: 'completed' });
     if (kind === 'agent quiet') return;
-    // The turn Claude Code takes with what the agent found.
-    assistant([{ type: 'text', text: 'Found it.' }]);
-    say({ type: 'result', subtype: 'success', is_error: false, result: 'Found it.' });
-    process.exit(0);
+    const done = () => {
+      // The turn Claude Code takes with what the agent found.
+      assistant([{ type: 'text', text: 'Found it.' }]);
+      say({ type: 'result', subtype: 'success', is_error: false, result: 'Found it.' });
+      process.exit(0);
+    };
+    if (kind !== 'agent thinks') return done();
+    // That turn thinks a long while first: streamed, but nothing the chat shows.
+    const ev = (event) => say({ type: 'stream_event', event, session_id: 's1', parent_tool_use_id: null, uuid: 'u' });
+    ev({ type: 'message_start', message: { id: 'm2' } });
+    ev({ type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '' } });
+    const tick = setInterval(() => ev({ type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: '.' } }), 50);
+    setTimeout(() => { clearInterval(tick); done(); }, 600);
   }, 300);
   setInterval(() => undefined, 1000);
 }
@@ -672,7 +689,7 @@ describe('one run per thread', () => {
   });
 
   it('takes the next message when the last answer ended but its agent never exited', async () => {
-    const runs = new ThreadRuns({ env: env(), killGraceMs: 50 });
+    const runs = new ThreadRuns({ env: env(), killGraceMs: 50, exitGraceMs: 100 });
     const first = await runToEnd(runs, 'answer then hang');
     expect(first).toContainEqual(expect.objectContaining({ kind: 'done', ok: true }));
     expect(runs.rejoin('s1', () => undefined)).toBeNull();
@@ -699,6 +716,25 @@ describe('one run per thread', () => {
     const events = await runToEnd(runs, 'background agent quiet');
     expect(events.filter((event) => event.kind === 'done')).toEqual([expect.objectContaining({ kind: 'done', ok: true })]);
     runs.stopAll();
+  });
+
+  it("waits out a long think in the turn Claude Code takes after its agent, and shows that turn", async () => {
+    const runs = new ThreadRuns({ env: env(), killGraceMs: 50, settleMs: 200 });
+    const events = await runToEnd(runs, 'background agent thinks');
+    const texts = events.filter((event) => event.kind === 'text').map((event) => (event as { text: string }).text);
+    expect(texts).toEqual(['Researching in the background.', 'Found it.']);
+    expect(events.filter((event) => event.kind === 'done')).toHaveLength(1);
+    runs.stopAll();
+  });
+
+  it('lets an agent whose answer ended run its exit hooks before the next message, and never kills it', async () => {
+    const runs = new ThreadRuns({ env: env(), killGraceMs: 50 });
+    await runToEnd(runs, 'slow exit');
+    await runs.waitForExit('s1');
+    expect(runs.isRunning('s1')).toBe(false);
+    expect(readFileSync(join(cwd, 'session-end'), 'utf8')).toBe('yes');
+    expect(() => readFileSync(join(cwd, 'sigterm'), 'utf8')).toThrow();
+    rmSync(join(cwd, 'session-end'), { force: true });
   });
 
   it('ends the answer at once when only a background shell (a dev server) still runs', async () => {
