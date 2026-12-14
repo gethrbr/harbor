@@ -6,6 +6,7 @@ import type { ThreadRunEvent } from "./model";
 import {
   forgetDraft,
   HANDOVER_MS,
+  rejoinRun,
   resetRuns,
   type RunTarget,
   useThreadRun,
@@ -18,6 +19,8 @@ const bridge = vi.hoisted(() => ({
   attached: [] as unknown[],
   /** Replies to sends held back until released, as a busy app answers late. */
   held: null as (() => void)[] | null,
+  /** What the app says runs in each chat, for a page that rejoins it. */
+  running: {} as Record<string, unknown>,
 }));
 
 vi.mock("./model", async (original) => ({
@@ -42,6 +45,7 @@ vi.mock("./model", async (original) => ({
         paths: images.map((_, index) => `/tmp/harbor/x/${index}.png`),
       });
     },
+    threadRunning: (id: string) => Promise.resolve(bridge.running[id] ?? null),
     onThreadEvent: (listener: (event: unknown) => void) => {
       bridge.listeners.push(listener);
       return () => undefined;
@@ -93,6 +97,7 @@ describe("the queue while the agent answers", () => {
     bridge.held = null;
     bridge.stopped.length = 0;
     bridge.attached.length = 0;
+    bridge.running = {};
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -383,6 +388,74 @@ describe("the queue while the agent answers", () => {
       text: "and then",
       newChat: false,
     });
+  });
+
+  it("a second message on the New chat page after the first answer goes to the chat it made", async () => {
+    const draft: RunTarget = {
+      id: "draft",
+      vendor: "codex",
+      cwd: "/w",
+      newChat: true,
+    };
+    const { result } = renderHook(() =>
+      useThreadRun(draft, "ask", null, () => undefined),
+    );
+    await act(() => result.current.send("start"));
+    emit({
+      runId: "r1",
+      threadId: "draft",
+      kind: "session",
+      sessionId: "cx-1",
+    });
+    done("draft", 1);
+    await act(() => result.current.send("and then"));
+    expect(bridge.sent[1]).toMatchObject({
+      id: "cx-1",
+      text: "and then",
+      newChat: false,
+    });
+  });
+
+  it("a new chat opened under the agent's id while it answers ends once", async () => {
+    const draft: RunTarget = {
+      id: "draft",
+      vendor: "codex",
+      cwd: "/w",
+      newChat: true,
+    };
+    const draftDone = vi.fn();
+    const { result } = renderHook(() =>
+      useThreadRun(draft, "ask", null, draftDone),
+    );
+    await act(() => result.current.send("start"));
+    emit({
+      runId: "r1",
+      threadId: "draft",
+      kind: "session",
+      sessionId: "cx-1",
+    });
+    // The list shows the chat under Codex's id; opening it rejoins the run there.
+    bridge.running["cx-1"] = {
+      runId: "r1",
+      vendor: "codex",
+      text: "start",
+      startedAt: new Date().toISOString(),
+      mode: "ask",
+      model: null,
+      effort: null,
+      events: [],
+    };
+    const openDone = vi.fn();
+    await act(() =>
+      rejoinRun(
+        { id: "cx-1", vendor: "codex", cwd: "/w", newChat: false },
+        openDone,
+      ),
+    );
+    // The app says the end under both ids.
+    done("draft", 1);
+    emit({ runId: "r1", threadId: "cx-1", kind: "done", ok: true });
+    expect(draftDone.mock.calls.length + openDone.mock.calls.length).toBe(1);
   });
 
   it("sends images through the desktop app, then their paths with the words", async () => {

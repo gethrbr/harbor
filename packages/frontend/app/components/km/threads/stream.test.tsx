@@ -9,10 +9,11 @@ import {
   AGENT_REPLY,
   arrivedFrom,
   beforeLive,
+  editableText,
   handedOver,
   LiveAnswer,
 } from "./thread-view";
-import type { LiveRun } from "./use-thread-run";
+import { type LiveRun, STEER_NOTE, steeredWords } from "./use-thread-run";
 
 const steps = (names: string[]) =>
   names.map((name, index) => ({ index, name, detail: `thing ${index}` }));
@@ -276,26 +277,75 @@ describe("which lines just arrived", () => {
 });
 
 describe("the live answer handing over", () => {
-  const lines: ChatLine[] = [
-    {
+  const SENT = "2026-12-14T10:05:00.000Z";
+  const said = (
+    role: "user" | "agent",
+    text: string,
+    at: string | null = null,
+    steered = false,
+  ): ChatLine =>
+    ({
       kind: "message",
-      message: { role: "user", text: "fix the list", at: null },
-    } as ChatLine,
-  ];
+      message: { role, text, at, ...(steered ? { steered } : {}) },
+    }) as ChatLine;
 
-  it("steps aside once the chat as read ends with the words sent", () => {
+  it("steps aside once the chat as read holds the words sent and a reply", () => {
+    const lines = [said("user", "fix the list"), said("agent", "Fixed.")];
     expect(handedOver(run({ running: false }), lines)).toBe(true);
   });
 
+  it("stays while the read holds the words sent but no reply yet", () => {
+    const lines = [said("user", "fix the list")];
+    expect(handedOver(run({ running: false }), lines)).toBe(false);
+  });
+
   it("stays while it runs or when it failed", () => {
+    const lines = [said("user", "fix the list"), said("agent", "Fixed.")];
     expect(handedOver(run({}), lines)).toBe(false);
     expect(handedOver(run({ running: false, error: "no" }), lines)).toBe(false);
   });
+
+  it("does not give way to the reply to the same words sent earlier", () => {
+    const lines = [
+      said("user", "continue", "2026-12-14T10:00:00.000Z"),
+      said("agent", "Step 1", "2026-12-14T10:00:05.000Z"),
+    ];
+    const again = run({ prompt: "continue", sentAt: SENT, running: false });
+    expect(handedOver(again, lines)).toBe(false);
+  });
+
+  it("gives way to a compaction stamped after a quiet command was sent", () => {
+    const compacted = (at: string): ChatLine =>
+      ({
+        kind: "event",
+        event: { kind: "compacted", at, command: "/compact", said: "" },
+      }) as ChatLine;
+    const quiet = run({
+      prompt: "/compact",
+      sentAt: SENT,
+      running: false,
+      quiet: { doing: "Compacting the chat", done: "Compacted the chat" },
+    });
+    expect(handedOver(quiet, [compacted("2026-12-14T10:05:30.000Z")])).toBe(
+      true,
+    );
+    expect(handedOver(quiet, [compacted("2026-12-14T09:00:00.000Z")])).toBe(
+      false,
+    );
+  });
 });
 
-describe("the chat read again while an answer runs", () => {
-  const said = (role: "user" | "agent", text: string): ChatLine =>
-    ({ kind: "message", message: { role, text, at: null } }) as ChatLine;
+describe("the chat read again while the live answer shows", () => {
+  const said = (
+    role: "user" | "agent",
+    text: string,
+    at: string | null = null,
+    steered = false,
+  ): ChatLine =>
+    ({
+      kind: "message",
+      message: { role, text, at, ...(steered ? { steered } : {}) },
+    }) as ChatLine;
   const lines = [
     said("user", "first"),
     said("agent", "done"),
@@ -303,12 +353,60 @@ describe("the chat read again while an answer runs", () => {
     said("agent", "Thinking about it"),
   ];
 
-  it("leaves out the running turn, which the live answer shows", () => {
-    expect(beforeLive(lines, "bring leads ")).toEqual(lines.slice(0, 2));
+  it("leaves out the turn the live answer shows", () => {
+    expect(beforeLive(lines, run({ prompt: "bring leads " }))).toEqual(
+      lines.slice(0, 2),
+    );
   });
 
-  it("keeps the whole chat when nothing runs or the turn is not in it yet", () => {
+  it("leaves it out after a stop too, where the live answer says it stopped", () => {
+    const stopped = run({
+      prompt: "bring leads",
+      running: false,
+      error: "Stopped.",
+    });
+    expect(beforeLive(lines, stopped)).toEqual(lines.slice(0, 2));
+  });
+
+  it("keeps the whole chat when nothing is live or the turn is not in it yet", () => {
     expect(beforeLive(lines, null)).toBe(lines);
-    expect(beforeLive(lines, "something else")).toBe(lines);
+    expect(beforeLive(lines, run({ prompt: "something else" }))).toBe(lines);
+  });
+
+  it("keeps the earlier turn sent in the same words", () => {
+    const earlier = [
+      said("user", "continue", "2026-12-14T10:00:00.000Z"),
+      said("agent", "Step 1", "2026-12-14T10:00:05.000Z"),
+    ];
+    const again = run({
+      prompt: "continue",
+      sentAt: "2026-12-14T10:05:00.000Z",
+    });
+    expect(beforeLive(earlier, again)).toBe(earlier);
+  });
+
+  it("passes over words sent into the running turn", () => {
+    const steered = [
+      ...lines,
+      said("user", "use the grid", null, true),
+      said("agent", "On it"),
+    ];
+    expect(beforeLive(steered, run({ prompt: "bring leads" }))).toEqual(
+      lines.slice(0, 2),
+    );
+  });
+});
+
+describe("a message Harbor sent after stopping the answer", () => {
+  const sent = `${STEER_NOTE}\n\nuse the grid`;
+
+  it("shows and edits as your words only, without Harbor's note to the agent", () => {
+    expect(steeredWords(sent)).toBe("use the grid");
+    expect(editableText(sent)).toBe("use the grid");
+  });
+
+  it("leaves any other message as it is", () => {
+    expect(steeredWords("use the grid")).toBeNull();
+    expect(editableText("use the grid")).toBe("use the grid");
   });
 });

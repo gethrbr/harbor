@@ -120,6 +120,7 @@ import { placeMarks, type TurnMark } from "./turn-checkpoints";
 import {
   type LiveRun,
   type QueueView,
+  steeredWords,
   steersLive,
   tryUnsentAgain,
 } from "./use-thread-run";
@@ -423,7 +424,9 @@ function ChatRowView({
                 ? switched.rest
                 : forked
                   ? forked.rest
-                  : (shownPickWords(line.message.text) ?? line.message.text)
+                  : (steeredWords(line.message.text) ??
+                    shownPickWords(line.message.text) ??
+                    line.message.text)
             }
             at={line.message.at}
             joinsAbove={joinsAbove}
@@ -438,6 +441,11 @@ function ChatRowView({
         {line.message.steered && (
           <p className="mt-1 pe-1 text-right text-xs text-text-tertiary">
             Sent while working
+          </p>
+        )}
+        {steeredWords(line.message.text) !== null && (
+          <p className="mt-1 pe-1 text-right text-xs text-text-tertiary">
+            Sent as a new turn: Harbor stopped the answer before it.
           </p>
         )}
       </>
@@ -546,43 +554,82 @@ export interface ComposerTarget {
   runThreadId?: string;
 }
 
+/** Leeway for clocks: the agent stamps the message a little after Harbor sent it. */
+const SENT_SLACK_MS = 5000;
+
+/**
+ * Where the live answer's turn starts in the chat as read: your newest message
+ * with the words sent, or -1 when the read does not hold it yet. Words you
+ * sent into that turn while it worked (`steered`) come after it and are passed
+ * over. A message stamped before the send is the same words sent earlier
+ * ("continue" again), never this one: taken for it, the earlier turn was hidden
+ * while the answer ran, and the new answer gave way to the old reply.
+ */
+export function liveTurnStart(
+  lines: readonly ChatLine[],
+  live: Pick<LiveRun, "prompt" | "sentText" | "sentAt">,
+): number {
+  const words = (live.sentText ?? live.prompt).trim();
+  const sent = Date.parse(live.sentAt);
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    const line = lines[index];
+    if (line.kind !== "message" || line.message.role !== "user") continue;
+    if (line.message.steered) continue;
+    if (line.message.text.trim() !== words) return -1;
+    const at =
+      line.message.at === null ? Number.NaN : Date.parse(line.message.at);
+    if (Number.isFinite(sent) && at < sent - SENT_SLACK_MS) return -1;
+    return index;
+  }
+  return -1;
+}
+
 /**
  * The live answer has become part of the chat: it finished, and the chat as
- * read now ends with the words that were sent. The live copy then steps
- * aside in the same frame, so the two are never drawn at once.
+ * read holds its message and a reply after it (a quiet command: the line it
+ * left, stamped after the send). The live copy then steps aside in the same
+ * frame, so the two are never drawn at once. A read with the message and no
+ * reply yet (Copilot and Cursor write theirs late) is not enough: taken, the
+ * answer vanished until the next read.
  */
 export function handedOver(
   live: LiveRun | null,
   lines: readonly ChatLine[],
 ): boolean {
   if (!live || live.running || live.error) return false;
-  for (let index = lines.length - 1; index >= 0; index -= 1) {
-    const line = lines[index];
-    if (line.kind === "message" && line.message.role === "user") {
-      return line.message.text.trim() === (live.sentText ?? live.prompt).trim();
-    }
-  }
-  return false;
+  if (live.quiet) return compactedSince(lines, live.sentAt);
+  const start = liveTurnStart(lines, live);
+  return (
+    start !== -1 &&
+    lines
+      .slice(start + 1)
+      .some((line) => line.kind === "message" && line.message.role === "agent")
+  );
+}
+
+/** Whether the chat as read holds a compaction stamped after `sentAt`. */
+function compactedSince(lines: readonly ChatLine[], sentAt: string): boolean {
+  const sent = Date.parse(sentAt);
+  return lines.some((line) => {
+    if (line.kind !== "event" || line.event.kind !== "compacted") return false;
+    const at = line.event.at ? Date.parse(line.event.at) : Number.NaN;
+    return Number.isFinite(at) && at >= sent - SENT_SLACK_MS;
+  });
 }
 
 /**
- * The chat without the turn an answer is running in now: from the newest
- * message of yours with the words that were sent, to the end. Read again
- * while it runs, the chat already holds that message, and drawn beside the
- * live answer it showed twice.
+ * The chat without the turn the live answer shows: from its message to the
+ * end. The chat is read again while the answer runs, and after it stopped or
+ * failed, so the read holds that message and the reply so far; drawn beside
+ * the live answer it showed twice.
  */
 export function beforeLive(
   lines: readonly ChatLine[],
-  prompt: string | null,
+  live: LiveRun | null,
 ): readonly ChatLine[] {
-  if (prompt === null) return lines;
-  const words = prompt.trim();
-  for (let index = lines.length - 1; index >= 0; index -= 1) {
-    const line = lines[index];
-    if (line.kind !== "message" || line.message.role !== "user") continue;
-    return line.message.text.trim() === words ? lines.slice(0, index) : lines;
-  }
-  return lines;
+  if (live === null) return lines;
+  const start = liveTurnStart(lines, live);
+  return start === -1 ? lines : lines.slice(0, start);
 }
 
 /**
@@ -590,7 +637,7 @@ export function beforeLive(
  * put in stay behind, since the images do not come with them.
  */
 export function editableText(text: string): string {
-  return text
+  return (steeredWords(text) ?? text)
     .replace(/\[Image #\d+\][ \t]?/g, "")
     .replace(/[ \t]+$/gm, "")
     .trim();
@@ -699,12 +746,13 @@ export function ThreadView({
   const reduced = useReducedMotion() ?? false;
   const { scrollerRef, contentRef, away, jumpToFoot } = useFollowFoot(reduced);
 
-  // While an answer runs, its copy in the chat as read (the chat is read
-  // again as it works) stays out: the live answer shows those words already.
-  const runningPrompt = live?.running ? (live.sentText ?? live.prompt) : null;
+  // While the live answer shows, its copy in the chat as read (the chat is
+  // read again as it works, and when it stops) stays out: the live answer
+  // shows those words already.
+  const passedOn = handedOver(live, lines);
   const settled = useMemo(
-    () => beforeLive(lines, runningPrompt),
-    [lines, runningPrompt],
+    () => (passedOn ? lines : beforeLive(lines, live)),
+    [lines, live, passedOn],
   );
   const drawn = useMemo(
     () => withDates(withHandoffLines(settled, handoffs ?? []), new Date()),
@@ -778,7 +826,6 @@ export function ThreadView({
     };
     setSeen(arrival);
   }
-  const passedOn = handedOver(live, lines);
   const showLive = live !== null && !passedOn;
   // What still runs, for the strip over the box: the answer, subagents, background work.
   const subagents = useMemo(

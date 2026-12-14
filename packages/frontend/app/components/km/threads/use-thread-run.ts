@@ -213,6 +213,17 @@ export interface QueuedMessage {
 export const STEER_NOTE =
   "(Harbor stopped your previous answer before it finished so I could send this. Carry on with this in mind.)";
 
+/**
+ * Your words of a message Harbor sent with `STEER_NOTE` before them, as the
+ * chat reads it back; null for any other message. The note is for the agent:
+ * drawn in your bubble, it grew a paragraph you never wrote.
+ */
+export function steeredWords(text: string): string | null {
+  return text.startsWith(STEER_NOTE)
+    ? text.slice(STEER_NOTE.length).trimStart()
+    : null;
+}
+
 /** A chat's queue as the box shows it, with what it can do. */
 export interface QueueView {
   items: readonly QueuedMessage[];
@@ -404,6 +415,19 @@ function pauseAfterFailure(
   queue.next = null;
   queue.paused = pauseLine(error, vendor);
   changed();
+}
+
+/**
+ * Where a message from a New chat page goes: once the first answer made the
+ * chat, to that chat. The page opens it only after the list has it, a few
+ * seconds on; a message sent meanwhile went as another new chat (Codex, Cursor,
+ * OpenCode), or to a new session under an id Claude Code had taken already.
+ */
+function chatOf(target: RunTarget): RunTarget {
+  if (!target.newChat) return target;
+  const slot = slots.get(target.id);
+  if (!slot || slot.newChat || !slot.sessionId) return target;
+  return { ...slot.target, id: slot.sessionId, newChat: false };
 }
 
 /**
@@ -799,6 +823,12 @@ function onEvent(event: ThreadRunEvent): void {
     ? { ...slot.run, running: false, error: null }
     : failedRun(slot.run, event.error ?? "The agent stopped without a reply.");
   endedRuns.add(endedKey(event));
+  // A page open on a new chat under the agent's own id (Codex, Cursor,
+  // OpenCode) hears the run there too: that copy of the end is this end, and
+  // taken again it ended the chat twice and set the line going twice.
+  if (slot.sessionId && slot.sessionId !== event.threadId) {
+    endedRuns.add(endedKey({ ...event, threadId: slot.sessionId }));
+  }
   slot.runId = null;
   // The chat the page will know it by: a new one goes by the agent's id.
   const knownAs = slot.newChat
@@ -868,6 +898,7 @@ function onEvent(event: ThreadRunEvent): void {
   }
   if (queue.paused !== null) return;
   // Let the finished answer settle into the chat first (`clear`), or wait a moment.
+  if (queue.next) clearTimeout(queue.next);
   queue.next = setTimeout(() => flush(queueId), HANDOVER_MS);
   changed();
 }
@@ -1300,13 +1331,14 @@ export function useThreadRun(
       if (!thread || !thread.cwd || !threadsBridge()?.sendToThread) {
         return false;
       }
+      const target = chatOf(thread);
       const runMode = options.mode ?? mode;
-      const waiting = queues.get(thread.id);
+      const waiting = queues.get(target.id);
       const busy =
-        slots.get(thread.id)?.run.running === true ||
+        slots.get(target.id)?.run.running === true ||
         (waiting?.next ?? null) !== null;
       if (!busy) {
-        return startRun(thread, text, images, runMode, model, onDone, effort, {
+        return startRun(target, text, images, runMode, model, onDone, effort, {
           ...(options.preface
             ? { agentText: `${options.preface}\n\n${text}` }
             : {}),
@@ -1322,7 +1354,7 @@ export function useThreadRun(
         items: [],
         paused: null,
         // The folder the run went to (a new worktree), not only the box's.
-        target: slots.get(thread.id)?.target ?? thread,
+        target: slots.get(target.id)?.target ?? target,
         next: null,
       };
       queue.items = [
@@ -1336,7 +1368,7 @@ export function useThreadRun(
           effort,
         },
       ];
-      queues.set(thread.id, queue);
+      queues.set(target.id, queue);
       changed();
       return true;
     },
