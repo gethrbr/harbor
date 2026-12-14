@@ -626,9 +626,17 @@ export default function ThreadsPage(): React.ReactElement {
   // The New chat page's first message went out: its chat answers on in the
   // list, and New chat starts another one instead of doing nothing.
   const draftSent = useRef(false);
+  // Every id a New chat's first message went out under. `draftSent` is read
+  // from this render only, so leaving the page before the first answer ended
+  // kept the used id, and the next New chat ran as that chat in another folder.
+  const sentNewIds = useRef(new Set<string>());
   const startNewChat = (): void => {
     setFork(null);
-    if (draftSent.current) setNewId(crypto.randomUUID());
+    const sent = draftSent.current;
+    // As an update, so an id set just before (a copy's) is the one checked.
+    setNewId((id) =>
+      sent || sentNewIds.current.has(id) ? crypto.randomUUID() : id,
+    );
     const next = new URLSearchParams(params);
     next.delete("thread");
     next.set("new", "");
@@ -1658,6 +1666,7 @@ export default function ThreadsPage(): React.ReactElement {
         : {}),
     });
     if (!taken) newSends.current.delete(draftId);
+    else sentNewIds.current.add(draftId);
     // Nothing started: the worktree made for it goes again (its branch stays).
     const made = harborWorktreeOf(cwd ?? null);
     if (!taken && made) {

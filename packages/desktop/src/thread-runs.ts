@@ -59,6 +59,7 @@ import type {
   ThreadSteerReply,
   UsageTokens,
 } from './bridge.js';
+import { claudeSendFolder } from './claude-chat-folder.js';
 import { isThreadId } from './harbor-cli.js';
 import { guardStopFiles, harborDir, heldRule, liftedGrant } from './held-rule.js';
 import type { RunUsage } from './run-usage.js';
@@ -1257,8 +1258,15 @@ export class ThreadRuns {
    * Answers at once: the run id, or why nothing was sent.
    */
   send(request: unknown, emit: ThreadEventSink): ThreadSendReply {
-    const checked = checkSendRequest(request, this.attachments);
-    if ('error' in checked) return { ok: false, error: checked.error };
+    const asked = checkSendRequest(request, this.attachments);
+    if ('error' in asked) return { ok: false, error: asked.error };
+    // A Claude Code chat runs where its history is, never as a second chat in another folder.
+    const placed = asked.vendor === 'claude' ? claudeSendFolder(this.env, asked, isDirectory) : { cwd: asked.cwd };
+    if ('error' in placed) {
+      this.attachments?.release(asked.images);
+      return { ok: false, error: placed.error };
+    }
+    const checked: CheckedSend = placed.cwd === asked.cwd ? asked : { ...asked, cwd: placed.cwd };
     const { id, vendor, cwd, newChat } = checked;
     const agent = RUNNABLE[vendor];
     if (agent === undefined) {
