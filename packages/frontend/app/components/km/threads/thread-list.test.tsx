@@ -5,6 +5,7 @@ import { memorySentence } from "./memory-card";
 import type { AgentThread } from "./model";
 import { SEEN_KEY } from "./seen";
 import {
+  elapsedLabel,
   listItems,
   showRowByKey,
   ThreadList,
@@ -69,6 +70,7 @@ function renderList(onOpen = vi.fn()): ReturnType<typeof render> {
       agents={[]}
       now={NOW}
       running={new Set(["busy"])}
+      runStarts={new Map([["busy", Date.now() - 83_000]])}
     />,
   );
 }
@@ -125,11 +127,25 @@ describe("ThreadList", () => {
     ).toBeNull();
   });
 
-  it("says a running thread is answering instead of its time", () => {
+  it("sweeps a running thread's title and counts its time, not the word Answering", () => {
     renderList();
+    const busy = row("still going");
+    // The word stays for a screen reader only; the eye gets the sweep and the timer.
+    expect(within(busy).getByText("Answering")).toHaveClass("sr-only");
+    expect(within(busy).getByText("still going").closest("[dir]")).toHaveClass(
+      "shimmer-title",
+    );
+    expect(within(busy).getByText(/^1:2\d$/)).toBeInTheDocument();
     expect(
-      within(row("still going")).getByText("Answering"),
-    ).toBeInTheDocument();
+      within(row("yesterday's")).getByText("yesterday's").closest("[dir]"),
+    ).not.toHaveClass("shimmer-title");
+  });
+
+  it("counts a running answer's time in minutes, and hours past one", () => {
+    expect(elapsedLabel(0)).toBe("0:00");
+    expect(elapsedLabel(42_000)).toBe("0:42");
+    expect(elapsedLabel(725_000)).toBe("12:05");
+    expect(elapsedLabel(3_730_000)).toBe("1:02:10");
   });
 
   it("keeps a right-to-left title in its own direction", () => {

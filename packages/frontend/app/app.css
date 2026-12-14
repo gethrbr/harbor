@@ -1509,3 +1509,48 @@ button[role="switch"] > span {
     visibility: hidden;
   }
 }
+
+/*
+ * A running chat's title: a light sweeps across it while its agent works,
+ * as Claude and ChatGPT do while they think (Roei picked it, 2026-12-14).
+ * Grey words, a white band; a right-to-left title sweeps from the right.
+ * Anyone who asks for less motion keeps the plain title, in its own colour.
+ */
+@layer components {
+  @media (prefers-reduced-motion: no-preference) {
+    .shimmer-title {
+      /* The fill, not `color`: the title's text-* colour class is a utility,
+         which wins over this layer, and no utility sets the fill. */
+      -webkit-text-fill-color: transparent;
+      background-image: linear-gradient(
+        90deg,
+        var(--shimmer-base) 0%,
+        var(--shimmer-base) 40%,
+        var(--shimmer-peak) 50%,
+        var(--shimmer-base) 60%,
+        var(--shimmer-base) 100%
+      );
+      background-size: 250% 100%;
+      -webkit-background-clip: text;
+      background-clip: text;
+      animation: title-sweep 2.2s linear infinite;
+      --shimmer-base: rgb(0 0 0 / 0.45);
+      --shimmer-peak: rgb(0 0 0 / 0.95);
+    }
+    .dark .shimmer-title {
+      --shimmer-base: rgb(255 255 255 / 0.5);
+      --shimmer-peak: rgb(255 255 255 / 0.96);
+    }
+    .shimmer-title:dir(rtl) {
+      animation-direction: reverse;
+    }
+  }
+  @keyframes title-sweep {
+    from {
+      background-position: 100% 0;
+    }
+    to {
+      background-position: -150% 0;
+    }
+  }
+}

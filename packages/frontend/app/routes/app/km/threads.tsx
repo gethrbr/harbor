@@ -247,6 +247,7 @@ import {
   linkSaves,
   type RunTarget,
   useRunningThreads,
+  useRunStarts,
   useThreadRun,
 } from "@/components/km/threads/use-thread-run";
 import { useWideWindow } from "@/components/km/threads/use-wide-window";
@@ -577,6 +578,7 @@ export default function ThreadsPage(): React.ReactElement {
   // A second opinion's own chat stays out of the list (second-opinion-model.ts).
   const opinionChats = useKeptOpinions().sessions;
   const running = useRunningThreads();
+  const runStarts = useRunStarts();
   const waiting = useWaitingThreads();
   const runEnds = useRunEnds();
   // Needs you, Pinned, the rest by day, and Done (thread-inbox.ts).
@@ -2174,6 +2176,7 @@ export default function ThreadsPage(): React.ReactElement {
                   agents={agents}
                   now={now}
                   running={running}
+                  runStarts={runStarts}
                   names={marks.names}
                   pinned={pinnedIds}
                   actions={markActions}
