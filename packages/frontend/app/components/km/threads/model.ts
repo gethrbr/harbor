@@ -725,12 +725,6 @@ export interface ThreadsBridge {
   }): Promise<TextFileReply>;
   /** The folder's files for `@` in the box (`git ls-files`). Absent in an older app. */
   threadFiles?(request: { cwd: string }): Promise<ThreadFilesReply>;
-  /** The project's own site icon as a data URL, null when it has none. Absent in an older app. */
-  projectIcon?(request: {
-    cwd: string;
-  }): Promise<
-    { ok: true; dataUrl: string | null } | { ok: false; error: string }
-  >;
   /** Claude Code's own custom commands for `/` in the box. Absent in an older app. */
   agentCommands?(request: {
     cwd: string;

@@ -216,17 +216,6 @@ const config: Config = {
           tools: "hsl(var(--kind-tools))",
           skills: "hsl(var(--kind-skills))",
         },
-        // A project's own colour (app.css `--project-*`, project-looks.ts).
-        project: {
-          "1": "hsl(var(--project-1))",
-          "2": "hsl(var(--project-2))",
-          "3": "hsl(var(--project-3))",
-          "4": "hsl(var(--project-4))",
-          "5": "hsl(var(--project-5))",
-          "6": "hsl(var(--project-6))",
-          "7": "hsl(var(--project-7))",
-          "8": "hsl(var(--project-8))",
-        },
         neutral: {
           "50": "hsl(var(--neutral-50))",
           "100": "hsl(var(--neutral-100))",

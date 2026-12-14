@@ -45,7 +45,6 @@ import type { OpenInEditorReply } from './open-in-editor.js';
 import type { ConnectAgentReply, FolderSetupReply, HarborHereReply } from './folder-setup.js';
 import type { GitCommitReply, GitPullRequestReply, GitPushReply, GitStatusReply, GitUndoReply } from './git-actions.js';
 import type { AgentCommandsReply, ThreadFilesReply } from './thread-composer.js';
-import type { ProjectIconReply } from './project-icon.js';
 import type { WorktreeBranchesReply, WorktreeCreateReply, WorktreeRemoveReply } from './thread-worktrees.js';
 import type { ScriptEvent, ScriptRunReply, ScriptsListReply, ScriptStopReply } from './project-scripts.js';
 import type { CheckLogReply, MergePullRequestReply, PrChecksReply, PullRequestReply, ThreadPrsReply } from './thread-prs.js';
@@ -137,7 +136,6 @@ const bridge: HarborBridge = {
   threadRevert: (request) => invoke<TurnRevertReply>(CHANNELS.threadRevert, request),
   threadUndoRevert: (request) => invoke<RevertUndoReply>(CHANNELS.threadUndoRevert, request),
   threadFiles: (request) => invoke<ThreadFilesReply>(CHANNELS.threadFiles, request),
-  projectIcon: (request) => invoke<ProjectIconReply>(CHANNELS.projectIcon, request),
   agentCommands: (request) => invoke<AgentCommandsReply>(CHANNELS.agentCommands, request),
   createWorktree: (request) => invoke<WorktreeCreateReply>(CHANNELS.createWorktree, request),
   removeWorktree: (request) => invoke<WorktreeRemoveReply>(CHANNELS.removeWorktree, request),

@@ -213,7 +213,9 @@ describe("thread list", () => {
     );
     const row = (id: string): HTMLElement =>
       document.querySelector<HTMLElement>(`[data-thread-id="${id}"]`)!;
-    expect(row("wt")).toHaveTextContent("shop on harbor/add-dark-mode");
+    expect(
+      row("wt").querySelector('[title*="harbor/add-dark-mode"]'),
+    ).not.toBeNull();
     expect(row("wt")).toHaveTextContent("In a worktree");
     expect(row("plain")).not.toHaveTextContent("In a worktree");
     fireEvent.contextMenu(row("plain"));

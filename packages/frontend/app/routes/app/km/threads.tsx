@@ -166,11 +166,7 @@ import {
   BUILD_WORDS,
   clearPlan,
 } from "@/components/km/threads/plans";
-import {
-  assignProjectColours,
-  readFocus,
-  writeFocus,
-} from "@/components/km/threads/project-looks";
+import { readFocus, writeFocus } from "@/components/km/threads/project-looks";
 import {
   useClearEndOnLeave,
   useRunEnds,
@@ -213,6 +209,7 @@ import {
 import {
   RENAME_EVENT,
   showRowByKey,
+  shownRowIds,
   ThreadList,
 } from "@/components/km/threads/thread-list";
 import {
@@ -411,6 +408,22 @@ async function readBeforeOpening(
   }
 }
 
+/**
+ * The chat `step` rows from the open one, in the order the list draws them
+ * (under their projects, a folded project's chats skipped), not the order the
+ * chats came in; that order only when no list is drawn. Null with none.
+ */
+function steppedId(
+  shown: readonly AgentThread[],
+  openId: string | null,
+  step: number,
+): string | null {
+  const drawn = shownRowIds();
+  const ids = drawn.length > 0 ? drawn : shown.map((thread) => thread.id);
+  const at = openId === null ? -1 : ids.indexOf(openId);
+  return ids[Math.min(ids.length - 1, Math.max(0, at + step))] ?? null;
+}
+
 async function readThreads(): Promise<AgentThread[]> {
   const read = threadsBridge()?.threads;
   if (!read) return [];
@@ -584,8 +597,6 @@ export default function ThreadsPage(): React.ReactElement {
   const pinnedIds = useMemo(() => new Set(marks.pinned), [marks.pinned]);
   const markedUnread = useMemo(() => new Set(marks.unread), [marks.unread]);
   const repos = useMemo(() => threadRepos(threads), [threads]);
-  // A project seen for the first time gets its own colour (project-looks.ts).
-  useEffect(() => assignProjectColours(repos), [repos]);
   const agents = useMemo(() => threadAgents(threads), [threads]);
   const askedId = openedAs(switchGroups, threads, params.get("thread"));
   // "?new" shows the new-chat page instead of a thread.
@@ -656,7 +667,6 @@ export default function ThreadsPage(): React.ReactElement {
   };
 
   // j and k (or the arrows) walk the list, as on every list in Harbor.
-  const openIndex = open ? shown.indexOf(open) : -1;
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
       if (event.metaKey || event.ctrlKey || event.altKey) return;
@@ -665,17 +675,16 @@ export default function ThreadsPage(): React.ReactElement {
       const step = pageListStep(event.key, event.target);
       if (step === 0 || shown.length === 0) return;
       event.preventDefault();
-      const next =
-        shown[Math.min(shown.length - 1, Math.max(0, openIndex + step))];
-      if (!next) return;
+      const nextId = steppedId(shown, open?.id ?? null, step);
+      if (!nextId) return;
       const nextParams = new URLSearchParams(window.location.search);
-      nextParams.set("thread", next.id);
+      nextParams.set("thread", nextId);
       setParams(nextParams, { replace: true });
-      showRowByKey(next.id);
+      showRowByKey(nextId);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [shown, openIndex, setParams]);
+  }, [shown, open, setParams]);
 
   // Done says so with Undo, from the row's menu and from E alike.
   const archiveThread = useCallback(
@@ -788,11 +797,10 @@ export default function ThreadsPage(): React.ReactElement {
     }
     if (action === "next" || action === "previous") {
       const step = action === "next" ? 1 : -1;
-      const next =
-        shown[Math.min(shown.length - 1, Math.max(0, openIndex + step))];
-      if (!next || next === open) return next !== undefined;
-      openThread(next.id);
-      showRowByKey(next.id);
+      const nextId = steppedId(shown, open?.id ?? null, step);
+      if (!nextId || nextId === open?.id) return nextId !== null;
+      openThread(nextId);
+      showRowByKey(nextId);
       return true;
     }
     const slot = slotOf(action);
@@ -2080,6 +2088,7 @@ export default function ThreadsPage(): React.ReactElement {
                   markedUnread={markedUnread}
                   toFix={toFixBySession}
                   elsewhere={elsewhere}
+                  onNewIn={startChatIn}
                 />
               </div>
               <div

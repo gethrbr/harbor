@@ -21,7 +21,6 @@ import type {
   GitUndoReply,
   GitUndoRequest,
 } from './git-actions.js';
-import type { ProjectIconReply } from './project-icon.js';
 import type { AgentCommandsReply, ThreadFilesReply } from './thread-composer.js';
 import type { WorktreeBranchesReply, WorktreeCreateReply, WorktreeRemoveReply } from './thread-worktrees.js';
 import type { ScriptEvent, ScriptRunReply, ScriptsListReply, ScriptStopReply, ScriptSource } from './project-scripts.js';
@@ -30,7 +29,6 @@ import type { TerminalCloseReply, TerminalEvent, TerminalOpenReply, TerminalOpen
 import type { DictationEvent, DictationReply, DictationStartReply, DictationStatus } from './dictation.js';
 
 export type { AgentCommand, AgentCommandsReply, ThreadFilesReply } from './thread-composer.js';
-export type { ProjectIconReply } from './project-icon.js';
 
 export type { FindingApplyReply } from './finding-applies.js';
 
@@ -1101,11 +1099,6 @@ export interface HarborBridge {
    */
   threadFiles(request: { cwd: string }): Promise<ThreadFilesReply>;
   /**
-   * The project's own site icon (public/icon.svg and the like), so the page can
-   * mark its chats with it. Reads only; `cwd` must be a full path; null when it has none.
-   */
-  projectIcon(request: { cwd: string }): Promise<ProjectIconReply>;
-  /**
    * Claude Code's custom commands for `/` in the box, from the folder's
    * `.claude/commands` and the person's own. Reads only; empty for other agents.
    */
@@ -1294,7 +1287,6 @@ export const CHANNELS = {
   threadRevert: 'harbor:thread-revert',
   threadUndoRevert: 'harbor:thread-undo-revert',
   threadFiles: 'harbor:thread-files',
-  projectIcon: 'harbor:project-icon',
   agentCommands: 'harbor:agent-commands',
   createWorktree: 'harbor:create-worktree',
   removeWorktree: 'harbor:remove-worktree',

@@ -1,20 +1,16 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ChatHeaderMeta } from "./chat-header-meta";
 import type { AgentThread } from "./model";
 import {
-  assignProjectColours,
   PROJECT_LOOKS_KEY,
-  projectColour,
   readFocus,
   resetProjectLooksForTests,
-  setProjectColour,
   writeFocus,
 } from "./project-looks";
-import { projectLetter } from "./project-mark";
 import { needsYouElsewhere } from "./thread-inbox";
-import { ThreadList } from "./thread-list";
+import { listItems, ThreadList } from "./thread-list";
 
 const NOW = new Date("2026-12-14T12:00:00.000Z");
 
@@ -43,41 +39,6 @@ beforeEach(() => {
 afterEach(() => {
   window.localStorage.removeItem(PROJECT_LOOKS_KEY);
   resetProjectLooksForTests();
-});
-
-describe("project colours", () => {
-  it("gives the first eight projects eight different colours, and keeps them", () => {
-    const projects = ["a", "b", "c", "d", "e", "f", "g", "h"];
-    assignProjectColours(projects);
-    const colours = projects.map(projectColour);
-    expect(new Set(colours).size).toBe(8);
-    // A restart reads the same colours back.
-    resetProjectLooksForTests();
-    expect(projects.map(projectColour)).toEqual(colours);
-  });
-
-  it("gives a new project the colour fewest projects have", () => {
-    assignProjectColours(["sway"]);
-    setProjectColour("sway", 1);
-    assignProjectColours(["harbor-cloud"]);
-    expect(projectColour("harbor-cloud")).toBe(0);
-    assignProjectColours(["gtm"]);
-    expect(projectColour("gtm")).toBe(2);
-  });
-
-  it("keeps a colour you picked", () => {
-    assignProjectColours(["sway"]);
-    setProjectColour("sway", 5);
-    assignProjectColours(["sway", "harbor-cloud"]);
-    resetProjectLooksForTests();
-    expect(projectColour("sway")).toBe(5);
-  });
-
-  it("shows a project's first letter or digit", () => {
-    expect(projectLetter("sway")).toBe("S");
-    expect(projectLetter("_harbor")).toBe("H");
-    expect(projectLetter("3d-site")).toBe("3");
-  });
 });
 
 describe("Focus", () => {
@@ -137,16 +98,18 @@ describe("Focus", () => {
 });
 
 describe("the project on screen", () => {
-  it("starts each row with its project's square", () => {
-    // The page gives each project its colour as the list loads.
-    assignProjectColours(["sway", "harbor-cloud"]);
+  it("lists each project's chats under its name, with no logo or colour square", () => {
     const { container } = render(
       <ThreadList
         threads={[
-          thread("s", { repo: "sway" }),
-          thread("h", { repo: "harbor-cloud" }),
+          thread("s1", { repo: "sway", at: "2026-12-14T11:50:00.000Z" }),
+          thread("h1", {
+            repo: "harbor-cloud",
+            at: "2026-12-14T11:40:00.000Z",
+          }),
+          thread("s2", { repo: "sway", at: "2026-12-14T11:30:00.000Z" }),
         ]}
-        total={2}
+        total={3}
         openId={null}
         onOpen={vi.fn()}
         filter={{ query: "", repo: null, agent: null }}
@@ -156,15 +119,101 @@ describe("the project on screen", () => {
         now={NOW}
       />,
     );
-    const marks = [
+    const order = [
       ...container.querySelectorAll<HTMLElement>(
-        "[data-thread-id] [data-project-mark]",
+        "h3 [aria-expanded], [data-thread-id]",
       ),
-    ];
-    expect(marks.map((mark) => mark.textContent)).toEqual(["S", "H"]);
-    expect(marks[0]?.querySelector("rect")?.getAttribute("class")).not.toBe(
-      marks[1]?.querySelector("rect")?.getAttribute("class"),
+    ].map((el) => el.dataset.threadId ?? el.textContent);
+    expect(order).toEqual(["sway", "s1", "s2", "harbor-cloud", "h1"]);
+    expect(container.querySelector("[data-project-mark]")).toBeNull();
+    expect(
+      container.querySelector("[data-thread-id] img, [data-thread-id] svg"),
+    ).toBeNull();
+  });
+
+  it("folds a project on a click, and keeps the open chat's row under it", async () => {
+    render(
+      <ThreadList
+        threads={[
+          thread("s1", { repo: "sway" }),
+          thread("s2", { repo: "sway" }),
+        ]}
+        total={2}
+        openId="s2"
+        onOpen={vi.fn()}
+        filter={{ query: "", repo: null, agent: null }}
+        onFilter={vi.fn()}
+        repos={["sway"]}
+        agents={["claude"]}
+        now={NOW}
+      />,
     );
+    fireEvent.click(screen.getByRole("button", { name: /^sway/ }));
+    // The folded row leaves with its fade.
+    await waitFor(() => expect(screen.queryByText("words of s1")).toBeNull());
+    expect(screen.getByText("words of s2")).toBeInTheDocument();
+  });
+
+  it("starts a new chat in a project's folder from its +", () => {
+    const onNewIn = vi.fn();
+    render(
+      <ThreadList
+        threads={[thread("s1", { repo: "sway", cwd: "/Users/me/sway" })]}
+        total={1}
+        openId={null}
+        onOpen={vi.fn()}
+        filter={{ query: "", repo: null, agent: null }}
+        onFilter={vi.fn()}
+        repos={["sway"]}
+        agents={["claude"]}
+        now={NOW}
+        onNewIn={onNewIn}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "New chat in sway" }));
+    expect(onNewIn).toHaveBeenCalledWith("/Users/me/sway");
+  });
+
+  it("starts a project quiet for a week folded, with its count", () => {
+    const items = listItems(
+      [thread("old", { repo: "gtm", at: "2026-12-01T10:00:00.000Z" })],
+      NOW,
+    );
+    expect(items).toEqual([
+      expect.objectContaining({
+        kind: "project",
+        label: "gtm",
+        count: 1,
+        folded: true,
+      }),
+    ]);
+  });
+
+  it("keeps the projects' order while held, a new project first", () => {
+    const chats = [
+      thread("h", { repo: "harbor-cloud", at: "2026-12-14T11:50:00.000Z" }),
+      thread("s", { repo: "sway", at: "2026-12-14T11:40:00.000Z" }),
+      thread("g", { repo: "gtm", at: "2026-12-14T11:30:00.000Z" }),
+    ];
+    const items = listItems(chats, NOW, undefined, undefined, {
+      order: ["sway", "harbor-cloud"],
+    });
+    expect(
+      items.flatMap((item) => (item.kind === "project" ? [item.label] : [])),
+    ).toEqual(["gtm", "sway", "harbor-cloud"]);
+  });
+
+  it("names the project on a row under Needs you", () => {
+    const items = listItems(
+      [thread("n", { repo: "sway" })],
+      NOW,
+      undefined,
+      new Map([["n", "finished"]]),
+    );
+    expect(items).toEqual([
+      expect.objectContaining({ kind: "day", label: "Needs you" }),
+      expect.objectContaining({ kind: "thread", named: true }),
+    ]);
   });
 
   it("names the chat's project in the header", () => {

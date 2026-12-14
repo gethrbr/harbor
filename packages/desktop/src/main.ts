@@ -144,7 +144,6 @@ import { AgentCatalogReader } from './agent-catalog.js';
 import { KeptImages, ThreadAttachments } from './thread-attachments.js';
 import { RunUsage, withRunUsage } from './run-usage.js';
 import { readThreadImage, ThreadImageRefs } from './thread-image-view.js';
-import { readProjectIcon, type ProjectIconReply } from './project-icon.js';
 import { ApprovalServer } from './approvals.js';
 import { pageMayHave } from './page-permissions.js';
 import { autoAnswerLogFile, binaryOnPath, type ThreadEventSink, ThreadRuns } from './thread-runs.js';
@@ -1209,17 +1208,6 @@ pre{margin:0;padding:16px;font:12px/1.5 ui-monospace,Menlo,monospace;white-space
         : Promise.resolve({
             ok: false,
             error: "Only the Harbor page can list a folder's files.",
-          })
-  );
-  // The project's own site icon for its chats' rows (project-icon.ts); reads only.
-  ipcMain.handle(
-    CHANNELS.projectIcon,
-    (event, request: unknown): Promise<ProjectIconReply> =>
-      trusted(event)
-        ? readProjectIcon(request)
-        : Promise.resolve({
-            ok: false,
-            error: "Only the Harbor page can read a project's icon.",
           })
   );
   ipcMain.handle(

@@ -81,18 +81,21 @@ function row(name: string): HTMLElement {
 }
 
 describe("listItems", () => {
-  it("puts a heading with its count before each day", () => {
+  it("puts the project's name with its count over its chats, newest first", () => {
     const items = listItems(THREADS, NOW);
     expect(items.map((item) => item.kind)).toEqual([
-      "day",
+      "project",
       "thread",
       "thread",
       "thread",
-      "day",
       "thread",
     ]);
-    expect(items[0]).toMatchObject({ label: "Today", count: 3 });
-    expect(items[4]).toMatchObject({ label: "Yesterday", count: 1 });
+    expect(items[0]).toMatchObject({
+      label: "harbor-cloud",
+      count: 4,
+      folded: false,
+      folder: "/Users/me/harbor",
+    });
   });
 });
 

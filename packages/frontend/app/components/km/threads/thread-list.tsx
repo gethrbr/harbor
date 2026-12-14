@@ -1,8 +1,9 @@
 /**
  * The left column of Threads: search, the project and agent filters, and the
- * threads by day, newest first. Each row shows its agent's logo in colour, a
- * turning ring while that agent is answering, and a dot when the chat moved on
- * since you last had it open.
+ * chats under their project's name, newest first. A row is its title and
+ * where it stands: "Answering" while its agent answers, a dot when the chat
+ * moved on since you last had it open, else how long ago. No logos or colour
+ * squares (founder, 12-14): another agent's chat alone shows that agent's logo.
  *
  * The highlight slides between rows rather than jumping, so the eye can follow
  * j and k down a long list, and "new since you looked" is kept on this
@@ -31,6 +32,7 @@ import {
   PencilLine,
   Pin,
   PinOff,
+  Plus,
   Search,
   Trash2,
   Undo2,
@@ -38,7 +40,6 @@ import {
 } from "lucide-react";
 
 import { AgentLogo } from "@/components/km/agent-logo";
-import { dayLabel } from "@/components/km/model";
 import { KM_FOCUS } from "@/components/km/parts";
 import { Button } from "@/components/ui/button";
 import {
@@ -68,13 +69,6 @@ import {
   threadTitle,
 } from "./model";
 import { FADE, ROW_SPRING } from "./motion";
-import {
-  PROJECT_COLOUR_NAMES,
-  PROJECT_SWATCH,
-  setProjectColour,
-  useProjectColour,
-} from "./project-looks";
-import { ProjectMark } from "./project-mark";
 import { hasNewActivity, markSeen, useSeenThreads } from "./seen";
 import { snoozeOptions, untilLabel } from "./snooze";
 import type { NeedsYouReason } from "./thread-inbox";
@@ -89,10 +83,38 @@ import {
 } from "./thread-selection";
 import { inWorktree } from "./worktrees";
 
-/** A day's heading or a thread, in the one flat order the list draws. */
+/** A section's heading, a project's heading or a thread, in the one flat order the list draws. */
 export type ListItem =
   | { readonly kind: "day"; readonly label: string; readonly count: number }
-  | { readonly kind: "thread"; readonly thread: AgentThread };
+  | {
+      readonly kind: "project";
+      /** The project's name, its heading. */
+      readonly label: string;
+      readonly count: number;
+      /** Folded: its chats are hidden (the open one stays). */
+      readonly folded: boolean;
+      /** The folder its newest chat ran in, where + starts a new chat. */
+      readonly folder: string | null;
+    }
+  | {
+      readonly kind: "thread";
+      readonly thread: AgentThread;
+      /** Under "Needs you" or "Pinned", with no project heading over it: the row names its project. */
+      readonly named?: boolean;
+    };
+
+/** How long a project goes quiet before its heading starts folded. */
+export const QUIET_PROJECT_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** The project a chat is listed under: its repo, else its folder's name. */
+export function projectOf(thread: AgentThread): string {
+  if (thread.repo) return thread.repo;
+  const folder = thread.cwd?.split(/[\\/]/).filter(Boolean).pop();
+  return folder ?? OTHER_PROJECT;
+}
+
+/** The heading of chats with no project or folder. */
+export const OTHER_PROJECT = "Other";
 
 /** The heading over the pinned threads. */
 export const PINNED_LABEL = "Pinned";
@@ -103,34 +125,105 @@ export const NEEDS_YOU_LABEL = "Needs you";
 /** The folded section of chats marked done, at the list's foot. */
 export const DONE_LABEL = "Done";
 
+/** How the list lays out its projects: which are folded, in what order. */
+export interface ProjectLayout {
+  /** Folded or opened by hand, by project; a project not here folds once quiet a week. */
+  readonly folds?: Readonly<Record<string, boolean>>;
+  /** The projects' order to keep (while the pointer is on the list); new ones go first. */
+  readonly order?: readonly string[] | null;
+  /** The open chat: its row stays under a folded heading. */
+  readonly openId?: string | null;
+}
+
 /**
- * The threads with a heading before each day, the ones that need you (given
- * first) under "Needs you", and the pinned ones (given next) under "Pinned".
- * One flat list, so a thread that moves from Yesterday to Today slides there
- * instead of being drawn anew.
+ * The list as drawn: the chats that need you (given first) under "Needs you",
+ * the pinned ones (given next) under "Pinned", then every other chat under its
+ * project's heading, the project with the newest chat first and its chats
+ * newest first. No logos or colour squares: the project's name over its chats
+ * tells them apart (founder sent work to the wrong chat three times, 12-14).
+ * One flat list, so a chat that moves between sections slides there.
  */
 export function listItems(
   threads: readonly AgentThread[],
   now: Date,
   pinned: ReadonlySet<string> = NO_IDS,
   needsYou: ReadonlyMap<string, NeedsYouReason> = NO_REASONS,
+  layout: ProjectLayout = {},
 ): ListItem[] {
   const items: ListItem[] = [];
-  let heading: { kind: "day"; label: string; count: number } | null = null;
+  const sections: Record<string, AgentThread[]> = {
+    [NEEDS_YOU_LABEL]: [],
+    [PINNED_LABEL]: [],
+  };
+  const byProject = new Map<string, AgentThread[]>();
   for (const thread of threads) {
-    const label = needsYou.has(thread.id)
+    const section = needsYou.has(thread.id)
       ? NEEDS_YOU_LABEL
       : pinned.has(thread.id)
         ? PINNED_LABEL
-        : dayLabel(thread.at, now);
-    if (!heading || heading.label !== label) {
-      heading = { kind: "day", label, count: 0 };
-      items.push(heading);
+        : null;
+    if (section) {
+      sections[section]?.push(thread);
+      continue;
     }
-    heading.count += 1;
-    items.push({ kind: "thread", thread });
+    const project = projectOf(thread);
+    byProject.set(project, [...(byProject.get(project) ?? []), thread]);
+  }
+  for (const label of [NEEDS_YOU_LABEL, PINNED_LABEL]) {
+    const shown = sections[label] ?? [];
+    if (shown.length === 0) continue;
+    items.push({ kind: "day", label, count: shown.length });
+    for (const thread of shown) {
+      items.push({ kind: "thread", thread, named: true });
+    }
+  }
+  for (const project of projectOrder([...byProject.keys()], layout.order)) {
+    const chats = byProject.get(project) ?? [];
+    const newest = chats[0];
+    if (!newest) continue;
+    const quiet = now.getTime() - Date.parse(newest.at) > QUIET_PROJECT_MS;
+    const folded = layout.folds?.[project] ?? quiet;
+    items.push({
+      kind: "project",
+      label: project,
+      count: chats.length,
+      folded,
+      folder: chats.find((chat) => chat.cwd && !inWorktree(chat))?.cwd ?? null,
+    });
+    for (const thread of chats) {
+      if (folded && thread.id !== layout.openId) continue;
+      items.push({ kind: "thread", thread });
+    }
   }
   return items;
+}
+
+/**
+ * The projects in the order to draw: as given (newest chat first), or, while an
+ * order is held, that order with projects it did not have yet put first.
+ */
+function projectOrder(
+  fresh: readonly string[],
+  held: readonly string[] | null | undefined,
+): string[] {
+  if (!held) return [...fresh];
+  const kept = held.filter((project) => fresh.includes(project));
+  const added = fresh.filter((project) => !held.includes(project));
+  return [...added, ...kept];
+}
+
+/** The projects' order in `items`, to hold while the pointer is on the list. */
+export function projectsIn(items: readonly ListItem[]): string[] {
+  return items.flatMap((item) => (item.kind === "project" ? [item.label] : []));
+}
+
+/** The ids of the chat rows on screen, top to bottom: what j and k walk. */
+export function shownRowIds(): string[] {
+  const list = document.querySelector('section[aria-label="Threads"]');
+  if (!list) return [];
+  return [...list.querySelectorAll<HTMLElement>("[data-thread-id]")].flatMap(
+    (row) => (row.dataset.threadId ? [row.dataset.threadId] : []),
+  );
 }
 
 /** One filter as a chip that opens its choices: "Project", or the one picked. */
@@ -189,8 +282,7 @@ function FilterChip({
 
 /**
  * Focus: the one project the list keeps to, or all of them. Picked, it shows
- * the project's square and name, and the menu changes that project's colour.
- * The page keeps the pick across restarts (project-looks.ts).
+ * the project's name. The page keeps the pick across restarts.
  */
 function FocusChip({
   value,
@@ -201,7 +293,6 @@ function FocusChip({
   options: readonly string[];
   onChange: (value: string | null) => void;
 }): React.ReactElement {
-  const colour = useProjectColour(value ?? "");
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -216,7 +307,6 @@ function FocusChip({
             KM_FOCUS,
           )}
         >
-          {value && <ProjectMark project={value} size={14} />}
           <span className="truncate">{value ?? "Focus"}</span>
           <ChevronDown aria-hidden className="!size-3 flex-none opacity-70" />
         </Button>
@@ -234,46 +324,10 @@ function FocusChip({
               value={option}
               className="gap-2"
             >
-              <ProjectMark project={option} size={14} />
               <span className="truncate">{option}</span>
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>
-        {value && (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuSub>
-              <DropdownMenuSubTrigger>
-                {`${value}'s colour`}
-              </DropdownMenuSubTrigger>
-              <DropdownMenuSubContent>
-                <DropdownMenuRadioGroup
-                  value={String(colour)}
-                  onValueChange={(next) =>
-                    setProjectColour(value, Number(next))
-                  }
-                >
-                  {PROJECT_COLOUR_NAMES.map((name, index) => (
-                    <DropdownMenuRadioItem
-                      key={name}
-                      value={String(index)}
-                      className="gap-2"
-                    >
-                      <span
-                        aria-hidden
-                        className={cn(
-                          "size-3.5 flex-none rounded-[3px]",
-                          PROJECT_SWATCH[index],
-                        )}
-                      />
-                      {name}
-                    </DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-              </DropdownMenuSubContent>
-            </DropdownMenuSub>
-          </>
-        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -348,7 +402,10 @@ export function ThreadList({
   toFix = NO_COUNTS,
   elsewhere = NO_ELSEWHERE,
   onIntent,
+  onNewIn,
 }: {
+  /** + on a project's heading: a new chat in that folder. */
+  onNewIn?: (folder: string) => void;
   /** Focused on one project: the other projects with chats that need you. */
   elsewhere?: readonly ElsewhereCount[];
   /** A row about to be opened (pointer resting on it, or keyboard focus): the page reads it ahead. */
@@ -384,10 +441,27 @@ export function ThreadList({
   /** How many things each chat left waiting in To fix, by thread id. */
   toFix?: ReadonlyMap<string, number>;
 }): React.ReactElement {
-  const items = useMemo(
-    () => listItems(threads, now, pinned, needsYou),
-    [threads, now, pinned, needsYou],
-  );
+  const [folds, setFolds] = useState<Record<string, boolean>>(readFolds);
+  const fold = useCallback((project: string, folded: boolean): void => {
+    setFolds((before) => {
+      const next = { ...before, [project]: folded };
+      writeFolds(next);
+      return next;
+    });
+  }, []);
+  // While the pointer is on the list, the projects keep their places: a chat
+  // answering elsewhere must not move the row you are about to click.
+  const [pointerIn, setPointerIn] = useState(false);
+  const heldOrder = useRef<string[] | null>(null);
+  const items = useMemo(() => {
+    const drawn = listItems(threads, now, pinned, needsYou, {
+      folds,
+      order: pointerIn ? heldOrder.current : null,
+      openId,
+    });
+    heldOrder.current = projectsIn(drawn);
+    return drawn;
+  }, [threads, now, pinned, needsYou, folds, pointerIn, openId]);
   const open = useMemo(
     () =>
       threads.find((thread) => thread.id === openId) ??
@@ -440,7 +514,11 @@ export function ThreadList({
   const intent = useRowIntent(onIntent);
   const filtered =
     filter.query !== "" || filter.repo !== null || filter.agent !== null;
-  const row = (thread: AgentThread, isDone: boolean): React.ReactElement => {
+  const row = (
+    thread: AgentThread,
+    isDone: boolean,
+    named = true,
+  ): React.ReactElement => {
     const reason = needsYou.get(thread.id) ?? null;
     const isRunning = running.has(thread.id);
     return (
@@ -466,6 +544,7 @@ export function ThreadList({
         archived={isDone}
         actions={rowActions}
         toFix={toFix.get(thread.id) ?? 0}
+        project={named ? projectOf(thread) : null}
       />
     );
   };
@@ -543,7 +622,6 @@ export function ThreadList({
                 KM_FOCUS,
               )}
             >
-              <ProjectMark project={repo} size={14} />
               <span className="min-w-0 truncate">
                 <span className="font-medium">{repo}</span>
                 {`: ${count} ${count === 1 ? "needs" : "need"} you`}
@@ -577,7 +655,11 @@ export function ThreadList({
             event.currentTarget.removeAttribute("data-key-nav")
           }
           onPointerOver={(event) => intent.hover(rowIdOf(event.target))}
-          onPointerLeave={() => intent.hover(null)}
+          onPointerEnter={() => setPointerIn(true)}
+          onPointerLeave={() => {
+            intent.hover(null);
+            setPointerIn(false);
+          }}
           onFocus={(event) => intent.focus(rowIdOf(event.target))}
           className="quiet-scrollbar min-h-0 flex-1 overflow-y-auto pb-2"
         >
@@ -589,8 +671,18 @@ export function ThreadList({
                   label={item.label}
                   count={item.count}
                 />
+              ) : item.kind === "project" ? (
+                <ProjectHeading
+                  key={`project:${item.label}`}
+                  project={item.label}
+                  count={item.count}
+                  folded={item.folded}
+                  onFold={fold}
+                  folder={item.folder}
+                  onNewIn={onNewIn}
+                />
               ) : (
-                row(item.thread, false)
+                row(item.thread, false, item.named ?? false)
               ),
             )}
             {done.length > 0 && (
@@ -784,6 +876,108 @@ const DayHeading = memo(function DayHeading({
   );
 });
 
+/** Where the folded and opened projects are kept, on this computer. */
+const FOLDS_KEY = "harbor:threads:project-folds";
+
+function readFolds(): Record<string, boolean> {
+  try {
+    const parsed: unknown = JSON.parse(
+      window.localStorage.getItem(FOLDS_KEY) ?? "{}",
+    );
+    if (parsed === null || typeof parsed !== "object") return {};
+    return Object.fromEntries(
+      Object.entries(parsed).filter(
+        (entry): entry is [string, boolean] => typeof entry[1] === "boolean",
+      ),
+    );
+  } catch {
+    // Storage blocked or not JSON: every project starts as its age says.
+    return {};
+  }
+}
+
+function writeFolds(folds: Record<string, boolean>): void {
+  try {
+    window.localStorage.setItem(FOLDS_KEY, JSON.stringify(folds));
+  } catch {
+    // Storage full or blocked: the fold holds until the app restarts.
+  }
+}
+
+/**
+ * A project's heading over its chats: its name in full weight, a click folds or
+ * opens it, and + (on hover, or focused) starts a new chat in its folder, so a
+ * new chat never lands in the wrong project. A folded one shows how many.
+ */
+const ProjectHeading = memo(function ProjectHeading({
+  project,
+  count,
+  folded,
+  onFold,
+  folder,
+  onNewIn,
+}: {
+  project: string;
+  count: number;
+  folded: boolean;
+  onFold: (project: string, folded: boolean) => void;
+  folder: string | null;
+  onNewIn?: (folder: string) => void;
+}): React.ReactElement {
+  return (
+    <motion.div
+      layout="position"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0, transition: FADE }}
+      transition={{ layout: ROW_SPRING, default: FADE }}
+      className="group/project sticky top-0 z-20 flex h-8 items-center gap-1 bg-background px-1.5 pt-1"
+    >
+      <h3 className="min-w-0 flex-1">
+        <button
+          type="button"
+          aria-expanded={!folded}
+          onClick={() => onFold(project, !folded)}
+          className={cn(
+            "flex h-7 w-full min-w-0 items-center gap-1 rounded-md px-2 text-left text-[13px] font-semibold text-text-primary hover:bg-secondary",
+            KM_FOCUS,
+          )}
+        >
+          <span className="min-w-0 truncate">{project}</span>
+          {folded && (
+            <span className="flex-none font-normal tabular-nums text-text-tertiary">
+              {count}
+            </span>
+          )}
+          <ChevronRight
+            aria-hidden
+            className={cn(
+              "size-3.5 flex-none text-text-tertiary opacity-0 transition-[opacity,transform] duration-fast group-hover/project:opacity-100",
+              !folded && "rotate-90",
+              folded && "opacity-100",
+            )}
+          />
+        </button>
+      </h3>
+      {onNewIn && folder && (
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={`New chat in ${project}`}
+          title={`New chat in ${project}`}
+          onClick={() => onNewIn(folder)}
+          className={cn(
+            "size-7 flex-none rounded-md text-text-tertiary opacity-0 hover:text-text-primary focus-visible:opacity-100 group-hover/project:opacity-100 [&_svg]:size-3.5",
+            KM_FOCUS,
+          )}
+        >
+          <Plus aria-hidden />
+        </Button>
+      )}
+    </motion.div>
+  );
+});
+
 /**
  * The line that opens and folds the chats marked done. It sits in the list
  * after the last chat, so a chat marked done slides down into it.
@@ -829,77 +1023,6 @@ const DoneToggle = memo(function DoneToggle({
     </motion.div>
   );
 });
-
-/**
- * The chat's project square (project-mark.tsx), or the agent's 16px logo when
- * it has no project, level with the title line: two projects' chats never look
- * alike (founder mixed up a Sway and a Harbor chat twice, 12-14). While the agent
- * answers, a short arc turns slowly around it; under reduced motion it stands
- * still.
- */
-function AgentMark({
-  vendor,
-  running,
-  project = null,
-  cwd = null,
-}: {
-  vendor: string;
-  running: boolean;
-  /** A folder of the project, where its own icon is looked for. */
-  cwd?: string | null;
-  /** The chat's project: its square stands in for the agent's logo. */
-  project?: string | null;
-}): React.ReactElement {
-  const agent = agentIdOf(vendor);
-  return (
-    <span
-      aria-hidden
-      className="relative grid size-4 flex-none place-items-center"
-    >
-      {project ? (
-        <ProjectMark project={project} cwd={cwd} />
-      ) : agent ? (
-        <AgentLogo id={agent} size={16} />
-      ) : (
-        <span className="text-2xs font-medium uppercase text-text-tertiary">
-          {vendor.slice(0, 1)}
-        </span>
-      )}
-      <AnimatePresence>
-        {running && (
-          <motion.svg
-            key="ring"
-            viewBox="0 0 28 28"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={FADE}
-            className="absolute -inset-1 size-6"
-          >
-            <circle
-              cx="14"
-              cy="14"
-              r="13"
-              fill="none"
-              strokeWidth="1.25"
-              className="stroke-sun/20"
-            />
-            <circle
-              cx="14"
-              cy="14"
-              r="13"
-              fill="none"
-              strokeWidth="1.25"
-              strokeLinecap="round"
-              strokeDasharray="18 64"
-              className="origin-center animate-spin stroke-sun [animation-duration:1.8s] motion-reduce:animate-none"
-            />
-          </motion.svg>
-        )}
-      </AnimatePresence>
-    </span>
-  );
-}
 
 /** The row mark's words for work its agent left running in the background. */
 export function backgroundTitle(count: number): string {
@@ -958,7 +1081,7 @@ function RowMenu({
             // (ROW_END), and shows when the time hides: the dots line up
             // with the time's right edge (16px in) and centre on that 16px
             // line (5px under it).
-            "absolute bottom-[3px] right-[13px] z-10 size-5 rounded-md text-text-tertiary opacity-0 transition-opacity duration-fast hover:text-text-primary focus-visible:opacity-100 group-hover/row:opacity-100 group-has-[:focus-visible]/row:opacity-100 data-[state=open]:opacity-100 [&_svg]:size-3.5",
+            "absolute right-[13px] top-1.5 z-10 size-5 rounded-md text-text-tertiary opacity-0 transition-opacity duration-fast hover:text-text-primary focus-visible:opacity-100 group-hover/row:opacity-100 group-has-[:focus-visible]/row:opacity-100 data-[state=open]:opacity-100 [&_svg]:size-3.5",
             KM_FOCUS,
           )}
         >
@@ -1232,8 +1355,11 @@ const ThreadRow = memo(function ThreadRow({
   archived = false,
   actions,
   toFix = 0,
+  project = null,
 }: {
   thread: AgentThread;
+  /** Its project's name, for a row with no project heading over it (Needs you, Pinned). */
+  project?: string | null;
   open: boolean;
   /** The list's one Tab stop; the arrow keys reach the other rows. */
   tabStop?: boolean;
@@ -1252,10 +1378,8 @@ const ThreadRow = memo(function ThreadRow({
   /** Things this chat left waiting in To fix. */
   toFix?: number;
 }): React.ReactElement {
-  const where = [thread.repo, thread.branch].filter(Boolean).join(" on ");
-  // With the project's square leading the row, the agent's small logo opens
-  // the second line, so a row still says which agent it is.
-  const agent = thread.repo ? agentIdOf(thread.vendor) : null;
+  // Nearly every chat is Claude Code's: only another agent's chat shows its logo.
+  const agent = thread.vendor === "claude" ? null : agentIdOf(thread.vendor);
   const waiting = useWaitingThreads().has(thread.id);
   const [menuOpen, setMenuOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
@@ -1281,22 +1405,11 @@ const ThreadRow = memo(function ThreadRow({
       );
     }
   };
-  // The 16px mark sits on the title's 20px line, 2px down, not above it.
-  const mark = (
-    <span className="relative mt-0.5">
-      <AgentMark
-        vendor={thread.vendor}
-        running={running}
-        project={thread.repo ?? null}
-        cwd={thread.cwd}
-      />
-    </span>
-  );
   const rowClass = cn(
-    // OpenBot's row (2026-12-13): a 20px title and a 16px line, 2px between,
-    // 8px around. The hover snaps on with no fade and the press sinks a hair.
-    // scroll-mt-8: a row scrolled into view by key clears the sticky h-8 day heading.
-    "relative grid w-full scroll-mt-8 grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2.5 rounded-lg p-2 text-left transition-transform duration-base ease-standard active:scale-[0.99]",
+    // One 32px line under its project's heading, as in Linear's sidebar: the
+    // title, then where it stands. The hover snaps on and the press sinks a hair.
+    // scroll-mt-8: a row scrolled into view by key clears the sticky h-8 heading.
+    "relative flex h-8 w-full scroll-mt-8 items-center gap-2 rounded-md ps-5 pe-2 text-left transition-transform duration-base ease-standard active:scale-[0.99]",
     !open && "hover:bg-secondary",
     // Moving by key: no hover light under a resting pointer.
     !open && "[[data-key-nav]_&]:hover:bg-transparent",
@@ -1332,13 +1445,15 @@ const ThreadRow = memo(function ThreadRow({
       }
     >
       {renaming ? (
-        <div className={cn(rowClass, "bg-accent")}>
-          {mark}
-          <span className="relative flex min-w-0 flex-col gap-y-0.5">
-            <RenameField initial={title} onDone={finishRename} />
-            <span className="truncate text-xs leading-4 text-text-tertiary">
-              Enter keeps it, Esc leaves it. Empty gives back its own name.
-            </span>
+        <div
+          className={cn(
+            rowClass,
+            "h-auto flex-col items-stretch gap-0.5 bg-accent py-1.5",
+          )}
+        >
+          <RenameField initial={title} onDone={finishRename} />
+          <span className="truncate text-xs leading-4 text-text-tertiary">
+            Enter keeps it, Esc leaves it. Empty gives back its own name.
           </span>
         </div>
       ) : (
@@ -1400,101 +1515,96 @@ const ThreadRow = memo(function ThreadRow({
           className={rowClass}
         >
           {highlight}
-          {mark}
-          <span className="relative grid min-w-0 grid-cols-[minmax(0,1fr)] gap-y-0.5">
-            <span className="flex min-w-0 items-center gap-2">
-              <span
-                dir="auto"
-                className={cn(
-                  "min-w-0 flex-1 truncate text-start text-[15px] font-medium leading-5 tracking-[-0.1px]",
-                  open || unread || failed || waiting
-                    ? "text-text-primary"
-                    : "text-text-secondary",
-                )}
-              >
-                {/* A new title (the AI one landing, a rename) crossfades in; the first shows as is. */}
-                <AnimatePresence initial={false} mode="wait">
-                  <motion.span
-                    key={title}
-                    dir="auto"
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0 }}
-                    transition={FADE}
-                  >
-                    {title}
-                  </motion.span>
-                </AnimatePresence>
-              </span>
-              <AnimatePresence initial={false}>
-                {unread && (
-                  <motion.span
-                    key="unread"
-                    aria-hidden
-                    initial={{ opacity: 0, scale: 0.4 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    exit={{ opacity: 0, scale: 0.4 }}
-                    transition={FADE}
-                    className="size-1.5 flex-none rounded-full bg-sun"
-                  />
-                )}
-              </AnimatePresence>
+          {agent && (
+            <span
+              title={agentName(thread.vendor)}
+              className="relative flex-none"
+            >
+              <AgentLogo id={agent} size={14} />
             </span>
-            <span className="flex items-center gap-2 text-xs leading-4 text-text-tertiary">
-              <span className="flex min-w-0 flex-1 items-center gap-1">
-                {agent && (
-                  <span title={agentName(thread.vendor)} className="flex-none">
-                    <AgentLogo id={agent} size={14} />
-                  </span>
-                )}
-                <span className="min-w-0 truncate">
-                  {where || agentName(thread.vendor)}
+          )}
+          <span
+            dir="auto"
+            className={cn(
+              "relative min-w-0 flex-1 truncate text-start text-sm leading-5",
+              open || unread || failed || waiting
+                ? "font-medium text-text-primary"
+                : "text-text-secondary",
+            )}
+          >
+            {/* A new title (the AI one landing, a rename) crossfades in; the first shows as is. */}
+            <AnimatePresence initial={false} mode="wait">
+              <motion.span
+                key={title}
+                dir="auto"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={FADE}
+              >
+                {title}
+              </motion.span>
+            </AnimatePresence>
+          </span>
+          <span className="relative flex flex-none items-center gap-2 text-xs leading-4 text-text-tertiary">
+            {project && (
+              <span className="max-w-[96px] truncate">{project}</span>
+            )}
+            {toFix > 0 && <ToFixCount count={toFix} />}
+            {inWorktree(thread) && (
+              <span
+                title={`In a worktree of its own${thread.branch ? ` on ${thread.branch}` : ""}`}
+                className="flex flex-none items-center gap-0.5"
+              >
+                <GitBranch aria-hidden className="size-3" />
+                <span className="sr-only">In a worktree</span>
+              </span>
+            )}
+            {(thread.background ?? 0) > 0 && (
+              <span
+                data-background-mark
+                title={backgroundTitle(thread.background ?? 0)}
+                className="flex flex-none items-center"
+              >
+                <Activity
+                  aria-hidden
+                  className="size-3 motion-safe:animate-pulse"
+                />
+                <span className="sr-only">
+                  {backgroundTitle(thread.background ?? 0)}
                 </span>
               </span>
-              {toFix > 0 && <ToFixCount count={toFix} />}
-              {inWorktree(thread) && (
-                <span
-                  title={`In a worktree of its own${thread.branch ? ` on ${thread.branch}` : ""}`}
-                  className="flex flex-none items-center gap-0.5"
-                >
-                  <GitBranch aria-hidden className="size-3" />
-                  <span className="sr-only">In a worktree</span>
-                </span>
+            )}
+            <span
+              className={cn(
+                "flex flex-none items-center gap-1.5",
+                actions && ROW_END,
               )}
-              {(thread.background ?? 0) > 0 && (
-                <span
-                  data-background-mark
-                  title={backgroundTitle(thread.background ?? 0)}
-                  className="flex flex-none items-center"
-                >
-                  <Activity
-                    aria-hidden
-                    className="size-3 motion-safe:animate-pulse"
-                  />
-                  <span className="sr-only">
-                    {backgroundTitle(thread.background ?? 0)}
-                  </span>
-                </span>
+            >
+              {waiting ? (
+                <span className="font-medium text-sun-text">Needs your OK</span>
+              ) : running ? (
+                <span className="font-medium text-sun-text">Answering</span>
+              ) : failed ? (
+                <span className="font-medium text-destructive">Failed</span>
+              ) : (
+                <>
+                  <AnimatePresence initial={false}>
+                    {unread && (
+                      <motion.span
+                        key="unread"
+                        aria-hidden
+                        initial={{ opacity: 0, scale: 0.4 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        exit={{ opacity: 0, scale: 0.4 }}
+                        transition={FADE}
+                        className="size-1.5 flex-none rounded-full bg-sun"
+                      />
+                    )}
+                  </AnimatePresence>
+                  <span className="min-w-3.5 text-end tabular-nums">{ago}</span>
+                </>
               )}
-              <span className={cn("flex flex-none", actions && ROW_END)}>
-                {waiting ? (
-                  <span className="flex-none font-medium text-sun-text">
-                    Needs your OK
-                  </span>
-                ) : running ? (
-                  <span className="flex-none font-medium text-sun-text">
-                    Answering
-                  </span>
-                ) : failed ? (
-                  <span className="flex-none font-medium text-destructive">
-                    Failed
-                  </span>
-                ) : (
-                  <span className="min-w-3.5 flex-none text-end tabular-nums">
-                    {ago}
-                  </span>
-                )}
-              </span>
             </span>
           </span>
           {pinned && <span className="sr-only">Pinned.</span>}
