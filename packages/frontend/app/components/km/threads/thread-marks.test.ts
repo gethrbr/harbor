@@ -5,6 +5,7 @@ import type { AgentThread } from "./model";
 import {
   archiveThread,
   arrangeThreads,
+  carryMarks,
   deleteThread,
   isArchived,
   isDeleted,
@@ -45,6 +46,30 @@ function thread(id: string, overrides: Partial<AgentThread> = {}): AgentThread {
 afterEach(() => {
   window.localStorage.clear();
   resetMarksForTests();
+});
+
+describe("carryMarks", () => {
+  it("moves a pin in place and copies the name to the chat's new session", () => {
+    window.localStorage.setItem(
+      MARKS_KEY,
+      JSON.stringify({
+        names: { "claude-1": "Cart fix" },
+        pinned: ["other", "claude-1", "last"],
+      }),
+    );
+    carryMarks("claude-1", "codex-9");
+    const kept = parseMarks(window.localStorage.getItem(MARKS_KEY));
+    expect(kept.pinned).toEqual(["other", "codex-9", "last"]);
+    expect(kept.names["codex-9"]).toBe("Cart fix");
+  });
+
+  it("leaves the marks alone for a chat with neither", () => {
+    window.localStorage.setItem(MARKS_KEY, JSON.stringify({ pinned: ["a"] }));
+    carryMarks("b", "c");
+    expect(parseMarks(window.localStorage.getItem(MARKS_KEY)).pinned).toEqual([
+      "a",
+    ]);
+  });
 });
 
 describe("parseMarks", () => {

@@ -40,6 +40,7 @@ import {
   SWITCH_RULES_MAX,
   withoutSwitched,
 } from "./switches";
+import { MARKS_KEY, parseMarks, resetMarksForTests } from "./thread-marks";
 import { agentMarks, ThreadView } from "./thread-view";
 import { useAgentSwitch } from "./use-agent-switch";
 
@@ -78,7 +79,11 @@ vi.mock("@/components/km/api", () => ({
   useKnowledgeItems: () => ({ data: ITEMS }),
 }));
 
-afterEach(() => resetSwitches());
+afterEach(() => {
+  resetSwitches();
+  window.localStorage.removeItem(MARKS_KEY);
+  resetMarksForTests();
+});
 
 const msg = (
   role: "user" | "agent",
@@ -661,6 +666,14 @@ describe("switching in an open chat", () => {
   );
 
   it("starts the new agent's own chat with the carried chat first, links it, then resumes it", async () => {
+    window.localStorage.setItem(
+      MARKS_KEY,
+      JSON.stringify({
+        names: { "claude-1": "Cart work" },
+        pinned: ["claude-1"],
+      }),
+    );
+    resetMarksForTests();
     const open = thread("claude-1", "claude");
     const { result, rerender } = renderHook(
       (props: { groups: ReturnType<typeof readSwitches> }) =>
@@ -729,6 +742,10 @@ describe("switching in an open chat", () => {
       model: "gpt-6.2-sol",
       isNew: true,
     });
+    // The pin and name you gave the chat stay on it under Codex's session.
+    const marks = parseMarks(window.localStorage.getItem(MARKS_KEY));
+    expect(marks.pinned).toContain("codex-thread-9");
+    expect(marks.names["codex-thread-9"]).toBe("Cart work");
     expect(result.current.pending).toBeNull();
     // A run that was no switch says nothing.
     expect(

@@ -31,6 +31,7 @@ import {
   type SwitchGroup,
   switchPreface,
 } from "./switches";
+import { carryMarks } from "./thread-marks";
 import { type RunTarget, type SendOptions, targetOf } from "./use-thread-run";
 
 /** A switch picked in the box, waiting for the next message. */
@@ -300,6 +301,7 @@ export function useAgentSwitch(input: {
       sent.current = null;
       if (!sessionId) return null;
       rememberSwitch(done.from, { sessionId, vendor: done.vendor }, done.at);
+      carryMarks(done.from.sessionId, sessionId);
       setPicked(null);
       return { sessionId, model: done.model, isNew: !done.back };
     },
