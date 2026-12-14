@@ -6,9 +6,14 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ApprovalStack, askTitle, NeedsYouBadge } from "./approval-card";
+import {
+  ApprovalStack,
+  ARM_MS,
+  askTitle,
+  NeedsYouBadge,
+} from "./approval-card";
 import { resetApprovals, useWaitingThreads } from "./approvals-store";
 import type { ApprovalAsk, ThreadRunEvent } from "./model";
 
@@ -73,6 +78,16 @@ beforeEach(() => {
   bridge.answers = [];
   bridge.fail = false;
 });
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+/** The card has been up long enough for Enter to allow it. */
+function armed(): void {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(Date.now() + ARM_MS);
+}
 
 describe("the approval card", () => {
   it("says what the agent wants, where, and the command in full", () => {
@@ -142,6 +157,7 @@ describe("the approval card", () => {
       <ApprovalStack threadId="t1" agent="Claude Code" agentId="claude" />,
     );
     emit(card());
+    armed();
     await act(async () => {
       fireEvent.keyDown(window, { key: "Enter" });
     });
@@ -206,6 +222,23 @@ describe("the approval card", () => {
     ]);
   });
 
+  it("ignores an Enter held down or pressed as the card arrives", async () => {
+    render(
+      <ApprovalStack threadId="t1" agent="Claude Code" agentId="claude" />,
+    );
+    emit(card());
+    await act(async () => {
+      fireEvent.keyDown(window, { key: "Enter" });
+    });
+    expect(bridge.answers).toEqual([]);
+    armed();
+    await act(async () => {
+      fireEvent.keyDown(window, { key: "Enter", repeat: true });
+    });
+    expect(bridge.answers).toEqual([]);
+    expect(screen.getByRole("alertdialog")).toBeTruthy();
+  });
+
   it("answers only the top card from the keyboard", async () => {
     render(
       <ApprovalStack threadId="t1" agent="Claude Code" agentId="claude" />,
@@ -213,6 +246,7 @@ describe("the approval card", () => {
     emit(card());
     emit(card({ approvalId: "a2", detail: "git push", body: "git push" }));
     expect(screen.getAllByRole("alertdialog")).toHaveLength(2);
+    armed();
     await act(async () => {
       fireEvent.keyDown(window, { key: "Enter" });
     });
