@@ -257,6 +257,13 @@ export function meta(): { title: string }[] {
 const THREADS_KEY = ["km", "threads"] as const;
 
 /** A project as the summary names it. */
+/** What a new chat's first message went with, kept for the chat it becomes. */
+interface NewSend {
+  effort: RunEffort | null;
+  /** The chat it was forked from, and your words, for its link back and its name. */
+  fork: { origin: { fromId: string; title: string }; firstText: string } | null;
+}
+
 interface ProjectName {
   id: string;
   name: string;
@@ -1143,9 +1150,11 @@ export default function ThreadsPage(): React.ReactElement {
     ? { id: newId, vendor: newChoice.vendor, cwd: newFolder, newChat: true }
     : agentSwitch.target;
   // A switch's first answer ended: the two chats are one now, opened on the new one.
-  const switchDone = useRef<(sessionId: string | null) => boolean>(() => false);
-  switchDone.current = (sessionId) => {
-    const done = agentSwitch.onDone(sessionId);
+  const switchDone = useRef<
+    (sessionId: string | null, sentFrom: string) => boolean
+  >(() => false);
+  switchDone.current = (sessionId, sentFrom) => {
+    const done = agentSwitch.onDone(sessionId, sentFrom);
     if (!done) return false;
     // The chat goes on under the new agent's id, at the level it had.
     const kept = open ? (chatEfforts[open.id] ?? null) : null;
@@ -1159,35 +1168,43 @@ export default function ThreadsPage(): React.ReactElement {
     return true;
   };
   // Hand off and Pick up hear of every answer that ends (use-handoff.ts).
-  const handoffDone = useRef<(sessionId: string | null) => void>(
-    () => undefined,
-  );
+  const handoffDone = useRef<
+    (sessionId: string | null, sentFrom: string) => void
+  >(() => undefined);
   const onRunDone = useCallback(
-    (sessionId: string | null) => {
-      handoffDone.current(sessionId);
-      if (switchDone.current(sessionId)) return;
+    (sessionId: string | null, sentFrom: string) => {
+      handoffDone.current(sessionId, sentFrom);
+      if (switchDone.current(sessionId, sentFrom)) return;
       if (!startingNew) {
         refreshChat();
         return;
       }
+      // What this New chat's first message went with, by its draft id: a later
+      // New chat sent meanwhile has its own, and the one shown now is not touched.
+      const draftId = sentFrom;
+      const sentWith = newSends.current.get(draftId);
+      newSends.current.delete(draftId);
       if (!sessionId) return;
       // The new chat keeps the level its first message went with.
-      const sentEffort = newEffort.current;
-      if (sentEffort) setChatEffort(sessionId, sentEffort);
+      if (sentWith?.effort) setChatEffort(sessionId, sentWith.effort);
       // A fork keeps the link back, and is named by your words, not by the
       // earlier chat it carries in its first message.
-      const forked = forkSent.current;
-      forkSent.current = null;
+      const forked = sentWith?.fork ?? null;
       if (forked) {
         rememberFork(sessionId, forked.origin);
         rename(sessionId, promptTitle(forked.firstText));
       }
-      setFork(null);
-      setNewChoice((choice) => ({ ...choice, worktree: worktreeByDefault() }));
+      // Still on its New chat page: the fork it used and the worktree choice reset.
+      if (shownDraft.current === draftId) {
+        setFork(null);
+        setNewChoice((choice) => ({
+          ...choice,
+          worktree: worktreeByDefault(),
+        }));
+      }
       // The new chat exists now: read the list again, and open it only while
       // you are still on its New chat page. This callback was made when the
       // chat was sent; opening it from another chat yanked you there.
-      const draftId = newId;
       void untilListed(client, sessionId)
         .then(() => readBeforeOpening(client, sessionId))
         .then(() => {
@@ -1199,22 +1216,12 @@ export default function ThreadsPage(): React.ReactElement {
     },
     // openThread reads the current params; it is rebuilt every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- see above
-    [startingNew, refreshChat, client, params, newId],
+    [startingNew, refreshChat, client, params],
   );
-  // The level a new chat's first message goes with, for the chat it becomes.
-  const newEffort = useRef<RunEffort | null>(null);
+  // What each new chat's first message went with, by its draft id, for the
+  // chat it becomes: the level, and the fork it carried for its link back.
   // Kept after you leave New chat, as the first answer may end in another chat.
-  if (startingNew) {
-    newEffort.current = runEffortFor(
-      efforts[newChoice.vendor] ?? null,
-      newChoice.vendor,
-    );
-  }
-  // The fork the new chat's first message went out with, for its link back.
-  const forkSent = useRef<{
-    origin: { fromId: string; title: string };
-    firstText: string;
-  } | null>(null);
+  const newSends = useRef(new Map<string, NewSend>());
   // Plan mode falls back to Look only on an agent that cannot plan; effort
   // goes only to an agent whose CLI takes a level.
   const runVendor = target?.vendor ?? null;
@@ -1462,10 +1469,13 @@ export default function ThreadsPage(): React.ReactElement {
     const copyId = crypto.randomUUID();
     const firstText = run.prompt;
     if (!continueInCopy(target.id, copyId)) return;
-    forkSent.current = {
-      origin: { fromId: open.id, title: titleOf(open, marks) },
-      firstText,
-    };
+    newSends.current.set(copyId, {
+      effort: runEffortFor(efforts[target.vendor] ?? null, target.vendor),
+      fork: {
+        origin: { fromId: open.id, title: titleOf(open, marks) },
+        firstText,
+      },
+    });
     setNewChoice({
       vendor: target.vendor,
       model: openModel,
@@ -1569,12 +1579,16 @@ export default function ThreadsPage(): React.ReactElement {
         return false;
       }
     }
-    forkSent.current = fork
-      ? {
-          origin: { fromId: fork.fromId, title: fork.title },
-          firstText: text,
-        }
-      : null;
+    const draftId = newId;
+    newSends.current.set(draftId, {
+      effort: runEffortFor(efforts[newChoice.vendor] ?? null, newChoice.vendor),
+      fork: fork
+        ? {
+            origin: { fromId: fork.fromId, title: fork.title },
+            firstText: text,
+          }
+        : null,
+    });
     const taken = await send(text, images, {
       ...(cwd ? { cwd } : {}),
       ...(fork ? { preface: fork.preface } : {}),
@@ -1583,6 +1597,7 @@ export default function ThreadsPage(): React.ReactElement {
         ? { leftOffExclude: options.leftOffExclude }
         : {}),
     });
+    if (!taken) newSends.current.delete(draftId);
     // Nothing started: the worktree made for it goes again (its branch stays).
     const made = harborWorktreeOf(cwd ?? null);
     if (!taken && made) {
@@ -1649,7 +1664,7 @@ export default function ThreadsPage(): React.ReactElement {
     chat:
       !startingNew && open && target ? { id: target.id, cwd: open.cwd } : null,
     newChat: startingNew
-      ? { vendor: newChoice.vendor, folder: newFolder }
+      ? { id: newId, vendor: newChoice.vendor, folder: newFolder }
       : null,
     running: run?.running ?? false,
     send: (text) => (startingNew ? sendNew(text) : send(text)),
@@ -1659,8 +1674,8 @@ export default function ThreadsPage(): React.ReactElement {
     },
     fail: managerError,
   });
-  handoffDone.current = (sessionId) =>
-    handoff.onRunDone(sessionId, target?.vendor ?? newChoice.vendor);
+  handoffDone.current = (sessionId, sentFrom) =>
+    handoff.onRunDone(sessionId, sentFrom);
   const handOffReason =
     composer.disabledReason ??
     (switching

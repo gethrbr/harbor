@@ -213,7 +213,7 @@ describe("useThreadRun", () => {
     expect(result.current.run?.parts).toHaveLength(1);
     emit({ runId: "r1", threadId: "a", kind: "done", ok: true });
     expect(result.current.run?.running).toBe(false);
-    expect(onDone).toHaveBeenCalledWith("a");
+    expect(onDone).toHaveBeenCalledWith("a", "a");
   });
 
   it("draws growing words at most once a frame, and at once for anything else", async () => {
@@ -363,7 +363,7 @@ describe("useThreadRun", () => {
       sessionId: "codex-123",
     });
     emit({ runId: "r1", threadId: "draft", kind: "done", ok: true });
-    expect(onDone).toHaveBeenCalledWith("codex-123");
+    expect(onDone).toHaveBeenCalledWith("codex-123", "draft");
     // The answer stays on the New chat page until the page opens the chat,
     // so the page never flashes empty in between.
     expect(result.current.run?.running).toBe(false);
@@ -397,7 +397,7 @@ describe("useThreadRun", () => {
       ok: false,
       error: "The model is not supported.",
     });
-    expect(onDone).toHaveBeenCalledWith("codex-123");
+    expect(onDone).toHaveBeenCalledWith("codex-123", "draft");
     rerender({
       target: { id: "codex-123", vendor: "codex", cwd: "/w", newChat: false },
     });
@@ -501,7 +501,7 @@ describe("a save to Harbor in a live answer", () => {
       land();
       await Promise.resolve();
     });
-    await vi.waitFor(() => expect(onDone).toHaveBeenCalledWith("a"));
+    await vi.waitFor(() => expect(onDone).toHaveBeenCalledWith("a", "a"));
   });
 
   it("reads the chat again even when the tie failed", async () => {
@@ -528,6 +528,6 @@ describe("a save to Harbor in a live answer", () => {
       live: true,
     });
     emit({ runId: "r1", threadId: "a", kind: "done", ok: true });
-    await vi.waitFor(() => expect(onDone).toHaveBeenCalledWith("a"));
+    await vi.waitFor(() => expect(onDone).toHaveBeenCalledWith("a", "a"));
   });
 });

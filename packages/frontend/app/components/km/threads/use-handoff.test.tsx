@@ -70,7 +70,10 @@ describe("Hand off", () => {
     });
 
     // The note-writing answer ends: the saved handoff is read back.
-    act(() => result.current.onRunDone("claude-1", "claude"));
+    // Another chat's answer ending first is not the one Hand off asked for.
+    act(() => result.current.onRunDone("other-1", "other-1"));
+    expect(result.current.handingOff).not.toBeNull();
+    act(() => result.current.onRunDone("claude-1", "claude-1"));
     await waitFor(() =>
       expect(props.openNewChat).toHaveBeenCalledWith("codex", "/Users/me/shop"),
     );
@@ -83,7 +86,7 @@ describe("Hand off", () => {
     rerender({
       ...props,
       chat: null,
-      newChat: { vendor: "codex", folder: "/Users/me/shop" },
+      newChat: { id: "draft-1", vendor: "codex", folder: "/Users/me/shop" },
       send,
     });
     await waitFor(() =>
@@ -92,7 +95,7 @@ describe("Hand off", () => {
     await waitFor(() => expect(result.current.picking).toBeNull());
 
     // The new chat's first answer ends: the link to it is kept.
-    act(() => result.current.onRunDone("codex-7", "codex"));
+    act(() => result.current.onRunDone("codex-7", "draft-1"));
     expect(readHandoffLinks()).toEqual([
       expect.objectContaining({
         handoffId: ID,
@@ -106,7 +109,7 @@ describe("Hand off", () => {
     const read = vi.fn(async () => [saved({ sessionId: "someone-else" })]);
     const { result, props } = setup({ read });
     act(() => result.current.handOff("codex"));
-    act(() => result.current.onRunDone("claude-1", "claude"));
+    act(() => result.current.onRunDone("claude-1", "claude-1"));
     await waitFor(() =>
       expect(props.fail).toHaveBeenCalledWith(
         "No handoff was saved",
@@ -129,11 +132,14 @@ describe("Pick up on New chat", () => {
   it("sends the pickup by id and links the chat it started", () => {
     const { result, props } = setup({
       chat: null,
-      newChat: { vendor: "claude", folder: "/Users/me/shop" },
+      newChat: { id: "draft-2", vendor: "claude", folder: "/Users/me/shop" },
     });
     act(() => result.current.pickUp(saved()));
     expect(props.send).toHaveBeenCalledWith(`handoff pick ${ID}`);
-    act(() => result.current.onRunDone("claude-9", "claude"));
+    // Another chat's answer ending first links nothing.
+    act(() => result.current.onRunDone("codex-3", "codex-3"));
+    expect(readHandoffLinks()).toEqual([]);
+    act(() => result.current.onRunDone("claude-9", "draft-2"));
     expect(readHandoffLinks()[0]).toMatchObject({
       handoffId: ID,
       toId: "claude-9",

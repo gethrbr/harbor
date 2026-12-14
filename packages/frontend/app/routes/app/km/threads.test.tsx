@@ -28,13 +28,13 @@ import type {
 import ThreadsPage from "./threads";
 
 type Api = ReturnType<typeof fakeApi>;
-type OnDone = (sessionId: string | null) => void;
+type OnDone = (sessionId: string | null, sentFrom: string) => void;
 
 /** The runs the fake `useThreadRun` keeps, per chat or draft id, as the real store does. */
 const hoisted = vi.hoisted(() => ({
   api: null as unknown,
   runs: new Map<string, unknown>(),
-  doneFor: new Map<string, (sessionId: string | null) => void>(),
+  doneFor: new Map<string, OnDone>(),
   listeners: new Set<() => void>(),
   version: 0,
   forgotten: [] as string[],
@@ -318,7 +318,7 @@ async function finishRun(draftId: string, sessionId: string): Promise<void> {
   const done = hoisted.doneFor.get(draftId);
   expect(done).toBeDefined();
   await act(async () => {
-    done?.(sessionId);
+    done?.(sessionId, draftId);
   });
   await waitFor(() => expect(hoisted.forgotten).toContain(draftId), {
     timeout: 4000,

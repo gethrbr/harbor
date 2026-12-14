@@ -248,7 +248,7 @@ interface Slot {
   runId: string | null;
   sessionId: string | null;
   newChat: boolean;
-  onDone: (sessionId: string | null) => void;
+  onDone: RunDone;
   /** The queued message to send the moment this run has stopped. */
   sendNow: string | null;
   /** The agent, for the notification when it ends. */
@@ -289,8 +289,17 @@ export const HANDOVER_MS = 2500;
 
 const slots = new Map<string, Slot>();
 const queues = new Map<string, Queue>();
+/**
+ * What a chat's view hears when an answer ends: the chat it lives on (a new
+ * chat's own id once the agent said it), and the id the answer was sent to (a
+ * New chat page's draft id, or the chat's). Flows waiting on one answer (a
+ * switch, a handoff) match it by `sentFrom`: taken from whichever answer ended
+ * first, another chat's end linked them to the wrong chat.
+ */
+export type RunDone = (sessionId: string | null, sentFrom: string) => void;
+
 /** The newest `onDone` each chat's view gave, for the runs its queue starts. */
-const doneFor = new Map<string, (sessionId: string | null) => void>();
+const doneFor = new Map<string, RunDone>();
 const watchers = new Set<() => void>();
 let version = 0;
 let unlisten: (() => void) | null = null;
@@ -441,7 +450,7 @@ async function startRun(
   images: readonly DraftImage[],
   mode: RunMode,
   model: string | null,
-  onDone: (sessionId: string | null) => void,
+  onDone: RunDone,
   effort: RunEffort | null = null,
   extra: {
     /** What the agent gets instead of `text` (the bubble still shows `text`). */
@@ -622,7 +631,7 @@ const rejoining = new Map<string, Promise<boolean>>();
  */
 export function rejoinRun(
   target: RunTarget,
-  onDone: (sessionId: string | null) => void,
+  onDone: RunDone,
 ): Promise<boolean> {
   const asking = rejoining.get(target.id);
   if (asking) return asking;
@@ -639,7 +648,7 @@ export function rejoinRun(
 
 async function showRunning(
   target: RunTarget,
-  onDone: (sessionId: string | null) => void,
+  onDone: RunDone,
   ask: (threadId: string) => Promise<ThreadRunning | null>,
 ): Promise<boolean> {
   const threadId = target.id;
@@ -668,7 +677,7 @@ async function showRunning(
     runId: found.runId,
     sessionId: threadId,
     newChat: false,
-    onDone: (sid) => (doneFor.get(threadId) ?? onDone)(sid),
+    onDone: (sid, from) => (doneFor.get(threadId) ?? onDone)(sid, from),
     sendNow: null,
     vendor: found.vendor,
     mode: found.mode,
@@ -712,7 +721,7 @@ function sendQueued(
     item.images,
     item.mode,
     item.model,
-    (sid) => doneFor.get(target.id)?.(sid),
+    (sid, from) => doneFor.get(target.id)?.(sid, from),
     item.effort ?? null,
     item.steer
       ? interrupted
@@ -874,10 +883,11 @@ function onEvent(event: ThreadRunEvent): void {
   // The chat is read again once the saves it made are tied to it, so they show there.
   const links = slot.links ?? [];
   slot.links = [];
-  if (links.length === 0) slot.onDone(slot.sessionId);
+  if (links.length === 0) slot.onDone(slot.sessionId, slot.target.id);
   else {
     const sessionId = slot.sessionId;
-    void Promise.allSettled(links).then(() => slot.onDone(sessionId));
+    const sentFrom = slot.target.id;
+    void Promise.allSettled(links).then(() => slot.onDone(sessionId, sentFrom));
   }
 
   const queue = queues.get(queueId);
@@ -1205,7 +1215,7 @@ export function tryUnsentAgain(threadId: string): boolean {
     againImages(slot.images),
     slot.mode,
     slot.model,
-    (sid) => (doneFor.get(threadId) ?? slot.onDone)(sid),
+    (sid, from) => (doneFor.get(threadId) ?? slot.onDone)(sid, from),
     slot.effort,
     slot.run.sentText !== undefined ? { agentText: slot.run.sentText } : {},
   );
@@ -1230,7 +1240,7 @@ export function continueInCopy(threadId: string, copyId: string): boolean {
     images,
     slot.mode,
     slot.model,
-    (sid) => doneFor.get(copyId)?.(sid),
+    (sid, from) => doneFor.get(copyId)?.(sid, from),
     slot.effort,
     {
       ...(slot.run.sentText !== undefined
@@ -1274,7 +1284,7 @@ export function useThreadRun(
   thread: RunTarget | null,
   mode: RunMode,
   model: string | null,
-  onDone: (sessionId: string | null) => void,
+  onDone: RunDone,
   /** How hard the agent thinks; null keeps its own default. */
   effort: RunEffort | null = null,
 ): {

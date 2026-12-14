@@ -717,9 +717,12 @@ describe("switching in an open chat", () => {
       "add a test",
     );
 
+    // Another chat's answer ending first is not the switch's.
+    expect(result.current.onDone("other-1", "other-1")).toBeNull();
+    expect(result.current.pending).not.toBeNull();
     let done: ReturnType<typeof result.current.onDone> = null;
     act(() => {
-      done = result.current.onDone("codex-thread-9");
+      done = result.current.onDone("codex-thread-9", target?.id ?? "");
     });
     expect(done).toEqual({
       sessionId: "codex-thread-9",
@@ -728,7 +731,9 @@ describe("switching in an open chat", () => {
     });
     expect(result.current.pending).toBeNull();
     // A run that was no switch says nothing.
-    expect(result.current.onDone("codex-thread-9")).toBeNull();
+    expect(
+      result.current.onDone("codex-thread-9", target?.id ?? ""),
+    ).toBeNull();
 
     // From now on the chat's messages go to Codex's own chat, resumed.
     rerender({ groups: readSwitches() });
@@ -764,7 +769,7 @@ describe("switching in an open chat", () => {
       "Harbor moved this chat back to you from Codex.",
     );
     act(() => {
-      done = result.current.onDone("claude-1");
+      done = result.current.onDone("claude-1", "claude-1");
     });
     expect(done).toMatchObject({ sessionId: "claude-1", isNew: false });
     expect(
@@ -793,7 +798,7 @@ describe("switching in an open chat", () => {
     await act(async () => {
       await result.current.wrapSend(vi.fn().mockResolvedValue(false))("words");
     });
-    expect(result.current.onDone("x")).toBeNull();
+    expect(result.current.onDone("x", "x")).toBeNull();
     expect(readSwitches()).toEqual([]);
     act(() => result.current.cancel());
     expect(result.current.pending).toBeNull();
