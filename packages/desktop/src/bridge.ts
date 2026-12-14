@@ -22,6 +22,7 @@ import type {
   GitUndoRequest,
 } from './git-actions.js';
 import type { AgentCommandsReply, ThreadFilesReply } from './thread-composer.js';
+import type { ChatFolderKind, ChatFolderReply } from './chat-folders.js';
 import type { WorktreeBranchesReply, WorktreeCreateReply, WorktreeRemoveReply } from './thread-worktrees.js';
 import type { ScriptEvent, ScriptRunReply, ScriptsListReply, ScriptStopReply, ScriptSource } from './project-scripts.js';
 import type { CheckLogReply, MergePullRequestReply, PrChecksReply, PullRequestReply, ThreadPrsReply } from './thread-prs.js';
@@ -1109,6 +1110,12 @@ export interface HarborBridge {
    * the chat runs in.
    */
   createWorktree(request: { cwd: string; prompt: string; base?: string | null }): Promise<WorktreeCreateReply>;
+  /**
+   * A folder for a new chat beyond the ones chats ran in: `pick` opens the native
+   * folder picker, `plain` answers `~/Harbor Chats`, made on first use, for a chat
+   * with no project.
+   */
+  chatFolder(kind: ChatFolderKind): Promise<ChatFolderReply>;
   /** The branches a new worktree can start from, newest first. Reads only. */
   worktreeBranches(request: { cwd: string }): Promise<WorktreeBranchesReply>;
   /**
@@ -1289,6 +1296,7 @@ export const CHANNELS = {
   threadFiles: 'harbor:thread-files',
   agentCommands: 'harbor:agent-commands',
   createWorktree: 'harbor:create-worktree',
+  chatFolder: 'harbor:chat-folder',
   removeWorktree: 'harbor:remove-worktree',
   worktreeBranches: 'harbor:worktree-branches',
   openInEditor: 'harbor:open-in-editor',

@@ -167,6 +167,7 @@ import {
   type WorktreeCreateReply,
   type WorktreeRemoveReply,
 } from './thread-worktrees.js';
+import { chatFolder, type ChatFolderReply, gitInit } from './chat-folders.js';
 import {
   commitFiles,
   openPullRequest,
@@ -1232,6 +1233,24 @@ pre{margin:0;padding:16px;font:12px/1.5 ui-monospace,Menlo,monospace;white-space
             error: 'Only the Harbor page can make a worktree.',
           })
   );
+  // A new chat in any folder the person picks, or in `~/Harbor Chats` with no project (chat-folders.ts).
+  ipcMain.handle(CHANNELS.chatFolder, async (event, kind: unknown): Promise<ChatFolderReply> => {
+    if (!trusted(event)) return { ok: false, error: 'Only the Harbor page can pick a folder for a chat.' };
+    return chatFolder(kind, {
+      home: homedir(),
+      gitInit,
+      pickFolder: async () => {
+        const options = {
+          title: 'Start a chat in a folder',
+          message: 'Pick the folder the agent works in.',
+          buttonLabel: 'Start chat here',
+          properties: ['openDirectory' as const, 'createDirectory' as const],
+        };
+        const answer = state.window ? await dialog.showOpenDialog(state.window, options) : await dialog.showOpenDialog(options);
+        return answer.canceled ? null : (answer.filePaths[0] ?? null);
+      },
+    });
+  });
   ipcMain.handle(
     CHANNELS.removeWorktree,
     (event, request: unknown): Promise<WorktreeRemoveReply> =>

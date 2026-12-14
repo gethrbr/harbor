@@ -45,6 +45,7 @@ import type { OpenInEditorReply } from './open-in-editor.js';
 import type { ConnectAgentReply, FolderSetupReply, HarborHereReply } from './folder-setup.js';
 import type { GitCommitReply, GitPullRequestReply, GitPushReply, GitStatusReply, GitUndoReply } from './git-actions.js';
 import type { AgentCommandsReply, ThreadFilesReply } from './thread-composer.js';
+import type { ChatFolderReply } from './chat-folders.js';
 import type { WorktreeBranchesReply, WorktreeCreateReply, WorktreeRemoveReply } from './thread-worktrees.js';
 import type { ScriptEvent, ScriptRunReply, ScriptsListReply, ScriptStopReply } from './project-scripts.js';
 import type { CheckLogReply, MergePullRequestReply, PrChecksReply, PullRequestReply, ThreadPrsReply } from './thread-prs.js';
@@ -138,6 +139,7 @@ const bridge: HarborBridge = {
   threadFiles: (request) => invoke<ThreadFilesReply>(CHANNELS.threadFiles, request),
   agentCommands: (request) => invoke<AgentCommandsReply>(CHANNELS.agentCommands, request),
   createWorktree: (request) => invoke<WorktreeCreateReply>(CHANNELS.createWorktree, request),
+  chatFolder: (kind) => invoke<ChatFolderReply>(CHANNELS.chatFolder, kind),
   removeWorktree: (request) => invoke<WorktreeRemoveReply>(CHANNELS.removeWorktree, request),
   worktreeBranches: (request) => invoke<WorktreeBranchesReply>(CHANNELS.worktreeBranches, request),
   openInEditor: (path) => invoke<OpenInEditorReply>(CHANNELS.openInEditor, path),

@@ -129,7 +129,10 @@ import {
   useHandoffLinks,
   waitingIn,
 } from "@/components/km/threads/handoffs";
-import { HarborHereHint } from "@/components/km/threads/harbor-here";
+import {
+  HarborHereHint,
+  useListedProjects,
+} from "@/components/km/threads/harbor-here";
 import { useHeldView } from "@/components/km/threads/held-view";
 import { pageListStep } from "@/components/km/threads/list-keys";
 import {
@@ -141,6 +144,7 @@ import {
   isWritableAgent,
   keepLearned,
   promptTitle,
+  newChatFolders,
   recentFolders,
   type RunEffort,
   type RunMode,
@@ -1190,7 +1194,8 @@ export default function ThreadsPage(): React.ReactElement {
     useState<Record<string, RunEffort>>(readChatEfforts);
   const setChatEffort = (chatId: string, effort: RunEffort | null): void =>
     setChatEfforts(writeChatEffort(chatId, effort));
-  const folders = useMemo(() => recentFolders(threads), [threads]);
+  const recent = useMemo(() => recentFolders(threads), [threads]);
+  const listedProjects = useListedProjects();
   const [newChoice, setNewChoice] = useState<{
     vendor: string;
     model: string | null;
@@ -1207,6 +1212,17 @@ export default function ThreadsPage(): React.ReactElement {
     folder: null,
     worktree: worktreeByDefault(),
   }));
+  // The folders a new chat can start in: chats' folders, then the projects
+  // the Projects page lists, and the one just picked if it is in neither.
+  const folders = useMemo(
+    () =>
+      newChatFolders(
+        recent,
+        listedProjects.map((project) => project.path),
+        newChoice.folder,
+      ),
+    [recent, listedProjects, newChoice.folder],
+  );
   // "New chat with Codex" (Cmd+K) opens New chat on that agent: `?new&agent=`.
   const askedAgent = startingNew ? params.get("agent") : null;
   useEffect(() => {

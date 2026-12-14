@@ -1,21 +1,28 @@
 /**
  * Which folder a new chat runs in: a control in the composer opening a
- * list of the folders chats ran in, newest first: each one's name, and
- * where it is set to the right. Type to find, Up and Down, Enter, Escape.
+ * list of the folders chats ran in, newest first, then the projects Harbor
+ * lists: each one's name, and where it is set to the right. Type to find, Up
+ * and Down, Enter, Escape. Under the list, in the app: "Open a folder..." for
+ * any other folder, and "Chat with no project", which runs in ~/Harbor Chats.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import * as PopoverPrimitive from "@radix-ui/react-popover";
-import { Folder } from "lucide-react";
+import { Folder, FolderOpen, MessageSquare } from "lucide-react";
 
+import { useMainCapabilities } from "@/components/km/project-menu";
 import {
   COMPOSER_CONTROL,
   ControlCaret,
 } from "@/components/km/threads/composer";
 import { PopoverSurface } from "@/components/km/threads/composer-motion";
 import { listMove } from "@/components/km/threads/list-keys";
-import { shortFolder } from "@/components/km/threads/model";
+import { shortFolder, threadsBridge } from "@/components/km/threads/model";
 import { cn } from "@/lib/utils";
+
+/** "Open a folder..." and "Chat with no project", under the list. */
+const EXTRA_ROW =
+  "flex h-[30px] w-full cursor-default select-none items-center gap-2 rounded-md px-2 text-left text-xs text-text-secondary outline-none hover:bg-text-primary/[0.06] hover:text-text-primary focus-visible:bg-text-primary/[0.06]";
 
 /** A folder's last part, the name Harbor gives its project. */
 function folderName(path: string): string {
@@ -29,7 +36,7 @@ export function FolderPicker({
   disabled = false,
 }: {
   folder: string | null;
-  /** Folders chats ran in, newest first. */
+  /** Folders chats ran in, newest first, then the listed projects. */
   folders: readonly string[];
   onFolder: (folder: string) => void;
   disabled?: boolean;
@@ -39,6 +46,12 @@ export function FolderPicker({
   const [active, setActive] = useState(0);
   const search = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const capabilities = useMainCapabilities();
+  // An app from before this update has no folder picker for chats.
+  const canChoose =
+    Boolean(threadsBridge()?.chatFolder) &&
+    !(Array.isArray(capabilities) && !capabilities.includes("chatFolder"));
 
   const shown = useMemo(() => {
     const words = query.trim().toLowerCase();
@@ -66,16 +79,37 @@ export function FolderPicker({
     setOpen(false);
   };
 
+  /** "Open a folder..." or "Chat with no project", through the app. */
+  const choose = async (kind: "pick" | "plain"): Promise<void> => {
+    const ask = threadsBridge()?.chatFolder;
+    if (!ask) return;
+    setFailed(null);
+    // The native picker sits over the window: close the list under it.
+    if (kind === "pick") setOpen(false);
+    try {
+      const reply = await ask(kind);
+      if (reply.ok) pick(reply.folder);
+      else if ("error" in reply) {
+        setFailed(reply.error);
+        setOpen(true);
+      }
+    } catch (err) {
+      setFailed(err instanceof Error ? err.message : String(err));
+      setOpen(true);
+    }
+  };
+
   return (
     <PopoverPrimitive.Root
       open={open}
       onOpenChange={(next) => {
         setOpen(next);
         if (next) setQuery("");
+        if (!next) setFailed(null);
       }}
     >
       <PopoverPrimitive.Trigger
-        disabled={disabled || folders.length === 0}
+        disabled={disabled || (folders.length === 0 && !canChoose)}
         aria-label={`Folder: ${folder ?? "none"}`}
         className={COMPOSER_CONTROL}
       >
@@ -133,7 +167,9 @@ export function FolderPicker({
         >
           {shown.length === 0 ? (
             <p className="px-2.5 py-3 text-xs text-text-tertiary">
-              No folder matches. Chats you start in a terminal add theirs here.
+              {folders.length === 0
+                ? "No folders yet. Open one below, or add a project on the Projects page."
+                : "No folder matches."}
             </p>
           ) : (
             shown.map((path, index) => (
@@ -177,6 +213,34 @@ export function FolderPicker({
             ))
           )}
         </div>
+        {canChoose && (
+          <div className="flex-none border-t border-border px-1.5 py-1.5">
+            {failed && (
+              <p
+                role="alert"
+                className="px-2.5 pb-1.5 pt-1 text-2xs leading-4 text-destructive"
+              >
+                {failed}
+              </p>
+            )}
+            <button
+              type="button"
+              onClick={() => void choose("pick")}
+              className={EXTRA_ROW}
+            >
+              <FolderOpen aria-hidden className="size-3.5 flex-none" />
+              Open a folder...
+            </button>
+            <button
+              type="button"
+              onClick={() => void choose("plain")}
+              className={EXTRA_ROW}
+            >
+              <MessageSquare aria-hidden className="size-3.5 flex-none" />
+              Chat with no project
+            </button>
+          </div>
+        )}
       </PopoverSurface>
     </PopoverPrimitive.Root>
   );
