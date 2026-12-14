@@ -305,6 +305,7 @@ export function ThreadList({
     latestActions.current = actions;
   }, [actions]);
   const hasActions = actions !== undefined;
+  const canSnooze = actions?.snooze !== undefined;
   const rowActions = useMemo<ThreadRowActions | undefined>(
     () =>
       hasActions
@@ -316,9 +317,16 @@ export function ThreadList({
               latestActions.current?.markUnread?.(id, next),
             remove: (id) => latestActions.current?.remove?.(id),
             removeWorktree: (id) => latestActions.current?.removeWorktree?.(id),
+            // Copied like the rest: left out, the row menu never offered Snooze.
+            ...(canSnooze
+              ? {
+                  snooze: (id: string, until: Date) =>
+                    latestActions.current?.snooze?.(id, until),
+                }
+              : {}),
           }
         : undefined,
-    [hasActions],
+    [hasActions, canSnooze],
   );
   const intent = useRowIntent(onIntent);
   const filtered =

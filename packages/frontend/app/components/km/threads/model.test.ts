@@ -5,6 +5,7 @@ import {
   chatLines,
   filterThreads,
   promptTitle,
+  recentFolders,
   snapshotLines,
   type ThreadBlock,
   type ThreadEvent,
@@ -288,5 +289,30 @@ describe("filterThreads", () => {
         (t) => t.id,
       ),
     ).toEqual(["b"]);
+  });
+
+  it("finds a chat by its title and by an ask no longer in the kept prompts", () => {
+    const threads = [
+      thread({ id: "a", title: "Ship the billing page", prompts: [] }),
+      thread({ id: "b", asks: ["rename the webhook queue"], prompts: [] }),
+      thread({ id: "c" }),
+    ];
+    const ids = (query: string): string[] =>
+      filterThreads(threads, { query, repo: null, agent: null }).map(
+        (t) => t.id,
+      );
+    expect(ids("billing")).toEqual(["a"]);
+    expect(ids("webhook")).toEqual(["b"]);
+  });
+});
+
+describe("recentFolders", () => {
+  it("skips a worktree Harbor made for one chat", () => {
+    expect(
+      recentFolders([
+        thread({ id: "w", cwd: "/Users/me/.harbor-worktrees/harbor-a1b2c3" }),
+        thread({ id: "s2" }),
+      ]),
+    ).toEqual(["/Users/me/harbor"]);
   });
 });

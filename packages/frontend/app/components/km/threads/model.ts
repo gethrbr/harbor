@@ -9,6 +9,7 @@ import { AGENT_IDS, type AgentId } from "@/lib/api/knowledge-contract";
 import { AGENTS } from "../model";
 import { chatTitle } from "./chat-title";
 import { splitCarried } from "./forks";
+import { harborWorktreeOf } from "./worktrees";
 
 export interface ThreadPrompt {
   readonly at: string;
@@ -1077,7 +1078,10 @@ export function canWriteTo(thread: AgentThread): boolean {
 export function recentFolders(threads: readonly AgentThread[]): string[] {
   const seen: string[] = [];
   for (const thread of threads) {
-    if (thread.cwd && !seen.includes(thread.cwd)) seen.push(thread.cwd);
+    // A worktree Harbor made for one chat is that chat's: a new chat started
+    // there branched off the last chat's branch, or failed once it was removed.
+    if (!thread.cwd || harborWorktreeOf(thread.cwd) !== null) continue;
+    if (!seen.includes(thread.cwd)) seen.push(thread.cwd);
   }
   return seen;
 }
@@ -1413,7 +1417,11 @@ export function filterThreads(
     if (filter.repo && thread.repo !== filter.repo) return false;
     if (filter.agent && thread.vendor !== filter.agent) return false;
     if (words === "") return true;
+    // The title the list shows and every ask: the prompts kept are only the
+    // newest few, so a chat was not found by the words of its own title.
     const text = [
+      threadTitle(thread),
+      ...(thread.asks ?? []),
       ...thread.prompts.map((p) => p.text),
       thread.reply ?? "",
       thread.repo ?? "",

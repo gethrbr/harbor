@@ -118,6 +118,13 @@ describe("ThreadList marks", () => {
     expect(acts.archive).toHaveBeenCalledWith("pinned", true);
   });
 
+  it("the menu offers Snooze when the page can snooze", () => {
+    const snooze = vi.fn<NonNullable<ThreadRowActions["snooze"]>>();
+    renderList({ actions: { ...actions(), snooze } });
+    fireEvent.contextMenu(rowOf("today"));
+    expect(screen.getByRole("menuitem", { name: /Snooze/ })).toBeVisible();
+  });
+
   it("the menu marks a thread unread and asks to delete it from Harbor", () => {
     const markUnread = vi.fn<NonNullable<ThreadRowActions["markUnread"]>>();
     const remove = vi.fn<NonNullable<ThreadRowActions["remove"]>>();
