@@ -169,6 +169,16 @@ if (text === 'reply') {
       say({ type: 'result', subtype: 'success', is_error: false, result: 'Found it.' });
       process.exit(0);
     };
+    if (kind === 'agent compacts') {
+      // That turn compacts the chat first: one status line, then nothing for longer than the wait.
+      say({ type: 'system', subtype: 'status', status: 'compacting', session_id: 's1' });
+      setTimeout(() => {
+        say({ type: 'system', subtype: 'status', status: null, compact_result: 'success', session_id: 's1' });
+        say({ type: 'system', subtype: 'compact_boundary', session_id: 's1', compact_metadata: { trigger: 'auto' } });
+        done();
+      }, 600);
+      return;
+    }
     if (kind !== 'agent thinks') return done();
     // That turn thinks a long while first: streamed, but nothing the chat shows.
     const ev = (event) => say({ type: 'stream_event', event, session_id: 's1', parent_tool_use_id: null, uuid: 'u' });
@@ -729,6 +739,16 @@ describe('one run per thread', () => {
     const runs = new ThreadRuns({ env: env(), killGraceMs: 50, settleMs: 200 });
     const events = await runToEnd(runs, 'background agent thinks');
     const texts = events.filter((event) => event.kind === 'text').map((event) => (event as { text: string }).text);
+    expect(texts).toEqual(['Researching in the background.', 'Found it.']);
+    expect(events.filter((event) => event.kind === 'done')).toHaveLength(1);
+    runs.stopAll();
+  });
+
+  it('waits out Claude Code compacting the chat in the turn it takes after its agent', async () => {
+    const runs = new ThreadRuns({ env: env(), killGraceMs: 50, settleMs: 200 });
+    const events = await runToEnd(runs, 'background agent compacts');
+    const texts = events.filter((event) => event.kind === 'text').map((event) => (event as { text: string }).text);
+    // Before the fix the run ended while it compacted, and "Found it." never showed.
     expect(texts).toEqual(['Researching in the background.', 'Found it.']);
     expect(events.filter((event) => event.kind === 'done')).toHaveLength(1);
     runs.stopAll();

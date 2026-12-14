@@ -482,6 +482,12 @@ type LineEvent =
    * is done Claude Code takes another turn. Not shown in the chat.
    */
   | { kind: 'task'; id: string; open: boolean }
+  /**
+   * Claude Code compacting the chat (its `status: "compacting"` line): a turn has begun
+   * that prints nothing until the summary is written, often longer than the wait for a
+   * next turn. Not shown in the chat.
+   */
+  | { kind: 'compacting' }
   /** Claude Code's init line: where its credential came from (`apiKeySource`). Not shown in the chat. */
   | { kind: 'account'; apiKeySource: unknown }
   /** Claude Code's `rate_limit_event`: its `rate_limit_info`, for the plan's limits. Not shown in the chat. */
@@ -568,6 +574,9 @@ export function readStreamLine(line: string): LineEvent[] {
     }
     if (parsed['subtype'] === 'task_notification') return [{ kind: 'task', id: parsed['task_id'], open: false }];
     return [];
+  }
+  if (parsed['type'] === 'system' && parsed['subtype'] === 'status' && parsed['status'] === 'compacting') {
+    return [{ kind: 'compacting' }];
   }
   if (parsed['type'] === 'system' && parsed['subtype'] === 'init' && 'apiKeySource' in parsed) {
     return [{ kind: 'account', apiKeySource: parsed['apiKeySource'] }];
@@ -1396,6 +1405,8 @@ export class ThreadRuns {
           clearTimeout(run.settle);
           run.settle = null;
         }
+        // Compacting is the next turn's start: the run now ends at that turn's end.
+        if (event.kind === 'compacting') continue;
         if (event.kind === 'done') {
           // Words sent while it worked and not yet taken in: their turn follows, so the run goes on.
           if (this.moreToCome(run, event)) continue;
