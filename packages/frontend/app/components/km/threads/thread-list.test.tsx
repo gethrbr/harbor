@@ -60,6 +60,7 @@ function renderList(onOpen = vi.fn()): ReturnType<typeof render> {
     <ThreadList
       threads={THREADS}
       total={THREADS.length}
+      firstFew={Infinity}
       openId="open"
       onOpen={onOpen}
       filter={{ query: "", repo: null, agent: null }}
@@ -82,7 +83,9 @@ function row(name: string): HTMLElement {
 
 describe("listItems", () => {
   it("puts the project's name with its count over its chats, newest first", () => {
-    const items = listItems(THREADS, NOW);
+    const items = listItems(THREADS, NOW, undefined, undefined, {
+      firstFew: Infinity,
+    });
     expect(items.map((item) => item.kind)).toEqual([
       "project",
       "thread",
@@ -131,7 +134,10 @@ describe("ThreadList", () => {
 
   it("keeps a right-to-left title in its own direction", () => {
     renderList();
-    expect(screen.getByText("שלום עולם")).toHaveAttribute("dir", "auto");
+    expect(screen.getByText("שלום עולם").closest("[dir]")).toHaveAttribute(
+      "dir",
+      "auto",
+    );
   });
 
   it("opens the thread a row is for", () => {
@@ -244,6 +250,7 @@ describe("the row menu's keys", () => {
       <ThreadList
         threads={THREADS}
         total={THREADS.length}
+        firstFew={Infinity}
         openId="open"
         onOpen={vi.fn()}
         filter={{ query: "", repo: null, agent: null }}
@@ -307,6 +314,7 @@ describe("picking many chats for one action", () => {
       <ThreadList
         threads={THREADS}
         total={THREADS.length}
+        firstFew={Infinity}
         openId="open"
         onOpen={onOpen}
         filter={{ query: "", repo: null, agent: null }}

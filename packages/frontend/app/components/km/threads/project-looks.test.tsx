@@ -174,6 +174,34 @@ describe("the project on screen", () => {
     expect(onNewIn).toHaveBeenCalledWith("/Users/me/sway");
   });
 
+  it("shows a project's three newest chats, the running one besides, and the rest behind Show more", () => {
+    const chats = ["1", "2", "3", "4", "5", "6"].map((n, index) =>
+      thread(`s${n}`, {
+        repo: "sway",
+        at: `2026-12-14T11:${String(50 - index).padStart(2, "0")}:00.000Z`,
+      }),
+    );
+    const items = listItems(chats, NOW, undefined, undefined, {
+      running: new Set(["s5"]),
+    });
+    expect(
+      items.map((item) =>
+        item.kind === "thread"
+          ? item.thread.id
+          : item.kind === "more"
+            ? `more ${item.hidden}`
+            : item.kind,
+      ),
+    ).toEqual(["project", "s1", "s2", "s3", "s5", "more 2"]);
+    const all = listItems(chats, NOW, undefined, undefined, {
+      expanded: new Set(["sway"]),
+    });
+    expect(all.filter((item) => item.kind === "thread")).toHaveLength(6);
+    expect(all.at(-1)).toEqual(
+      expect.objectContaining({ kind: "more", expanded: true }),
+    );
+  });
+
   it("starts a project quiet for a week folded, with its count", () => {
     const items = listItems(
       [thread("old", { repo: "gtm", at: "2026-12-01T10:00:00.000Z" })],

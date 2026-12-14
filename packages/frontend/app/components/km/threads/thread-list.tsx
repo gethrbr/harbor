@@ -97,6 +97,14 @@ export type ListItem =
       readonly folder: string | null;
     }
   | {
+      /** The line under a project's first few chats: "Show 17 more", or "Show less". */
+      readonly kind: "more";
+      readonly project: string;
+      /** How many chats it hides; 0 once opened. */
+      readonly hidden: number;
+      readonly expanded: boolean;
+    }
+  | {
       readonly kind: "thread";
       readonly thread: AgentThread;
       /** Under "Needs you" or "Pinned", with no project heading over it: the row names its project. */
@@ -133,7 +141,20 @@ export interface ProjectLayout {
   readonly order?: readonly string[] | null;
   /** The open chat: its row stays under a folded heading. */
   readonly openId?: string | null;
+  /** Chats an agent answers in now: shown even past a project's first few. */
+  readonly running?: ReadonlySet<string>;
+  /** Projects whose every chat you asked to see ("Show N more"). */
+  readonly expanded?: ReadonlySet<string>;
+  /** How many chats a project shows before "Show N more"; {@link PROJECT_FIRST_FEW} unless said. */
+  readonly firstFew?: number;
 }
+
+/**
+ * How many chats a project shows before "Show N more": few enough that three
+ * projects fit on one screen with no scrolling (founder works in three repos
+ * at once, 12-14). The open chat and running ones show besides.
+ */
+export const PROJECT_FIRST_FEW = 3;
 
 /**
  * The list as drawn: the chats that need you (given first) under "Needs you",
@@ -190,9 +211,22 @@ export function listItems(
       folded,
       folder: chats.find((chat) => chat.cwd && !inWorktree(chat))?.cwd ?? null,
     });
-    for (const thread of chats) {
-      if (folded && thread.id !== layout.openId) continue;
+    const expanded = layout.expanded?.has(project) ?? false;
+    const firstFew = layout.firstFew ?? PROJECT_FIRST_FEW;
+    let hidden = 0;
+    chats.forEach((thread, index) => {
+      const always =
+        thread.id === layout.openId ||
+        (layout.running?.has(thread.id) ?? false);
+      if (folded && thread.id !== layout.openId) return;
+      if (!expanded && index >= firstFew && !always) {
+        hidden += 1;
+        return;
+      }
       items.push({ kind: "thread", thread });
+    });
+    if (!folded && (hidden > 0 || (expanded && chats.length > firstFew))) {
+      items.push({ kind: "more", project, hidden, expanded });
     }
   }
   return items;
@@ -403,7 +437,10 @@ export function ThreadList({
   elsewhere = NO_ELSEWHERE,
   onIntent,
   onNewIn,
+  firstFew = PROJECT_FIRST_FEW,
 }: {
+  /** How many chats a project shows before "Show N more". */
+  firstFew?: number;
   /** + on a project's heading: a new chat in that folder. */
   onNewIn?: (folder: string) => void;
   /** Focused on one project: the other projects with chats that need you. */
@@ -453,15 +490,39 @@ export function ThreadList({
   // answering elsewhere must not move the row you are about to click.
   const [pointerIn, setPointerIn] = useState(false);
   const heldOrder = useRef<string[] | null>(null);
+  // Projects opened past their first few, for this window only.
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(NO_IDS);
+  const expand = useCallback((project: string, open: boolean): void => {
+    setExpanded((before) => {
+      const next = new Set(before);
+      if (open) next.add(project);
+      else next.delete(project);
+      return next;
+    });
+  }, []);
   const items = useMemo(() => {
     const drawn = listItems(threads, now, pinned, needsYou, {
       folds,
       order: pointerIn ? heldOrder.current : null,
       openId,
+      running,
+      expanded,
+      firstFew,
     });
     heldOrder.current = projectsIn(drawn);
     return drawn;
-  }, [threads, now, pinned, needsYou, folds, pointerIn, openId]);
+  }, [
+    threads,
+    now,
+    pinned,
+    needsYou,
+    folds,
+    pointerIn,
+    openId,
+    running,
+    expanded,
+    firstFew,
+  ]);
   const open = useMemo(
     () =>
       threads.find((thread) => thread.id === openId) ??
@@ -670,6 +731,14 @@ export function ThreadList({
                   key={`day:${item.label}`}
                   label={item.label}
                   count={item.count}
+                />
+              ) : item.kind === "more" ? (
+                <MoreLine
+                  key={`more:${item.project}`}
+                  project={item.project}
+                  hidden={item.hidden}
+                  expanded={item.expanded}
+                  onExpand={expand}
                 />
               ) : item.kind === "project" ? (
                 <ProjectHeading
@@ -974,6 +1043,47 @@ const ProjectHeading = memo(function ProjectHeading({
           <Plus aria-hidden />
         </Button>
       )}
+    </motion.div>
+  );
+});
+
+/** Under a project's first few chats: "Show 17 more", then "Show less". */
+const MoreLine = memo(function MoreLine({
+  project,
+  hidden,
+  expanded,
+  onExpand,
+}: {
+  project: string;
+  hidden: number;
+  expanded: boolean;
+  onExpand: (project: string, open: boolean) => void;
+}): React.ReactElement {
+  return (
+    <motion.div
+      layout="position"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0, transition: FADE }}
+      transition={{ layout: ROW_SPRING, default: FADE }}
+      className="px-1.5"
+    >
+      <button
+        type="button"
+        aria-expanded={expanded}
+        aria-label={
+          expanded
+            ? `Show fewer ${project} chats`
+            : `Show ${hidden} more ${project} chats`
+        }
+        onClick={() => onExpand(project, !expanded)}
+        className={cn(
+          "flex h-7 w-full items-center rounded-md ps-5 pe-2 text-left text-xs text-text-tertiary hover:bg-secondary hover:text-text-secondary",
+          KM_FOCUS,
+        )}
+      >
+        {expanded ? "Show less" : `Show ${hidden} more`}
+      </button>
     </motion.div>
   );
 });
@@ -1526,7 +1636,11 @@ const ThreadRow = memo(function ThreadRow({
           <span
             dir="auto"
             className={cn(
-              "relative min-w-0 flex-1 truncate text-start text-sm leading-5",
+              // Every title starts at the left edge, a Hebrew one too; its own
+              // words still run right to left, and a long one keeps its start.
+              // Only this box carries dir: one on the inner span too hid the
+              // words from it, and a long Hebrew title was cut to a bare "...".
+              "relative min-w-0 flex-1 truncate text-left text-sm leading-5",
               open || unread || failed || waiting
                 ? "font-medium text-text-primary"
                 : "text-text-secondary",
@@ -1536,7 +1650,6 @@ const ThreadRow = memo(function ThreadRow({
             <AnimatePresence initial={false} mode="wait">
               <motion.span
                 key={title}
-                dir="auto"
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
