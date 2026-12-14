@@ -103,6 +103,31 @@ describe("the queue while the agent answers", () => {
     vi.useRealTimers();
   });
 
+  it("holds a waiting message while you edit it, then sends your words", async () => {
+    const { result } = renderHook(() =>
+      useThreadRun(chat, "edits", "opus", () => undefined),
+    );
+    await act(() => result.current.send("first"));
+    await act(() => result.current.send("secnd"));
+    const id = result.current.queue?.items[0]?.id ?? "";
+    act(() => result.current.queue?.hold?.(id));
+    done("a", 1);
+    await act(async () => {
+      vi.advanceTimersByTime(HANDOVER_MS * 2);
+      await Promise.resolve();
+    });
+    // Its turn came while it was open: it waits for you.
+    expect(bridge.sent).toHaveLength(1);
+    act(() => {
+      result.current.queue?.edit(id, "second");
+      result.current.queue?.hold?.(null);
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(bridge.sent[1]).toMatchObject({ id: "a", text: "second" });
+  });
+
   it("queues what is sent meanwhile, and sends it on the same mode and model when the answer ends well", async () => {
     const { result, rerender } = renderHook(
       ({ mode }) => useThreadRun(chat, mode, "opus", () => undefined),

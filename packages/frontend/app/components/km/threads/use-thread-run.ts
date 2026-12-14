@@ -235,6 +235,8 @@ export interface QueueView {
   /** Put a message at `index` in the line. */
   move: (id: string, index: number) => void;
   edit: (id: string, text: string) => void;
+  /** Hold a message while it is open for editing; null lets it go. */
+  hold?: (id: string | null) => void;
   /** Stop the agent (when it runs) and send this one now. */
   sendNow: (id: string) => void;
   resume: () => void;
@@ -281,6 +283,10 @@ interface Queue {
   target: RunTarget;
   /** The next send is waiting for the last answer to settle on the page. */
   next: ReturnType<typeof setTimeout> | null;
+  /** The message open for editing in the line: it is not sent until you are done. */
+  editing?: string | null;
+  /** Its turn came while it was open: it goes once you are done with it. */
+  heldByEdit?: boolean;
 }
 
 /**
@@ -759,7 +765,27 @@ function flush(threadId: string): void {
     changed();
     return;
   }
+  // Sent while you edit it, it went with the words from before your edit.
+  if (queue.editing === first.id) {
+    queue.heldByEdit = true;
+    changed();
+    return;
+  }
   sendQueued(threadId, first.id);
+}
+
+/**
+ * Hold a waiting message while you edit it (`id`), or let it go (null): one
+ * whose turn came meanwhile is sent then, with your words.
+ */
+export function holdQueued(threadId: string, id: string | null): void {
+  const queue = queues.get(threadId);
+  if (!queue) return;
+  queue.editing = id;
+  if (id !== null || !queue.heldByEdit) return;
+  queue.heldByEdit = false;
+  if (slots.get(threadId)?.run.running) return;
+  flush(threadId);
 }
 
 /**
@@ -1434,6 +1460,7 @@ export function useThreadRun(
       remove: (id) => removeQueued(threadId, id),
       move: (id, index) => moveQueued(threadId, id, index),
       edit: (id, text) => editQueued(threadId, id, text),
+      hold: (id) => holdQueued(threadId, id),
       sendNow: (id) => sendQueuedNow(threadId, id),
       resume: () => resumeQueue(threadId),
     };

@@ -64,6 +64,15 @@ function QueueRow({
       field.current?.select();
     }
   }, [editing]);
+  // Held while open: its turn waits for your words (`holdQueued`). Let go
+  // after `save` has put them in.
+  const hold = useRef(queue.hold);
+  hold.current = queue.hold;
+  useEffect(() => {
+    if (!editing) return;
+    hold.current?.(item.id);
+    return () => hold.current?.(null);
+  }, [editing, item.id]);
 
   const save = (): void => {
     setEditing(false);

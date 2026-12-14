@@ -40,6 +40,7 @@ function queueOf(texts: string[], paused: string | null = null): QueueView {
     remove: vi.fn(),
     move: vi.fn(),
     edit: vi.fn(),
+    hold: vi.fn(),
     sendNow: vi.fn(),
     resume: vi.fn(),
   };
@@ -127,12 +128,21 @@ describe("ReplyBox while the agent answers, with a queue", () => {
     fireEvent.click(screen.getByRole("button", { name: 'Remove "second"' }));
     expect(queue.remove).toHaveBeenCalledWith("q0");
     fireEvent.click(screen.getByRole("button", { name: 'Edit "third"' }));
+    // Held while open, so its turn cannot send the old words.
+    expect(queue.hold).toHaveBeenLastCalledWith("q1");
     const field = screen.getByRole("textbox", {
       name: "Edit the waiting message",
     });
     fireEvent.change(field, { target: { value: "third, changed" } });
     fireEvent.keyDown(field, { key: "Enter" });
     expect(queue.edit).toHaveBeenCalledWith("q1", "third, changed");
+    // Let go only once the new words are in.
+    expect(queue.hold).toHaveBeenLastCalledWith(null);
+    const order = (fn: unknown): number =>
+      (
+        fn as { mock: { invocationCallOrder: number[] } }
+      ).mock.invocationCallOrder.at(-1) ?? 0;
+    expect(order(queue.edit)).toBeLessThan(order(queue.hold));
   });
 
   it("moves a waiting message with the arrow keys on its grip", () => {
