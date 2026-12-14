@@ -455,6 +455,13 @@ describe('Gemini CLI', () => {
     );
   });
 
+  it('names no chat when it refuses a new one before printing anything', async () => {
+    const events = await runToEnd('gemini', 'untrusted', { id: NEW_ID, newChat: true });
+    // Before, the page id went out as the chat's at once, and the page opened a chat Gemini never made.
+    expect(events.some((event) => event.kind === 'session')).toBe(false);
+    expect(events.at(-1)).toMatchObject({ kind: 'done', ok: false });
+  });
+
   it('joins the message to --prompt=, so it is never read as a flag', () => {
     expect(geminiArgs(checked()).at(-1)).toBe('--prompt=-p --yolo');
   });

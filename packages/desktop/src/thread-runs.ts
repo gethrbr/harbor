@@ -1368,8 +1368,10 @@ export class ThreadRuns {
     };
     this.runs.set(id, run);
     // Claude Code, Copilot and Gemini CLI take the page's id as their own for a new
-    // chat; Codex, Cursor and OpenCode say their own when they start.
-    if (newChat && agent.takesPageId === true) this.say(run, { runId, threadId: id, kind: 'session', sessionId: id });
+    // chat; Codex, Cursor and OpenCode say their own when they start. Said once the agent
+    // prints: one that refused at once (Gemini CLI in a folder it does not trust) made no
+    // chat, and the page then opened a chat that was never there.
+    let pageIdUnsaid = newChat && agent.takesPageId === true;
 
     let pending = '';
     let stderr = '';
@@ -1450,6 +1452,10 @@ export class ThreadRuns {
       // (thinking, a tool call still streaming): the wait counts from its last word, not
       // from the agent's end, or a long think was cut off as the end of the answer.
       if (run.settle !== null && !run.finished) this.settleLater(run);
+      if (pageIdUnsaid && !run.finished) {
+        pageIdUnsaid = false;
+        this.say(run, { runId, threadId: id, kind: 'session', sessionId: id });
+      }
       pending += chunk;
       const lines = pending.split('\n');
       pending = lines.pop() ?? '';
