@@ -2,11 +2,12 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { AgentCatalog } from "./model";
+import type { AgentCatalog, ThreadUsage } from "./model";
 import {
   AgentModelPicker,
   modelLabel,
   pickRows,
+  ranOnModel,
   versionNumber,
 } from "./model-picker";
 import { readRecentModels, rememberModel } from "./recent-models";
@@ -71,6 +72,46 @@ describe("modelLabel", () => {
     expect(modelLabel(claude, "opus")).toBe("Opus");
     expect(modelLabel(codex, null)).toBe("gpt-5-codex");
     expect(modelLabel(claude, null)).toBe("Default model");
+  });
+});
+
+describe("the model a chat ran on", () => {
+  const usage = (...models: (string | null)[]) =>
+    ({
+      turns: models.map((model) => ({ model })),
+    }) as unknown as ThreadUsage;
+  const [base, codex] = catalog.agents;
+  const withFable = {
+    ...base,
+    models: [{ id: "fable", label: "Fable" }, ...base.models],
+  };
+
+  it("is the newest turn's model, as one of the agent's models when it names one", () => {
+    expect(
+      ranOnModel(withFable, usage("claude-opus-5-5", "claude-fable-5-2")),
+    ).toBe("fable");
+    expect(ranOnModel(codex, usage("gpt-5-codex"))).toBe("gpt-5-codex");
+    expect(ranOnModel(codex, usage("gpt-7-sol"))).toBe("gpt-7-sol");
+  });
+
+  it("passes over turns that name no model, and says nothing for none", () => {
+    expect(
+      ranOnModel(withFable, usage("claude-fable-5-2", "<synthetic>", null)),
+    ).toBe("fable");
+    expect(ranOnModel(withFable, null)).toBeNull();
+    expect(ranOnModel(withFable, usage())).toBeNull();
+  });
+
+  it("is what the box names for a chat with no model picked, over the setting", async () => {
+    catalog.agents[0] = { ...withFable, defaultModel: "opus" };
+    try {
+      renderPicker({ usage: usage("claude-fable-5-2") });
+      expect(
+        await screen.findByRole("button", { name: "Claude Code, Fable" }),
+      ).toBeTruthy();
+    } finally {
+      catalog.agents[0] = base;
+    }
   });
 });
 

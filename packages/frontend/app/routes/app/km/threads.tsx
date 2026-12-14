@@ -1397,6 +1397,7 @@ export default function ThreadsPage(): React.ReactElement {
               <AgentModelPicker
                 vendor={boxVendor}
                 model={switching ? switching.model : openModel}
+                usage={switching ? null : detail?.usage}
                 // Another agent can take over a chat Harbor can write to (switches.ts).
                 lockedTo={canSend && canWriteTo(open) ? null : open.vendor}
                 onPick={(vendor, model) => {
