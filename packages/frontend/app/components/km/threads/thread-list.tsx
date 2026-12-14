@@ -594,7 +594,12 @@ export function ThreadList({
         open={thread.id === openId}
         tabStop={thread.id === tabStopId}
         running={isRunning}
-        since={isRunning ? (runStarts.get(thread.id) ?? null) : null}
+        // The open chat counts its time above the box; one timer, not two.
+        since={
+          isRunning && thread.id !== openId
+            ? (runStarts.get(thread.id) ?? null)
+            : null
+        }
         unread={
           thread.id !== openId &&
           !isRunning &&

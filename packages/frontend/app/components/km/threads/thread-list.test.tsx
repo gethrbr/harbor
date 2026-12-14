@@ -141,6 +141,30 @@ describe("ThreadList", () => {
     ).not.toHaveClass("shimmer-title");
   });
 
+  it("leaves the open chat's timer to the chat, so a run shows one timer", () => {
+    render(
+      <ThreadList
+        threads={THREADS}
+        total={THREADS.length}
+        firstFew={Infinity}
+        openId="busy"
+        onOpen={vi.fn()}
+        filter={{ query: "", repo: null, agent: null }}
+        onFilter={vi.fn()}
+        repos={[]}
+        agents={[]}
+        now={NOW}
+        running={new Set(["busy"])}
+        runStarts={new Map([["busy", Date.now() - 83_000]])}
+      />,
+    );
+    const busy = row("still going");
+    expect(within(busy).queryByText(/^\d+:\d{2}$/)).toBeNull();
+    expect(within(busy).getByText("still going").closest("[dir]")).toHaveClass(
+      "shimmer-title",
+    );
+  });
+
   it("counts a running answer's time in minutes, and hours past one", () => {
     expect(elapsedLabel(0)).toBe("0:00");
     expect(elapsedLabel(42_000)).toBe("0:42");
