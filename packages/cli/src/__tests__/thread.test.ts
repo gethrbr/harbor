@@ -285,6 +285,23 @@ describe('reading a Claude Code transcript', () => {
     expect(messages.map((m) => m.text.length)).toEqual([THREAD_TEXT_MAX, THREAD_TEXT_MAX]);
     expect(truncated).toBe(true);
   });
+
+  it('keeps the end of a long agent reply, its conclusion, with its tools still in place', async () => {
+    const rows = Array.from({ length: 60 }, (_, i) => assistant([text(`step ${i} `.padEnd(500, 'x'))], 1));
+    rows.splice(1, 0, assistant([{ type: 'tool_use', id: 'early', name: 'Read', input: { file_path: 'early.ts' } }], 1));
+    rows.push(assistant([{ type: 'tool_use', id: 'late', name: 'Edit', input: { file_path: 'late.ts' } }], 1));
+    rows.push(assistant([text('FINAL ANSWER: all done')], 1));
+    const { messages, truncated } = await chatFromLines(rows.map((row) => JSON.stringify(row)));
+    const reply = messages[messages.length - 1];
+    expect(truncated).toBe(true);
+    expect(reply?.text.length).toBe(THREAD_TEXT_MAX);
+    expect(reply?.text.startsWith('…')).toBe(true);
+    expect(reply?.text.endsWith('FINAL ANSWER: all done')).toBe(true);
+    // The early tool went with the words cut away; the late one still sits before the answer.
+    expect(reply?.steps?.map((step) => step.name)).toEqual(['Edit']);
+    const late = reply?.steps?.[0]?.offset ?? -1;
+    expect(reply?.text.slice(late)).toBe('\n\nFINAL ANSWER: all done');
+  });
 });
 
 describe('the memory events', () => {
