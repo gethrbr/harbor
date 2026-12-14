@@ -81,7 +81,12 @@ import {
   DictationLines,
 } from "@/components/km/threads/dictation-button";
 import { insertDictation } from "@/components/km/threads/dictation-model";
-import { readDraft, writeDraft } from "@/components/km/threads/drafts";
+import {
+  readDraft,
+  readDraftImages,
+  writeDraft,
+  writeDraftImages,
+} from "@/components/km/threads/drafts";
 import { AttachButton, ImageTray } from "@/components/km/threads/image-tray";
 import { listMove } from "@/components/km/threads/list-keys";
 import {
@@ -514,7 +519,9 @@ export function ReplyBox({
   const [active, setActive] = useState(0);
   const [commandNote, setCommandNote] = useState<string | null>(null);
   const menuId = useId();
-  const [images, setImages] = useState<DraftImage[]>([]);
+  const [images, setImages] = useState<DraftImage[]>(() =>
+    readDraftImages(draftKey),
+  );
   const [imageError, setImageError] = useState<string | null>(null);
   const [dropping, setDropping] = useState(false);
   const [sending, setSending] = useState(false);
@@ -761,7 +768,19 @@ export function ReplyBox({
   // The thumbnails still in the box are let go with it.
   const held = useRef(images);
   held.current = images;
-  useEffect(() => () => dropImages(held.current), []);
+  // In a chat's box they stay with the chat (drafts.ts), like its words; a box
+  // with no chat lets them go with it.
+  useEffect(() => {
+    writeDraftImages(draftKey, images);
+  }, [draftKey, images]);
+  const keptFor = useRef(draftKey);
+  keptFor.current = draftKey;
+  useEffect(
+    () => () => {
+      if (keptFor.current === null) dropImages(held.current);
+    },
+    [],
+  );
 
   const addFiles = (files: readonly File[]): void => {
     if (!takesImages || files.length === 0) return;

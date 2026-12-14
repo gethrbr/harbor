@@ -5,6 +5,7 @@
  * With "Keep chat drafts" off (Settings, Chats) they are held only while the
  * app is open: switching chats still finds them, a restart does not.
  */
+import type { DraftImage } from "./attachments";
 import { keepDrafts } from "./chat-prefs";
 
 const PREFIX = "harbor.threads.draft.";
@@ -60,4 +61,26 @@ export function forgetKeptDrafts(): void {
   } catch {
     // Storage blocked: nothing was kept to forget.
   }
+}
+
+/**
+ * Images left in a chat's box, held for this run of the app (files are not
+ * kept on disk): the box is drawn anew when you switch chats or the answer's
+ * state changes, and the image pasted a moment ago was gone.
+ */
+const heldImages = new Map<string, readonly DraftImage[]>();
+
+/** The images left in this chat's box, or none. */
+export function readDraftImages(key: string | null): DraftImage[] {
+  return key ? [...(heldImages.get(key) ?? [])] : [];
+}
+
+/** Keep the box's images for the chat; none forgets them. */
+export function writeDraftImages(
+  key: string | null,
+  images: readonly DraftImage[],
+): void {
+  if (!key) return;
+  if (images.length === 0) heldImages.delete(key);
+  else heldImages.set(key, images);
 }

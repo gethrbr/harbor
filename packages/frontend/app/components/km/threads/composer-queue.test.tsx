@@ -8,6 +8,7 @@ import {
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { ReplyBox } from "./composer";
+import { ComposerHelpContext } from "./composer-help";
 import { linkedAgent } from "./new-chat";
 import type { QueueView } from "./use-thread-run";
 
@@ -156,6 +157,42 @@ describe("ReplyBox while the agent answers, with a queue", () => {
 });
 
 describe("ReplyBox images", () => {
+  it("keeps a chat's pasted images when its box is drawn again, and only in that chat", () => {
+    const boxFor = (draftKey: string): React.ReactElement => (
+      <ComposerHelpContext.Provider
+        value={{ draftKey, vendor: "claude", cwd: "/w" }}
+      >
+        <ReplyBox
+          placeholder="Message Claude Code…"
+          label="Send to Claude Code"
+          hint={null}
+          busy={false}
+          agent="Claude Code"
+          onSubmit={vi.fn().mockResolvedValue(true)}
+          onStop={vi.fn()}
+        />
+      </ComposerHelpContext.Provider>
+    );
+    const first = render(boxFor("chat-a"));
+    fireEvent.paste(
+      screen.getByRole("combobox", { name: "Message Claude Code…" }),
+      {
+        clipboardData: {
+          files: [png("kept.png")],
+          items: [],
+          types: ["Files"],
+        },
+      },
+    );
+    expect(thumb("kept.png")).toBeInTheDocument();
+    first.unmount();
+    const other = render(boxFor("chat-b"));
+    expect(screen.queryByRole("img", { name: "kept.png" })).toBeNull();
+    other.unmount();
+    render(boxFor("chat-a"));
+    expect(thumb("kept.png")).toBeInTheDocument();
+  });
+
   it("takes pasted images as thumbnails, and sends them with the words", async () => {
     const { onSubmit } = setup();
     paste([png("shot.png")]);
