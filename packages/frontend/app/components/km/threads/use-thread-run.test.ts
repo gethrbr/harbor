@@ -216,6 +216,20 @@ describe("useThreadRun", () => {
     expect(onDone).toHaveBeenCalledWith("a", "a");
   });
 
+  it("says the chat is compacting until the agent prints again", async () => {
+    const { result } = renderHook(() =>
+      useThreadRun(chatA, "ask", null, () => undefined),
+    );
+    await act(() => result.current.send("go on"));
+    emit({ runId: "r1", threadId: "a", kind: "compacting" });
+    expect(result.current.run?.compacting).toBe(true);
+    expect(result.current.run?.running).toBe(true);
+    emit({ runId: "r1", threadId: "a", kind: "alive" });
+    expect(result.current.run?.compacting).toBe(true);
+    emit({ runId: "r1", threadId: "a", kind: "text", text: "Carrying on." });
+    expect(result.current.run?.compacting).toBe(false);
+  });
+
   it("draws growing words at most once a frame, and at once for anything else", async () => {
     const frames: FrameRequestCallback[] = [];
     vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {

@@ -801,7 +801,9 @@ export type ThreadRunEvent =
   /** The agent reported the person's plan anew (sign-in, limits): the newest reading. */
   | { runId: string; threadId: string; kind: 'agent-plan'; plan: AgentPlanUsage }
   /** The agent printed something, shown or not, at most every 15 seconds: it is not stuck. */
-  | { runId: string; threadId: string; kind: 'alive' };
+  | { runId: string; threadId: string; kind: 'alive' }
+  /** Claude Code is compacting the chat: nothing prints until the summary is written. */
+  | { runId: string; threadId: string; kind: 'compacting' };
 
 /**
  * An ask Harbor answered for the person, with no card, because they already said yes

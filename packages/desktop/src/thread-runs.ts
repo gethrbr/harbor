@@ -74,7 +74,7 @@ export const MAX_SEND_TEXT = 20_000;
  */
 const SETTLE_MS = 30_000;
 
-/** A run that has not finished in this long is stopped. */
+/** A run that prints nothing for this long is stopped; one still printing works on however long it takes. */
 export const RUN_TIMEOUT_MS = 30 * 60_000;
 /** How long a stopped agent gets to exit on SIGTERM before SIGKILL. */
 export const KILL_GRACE_MS = 3_000;
@@ -132,7 +132,8 @@ export const agentMissing = (vendor: string): string =>
 /** Why a second send in the same thread is turned away. */
 export const stillAnswering = (vendor: string): string => `${agentName(vendor)} is still answering in this chat.`;
 const noReply = (vendor: string): string => `${agentName(vendor)} stopped without a reply.`;
-const timedOut = (vendor: string): string => `${agentName(vendor)} took more than 30 minutes, so Harbor stopped it.`;
+const timedOut = (vendor: string): string =>
+  `${agentName(vendor)} printed nothing for 30 minutes, so Harbor stopped it. Send again to carry on.`;
 
 export const CLAUDE_MISSING = agentMissing('claude');
 export const CODEX_MISSING = agentMissing('codex');
@@ -1405,8 +1406,12 @@ export class ThreadRuns {
           clearTimeout(run.settle);
           run.settle = null;
         }
-        // Compacting is the next turn's start: the run now ends at that turn's end.
-        if (event.kind === 'compacting') continue;
+        // Compacting is the next turn's start: the run now ends at that turn's end. The page
+        // says so, and does not call the quiet while the summary is written stuck.
+        if (event.kind === 'compacting') {
+          this.say(run, { runId, threadId: id, kind: 'compacting' });
+          continue;
+        }
         if (event.kind === 'done') {
           // Words sent while it worked and not yet taken in: their turn follows, so the run goes on.
           if (this.moreToCome(run, event)) continue;
@@ -1435,6 +1440,8 @@ export class ThreadRuns {
     let aliveAt = Date.now();
     child.stdout?.on('data', (chunk: string) => {
       const now = Date.now();
+      // The limit counts from the agent's last output: a long turn, or a chat compacting, works on.
+      if (!run.finished) run.timer.refresh();
       if (!run.finished && now - aliveAt >= this.aliveEveryMs) {
         aliveAt = now;
         this.say(run, { runId, threadId: id, kind: 'alive' });

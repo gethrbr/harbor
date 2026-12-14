@@ -96,6 +96,8 @@ export interface LiveRun {
    * (epoch ms), for the "may be stuck" line (`stall.ts`). Absent: the send.
    */
   heardAt?: number;
+  /** Claude Code is compacting the chat, until it next prints something the run reads. */
+  compacting?: boolean;
 }
 
 /** Whether a part is the growing words named by one of `keys`. */
@@ -802,6 +804,13 @@ function onEvent(event: ThreadRunEvent): void {
     changedSoon();
     return;
   }
+  if (event.kind === "compacting") {
+    slot.run = { ...slot.run, compacting: true };
+    changed();
+    return;
+  }
+  // Anything else read from it: the summary is written.
+  if (slot.run.compacting) slot.run = { ...slot.run, compacting: false };
   if (event.kind === "session") {
     slot.sessionId = event.sessionId;
     // The list may show a new chat under the agent's id now (`useRunningThreads`).

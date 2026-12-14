@@ -1505,7 +1505,13 @@ export function LiveAnswer({
             <ChatTyping
               agent={agent}
               agentId={agentId}
-              label={waiting ? "Waiting for you" : activityLabel(run.parts)}
+              label={
+                waiting
+                  ? "Waiting for you"
+                  : run.compacting
+                    ? "Compacting the chat"
+                    : activityLabel(run.parts)
+              }
               since={run.sentAt}
             />
           </motion.div>

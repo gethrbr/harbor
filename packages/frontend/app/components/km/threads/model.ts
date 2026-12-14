@@ -1003,7 +1003,9 @@ export type ThreadRunEvent =
       plan: AgentPlanUsage;
     }
   /** The agent printed something, shown or not, at most every 15 seconds: it is not stuck. */
-  | { runId: string; threadId: string; kind: "alive" };
+  | { runId: string; threadId: string; kind: "alive" }
+  /** Claude Code is compacting the chat: nothing prints until the summary is written. */
+  | { runId: string; threadId: string; kind: "compacting" };
 
 /**
  * An ask Harbor answered for you: `chat` is "Allow for this chat" on the same

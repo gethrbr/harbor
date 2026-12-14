@@ -148,6 +148,17 @@ if (text === 'reply') {
   ev({ type: 'content_block_stop', index: 0 });
   say({ type: 'assistant', message: { id: 'msg_1', role: 'assistant', content: [{ type: 'text', text: 'Fixing it.' }] } });
   setInterval(() => undefined, 1000);
+} else if (text === 'chatty') {
+  // Works on past the run's limit, printing all the while (a long turn, a compaction's thinking).
+  const ev = (event) => say({ type: 'stream_event', event, session_id: 's1', parent_tool_use_id: null, uuid: 'u' });
+  ev({ type: 'message_start', message: { id: 'm1' } });
+  const tick = setInterval(() => ev({ type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: '.' } }), 50);
+  setTimeout(() => {
+    clearInterval(tick);
+    assistant([{ type: 'text', text: 'Done at last.' }]);
+    say({ type: 'result', subtype: 'success', is_error: false, result: 'Done at last.' });
+    process.exit(0);
+  }, 600);
 } else if (text === 'stubborn') {
   process.on('SIGTERM', () => undefined);
   assistant([{ type: 'text', text: 'Working.' }]);
@@ -750,6 +761,8 @@ describe('one run per thread', () => {
     const texts = events.filter((event) => event.kind === 'text').map((event) => (event as { text: string }).text);
     // Before the fix the run ended while it compacted, and "Found it." never showed.
     expect(texts).toEqual(['Researching in the background.', 'Found it.']);
+    // The page hears it is compacting, so it says so and does not call the quiet stuck.
+    expect(events).toContainEqual(expect.objectContaining({ kind: 'compacting' }));
     expect(events.filter((event) => event.kind === 'done')).toHaveLength(1);
     runs.stopAll();
   });
@@ -817,14 +830,21 @@ describe('one run per thread', () => {
     runs.stopAll();
   });
 
-  it('stops a run that goes on past its time', async () => {
+  it('stops a run that prints nothing for its time', async () => {
     const runs = new ThreadRuns({ env: env(), timeoutMs: 200 });
     const events = await runToEnd(runs, 'hang');
     expect(events.at(-1)).toMatchObject({
       kind: 'done',
       ok: false,
-      error: expect.stringMatching(/more than 30 minutes/),
+      error: expect.stringMatching(/nothing for 30 minutes/),
     });
+  });
+
+  it('never stops a run that keeps printing, however long it works', async () => {
+    const runs = new ThreadRuns({ env: env(), timeoutMs: 200 });
+    const events = await runToEnd(runs, 'chatty');
+    // Before the fix the run was stopped at its time while the agent still worked.
+    expect(events.at(-1)).toMatchObject({ kind: 'done', ok: true });
   });
 
   it('stopRun ends a run by its id, as when its page is gone', async () => {
