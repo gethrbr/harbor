@@ -167,6 +167,11 @@ import {
   clearPlan,
 } from "@/components/km/threads/plans";
 import {
+  assignProjectColours,
+  readFocus,
+  writeFocus,
+} from "@/components/km/threads/project-looks";
+import {
   useClearEndOnLeave,
   useRunEnds,
 } from "@/components/km/threads/run-ends";
@@ -200,7 +205,11 @@ import {
 } from "@/components/km/threads/terminal-drawer";
 import { usePublishThreadCommands } from "@/components/km/threads/thread-commands";
 import { FIND_EVENT } from "@/components/km/threads/thread-find";
-import { groupInbox, inboxOrder } from "@/components/km/threads/thread-inbox";
+import {
+  groupInbox,
+  inboxOrder,
+  needsYouElsewhere,
+} from "@/components/km/threads/thread-inbox";
 import {
   RENAME_EVENT,
   showRowByKey,
@@ -436,11 +445,16 @@ export default function ThreadsPage(): React.ReactElement {
     refetchInterval: 15_000,
   });
   const [params, setParams] = useSearchParams();
-  const [filter, setFilter] = useState<ThreadFilter>({
+  // Focus (the project the list keeps to) holds across restarts.
+  const [filter, setFilterState] = useState<ThreadFilter>(() => ({
     query: "",
-    repo: null,
+    repo: readFocus(),
     agent: null,
-  });
+  }));
+  const setFilter = useCallback((next: ThreadFilter): void => {
+    writeFocus(next.repo);
+    setFilterState(next);
+  }, []);
   const [memoryOpen, setMemoryOpen] = useState(false);
   // The right column's tab, Memory or Changes, kept across chats.
   const [sideTab, setSideTab] = useState<SideTab>("memory");
@@ -537,11 +551,41 @@ export default function ThreadsPage(): React.ReactElement {
     runEnds,
     running,
   ]);
+  // Focused on one project, the others' chats that need you, counted from
+  // the whole list (the search and the agent filter aside).
+  const elsewhere = useMemo(() => {
+    if (filter.repo === null) return [];
+    const kept = withoutOpinions(
+      withoutSwitched(threads, switchGroups),
+      opinionChats,
+    );
+    const all = { query: "", repo: null, agent: null };
+    const whole = groupInbox({
+      live: arrangeThreads(kept, all, marks, false).threads,
+      done: arrangeThreads(kept, all, marks, true).threads,
+      pinned: marks.pinned,
+      waiting,
+      ends: runEnds,
+      running,
+    });
+    return needsYouElsewhere(whole.needsYou, filter.repo);
+  }, [
+    threads,
+    switchGroups,
+    opinionChats,
+    filter.repo,
+    marks,
+    waiting,
+    runEnds,
+    running,
+  ]);
   const shown = useMemo(() => inboxOrder(inbox, doneOpen), [inbox, doneOpen]);
   const listed = useMemo(() => inboxOrder(inbox, false), [inbox]);
   const pinnedIds = useMemo(() => new Set(marks.pinned), [marks.pinned]);
   const markedUnread = useMemo(() => new Set(marks.unread), [marks.unread]);
   const repos = useMemo(() => threadRepos(threads), [threads]);
+  // A project seen for the first time gets its own colour (project-looks.ts).
+  useEffect(() => assignProjectColours(repos), [repos]);
   const agents = useMemo(() => threadAgents(threads), [threads]);
   const askedId = openedAs(switchGroups, threads, params.get("thread"));
   // "?new" shows the new-chat page instead of a thread.
@@ -1142,7 +1186,17 @@ export default function ThreadsPage(): React.ReactElement {
     model: string | null;
   }>({ id: null, model: null });
   const openModel = threadModel.id === open?.id ? threadModel.model : null;
-  const newFolder = newChoice.folder ?? folders[0] ?? null;
+  // Focused on one project, a new chat starts in its newest folder.
+  const focusFolder =
+    filter.repo === null
+      ? null
+      : (threads.find(
+          (thread) =>
+            thread.repo === filter.repo &&
+            thread.cwd !== null &&
+            folders.includes(thread.cwd),
+        )?.cwd ?? null);
+  const newFolder = newChoice.folder ?? focusFolder ?? folders[0] ?? null;
   // A new chat gets its id before it is sent; a fresh one after each start.
   const [newId, setNewId] = useState(() => crypto.randomUUID());
   // The draft the New chat page shows now, or null on a chat.
@@ -2016,6 +2070,7 @@ export default function ThreadsPage(): React.ReactElement {
                   onDoneOpen={setDoneOpen}
                   markedUnread={markedUnread}
                   toFix={toFixBySession}
+                  elsewhere={elsewhere}
                 />
               </div>
               <div

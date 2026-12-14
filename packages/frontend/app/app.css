@@ -18,11 +18,8 @@
   font-family: "Hebrew UI";
   font-weight: 1 549;
   src:
-    local("ArialHebrew"),
-    local("Arial Hebrew"),
-    local("SegoeUI"),
-    local("Segoe UI"),
-    local("NotoSansHebrew-Regular"),
+    local("ArialHebrew"), local("Arial Hebrew"), local("SegoeUI"),
+    local("Segoe UI"), local("NotoSansHebrew-Regular"),
     local("Noto Sans Hebrew");
   unicode-range: U+0590-05FF, U+FB1D-FB4F;
 }
@@ -31,11 +28,8 @@
   font-family: "Hebrew UI";
   font-weight: 550 1000;
   src:
-    local("ArialHebrew-Bold"),
-    local("Arial Hebrew Bold"),
-    local("SegoeUI-Bold"),
-    local("Segoe UI Bold"),
-    local("NotoSansHebrew-Bold"),
+    local("ArialHebrew-Bold"), local("Arial Hebrew Bold"),
+    local("SegoeUI-Bold"), local("Segoe UI Bold"), local("NotoSansHebrew-Bold"),
     local("Noto Sans Hebrew Bold");
   unicode-range: U+0590-05FF, U+FB1D-FB4F;
 }
@@ -483,6 +477,18 @@
     --kind-tools: 174 38% 38%; /* teal */
     --kind-skills: 32 34% 48%; /* sand */
 
+    /* A project's own colour (project-looks.ts): the square on each thread row,
+       the chat header and Focus, so a chat's project shows without reading.
+       White letters on each, 4.5:1 or more. */
+    --project-1: 214 52% 46%; /* blue */
+    --project-2: 152 45% 32%; /* green */
+    --project-3: 262 36% 52%; /* violet */
+    --project-4: 18 62% 46%; /* rust */
+    --project-5: 330 45% 46%; /* berry */
+    --project-6: 186 55% 30%; /* teal */
+    --project-7: 40 55% 36%; /* ochre */
+    --project-8: 200 12% 40%; /* slate */
+
     /* The data palette is grey plus one accent. Anything that is not the point
        is drawn in the neutral ramp (`neutral-200` bars, `neutral-300` for a
        quieter share, on a `neutral-150` track). The one mark per card that is
@@ -596,7 +602,12 @@
        (`duration-base` is `var(--dur-base)`), and `duration-*` also sets
        `animation-duration`, so one utility governs both the enter keyframe and
        the hover transition. */
-    --ease-apple: cubic-bezier(0.23, 1, 0.32, 1); /* OpenBot's ease-out (2026-12-13): a fast start, a long soft landing */
+    --ease-apple: cubic-bezier(
+      0.23,
+      1,
+      0.32,
+      1
+    ); /* OpenBot's ease-out (2026-12-13): a fast start, a long soft landing */
     /* Its mirror, for the return leg. Derived, not chosen: reversing
        cubic-bezier(x1,y1,x2,y2) gives cubic-bezier(1-x2, 1-y2, 1-x1, 1-y1), the
        same method as the `collapsible-down`/`-up` pair in tailwind.config.ts. */
@@ -832,6 +843,15 @@
     --kind-memory: 262 48% 72%;
     --kind-tools: 174 40% 52%;
     --kind-skills: 32 40% 64%;
+
+    --project-1: 214 50% 46%;
+    --project-2: 152 40% 34%;
+    --project-3: 262 34% 52%;
+    --project-4: 18 55% 44%;
+    --project-5: 330 40% 46%;
+    --project-6: 186 48% 33%;
+    --project-7: 40 50% 37%;
+    --project-8: 200 10% 42%;
 
     /* A step lighter on the dark card. The verdicts are measured here on their
        own: the light set's green sits too close to the gold for a deutan reader. */

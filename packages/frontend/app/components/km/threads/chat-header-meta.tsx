@@ -29,6 +29,8 @@ import {
 import { copyText } from "@/lib/copy-text";
 import { cn } from "@/lib/utils";
 
+import { ProjectMark } from "./project-mark";
+
 /** Each part sits on a full 44px line, so a part that wraps is out of view. */
 const LINE = "flex h-11 items-center";
 
@@ -48,14 +50,32 @@ export function ChatHeaderMeta({
   name,
   branch,
   tally,
+  project = null,
 }: {
   agentId: Parameters<typeof AgentLogo>[0]["id"] | null;
+  /** The chat's project, named first with its square so you know where you type. */
+  project?: string | null;
   name: string;
   branch: HeaderBranch | null;
   tally: string | null;
 }): React.ReactElement {
   return (
     <div className="flex h-11 min-w-0 flex-1 flex-wrap content-start items-center gap-x-2 overflow-hidden">
+      {project && (
+        <span
+          data-header-part="project"
+          className={cn(
+            LINE,
+            "min-w-0 max-w-[12rem] flex-none gap-1.5 text-xs font-medium text-text-secondary",
+          )}
+        >
+          <ProjectMark project={project} size={14} />
+          <span className="min-w-0 truncate">{project}</span>
+          <span aria-hidden className="text-text-tertiary">
+            /
+          </span>
+        </span>
+      )}
       {agentId && (
         <span className={cn(LINE, "flex-none")}>
           <AgentLogo id={agentId} size={14} />

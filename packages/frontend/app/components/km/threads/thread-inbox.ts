@@ -107,3 +107,21 @@ export function inboxOrder(
     ...(doneOpen ? groups.done : []),
   ];
 }
+
+/**
+ * Focused on one project, how many chats in each other project need you,
+ * most first (then by name), so the focused list still says so.
+ */
+export function needsYouElsewhere(
+  needsYou: readonly AgentThread[],
+  focus: string,
+): { repo: string; count: number }[] {
+  const counts = new Map<string, number>();
+  for (const thread of needsYou) {
+    if (!thread.repo || thread.repo === focus) continue;
+    counts.set(thread.repo, (counts.get(thread.repo) ?? 0) + 1);
+  }
+  return [...counts]
+    .map(([repo, count]) => ({ repo, count }))
+    .sort((a, b) => b.count - a.count || a.repo.localeCompare(b.repo));
+}

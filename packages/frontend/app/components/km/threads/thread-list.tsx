@@ -68,6 +68,13 @@ import {
   threadTitle,
 } from "./model";
 import { FADE, ROW_SPRING } from "./motion";
+import {
+  PROJECT_COLOUR_NAMES,
+  PROJECT_FILL,
+  setProjectColour,
+  useProjectColour,
+} from "./project-looks";
+import { ProjectMark } from "./project-mark";
 import { hasNewActivity, markSeen, useSeenThreads } from "./seen";
 import { snoozeOptions, untilLabel } from "./snooze";
 import type { NeedsYouReason } from "./thread-inbox";
@@ -180,12 +187,111 @@ function FilterChip({
   );
 }
 
+/**
+ * Focus: the one project the list keeps to, or all of them. Picked, it shows
+ * the project's square and name, and the menu changes that project's colour.
+ * The page keeps the pick across restarts (project-looks.ts).
+ */
+function FocusChip({
+  value,
+  options,
+  onChange,
+}: {
+  value: string | null;
+  options: readonly string[];
+  onChange: (value: string | null) => void;
+}): React.ReactElement {
+  const colour = useProjectColour(value ?? "");
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="ghost"
+          aria-label={value ? `Focus: ${value}` : "Focus on one project"}
+          className={cn(
+            "h-7 max-w-[160px] gap-1.5 rounded-lg px-2 text-xs font-medium shadow-none",
+            value !== null
+              ? "bg-neutral-200 text-text-primary hover:bg-neutral-200"
+              : "text-text-tertiary hover:bg-accent hover:text-text-secondary",
+            KM_FOCUS,
+          )}
+        >
+          {value && <ProjectMark project={value} size={14} />}
+          <span className="truncate">{value ?? "Focus"}</span>
+          <ChevronDown aria-hidden className="!size-3 flex-none opacity-70" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="min-w-[200px]">
+        <DropdownMenuRadioGroup
+          value={value ?? ""}
+          onValueChange={(next) => onChange(next === "" ? null : next)}
+        >
+          <DropdownMenuRadioItem value="">All projects</DropdownMenuRadioItem>
+          <DropdownMenuSeparator />
+          {options.map((option) => (
+            <DropdownMenuRadioItem
+              key={option}
+              value={option}
+              className="gap-2"
+            >
+              <ProjectMark project={option} size={14} />
+              <span className="truncate">{option}</span>
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+        {value && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger>
+                {`${value}'s colour`}
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent>
+                <DropdownMenuRadioGroup
+                  value={String(colour)}
+                  onValueChange={(next) =>
+                    setProjectColour(value, Number(next))
+                  }
+                >
+                  {PROJECT_COLOUR_NAMES.map((name, index) => (
+                    <DropdownMenuRadioItem
+                      key={name}
+                      value={String(index)}
+                      className="gap-2"
+                    >
+                      <span
+                        aria-hidden
+                        className={cn(
+                          "size-3.5 flex-none rounded-[3px]",
+                          PROJECT_FILL[index],
+                        )}
+                      />
+                      {name}
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/** A focused list's line for another project's chats that need you. */
+export interface ElsewhereCount {
+  readonly repo: string;
+  readonly count: number;
+}
+
 const NO_IDS: ReadonlySet<string> = new Set();
 const NO_RUNS = NO_IDS;
 const NO_NAMES: Readonly<Record<string, string>> = {};
 const NO_COUNTS: ReadonlyMap<string, number> = new Map();
 const NO_REASONS: ReadonlyMap<string, NeedsYouReason> = new Map();
 const NO_THREADS: readonly AgentThread[] = [];
+const NO_ELSEWHERE: readonly ElsewhereCount[] = [];
 
 /**
  * A quiet count on a chat that left things waiting in To fix: grey, as the
@@ -240,8 +346,11 @@ export function ThreadList({
   onDoneOpen,
   markedUnread = NO_IDS,
   toFix = NO_COUNTS,
+  elsewhere = NO_ELSEWHERE,
   onIntent,
 }: {
+  /** Focused on one project: the other projects with chats that need you. */
+  elsewhere?: readonly ElsewhereCount[];
   /** A row about to be opened (pointer resting on it, or keyboard focus): the page reads it ahead. */
   onIntent?: (id: string) => void;
   /** The threads the filter keeps. */
@@ -403,12 +512,9 @@ export function ThreadList({
         {(repos.length > 1 || agents.length > 1) && (
           <div className="-mx-1 flex h-7 items-center gap-0.5">
             {repos.length > 1 && (
-              <FilterChip
-                label="Project"
-                all="All projects"
+              <FocusChip
                 value={filter.repo}
                 options={repos}
-                nameOf={(repo) => repo}
                 onChange={(repo) => onFilter({ ...filter, repo })}
               />
             )}
@@ -424,6 +530,26 @@ export function ThreadList({
             )}
           </div>
         )}
+        {/* Focused on one project, the others' chats that need you still
+            say so, one line each; a click moves Focus there. */}
+        {filter.repo !== null &&
+          elsewhere.map(({ repo, count }) => (
+            <button
+              key={repo}
+              type="button"
+              onClick={() => onFilter({ ...filter, repo })}
+              className={cn(
+                "flex h-7 items-center gap-2 rounded-lg px-2 text-left text-xs text-text-secondary hover:bg-accent hover:text-text-primary",
+                KM_FOCUS,
+              )}
+            >
+              <ProjectMark project={repo} size={14} />
+              <span className="min-w-0 truncate">
+                <span className="font-medium">{repo}</span>
+                {`: ${count} ${count === 1 ? "needs" : "need"} you`}
+              </span>
+            </button>
+          ))}
       </div>
       {items.length === 0 && done.length === 0 ? (
         <div className="flex flex-col items-start gap-3 px-4 py-6">
@@ -705,17 +831,21 @@ const DoneToggle = memo(function DoneToggle({
 });
 
 /**
- * The agent's 16px logo, level with the title line; no disc behind it, so a
- * column of rows reads as titles, not as a column of avatars. While the agent
+ * The chat's project square (project-mark.tsx), or the agent's 16px logo when
+ * it has no project, level with the title line: two projects' chats never look
+ * alike (founder mixed up a Sway and a Harbor chat twice, 12-14). While the agent
  * answers, a short arc turns slowly around it; under reduced motion it stands
  * still.
  */
 function AgentMark({
   vendor,
   running,
+  project = null,
 }: {
   vendor: string;
   running: boolean;
+  /** The chat's project: its square stands in for the agent's logo. */
+  project?: string | null;
 }): React.ReactElement {
   const agent = agentIdOf(vendor);
   return (
@@ -723,7 +853,9 @@ function AgentMark({
       aria-hidden
       className="relative grid size-4 flex-none place-items-center"
     >
-      {agent ? (
+      {project ? (
+        <ProjectMark project={project} />
+      ) : agent ? (
         <AgentLogo id={agent} size={16} />
       ) : (
         <span className="text-2xs font-medium uppercase text-text-tertiary">
@@ -1118,6 +1250,9 @@ const ThreadRow = memo(function ThreadRow({
   toFix?: number;
 }): React.ReactElement {
   const where = [thread.repo, thread.branch].filter(Boolean).join(" on ");
+  // With the project's square leading the row, the agent's small logo opens
+  // the second line, so a row still says which agent it is.
+  const agent = thread.repo ? agentIdOf(thread.vendor) : null;
   const waiting = useWaitingThreads().has(thread.id);
   const [menuOpen, setMenuOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
@@ -1146,7 +1281,11 @@ const ThreadRow = memo(function ThreadRow({
   // The 16px mark sits on the title's 20px line, 2px down, not above it.
   const mark = (
     <span className="relative mt-0.5">
-      <AgentMark vendor={thread.vendor} running={running} />
+      <AgentMark
+        vendor={thread.vendor}
+        running={running}
+        project={thread.repo ?? null}
+      />
     </span>
   );
   const rowClass = cn(
@@ -1298,8 +1437,15 @@ const ThreadRow = memo(function ThreadRow({
               </AnimatePresence>
             </span>
             <span className="flex items-center gap-2 text-xs leading-4 text-text-tertiary">
-              <span className="min-w-0 flex-1 truncate">
-                {where || agentName(thread.vendor)}
+              <span className="flex min-w-0 flex-1 items-center gap-1">
+                {agent && (
+                  <span title={agentName(thread.vendor)} className="flex-none">
+                    <AgentLogo id={agent} size={14} />
+                  </span>
+                )}
+                <span className="min-w-0 truncate">
+                  {where || agentName(thread.vendor)}
+                </span>
               </span>
               {toFix > 0 && <ToFixCount count={toFix} />}
               {inWorktree(thread) && (

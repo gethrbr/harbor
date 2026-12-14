@@ -983,6 +983,7 @@ export function ThreadView({
           name={name}
           branch={branch}
           tally={tally ?? null}
+          project={thread.repo ?? null}
         />
         {actions && (
           <div className="flex flex-none items-center">{actions}</div>
@@ -1177,7 +1178,12 @@ export function ThreadView({
             />
             <ReplyBox
               key={thread.id}
-              placeholder={composer.disabledReason ?? `Message ${boxAgent}…`}
+              placeholder={
+                composer.disabledReason ??
+                (thread.repo
+                  ? `Message ${boxAgent} in ${thread.repo}…`
+                  : `Message ${boxAgent}…`)
+              }
               label={`Send to ${boxAgent}`}
               hint={composer.hint}
               busy={live?.running ?? false}

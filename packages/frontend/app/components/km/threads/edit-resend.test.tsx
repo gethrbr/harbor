@@ -174,8 +174,9 @@ describe("ThreadView edit and resend", () => {
   it("puts one of your messages back in the box to send again", async () => {
     renderView(null);
     fireEvent.click(screen.getByRole("button", { name: /Edit and resend/ }));
+    // The box names the chat's project too, so you know where you type.
     const reply = screen.getByRole("textbox", {
-      name: "Message Claude Code…",
+      name: "Message Claude Code in harbor…",
     });
     await waitFor(() => expect(reply).toHaveValue("fix the login"));
   });

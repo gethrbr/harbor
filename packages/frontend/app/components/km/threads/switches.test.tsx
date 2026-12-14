@@ -640,7 +640,7 @@ describe("the chat view of a switched chat", () => {
       </QueryClientProvider>,
     );
     expect(
-      screen.getByRole("textbox", { name: "Message Codex…" }),
+      screen.getByRole("textbox", { name: "Message Codex in shop…" }),
     ).toBeInTheDocument();
   });
 });
