@@ -3,7 +3,7 @@
  * chats under their project's name, newest first. A row is its title and
  * where it stands: "Answering" while its agent answers, a dot when the chat
  * moved on since you last had it open, else how long ago. No logos or colour
- * squares (founder, 12-14): another agent's chat alone shows that agent's logo.
+ * squares (founder, 12-14); each row leads with its agent's small logo.
  *
  * The highlight slides between rows rather than jumping, so the eye can follow
  * j and k down a long list, and "new since you looked" is kept on this
@@ -1488,8 +1488,8 @@ const ThreadRow = memo(function ThreadRow({
   /** Things this chat left waiting in To fix. */
   toFix?: number;
 }): React.ReactElement {
-  // Nearly every chat is Claude Code's: only another agent's chat shows its logo.
-  const agent = thread.vendor === "claude" ? null : agentIdOf(thread.vendor);
+  // Each row leads with its agent's small logo, so whose chat it is shows at a glance.
+  const agent = agentIdOf(thread.vendor);
   const waiting = useWaitingThreads().has(thread.id);
   const [menuOpen, setMenuOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
@@ -1519,7 +1519,7 @@ const ThreadRow = memo(function ThreadRow({
     // One 32px line under its project's heading, as in Linear's sidebar: the
     // title, then where it stands. The hover snaps on and the press sinks a hair.
     // scroll-mt-8: a row scrolled into view by key clears the sticky h-8 heading.
-    "relative flex h-8 w-full scroll-mt-8 items-center gap-2 rounded-md ps-5 pe-2 text-left transition-transform duration-base ease-standard active:scale-[0.99]",
+    "relative flex h-8 w-full scroll-mt-8 items-center gap-2 rounded-md ps-4 pe-2 text-left transition-transform duration-base ease-standard active:scale-[0.99]",
     !open && "hover:bg-secondary",
     // Moving by key: no hover light under a resting pointer.
     !open && "[[data-key-nav]_&]:hover:bg-transparent",
@@ -1625,14 +1625,18 @@ const ThreadRow = memo(function ThreadRow({
           className={rowClass}
         >
           {highlight}
-          {agent && (
-            <span
-              title={agentName(thread.vendor)}
-              className="relative flex-none"
-            >
+          <span
+            title={agentName(thread.vendor)}
+            className="relative grid size-3.5 flex-none place-items-center"
+          >
+            {agent ? (
               <AgentLogo id={agent} size={14} />
-            </span>
-          )}
+            ) : (
+              <span className="text-2xs font-medium uppercase text-text-tertiary">
+                {thread.vendor.slice(0, 1)}
+              </span>
+            )}
+          </span>
           <span
             dir="auto"
             className={cn(

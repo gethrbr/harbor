@@ -98,7 +98,7 @@ describe("Focus", () => {
 });
 
 describe("the project on screen", () => {
-  it("lists each project's chats under its name, with no logo or colour square", () => {
+  it("lists each project's chats under its name, each row with its agent's logo and no colour square", () => {
     const { container } = render(
       <ThreadList
         threads={[
@@ -126,9 +126,13 @@ describe("the project on screen", () => {
     ].map((el) => el.dataset.threadId ?? el.textContent);
     expect(order).toEqual(["sway", "s1", "s2", "harbor-cloud", "h1"]);
     expect(container.querySelector("[data-project-mark]")).toBeNull();
-    expect(
-      container.querySelector("[data-thread-id] img, [data-thread-id] svg"),
-    ).toBeNull();
+    // Each row leads with its agent's small logo, and nothing else.
+    const rows = [
+      ...container.querySelectorAll<HTMLElement>("[data-thread-id]"),
+    ];
+    for (const row of rows) {
+      expect(row.querySelector('[title="Claude Code"]')).not.toBeNull();
+    }
   });
 
   it("folds a project on a click, and keeps the open chat's row under it", async () => {

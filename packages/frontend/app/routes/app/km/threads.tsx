@@ -206,6 +206,7 @@ import {
   inboxOrder,
   needsYouElsewhere,
 } from "@/components/km/threads/thread-inbox";
+import { type SentChat, sentChatRow } from "@/components/km/threads/sent-chats";
 import {
   RENAME_EVENT,
   showRowByKey,
@@ -522,10 +523,41 @@ export default function ThreadsPage(): React.ReactElement {
   // is known), each in place of the local rule's title as it lands.
   const [titleAsks, setTitleAsks] = useState<TitleCandidate[]>([]);
   const aiTitles = useAiTitles(titleAsks, useChatPrefs().prefs.aiTitles);
-  const threads = useMemo(
-    () => withAiTitles(data ?? [], aiTitles),
-    [data, aiTitles],
-  );
+  // New chats whose first message went out and that the list has not read
+  // yet (their agent writes the chat's file only once it starts): drawn at
+  // once from what you sent, and gone when the list has the real one.
+  const [sentChats, setSentChats] = useState<readonly SentChat[]>([]);
+  const threads = useMemo(() => {
+    const read = data ?? [];
+    const waitingToList = sentChats
+      .filter(
+        (sent) =>
+          !read.some(
+            (thread) => thread.id === (sent.listedAs ?? sent.thread.id),
+          ),
+      )
+      .map((sent) => sent.thread);
+    return withAiTitles([...waitingToList, ...read], aiTitles);
+  }, [data, sentChats, aiTitles]);
+  const dropSent = useCallback((id: string): void => {
+    setSentChats((before) => before.filter((sent) => sent.thread.id !== id));
+  }, []);
+  const listSentAs = useCallback((id: string, listedAs: string): void => {
+    setSentChats((before) =>
+      before.map((sent) =>
+        sent.thread.id === id ? { ...sent, listedAs } : sent,
+      ),
+    );
+  }, []);
+  // Once the list has a sent chat, its stand-in goes for good.
+  useEffect(() => {
+    if (!data || sentChats.length === 0) return;
+    const listed = (sent: SentChat): boolean =>
+      data.some((thread) => thread.id === (sent.listedAs ?? sent.thread.id));
+    if (sentChats.some(listed)) {
+      setSentChats((before) => before.filter((sent) => !listed(sent)));
+    }
+  }, [data, sentChats]);
   // Your names, pins and archive, kept on this computer.
   const { marks, rename, pin, archive, markUnread, remove, snooze } =
     useThreadMarks();
@@ -1245,6 +1277,8 @@ export default function ThreadsPage(): React.ReactElement {
   >(() => undefined);
   const onRunDone = useCallback(
     (sessionId: string | null, sentFrom: string) => {
+      // A new chat its agent refused at once never gets a file: no stand-in either.
+      if (!sessionId) dropSent(sentFrom);
       handoffDone.current(sessionId, sentFrom);
       if (switchDone.current(sessionId, sentFrom)) return;
       if (!startingNew) {
@@ -1257,6 +1291,8 @@ export default function ThreadsPage(): React.ReactElement {
       const sentWith = newSends.current.get(draftId);
       newSends.current.delete(draftId);
       if (!sessionId) return;
+      // The agent named the chat its own id (Codex does): its stand-in waits for that one.
+      if (sessionId !== draftId) listSentAs(draftId, sessionId);
       // The new chat keeps the level its first message went with.
       if (sentWith?.effort) setChatEffort(sessionId, sentWith.effort);
       // A fork keeps the link back, and is named by your words, not by the
@@ -1674,7 +1710,23 @@ export default function ThreadsPage(): React.ReactElement {
         : {}),
     });
     if (!taken) newSends.current.delete(draftId);
-    else sentNewIds.current.add(draftId);
+    else {
+      sentNewIds.current.add(draftId);
+      const folder = cwd ?? newFolder;
+      setSentChats((before) => [
+        {
+          thread: sentChatRow({
+            id: draftId,
+            vendor: newChoice.vendor,
+            cwd: folder,
+            repo: threads.find((thread) => thread.cwd === folder)?.repo ?? null,
+            text,
+          }),
+          listedAs: null,
+        },
+        ...before,
+      ]);
+    }
     // Nothing started: the worktree made for it goes again (its branch stays).
     const made = harborWorktreeOf(cwd ?? null);
     if (!taken && made) {
@@ -2069,7 +2121,8 @@ export default function ThreadsPage(): React.ReactElement {
                 <ThreadList
                   threads={listed}
                   total={threads.length}
-                  openId={open?.id ?? null}
+                  // A sent new chat's row is the open one while its page shows.
+                  openId={open?.id ?? (startingNew ? newId : null)}
                   onOpen={openThread}
                   onIntent={prefetch.intent}
                   filter={filter}
