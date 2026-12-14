@@ -1157,7 +1157,8 @@ export function chatLines(
 /**
  * Harbor's learned and stopped lines, each under the person's message whose turn
  * it came from: a learning right under the words it was read from, a stop under
- * the ask the agent was working on. One with no message goes at the foot.
+ * the ask the agent was working on. One with no message here goes where its
+ * time falls (`byTime`).
  */
 function withMemory(
   lines: ChatLine[],
@@ -1199,11 +1200,11 @@ function withMemory(
   ];
   if (extra.length === 0) return lines;
   const byMessage = new Map<ThreadMessage, ChatLine[]>();
-  const atFoot: ChatLine[] = [];
+  const unplaced: ChatLine[] = [];
   for (const { index, line } of extra) {
     const message = index === null ? undefined : messages[index];
     if (!message) {
-      atFoot.push(line);
+      unplaced.push(line);
       continue;
     }
     byMessage.set(message, [...(byMessage.get(message) ?? []), line]);
@@ -1214,7 +1215,38 @@ function withMemory(
     if (line.kind === "message")
       placed.push(...(byMessage.get(line.message) ?? []));
   }
-  return [...placed, ...atFoot];
+  return byTime(placed, unplaced);
+}
+
+/**
+ * Lines with no message of this chat to sit under (read from words not shown
+ * here), each where its time falls: before the first line that came after it.
+ * One with no time, or newer than every line, goes at the foot. Put at the
+ * foot whatever their time, old lines rose under every new answer as if just
+ * learned (2026-12-14).
+ */
+function byTime(placed: ChatLine[], unplaced: readonly ChatLine[]): ChatLine[] {
+  if (unplaced.length === 0) return placed;
+  const out = [...placed];
+  const atFoot: ChatLine[] = [];
+  const sorted = [...unplaced].sort(
+    (a, b) => timeOf(lineAt(a)) - timeOf(lineAt(b)),
+  );
+  for (const line of sorted) {
+    const at = timeOf(lineAt(line));
+    if (Number.isNaN(at)) {
+      atFoot.push(line);
+      continue;
+    }
+    const before = out.findIndex((other) => {
+      if (other.kind !== "message") return false;
+      const otherAt = timeOf(lineAt(other));
+      return !Number.isNaN(otherAt) && otherAt > at;
+    });
+    if (before === -1) atFoot.push(line);
+    else out.splice(before, 0, line);
+  }
+  return [...out, ...atFoot];
 }
 
 /** The subagents grouped by the turn that started them, in order: one block per turn. */

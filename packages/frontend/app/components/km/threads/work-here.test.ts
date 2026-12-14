@@ -177,14 +177,17 @@ describe("a saved how-to in the chat", () => {
     ]);
   });
 
-  it("goes at the foot when no message fits, and is absent with none", () => {
-    const foot = chatLines(messages, [], {
+  it("goes where its time falls when no message fits, and is absent with none", () => {
+    const placed = chatLines(messages, [], {
       howTos: [{ ...saved, messageIndex: null }],
     });
-    expect(foot.at(-1)).toEqual({
-      kind: "howto",
-      howTo: { ...saved, messageIndex: null },
-    });
+    expect(placed.map((line) => line.kind)).toEqual([
+      "message",
+      "message",
+      "message",
+      "howto",
+      "message",
+    ]);
     expect(chatLines(messages, [], { howTos: null })).toHaveLength(4);
   });
 });
