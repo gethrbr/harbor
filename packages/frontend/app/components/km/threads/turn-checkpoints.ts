@@ -18,6 +18,11 @@ export interface CheckpointTurn {
   readonly files: number;
   readonly additions: number;
   readonly deletions: number;
+  /**
+   * The agent session it ran in, set by the page: a chat that moved between
+   * agents has turns in each, each counted from 1.
+   */
+  readonly threadId?: string;
 }
 
 export interface CheckpointRevert {
@@ -25,6 +30,38 @@ export interface CheckpointRevert {
   readonly turn: number;
   readonly at: string;
   readonly files: number;
+  /** The agent session its turn ran in, set by the page (see `CheckpointTurn`). */
+  readonly threadId?: string;
+}
+
+/** A turn's key across the sessions of a chat. */
+export function turnKey(turn: { threadId?: string; turn: number }): string {
+  return `${turn.threadId ?? ""}:${turn.turn}`;
+}
+
+/**
+ * The turns and reverts of every session of a chat as one, each tagged with
+ * its session, the turns in the order they ran.
+ */
+export function mergeSessions(
+  bySession: readonly {
+    threadId: string;
+    turns: readonly CheckpointTurn[];
+    reverts: readonly CheckpointRevert[];
+  }[],
+): { turns: CheckpointTurn[]; reverts: CheckpointRevert[] } {
+  const turns = bySession
+    .flatMap((each) =>
+      each.turns.map((turn) => ({ ...turn, threadId: each.threadId })),
+    )
+    .sort(
+      (a, b) =>
+        Date.parse(a.startedAt) - Date.parse(b.startedAt) || a.turn - b.turn,
+    );
+  const reverts = bySession.flatMap((each) =>
+    each.reverts.map((revert) => ({ ...revert, threadId: each.threadId })),
+  );
+  return { turns, reverts };
 }
 
 export type ThreadTurnsReply =
@@ -149,16 +186,21 @@ export function placeMarks(
   });
 
   // Each turn claims the first prompt after the last one claimed that says its words in its time.
-  const chatTurnOf = new Map<number, number>();
+  const chatTurnOf = new Map<string, number>();
   let from = 0;
-  for (const turn of [...turns].sort((a, b) => a.turn - b.turn)) {
+  // In the order they ran: by their count alone, two sessions' turns 1 collide.
+  const ordered = [...turns].sort(
+    (a, b) =>
+      Date.parse(a.startedAt) - Date.parse(b.startedAt) || a.turn - b.turn,
+  );
+  for (const turn of ordered) {
     for (let at = from; at < prompts.length; at += 1) {
       const line = lines[prompts[at]];
       if (
         sameWords(line.text ?? "", turn.prompt) &&
         inTime(line.at, turn, now)
       ) {
-        chatTurnOf.set(turn.turn, at + 1);
+        chatTurnOf.set(turnKey(turn), at + 1);
         from = at + 1;
         if (turn.endedAt) {
           let end =
@@ -186,7 +228,7 @@ export function placeMarks(
     put(index, {
       kind: "revert",
       revert,
-      chatTurn: chatTurnOf.get(revert.turn) ?? null,
+      chatTurn: chatTurnOf.get(turnKey(revert)) ?? null,
     });
   }
   return marks;

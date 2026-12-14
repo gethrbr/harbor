@@ -95,11 +95,19 @@ const OPENCODE_TOOL_NAME: Readonly<Record<string, string | null>> = {
 
 const OPENCODE_DETAIL_KEYS = ['command', 'filePath', 'path', 'pattern', 'url', 'query', 'description'];
 
-/** The words of an OpenCode error: `{ name, data: { message } }`. */
+/**
+ * The words of an OpenCode error. 1.x prints `{ name, data: { message } }`;
+ * 2.x prints `{ type, message }`. The message comes first, then the name or type.
+ */
 function opencodeError(error: unknown): string {
   if (!isObject(error)) return '';
   const data = error['data'];
-  return (isObject(data) ? stringField(data, 'message').trim() : '') || stringField(error, 'name').trim();
+  return (
+    (isObject(data) ? stringField(data, 'message').trim() : '') ||
+    stringField(error, 'message').trim() ||
+    stringField(error, 'name').trim() ||
+    stringField(error, 'type').trim()
+  );
 }
 
 /**

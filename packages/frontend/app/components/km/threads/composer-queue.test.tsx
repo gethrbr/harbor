@@ -8,6 +8,7 @@ import {
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { ReplyBox } from "./composer";
+import { ComposerHelpContext } from "./composer-help";
 import { linkedAgent } from "./new-chat";
 import type { QueueView } from "./use-thread-run";
 
@@ -39,6 +40,7 @@ function queueOf(texts: string[], paused: string | null = null): QueueView {
     remove: vi.fn(),
     move: vi.fn(),
     edit: vi.fn(),
+    hold: vi.fn(),
     sendNow: vi.fn(),
     resume: vi.fn(),
   };
@@ -126,12 +128,21 @@ describe("ReplyBox while the agent answers, with a queue", () => {
     fireEvent.click(screen.getByRole("button", { name: 'Remove "second"' }));
     expect(queue.remove).toHaveBeenCalledWith("q0");
     fireEvent.click(screen.getByRole("button", { name: 'Edit "third"' }));
+    // Held while open, so its turn cannot send the old words.
+    expect(queue.hold).toHaveBeenLastCalledWith("q1");
     const field = screen.getByRole("textbox", {
       name: "Edit the waiting message",
     });
     fireEvent.change(field, { target: { value: "third, changed" } });
     fireEvent.keyDown(field, { key: "Enter" });
     expect(queue.edit).toHaveBeenCalledWith("q1", "third, changed");
+    // Let go only once the new words are in.
+    expect(queue.hold).toHaveBeenLastCalledWith(null);
+    const order = (fn: unknown): number =>
+      (
+        fn as { mock: { invocationCallOrder: number[] } }
+      ).mock.invocationCallOrder.at(-1) ?? 0;
+    expect(order(queue.edit)).toBeLessThan(order(queue.hold));
   });
 
   it("moves a waiting message with the arrow keys on its grip", () => {
@@ -156,6 +167,42 @@ describe("ReplyBox while the agent answers, with a queue", () => {
 });
 
 describe("ReplyBox images", () => {
+  it("keeps a chat's pasted images when its box is drawn again, and only in that chat", () => {
+    const boxFor = (draftKey: string): React.ReactElement => (
+      <ComposerHelpContext.Provider
+        value={{ draftKey, vendor: "claude", cwd: "/w" }}
+      >
+        <ReplyBox
+          placeholder="Message Claude Code…"
+          label="Send to Claude Code"
+          hint={null}
+          busy={false}
+          agent="Claude Code"
+          onSubmit={vi.fn().mockResolvedValue(true)}
+          onStop={vi.fn()}
+        />
+      </ComposerHelpContext.Provider>
+    );
+    const first = render(boxFor("chat-a"));
+    fireEvent.paste(
+      screen.getByRole("combobox", { name: "Message Claude Code…" }),
+      {
+        clipboardData: {
+          files: [png("kept.png")],
+          items: [],
+          types: ["Files"],
+        },
+      },
+    );
+    expect(thumb("kept.png")).toBeInTheDocument();
+    first.unmount();
+    const other = render(boxFor("chat-b"));
+    expect(screen.queryByRole("img", { name: "kept.png" })).toBeNull();
+    other.unmount();
+    render(boxFor("chat-a"));
+    expect(thumb("kept.png")).toBeInTheDocument();
+  });
+
   it("takes pasted images as thumbnails, and sends them with the words", async () => {
     const { onSubmit } = setup();
     paste([png("shot.png")]);

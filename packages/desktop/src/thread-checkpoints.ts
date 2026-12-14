@@ -18,7 +18,7 @@
 
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { chmod, copyFile, lstat, mkdir, mkdtemp, readdir, realpath, rename, rm, rmdir, stat, symlink, unlink, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, lstat, mkdir, mkdtemp, readdir, realpath, rename, rm, rmdir, stat, symlink, unlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 
@@ -321,6 +321,11 @@ export class ThreadCheckpoints {
       let copied = false;
       try {
         await copyFile(repo.index, index);
+        // Keep the index's own time on the copy. Git trusts an entry whose stat matches
+        // only when the entry is older than the index file; with a fresh time on the copy,
+        // a file rewritten in the same instant at the same size would keep its old blob.
+        const original = await stat(repo.index);
+        await utimes(index, original.atime, original.mtime);
         copied = true;
       } catch {
         // No index yet (a fresh repo): start from HEAD, or from nothing.
@@ -685,7 +690,9 @@ export class ThreadCheckpoints {
         const note = readNote(text(await mustGit(['cat-file', 'commit', sha], this.call(repo.root))));
         if (note?.kind !== 'revert') return { ok: false, error: 'Harbor could not undo: that revert is not one Harbor made.' };
         const failed = await this.restore(repo, sha, note.paths);
-        await git(['update-ref', '-d', ref], this.call(repo.root));
+        // A revert some files could not go back from is kept: Undo can be tried again,
+        // and its line stays on the page to show which files were not written.
+        if (failed.length === 0) await git(['update-ref', '-d', ref], this.call(repo.root));
         return { ok: true, files: note.paths.length, failed };
       });
     } catch (err) {

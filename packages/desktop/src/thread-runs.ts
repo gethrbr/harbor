@@ -59,6 +59,7 @@ import type {
   ThreadSteerReply,
   UsageTokens,
 } from './bridge.js';
+import { claudeSendFolder } from './claude-chat-folder.js';
 import { isThreadId } from './harbor-cli.js';
 import { guardStopFiles, harborDir, heldRule, liftedGrant } from './held-rule.js';
 import type { RunUsage } from './run-usage.js';
@@ -74,10 +75,15 @@ export const MAX_SEND_TEXT = 20_000;
  */
 const SETTLE_MS = 30_000;
 
-/** A run that has not finished in this long is stopped. */
+/** A run that prints nothing for this long is stopped; one still printing works on however long it takes. */
 export const RUN_TIMEOUT_MS = 30 * 60_000;
 /** How long a stopped agent gets to exit on SIGTERM before SIGKILL. */
 export const KILL_GRACE_MS = 3_000;
+/**
+ * How long an agent whose answer ended on its own gets to exit before the next message
+ * kills it: Claude Code runs its SessionEnd hooks first (Harbor's report has 5 s of them).
+ */
+export const EXIT_GRACE_MS = 15_000;
 /** The most a tool line says. */
 export const MAX_TOOL_DETAIL = 200;
 /** The most of the agent's stderr a failure shows. */
@@ -127,7 +133,8 @@ export const agentMissing = (vendor: string): string =>
 /** Why a second send in the same thread is turned away. */
 export const stillAnswering = (vendor: string): string => `${agentName(vendor)} is still answering in this chat.`;
 const noReply = (vendor: string): string => `${agentName(vendor)} stopped without a reply.`;
-const timedOut = (vendor: string): string => `${agentName(vendor)} took more than 30 minutes, so Harbor stopped it.`;
+const timedOut = (vendor: string): string =>
+  `${agentName(vendor)} printed nothing for 30 minutes, so Harbor stopped it. Send again to carry on.`;
 
 export const CLAUDE_MISSING = agentMissing('claude');
 export const CODEX_MISSING = agentMissing('codex');
@@ -477,6 +484,12 @@ type LineEvent =
    * is done Claude Code takes another turn. Not shown in the chat.
    */
   | { kind: 'task'; id: string; open: boolean }
+  /**
+   * Claude Code compacting the chat (its `status: "compacting"` line): a turn has begun
+   * that prints nothing until the summary is written, often longer than the wait for a
+   * next turn. Not shown in the chat.
+   */
+  | { kind: 'compacting' }
   /** Claude Code's init line: where its credential came from (`apiKeySource`). Not shown in the chat. */
   | { kind: 'account'; apiKeySource: unknown }
   /** Claude Code's `rate_limit_event`: its `rate_limit_info`, for the plan's limits. Not shown in the chat. */
@@ -563,6 +576,9 @@ export function readStreamLine(line: string): LineEvent[] {
     }
     if (parsed['subtype'] === 'task_notification') return [{ kind: 'task', id: parsed['task_id'], open: false }];
     return [];
+  }
+  if (parsed['type'] === 'system' && parsed['subtype'] === 'status' && parsed['status'] === 'compacting') {
+    return [{ kind: 'compacting' }];
   }
   if (parsed['type'] === 'system' && parsed['subtype'] === 'init' && 'apiKeySource' in parsed) {
     return [{ kind: 'account', apiKeySource: parsed['apiKeySource'] }];
@@ -822,6 +838,23 @@ export function readCodexLine(line: string, state: CodexLineState): LineEvent[] 
   }
 }
 
+/**
+ * Codex's refusals on stderr, said in plain words (codex-cli 0.177.4). Outside a git
+ * repository or a folder trusted in Codex, `codex exec` exits 1 with "Not inside a
+ * trusted directory and --skip-git-repo-check was not specified." Harbor never passes
+ * that flag for the person. A resumed chat whose history Codex no longer has exits 1
+ * with "thread/resume failed: no rollout found for thread id <id>".
+ */
+export function codexRefusal(printed: string): string | null {
+  if (printed.includes('--skip-git-repo-check')) {
+    return 'Codex only works in a git repository or a folder you trusted in Codex. Run `git init` in the folder or open it in Codex once, then send again.';
+  }
+  if (printed.includes('no rollout found for thread id')) {
+    return 'Codex no longer has this chat on this Mac (its history was removed), so it cannot carry on here. Start a new chat.';
+  }
+  return null;
+}
+
 /** How one agent is run: its binary, its words, and how its output lines read. */
 interface AgentRun {
   find: (env: NodeJS.ProcessEnv) => string | null;
@@ -849,6 +882,8 @@ interface AgentRun {
   asksInChat?: boolean;
   /** No plan mode of its own: in plan mode its message ends with `PLAN_NOTE`. */
   plansByNote?: boolean;
+  /** A refusal the agent prints that Harbor says in plain words instead (see `Runner.refusal`). */
+  refusal?: (printed: string) => string | null;
 }
 
 /** Claude Code's words start with `-p`; the approval flags go right after it, each one a flag before the next. */
@@ -876,6 +911,7 @@ const RUNNABLE: Readonly<Record<string, AgentRun>> = {
     },
     seesImages: true,
     plansByNote: true,
+    refusal: codexRefusal,
   },
   // Cursor, Copilot, Gemini CLI and OpenCode: one file each under runners/.
   ...Object.fromEntries(
@@ -895,6 +931,8 @@ export interface ThreadRunsOptions {
   env: NodeJS.ProcessEnv;
   timeoutMs?: number;
   killGraceMs?: number;
+  /** How long an agent whose answer ended on its own gets to exit; `EXIT_GRACE_MS` when left out. */
+  exitGraceMs?: number;
   /** How often, at most, a run says it is still printing; `ALIVE_EVERY_MS` when left out. */
   aliveEveryMs?: number;
   /** How long a run waits for Claude Code's next turn once its last own agent is done; `SETTLE_MS` when left out. */
@@ -1029,6 +1067,7 @@ export class ThreadRuns {
   private readonly killGraceMs: number;
   private readonly aliveEveryMs: number;
   private readonly settleMs: number;
+  private readonly exitGraceMs: number;
   private readonly newRunId: () => string;
   private readonly attachments: ThreadRunsOptions['attachments'];
   private readonly approvals: ApprovalServer | undefined;
@@ -1047,6 +1086,7 @@ export class ThreadRuns {
     this.killGraceMs = options.killGraceMs ?? KILL_GRACE_MS;
     this.aliveEveryMs = options.aliveEveryMs ?? ALIVE_EVERY_MS;
     this.settleMs = options.settleMs ?? SETTLE_MS;
+    this.exitGraceMs = options.exitGraceMs ?? EXIT_GRACE_MS;
     this.newRunId = options.newRunId ?? randomUUID;
     this.attachments = options.attachments;
     this.approvals = options.approvals;
@@ -1137,16 +1177,25 @@ export class ThreadRuns {
     if (typeof threadId !== 'string') return;
     const run = this.runOf(threadId);
     if (run === undefined || !run.finished) return;
-    const exited = await Promise.race([
-      run.exited.then(() => true),
-      new Promise<boolean>((resolve) => setTimeout(() => resolve(false), this.killGraceMs + 1_000).unref()),
-    ]);
-    if (exited) return;
+    // A stopped agent was sent SIGTERM and goes within the kill grace. One whose answer
+    // ended on its own is still running its exit hooks: killed at the kill grace, it lost
+    // Harbor's session report, and the next agent started beside it on the same chat.
+    const grace = run.killTimer !== null ? this.killGraceMs + 1_000 : this.exitGraceMs;
+    if (await this.exitsWithin(run, grace)) return;
     // Its answer ended but its agent never exited (a Mac that slept mid-turn): it answers no
     // more, so it is killed and the chat freed. Kept, it turned every send away as "still
     // answering" while `rejoin` found nothing to show, and the page re-sent forever.
     if (this.runs.get(run.threadId) === run) this.runs.delete(run.threadId);
     this.end(run, STOPPED);
+    await this.exitsWithin(run, this.killGraceMs + 1_000);
+  }
+
+  /** Whether the run's agent exits within `ms`. */
+  private exitsWithin(run: Run, ms: number): Promise<boolean> {
+    return Promise.race([
+      run.exited.then(() => true),
+      new Promise<boolean>((resolve) => setTimeout(() => resolve(false), ms).unref()),
+    ]);
   }
 
   /**
@@ -1209,8 +1258,15 @@ export class ThreadRuns {
    * Answers at once: the run id, or why nothing was sent.
    */
   send(request: unknown, emit: ThreadEventSink): ThreadSendReply {
-    const checked = checkSendRequest(request, this.attachments);
-    if ('error' in checked) return { ok: false, error: checked.error };
+    const asked = checkSendRequest(request, this.attachments);
+    if ('error' in asked) return { ok: false, error: asked.error };
+    // A Claude Code chat runs where its history is, never as a second chat in another folder.
+    const placed = asked.vendor === 'claude' ? claudeSendFolder(this.env, asked, isDirectory) : { cwd: asked.cwd };
+    if ('error' in placed) {
+      this.attachments?.release(asked.images);
+      return { ok: false, error: placed.error };
+    }
+    const checked: CheckedSend = placed.cwd === asked.cwd ? asked : { ...asked, cwd: placed.cwd };
     const { id, vendor, cwd, newChat } = checked;
     const agent = RUNNABLE[vendor];
     if (agent === undefined) {
@@ -1320,8 +1376,10 @@ export class ThreadRuns {
     };
     this.runs.set(id, run);
     // Claude Code, Copilot and Gemini CLI take the page's id as their own for a new
-    // chat; Codex, Cursor and OpenCode say their own when they start.
-    if (newChat && agent.takesPageId === true) this.say(run, { runId, threadId: id, kind: 'session', sessionId: id });
+    // chat; Codex, Cursor and OpenCode say their own when they start. Said once the agent
+    // prints: one that refused at once (Gemini CLI in a folder it does not trust) made no
+    // chat, and the page then opened a chat that was never there.
+    let pageIdUnsaid = newChat && agent.takesPageId === true;
 
     let pending = '';
     let stderr = '';
@@ -1358,6 +1416,12 @@ export class ThreadRuns {
           clearTimeout(run.settle);
           run.settle = null;
         }
+        // Compacting is the next turn's start: the run now ends at that turn's end. The page
+        // says so, and does not call the quiet while the summary is written stuck.
+        if (event.kind === 'compacting') {
+          this.say(run, { runId, threadId: id, kind: 'compacting' });
+          continue;
+        }
         if (event.kind === 'done') {
           // Words sent while it worked and not yet taken in: their turn follows, so the run goes on.
           if (this.moreToCome(run, event)) continue;
@@ -1386,9 +1450,19 @@ export class ThreadRuns {
     let aliveAt = Date.now();
     child.stdout?.on('data', (chunk: string) => {
       const now = Date.now();
+      // The limit counts from the agent's last output: a long turn, or a chat compacting, works on.
+      if (!run.finished) run.timer.refresh();
       if (!run.finished && now - aliveAt >= this.aliveEveryMs) {
         aliveAt = now;
         this.say(run, { runId, threadId: id, kind: 'alive' });
+      }
+      // Claude Code's next turn after its own agent is done may start with nothing shown
+      // (thinking, a tool call still streaming): the wait counts from its last word, not
+      // from the agent's end, or a long think was cut off as the end of the answer.
+      if (run.settle !== null && !run.finished) this.settleLater(run);
+      if (pageIdUnsaid && !run.finished) {
+        pageIdUnsaid = false;
+        this.say(run, { runId, threadId: id, kind: 'session', sessionId: id });
       }
       pending += chunk;
       const lines = pending.split('\n');
@@ -1417,7 +1491,9 @@ export class ThreadRuns {
       // An answer that ended well and went on for an agent stays a good answer.
       if (run.held) this.finish(run, true);
       const tail = stderr.trim().slice(-STDERR_TAIL);
-      this.finish(run, false, reader.lastError() || tail || noReply(vendor));
+      // A refusal Harbor knows is matched on all the stderr kept, not the tail cut mid-word.
+      const refused = agent.refusal?.(`${reader.lastError()}\n${stderr}`) ?? null;
+      this.finish(run, false, refused ?? (reader.lastError() || tail || noReply(vendor)));
     });
     return { ok: true, runId };
   }
@@ -1493,7 +1569,12 @@ export class ThreadRuns {
   /** The last agent of an answer that went on is done: the run ends unless Claude Code takes its next turn soon. */
   private settleLater(run: Run): void {
     if (run.settle !== null) clearTimeout(run.settle);
-    run.settle = setTimeout(() => this.finish(run, true), this.settleMs);
+    run.settle = setTimeout(() => {
+      run.settle = null;
+      // Words sent while it worked and not yet taken in: their turn follows and ends the run.
+      if ((run.live?.waiting.size ?? 0) > 0) return;
+      this.finish(run, true);
+    }, this.settleMs);
     run.settle.unref();
   }
 

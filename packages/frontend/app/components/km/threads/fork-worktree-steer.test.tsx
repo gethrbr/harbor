@@ -213,7 +213,9 @@ describe("thread list", () => {
     );
     const row = (id: string): HTMLElement =>
       document.querySelector<HTMLElement>(`[data-thread-id="${id}"]`)!;
-    expect(row("wt")).toHaveTextContent("shop on harbor/add-dark-mode");
+    expect(
+      row("wt").querySelector('[title*="harbor/add-dark-mode"]'),
+    ).not.toBeNull();
     expect(row("wt")).toHaveTextContent("In a worktree");
     expect(row("plain")).not.toHaveTextContent("In a worktree");
     fireEvent.contextMenu(row("plain"));
@@ -255,12 +257,12 @@ function renderView(
 }
 
 describe("thread view", () => {
-  it("shows the branch and the worktree mark in the header", () => {
+  it("keeps the branch one hover away from the header's title", () => {
     renderView();
-    const header = screen.getByRole("heading", { name: "Dark mode" })
-      .parentElement as HTMLElement;
-    expect(header).toHaveTextContent("harbor/add-dark-mode");
-    expect(header).toHaveTextContent("worktree");
+    // The bar is calm: the branch is in the title's hover and the "..." menu.
+    expect(
+      screen.getByRole("heading", { name: "Dark mode" }).getAttribute("title"),
+    ).toContain("On harbor/add-dark-mode");
   });
 
   it("forks from one of your messages", () => {

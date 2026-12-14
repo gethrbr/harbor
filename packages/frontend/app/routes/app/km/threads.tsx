@@ -166,6 +166,7 @@ import {
   BUILD_WORDS,
   clearPlan,
 } from "@/components/km/threads/plans";
+import { readFocus, writeFocus } from "@/components/km/threads/project-looks";
 import {
   useClearEndOnLeave,
   useRunEnds,
@@ -178,6 +179,7 @@ import {
   useKeptOpinions,
   withoutOpinions,
 } from "@/components/km/threads/second-opinion-model";
+import { type SentChat, sentChatRow } from "@/components/km/threads/sent-chats";
 import {
   FLOATING_WIDTH,
   SIDE_WIDTH,
@@ -200,10 +202,15 @@ import {
 } from "@/components/km/threads/terminal-drawer";
 import { usePublishThreadCommands } from "@/components/km/threads/thread-commands";
 import { FIND_EVENT } from "@/components/km/threads/thread-find";
-import { groupInbox, inboxOrder } from "@/components/km/threads/thread-inbox";
+import {
+  groupInbox,
+  inboxOrder,
+  needsYouElsewhere,
+} from "@/components/km/threads/thread-inbox";
 import {
   RENAME_EVENT,
   showRowByKey,
+  shownRowIds,
   ThreadList,
 } from "@/components/km/threads/thread-list";
 import {
@@ -257,6 +264,13 @@ export function meta(): { title: string }[] {
 const THREADS_KEY = ["km", "threads"] as const;
 
 /** A project as the summary names it. */
+/** What a new chat's first message went with, kept for the chat it becomes. */
+interface NewSend {
+  effort: RunEffort | null;
+  /** The chat it was forked from, and your words, for its link back and its name. */
+  fork: { origin: { fromId: string; title: string }; firstText: string } | null;
+}
+
 interface ProjectName {
   id: string;
   name: string;
@@ -395,6 +409,22 @@ async function readBeforeOpening(
   }
 }
 
+/**
+ * The chat `step` rows from the open one, in the order the list draws them
+ * (under their projects, a folded project's chats skipped), not the order the
+ * chats came in; that order only when no list is drawn. Null with none.
+ */
+function steppedId(
+  shown: readonly AgentThread[],
+  openId: string | null,
+  step: number,
+): string | null {
+  const drawn = shownRowIds();
+  const ids = drawn.length > 0 ? drawn : shown.map((thread) => thread.id);
+  const at = openId === null ? -1 : ids.indexOf(openId);
+  return ids[Math.min(ids.length - 1, Math.max(0, at + step))] ?? null;
+}
+
 async function readThreads(): Promise<AgentThread[]> {
   const read = threadsBridge()?.threads;
   if (!read) return [];
@@ -429,11 +459,16 @@ export default function ThreadsPage(): React.ReactElement {
     refetchInterval: 15_000,
   });
   const [params, setParams] = useSearchParams();
-  const [filter, setFilter] = useState<ThreadFilter>({
+  // Focus (the project the list keeps to) holds across restarts.
+  const [filter, setFilterState] = useState<ThreadFilter>(() => ({
     query: "",
-    repo: null,
+    repo: readFocus(),
     agent: null,
-  });
+  }));
+  const setFilter = useCallback((next: ThreadFilter): void => {
+    writeFocus(next.repo);
+    setFilterState(next);
+  }, []);
   const [memoryOpen, setMemoryOpen] = useState(false);
   // The right column's tab, Memory or Changes, kept across chats.
   const [sideTab, setSideTab] = useState<SideTab>("memory");
@@ -488,10 +523,41 @@ export default function ThreadsPage(): React.ReactElement {
   // is known), each in place of the local rule's title as it lands.
   const [titleAsks, setTitleAsks] = useState<TitleCandidate[]>([]);
   const aiTitles = useAiTitles(titleAsks, useChatPrefs().prefs.aiTitles);
-  const threads = useMemo(
-    () => withAiTitles(data ?? [], aiTitles),
-    [data, aiTitles],
-  );
+  // New chats whose first message went out and that the list has not read
+  // yet (their agent writes the chat's file only once it starts): drawn at
+  // once from what you sent, and gone when the list has the real one.
+  const [sentChats, setSentChats] = useState<readonly SentChat[]>([]);
+  const threads = useMemo(() => {
+    const read = data ?? [];
+    const waitingToList = sentChats
+      .filter(
+        (sent) =>
+          !read.some(
+            (thread) => thread.id === (sent.listedAs ?? sent.thread.id),
+          ),
+      )
+      .map((sent) => sent.thread);
+    return withAiTitles([...waitingToList, ...read], aiTitles);
+  }, [data, sentChats, aiTitles]);
+  const dropSent = useCallback((id: string): void => {
+    setSentChats((before) => before.filter((sent) => sent.thread.id !== id));
+  }, []);
+  const listSentAs = useCallback((id: string, listedAs: string): void => {
+    setSentChats((before) =>
+      before.map((sent) =>
+        sent.thread.id === id ? { ...sent, listedAs } : sent,
+      ),
+    );
+  }, []);
+  // Once the list has a sent chat, its stand-in goes for good.
+  useEffect(() => {
+    if (!data || sentChats.length === 0) return;
+    const listed = (sent: SentChat): boolean =>
+      data.some((thread) => thread.id === (sent.listedAs ?? sent.thread.id));
+    if (sentChats.some(listed)) {
+      setSentChats((before) => before.filter((sent) => !listed(sent)));
+    }
+  }, [data, sentChats]);
   // Your names, pins and archive, kept on this computer.
   const { marks, rename, pin, archive, markUnread, remove, snooze } =
     useThreadMarks();
@@ -525,6 +591,34 @@ export default function ThreadsPage(): React.ReactElement {
     switchGroups,
     opinionChats,
     filter,
+    marks,
+    waiting,
+    runEnds,
+    running,
+  ]);
+  // Focused on one project, the others' chats that need you, counted from
+  // the whole list (the search and the agent filter aside).
+  const elsewhere = useMemo(() => {
+    if (filter.repo === null) return [];
+    const kept = withoutOpinions(
+      withoutSwitched(threads, switchGroups),
+      opinionChats,
+    );
+    const all = { query: "", repo: null, agent: null };
+    const whole = groupInbox({
+      live: arrangeThreads(kept, all, marks, false).threads,
+      done: arrangeThreads(kept, all, marks, true).threads,
+      pinned: marks.pinned,
+      waiting,
+      ends: runEnds,
+      running,
+    });
+    return needsYouElsewhere(whole.needsYou, filter.repo);
+  }, [
+    threads,
+    switchGroups,
+    opinionChats,
+    filter.repo,
     marks,
     waiting,
     runEnds,
@@ -575,9 +669,17 @@ export default function ThreadsPage(): React.ReactElement {
   // The New chat page's first message went out: its chat answers on in the
   // list, and New chat starts another one instead of doing nothing.
   const draftSent = useRef(false);
+  // Every id a New chat's first message went out under. `draftSent` is read
+  // from this render only, so leaving the page before the first answer ended
+  // kept the used id, and the next New chat ran as that chat in another folder.
+  const sentNewIds = useRef(new Set<string>());
   const startNewChat = (): void => {
     setFork(null);
-    if (draftSent.current) setNewId(crypto.randomUUID());
+    const sent = draftSent.current;
+    // As an update, so an id set just before (a copy's) is the one checked.
+    setNewId((id) =>
+      sent || sentNewIds.current.has(id) ? crypto.randomUUID() : id,
+    );
     const next = new URLSearchParams(params);
     next.delete("thread");
     next.set("new", "");
@@ -597,7 +699,6 @@ export default function ThreadsPage(): React.ReactElement {
   };
 
   // j and k (or the arrows) walk the list, as on every list in Harbor.
-  const openIndex = open ? shown.indexOf(open) : -1;
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
       if (event.metaKey || event.ctrlKey || event.altKey) return;
@@ -606,17 +707,16 @@ export default function ThreadsPage(): React.ReactElement {
       const step = pageListStep(event.key, event.target);
       if (step === 0 || shown.length === 0) return;
       event.preventDefault();
-      const next =
-        shown[Math.min(shown.length - 1, Math.max(0, openIndex + step))];
-      if (!next) return;
+      const nextId = steppedId(shown, open?.id ?? null, step);
+      if (!nextId) return;
       const nextParams = new URLSearchParams(window.location.search);
-      nextParams.set("thread", next.id);
+      nextParams.set("thread", nextId);
       setParams(nextParams, { replace: true });
-      showRowByKey(next.id);
+      showRowByKey(nextId);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [shown, openIndex, setParams]);
+  }, [shown, open, setParams]);
 
   // Done says so with Undo, from the row's menu and from E alike.
   const archiveThread = useCallback(
@@ -662,11 +762,13 @@ export default function ThreadsPage(): React.ReactElement {
   );
 
   // A click on "the agent is done" opens that chat (run-notice.ts).
-  // Opening a thread you marked unread reads it.
+  // Opening a thread you marked unread reads it. One shown only because the
+  // chat asked for is filtered out or gone was not opened by you: it stays unread.
   const openId = open?.id ?? null;
+  const readId = askedId === null || openId === askedId ? openId : null;
   useEffect(() => {
-    if (openId) markUnread(openId, false);
-  }, [openId, markUnread]);
+    if (readId) markUnread(readId, false);
+  }, [readId, markUnread]);
   // A finished or failed run leaves Needs you once you move on from its chat.
   useClearEndOnLeave(openId);
   // The chat open before New chat, with every session of it: "Where you left
@@ -727,11 +829,10 @@ export default function ThreadsPage(): React.ReactElement {
     }
     if (action === "next" || action === "previous") {
       const step = action === "next" ? 1 : -1;
-      const next =
-        shown[Math.min(shown.length - 1, Math.max(0, openIndex + step))];
-      if (!next || next === open) return next !== undefined;
-      openThread(next.id);
-      showRowByKey(next.id);
+      const nextId = steppedId(shown, open?.id ?? null, step);
+      if (!nextId || nextId === open?.id) return nextId !== null;
+      openThread(nextId);
+      showRowByKey(nextId);
       return true;
     }
     const slot = slotOf(action);
@@ -1133,7 +1234,17 @@ export default function ThreadsPage(): React.ReactElement {
     model: string | null;
   }>({ id: null, model: null });
   const openModel = threadModel.id === open?.id ? threadModel.model : null;
-  const newFolder = newChoice.folder ?? folders[0] ?? null;
+  // Focused on one project, a new chat starts in its newest folder.
+  const focusFolder =
+    filter.repo === null
+      ? null
+      : (threads.find(
+          (thread) =>
+            thread.repo === filter.repo &&
+            thread.cwd !== null &&
+            folders.includes(thread.cwd),
+        )?.cwd ?? null);
+  const newFolder = newChoice.folder ?? focusFolder ?? folders[0] ?? null;
   // A new chat gets its id before it is sent; a fresh one after each start.
   const [newId, setNewId] = useState(() => crypto.randomUUID());
   // The draft the New chat page shows now, or null on a chat.
@@ -1143,9 +1254,11 @@ export default function ThreadsPage(): React.ReactElement {
     ? { id: newId, vendor: newChoice.vendor, cwd: newFolder, newChat: true }
     : agentSwitch.target;
   // A switch's first answer ended: the two chats are one now, opened on the new one.
-  const switchDone = useRef<(sessionId: string | null) => boolean>(() => false);
-  switchDone.current = (sessionId) => {
-    const done = agentSwitch.onDone(sessionId);
+  const switchDone = useRef<
+    (sessionId: string | null, sentFrom: string) => boolean
+  >(() => false);
+  switchDone.current = (sessionId, sentFrom) => {
+    const done = agentSwitch.onDone(sessionId, sentFrom);
     if (!done) return false;
     // The chat goes on under the new agent's id, at the level it had.
     const kept = open ? (chatEfforts[open.id] ?? null) : null;
@@ -1159,39 +1272,51 @@ export default function ThreadsPage(): React.ReactElement {
     return true;
   };
   // Hand off and Pick up hear of every answer that ends (use-handoff.ts).
-  const handoffDone = useRef<(sessionId: string | null) => void>(
-    () => undefined,
-  );
+  const handoffDone = useRef<
+    (sessionId: string | null, sentFrom: string) => void
+  >(() => undefined);
   const onRunDone = useCallback(
-    (sessionId: string | null) => {
-      handoffDone.current(sessionId);
-      if (switchDone.current(sessionId)) return;
+    (sessionId: string | null, sentFrom: string) => {
+      // A new chat its agent refused at once never gets a file: no stand-in either.
+      if (!sessionId) dropSent(sentFrom);
+      handoffDone.current(sessionId, sentFrom);
+      if (switchDone.current(sessionId, sentFrom)) return;
       if (!startingNew) {
         refreshChat();
         return;
       }
+      // What this New chat's first message went with, by its draft id: a later
+      // New chat sent meanwhile has its own, and the one shown now is not touched.
+      const draftId = sentFrom;
+      const sentWith = newSends.current.get(draftId);
+      newSends.current.delete(draftId);
       if (!sessionId) return;
+      // The agent named the chat its own id (Codex does): its stand-in waits for that one.
+      if (sessionId !== draftId) listSentAs(draftId, sessionId);
       // The new chat keeps the level its first message went with.
-      const sentEffort = newEffort.current;
-      if (sentEffort) setChatEffort(sessionId, sentEffort);
+      if (sentWith?.effort) setChatEffort(sessionId, sentWith.effort);
       // A fork keeps the link back, and is named by your words, not by the
       // earlier chat it carries in its first message.
-      const forked = forkSent.current;
-      forkSent.current = null;
+      const forked = sentWith?.fork ?? null;
       if (forked) {
         rememberFork(sessionId, forked.origin);
         rename(sessionId, promptTitle(forked.firstText));
       }
-      setFork(null);
-      setNewChoice((choice) => ({ ...choice, worktree: worktreeByDefault() }));
+      // Still on its New chat page: the fork it used and the worktree choice reset.
+      if (shownDraft.current === draftId) {
+        setFork(null);
+        setNewChoice((choice) => ({
+          ...choice,
+          worktree: worktreeByDefault(),
+        }));
+      }
       // The new chat exists now: read the list again, and open it only while
       // you are still on its New chat page. This callback was made when the
       // chat was sent; opening it from another chat yanked you there.
-      const draftId = newId;
       void untilListed(client, sessionId)
         .then(() => readBeforeOpening(client, sessionId))
         .then(() => {
-          forgetDraft(draftId);
+          forgetDraft(draftId, sessionId);
           if (shownDraft.current !== draftId) return;
           openThread(sessionId);
           setNewId(crypto.randomUUID());
@@ -1199,22 +1324,12 @@ export default function ThreadsPage(): React.ReactElement {
     },
     // openThread reads the current params; it is rebuilt every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- see above
-    [startingNew, refreshChat, client, params, newId],
+    [startingNew, refreshChat, client, params],
   );
-  // The level a new chat's first message goes with, for the chat it becomes.
-  const newEffort = useRef<RunEffort | null>(null);
+  // What each new chat's first message went with, by its draft id, for the
+  // chat it becomes: the level, and the fork it carried for its link back.
   // Kept after you leave New chat, as the first answer may end in another chat.
-  if (startingNew) {
-    newEffort.current = runEffortFor(
-      efforts[newChoice.vendor] ?? null,
-      newChoice.vendor,
-    );
-  }
-  // The fork the new chat's first message went out with, for its link back.
-  const forkSent = useRef<{
-    origin: { fromId: string; title: string };
-    firstText: string;
-  } | null>(null);
+  const newSends = useRef(new Map<string, NewSend>());
   // Plan mode falls back to Look only on an agent that cannot plan; effort
   // goes only to an agent whose CLI takes a level.
   const runVendor = target?.vendor ?? null;
@@ -1390,6 +1505,7 @@ export default function ThreadsPage(): React.ReactElement {
               <AgentModelPicker
                 vendor={boxVendor}
                 model={switching ? switching.model : openModel}
+                usage={switching ? null : detail?.usage}
                 // Another agent can take over a chat Harbor can write to (switches.ts).
                 lockedTo={canSend && canWriteTo(open) ? null : open.vendor}
                 onPick={(vendor, model) => {
@@ -1462,10 +1578,13 @@ export default function ThreadsPage(): React.ReactElement {
     const copyId = crypto.randomUUID();
     const firstText = run.prompt;
     if (!continueInCopy(target.id, copyId)) return;
-    forkSent.current = {
-      origin: { fromId: open.id, title: titleOf(open, marks) },
-      firstText,
-    };
+    newSends.current.set(copyId, {
+      effort: runEffortFor(efforts[target.vendor] ?? null, target.vendor),
+      fork: {
+        origin: { fromId: open.id, title: titleOf(open, marks) },
+        firstText,
+      },
+    });
     setNewChoice({
       vendor: target.vendor,
       model: openModel,
@@ -1522,6 +1641,9 @@ export default function ThreadsPage(): React.ReactElement {
         if (lastMine) forkFrom(lastMine);
       },
       switchAgent: (vendor) => {
+        // Not while an answer runs, as the agent picker: the switch would ride
+        // on a message queued for the agent still answering.
+        if (run?.running) return;
         // Back to the chat's own agent cancels a picked switch.
         agentSwitch.pick(vendor, null);
         focusReplyBox();
@@ -1569,12 +1691,16 @@ export default function ThreadsPage(): React.ReactElement {
         return false;
       }
     }
-    forkSent.current = fork
-      ? {
-          origin: { fromId: fork.fromId, title: fork.title },
-          firstText: text,
-        }
-      : null;
+    const draftId = newId;
+    newSends.current.set(draftId, {
+      effort: runEffortFor(efforts[newChoice.vendor] ?? null, newChoice.vendor),
+      fork: fork
+        ? {
+            origin: { fromId: fork.fromId, title: fork.title },
+            firstText: text,
+          }
+        : null,
+    });
     const taken = await send(text, images, {
       ...(cwd ? { cwd } : {}),
       ...(fork ? { preface: fork.preface } : {}),
@@ -1583,6 +1709,24 @@ export default function ThreadsPage(): React.ReactElement {
         ? { leftOffExclude: options.leftOffExclude }
         : {}),
     });
+    if (!taken) newSends.current.delete(draftId);
+    else {
+      sentNewIds.current.add(draftId);
+      const folder = cwd ?? newFolder;
+      setSentChats((before) => [
+        {
+          thread: sentChatRow({
+            id: draftId,
+            vendor: newChoice.vendor,
+            cwd: folder,
+            repo: threads.find((thread) => thread.cwd === folder)?.repo ?? null,
+            text,
+          }),
+          listedAs: null,
+        },
+        ...before,
+      ]);
+    }
     // Nothing started: the worktree made for it goes again (its branch stays).
     const made = harborWorktreeOf(cwd ?? null);
     if (!taken && made) {
@@ -1649,7 +1793,7 @@ export default function ThreadsPage(): React.ReactElement {
     chat:
       !startingNew && open && target ? { id: target.id, cwd: open.cwd } : null,
     newChat: startingNew
-      ? { vendor: newChoice.vendor, folder: newFolder }
+      ? { id: newId, vendor: newChoice.vendor, folder: newFolder }
       : null,
     running: run?.running ?? false,
     send: (text) => (startingNew ? sendNew(text) : send(text)),
@@ -1659,8 +1803,8 @@ export default function ThreadsPage(): React.ReactElement {
     },
     fail: managerError,
   });
-  handoffDone.current = (sessionId) =>
-    handoff.onRunDone(sessionId, target?.vendor ?? newChoice.vendor);
+  handoffDone.current = (sessionId, sentFrom) =>
+    handoff.onRunDone(sessionId, sentFrom);
   const handOffReason =
     composer.disabledReason ??
     (switching
@@ -1977,7 +2121,8 @@ export default function ThreadsPage(): React.ReactElement {
                 <ThreadList
                   threads={listed}
                   total={threads.length}
-                  openId={open?.id ?? null}
+                  // A sent new chat's row is the open one while its page shows.
+                  openId={open?.id ?? (startingNew ? newId : null)}
                   onOpen={openThread}
                   onIntent={prefetch.intent}
                   filter={filter}
@@ -1995,6 +2140,8 @@ export default function ThreadsPage(): React.ReactElement {
                   onDoneOpen={setDoneOpen}
                   markedUnread={markedUnread}
                   toFix={toFixBySession}
+                  elsewhere={elsewhere}
+                  onNewIn={startChatIn}
                 />
               </div>
               <div

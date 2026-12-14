@@ -8,9 +8,13 @@ import type { Workspace } from "@/lib/types/interfaces";
 import { useWorkspaceStore } from "@/stores/workspaces";
 
 import { agentSaidLine, markRules, RulesItGotList } from "./rules-it-got";
-import { rulesSentAt, SentRulesLine } from "./sent-rules";
+import { rulesSentAt, SentRulesLine, sessionAt } from "./sent-rules";
+import type { SwitchGroup } from "./switches";
 
-const { get } = vi.hoisted(() => ({ get: vi.fn() }));
+const { get, switched } = vi.hoisted(() => ({
+  get: vi.fn(),
+  switched: { groups: [] as SwitchGroup[] },
+}));
 vi.mock("@/lib/api/axios", () => ({
   default: { get: (...args: unknown[]) => get(...args) },
 }));
@@ -19,7 +23,7 @@ vi.mock("@/components/km/api", () => ({
 }));
 vi.mock("./switches", async (original) => ({
   ...(await original<typeof import("./switches")>()),
-  useSwitchGroups: () => [],
+  useSwitchGroups: () => switched.groups,
 }));
 
 /** Where the page is, so a test can see which chat a click opened. */
@@ -75,6 +79,43 @@ describe("rulesSentAt", () => {
   it("lists nothing for a time that is not one of the sends", () => {
     expect(rulesSentAt(rules, [START], UPDATE)).toEqual([]);
   });
+
+  it("lists a rule at each agent's send in a chat that moved agents", () => {
+    const CLAUDE_SEND = "2026-12-11T10:00:00.000Z";
+    const CODEX_SEND = "2026-12-11T10:05:00.000Z";
+    const both = rule({
+      firstSentAt: CLAUDE_SEND,
+      firstSentAtBySession: { s1: CLAUDE_SEND, s2: CODEX_SEND },
+      sessions: ["s1", "s2"],
+    });
+    const codexOnly = rule({
+      atomId: "ka_c2",
+      conventionId: "c2",
+      firstSentAt: CODEX_SEND,
+      firstSentAtBySession: { s2: CODEX_SEND },
+      sessions: ["s2"],
+    });
+    const sends = [CLAUDE_SEND, CODEX_SEND];
+    const ids = (session: string, at: string): string[] =>
+      rulesSentAt([both, codexOnly], sends, at, session).map(
+        (r) => r.conventionId,
+      );
+    expect(ids("s1", CLAUDE_SEND)).toEqual(["c1"]);
+    expect(ids("s2", CODEX_SEND)).toEqual(["c1", "c2"]);
+  });
+
+  it("finds the session a send went to from when the chat moved", () => {
+    const group: SwitchGroup = {
+      id: "s1",
+      segments: [
+        { sessionId: "s1", vendor: "claude", at: "" },
+        { sessionId: "s2", vendor: "codex", at: "2026-12-11T10:04:00.000Z" },
+      ],
+    };
+    expect(sessionAt(group, "2026-12-11T10:00:00.000Z")).toBe("s1");
+    expect(sessionAt(group, "2026-12-11T10:05:00.000Z")).toBe("s2");
+    expect(sessionAt(null, START)).toBeNull();
+  });
 });
 
 describe("the chat's sent line", () => {
@@ -93,6 +134,7 @@ describe("the chat's sent line", () => {
   });
   afterEach(() => {
     vi.clearAllMocks();
+    switched.groups = [];
     useWorkspaceStore.setState({ activeWorkspace: null });
   });
 
@@ -215,6 +257,71 @@ describe("the chat's sent line", () => {
     expect(
       screen.getByRole("list", { name: "Rules sent here" }),
     ).toHaveTextContent("Sent with every prompt");
+  });
+
+  it("gives Codex's first send after a switch the rule Claude Code got first, with the carried mark", async () => {
+    const CLAUDE_SEND = "2026-12-11T10:00:00.000Z";
+    const CODEX_SEND = "2026-12-11T10:05:00.000Z";
+    switched.groups = [
+      {
+        id: "s1",
+        segments: [
+          { sessionId: "s1", vendor: "claude", at: "" },
+          { sessionId: "s2", vendor: "codex", at: "2026-12-11T10:04:00.000Z" },
+        ],
+      },
+    ];
+    get.mockImplementation((url: string) =>
+      Promise.resolve({
+        data: {
+          success: true,
+          data: url.includes("session-rules")
+            ? {
+                rules: [
+                  rule({
+                    firstSentAt: CLAUDE_SEND,
+                    firstSentAtBySession: { s1: CLAUDE_SEND, s2: CODEX_SEND },
+                    sessions: ["s1", "s2"],
+                    learnedIn: {
+                      sessionId: "s1",
+                      at: "2026-12-09T12:00:00.000Z",
+                    },
+                  }),
+                ],
+                truncated: false,
+              }
+            : [],
+        },
+      }),
+    );
+    const client = new QueryClient();
+    client.setQueryData(
+      ["km", "threads"],
+      [
+        { id: "s1", vendor: "claude" },
+        { id: "s2", vendor: "codex" },
+      ],
+    );
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <SentRulesLine
+            at={CODEX_SEND}
+            scope={{
+              threadId: "s2",
+              sends: [CLAUDE_SEND, CODEX_SEND],
+              vendor: "codex",
+            }}
+          >
+            sent your rules with the first prompt
+          </SentRulesLine>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const row = await screen.findByRole("button", {
+      name: /Harbor gave Codex 1 rule/,
+    });
+    expect(row).toHaveTextContent("Learned in Claude Code on Dec 9");
   });
 
   it("is the plain line outside a chat", () => {

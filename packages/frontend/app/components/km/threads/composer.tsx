@@ -81,7 +81,12 @@ import {
   DictationLines,
 } from "@/components/km/threads/dictation-button";
 import { insertDictation } from "@/components/km/threads/dictation-model";
-import { readDraft, writeDraft } from "@/components/km/threads/drafts";
+import {
+  readDraft,
+  readDraftImages,
+  writeDraft,
+  writeDraftImages,
+} from "@/components/km/threads/drafts";
 import { AttachButton, ImageTray } from "@/components/km/threads/image-tray";
 import { listMove } from "@/components/km/threads/list-keys";
 import {
@@ -96,6 +101,7 @@ import {
   StashButton,
   stashWords,
 } from "@/components/km/threads/stash";
+import { SEND_LIMIT } from "@/components/km/threads/switches";
 import { useDictation } from "@/components/km/threads/use-dictation";
 import type { QueueView } from "@/components/km/threads/use-thread-run";
 import { cn } from "@/lib/utils";
@@ -513,7 +519,9 @@ export function ReplyBox({
   const [active, setActive] = useState(0);
   const [commandNote, setCommandNote] = useState<string | null>(null);
   const menuId = useId();
-  const [images, setImages] = useState<DraftImage[]>([]);
+  const [images, setImages] = useState<DraftImage[]>(() =>
+    readDraftImages(draftKey),
+  );
   const [imageError, setImageError] = useState<string | null>(null);
   const [dropping, setDropping] = useState(false);
   const [sending, setSending] = useState(false);
@@ -708,8 +716,10 @@ export function ReplyBox({
       return;
     }
     if (item.insert === null) {
-      // /clear acts at once.
+      // /clear acts at once. The chat closes in the same render, before the box
+      // saves its draft, so the draft is emptied here, or "/clear" came back.
       place("", 0);
+      clearBox();
       help?.onClear?.();
       return;
     }
@@ -758,7 +768,19 @@ export function ReplyBox({
   // The thumbnails still in the box are let go with it.
   const held = useRef(images);
   held.current = images;
-  useEffect(() => () => dropImages(held.current), []);
+  // In a chat's box they stay with the chat (drafts.ts), like its words; a box
+  // with no chat lets them go with it.
+  useEffect(() => {
+    writeDraftImages(draftKey, images);
+  }, [draftKey, images]);
+  const keptFor = useRef(draftKey);
+  keptFor.current = draftKey;
+  useEffect(
+    () => () => {
+      if (keptFor.current === null) dropImages(held.current);
+    },
+    [],
+  );
 
   const addFiles = (files: readonly File[]): void => {
     if (!takesImages || files.length === 0) return;
@@ -827,6 +849,7 @@ export function ReplyBox({
     setCommandNote(null);
     if (command?.kind === "clear" && help?.onClear) {
       place("", 0);
+      clearBox();
       help.onClear();
       return;
     }
@@ -891,6 +914,14 @@ export function ReplyBox({
       return;
     }
     const words = command?.kind === "handoff" ? command.text : text.trim();
+    // The app refuses a longer message: said here, with the words kept, before
+    // "Send now" stops a running answer for a message that then never goes.
+    if (words.length > SEND_LIMIT) {
+      setCommandNote(
+        `This message is ${words.length.toLocaleString("en-US")} characters, and one message takes at most ${SEND_LIMIT.toLocaleString("en-US")}. Shorten it or send it in parts.`,
+      );
+      return;
+    }
     const sent = images;
     const go = via === "steer" && onSteer ? onSteer : onSubmit;
     // The box empties the moment you send, not once the agent has started
@@ -1081,8 +1112,12 @@ export function ReplyBox({
                       setActive(to);
                       return;
                     }
+                    // Cmd+Enter sends even with the menu open, as the box says.
                     if (
-                      (event.key === "Enter" && !event.shiftKey) ||
+                      (event.key === "Enter" &&
+                        !event.shiftKey &&
+                        !event.metaKey &&
+                        !event.ctrlKey) ||
                       event.key === "Tab"
                     ) {
                       const item = items[shownActive];

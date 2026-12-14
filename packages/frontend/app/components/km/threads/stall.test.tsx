@@ -43,6 +43,13 @@ describe("whether a run may be stuck", () => {
     expect(at({ running: false, now: 3_600_000 })).toBeNull();
   });
 
+  it("waits as long while the chat compacts, since the summary prints nothing", () => {
+    expect(at({ compacting: true })).toBeNull();
+    expect(at({ compacting: true, now: STALL_AFTER_TOOL_MS })).toBe(
+      STALL_AFTER_TOOL_MS,
+    );
+  });
+
   it("waits much longer after a tool started, since the tool may still run", () => {
     expect(at({ lastPart: "tool" })).toBeNull();
     expect(at({ lastPart: "tool", now: STALL_AFTER_TOOL_MS })).toBe(

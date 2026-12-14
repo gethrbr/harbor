@@ -76,7 +76,10 @@ export type { ThreadBackgroundTask } from './thread-background.js';
 /** The most messages one answer carries: the newest ones. */
 export const THREAD_MESSAGES_MAX = 400;
 
-/** The most characters one message carries: a longer one is cut at its head. */
+/**
+ * The most characters one message carries. A longer agent reply keeps its end (its
+ * conclusion) after a "…"; a longer message from the person keeps its start.
+ */
 export const THREAD_TEXT_MAX = 20_000;
 
 /** The longest session id taken. Agents' ids are UUIDs or close to it. */
@@ -546,6 +549,23 @@ interface ChatBuilder {
   done(): { messages: ThreadMessage[]; truncated: boolean; indexOf(mark: number): number | null };
 }
 
+/** What marks the head of an agent reply that was cut. */
+const CUT_MARK = '…';
+
+/**
+ * An agent reply over {@link THREAD_TEXT_MAX} characters, cut at its head: a reply ends
+ * on its answer, so the end is what is kept. Its tools move with the words they sat in;
+ * the ones that came in the part cut away go with it.
+ */
+function keepEnd(message: { text: string; steps?: ThreadStep[] }): void {
+  const cut = message.text.length - (THREAD_TEXT_MAX - CUT_MARK.length);
+  message.text = CUT_MARK + message.text.slice(cut);
+  if (message.steps === undefined) return;
+  const kept = message.steps.filter((step) => step.offset >= cut).map((step) => ({ ...step, offset: step.offset - cut + CUT_MARK.length }));
+  if (kept.length > 0) message.steps = kept;
+  else delete message.steps;
+}
+
 /**
  * Collects a chat at most {@link THREAD_MESSAGES_MAX} messages long, the newest, each
  * at most {@link THREAD_TEXT_MAX} characters, and says when something was left out.
@@ -579,7 +599,8 @@ function chatBuilder(): ChatBuilder {
       waiting = [];
       const current = messages[messages.length - 1];
       if (current !== undefined && current.text.length > THREAD_TEXT_MAX) {
-        current.text = current.text.slice(0, THREAD_TEXT_MAX);
+        if (current.role === 'agent') keepEnd(current);
+        else current.text = current.text.slice(0, THREAD_TEXT_MAX);
         truncated = true;
       }
       // Keep memory bounded on a long transcript: drop the oldest in batches.

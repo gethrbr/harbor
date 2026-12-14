@@ -42,6 +42,7 @@ import {
 } from "./model";
 import { clearPlan, planOf, setPlan } from "./plans";
 import { noticeRunEnd } from "./run-notice";
+import { RETIRE_ANYWAY_MS } from "./run-retire";
 
 /** A save the agent asked Harbor for in this answer, and Harbor's answer once it came. */
 export interface LiveSave extends HarborSave {
@@ -77,6 +78,12 @@ export interface LiveRun {
    * and "Try again", and no sent bubble shows.
    */
   unsent?: boolean;
+  /**
+   * The answer that ended just before this one in the same chat (a queued
+   * message went next): it stays on the page until the chat as read holds it,
+   * or it vanished for the seconds the read took.
+   */
+  previous?: LiveRun;
   /** What the agent got, when more than `prompt` (a fork's carried chat, a steer's note). */
   sentText?: string;
   /**
@@ -96,6 +103,8 @@ export interface LiveRun {
    * (epoch ms), for the "may be stuck" line (`stall.ts`). Absent: the send.
    */
   heardAt?: number;
+  /** Claude Code is compacting the chat, until it next prints something the run reads. */
+  compacting?: boolean;
 }
 
 /** Whether a part is the growing words named by one of `keys`. */
@@ -213,6 +222,17 @@ export interface QueuedMessage {
 export const STEER_NOTE =
   "(Harbor stopped your previous answer before it finished so I could send this. Carry on with this in mind.)";
 
+/**
+ * Your words of a message Harbor sent with `STEER_NOTE` before them, as the
+ * chat reads it back; null for any other message. The note is for the agent:
+ * drawn in your bubble, it grew a paragraph you never wrote.
+ */
+export function steeredWords(text: string): string | null {
+  return text.startsWith(STEER_NOTE)
+    ? text.slice(STEER_NOTE.length).trimStart()
+    : null;
+}
+
 /** A chat's queue as the box shows it, with what it can do. */
 export interface QueueView {
   items: readonly QueuedMessage[];
@@ -222,6 +242,8 @@ export interface QueueView {
   /** Put a message at `index` in the line. */
   move: (id: string, index: number) => void;
   edit: (id: string, text: string) => void;
+  /** Hold a message while it is open for editing; null lets it go. */
+  hold?: (id: string | null) => void;
   /** Stop the agent (when it runs) and send this one now. */
   sendNow: (id: string) => void;
   resume: () => void;
@@ -237,7 +259,7 @@ interface Slot {
   runId: string | null;
   sessionId: string | null;
   newChat: boolean;
-  onDone: (sessionId: string | null) => void;
+  onDone: RunDone;
   /** The queued message to send the moment this run has stopped. */
   sendNow: string | null;
   /** The agent, for the notification when it ends. */
@@ -268,6 +290,10 @@ interface Queue {
   target: RunTarget;
   /** The next send is waiting for the last answer to settle on the page. */
   next: ReturnType<typeof setTimeout> | null;
+  /** The message open for editing in the line: it is not sent until you are done. */
+  editing?: string | null;
+  /** Its turn came while it was open: it goes once you are done with it. */
+  heldByEdit?: boolean;
 }
 
 /**
@@ -278,8 +304,17 @@ export const HANDOVER_MS = 2500;
 
 const slots = new Map<string, Slot>();
 const queues = new Map<string, Queue>();
+/**
+ * What a chat's view hears when an answer ends: the chat it lives on (a new
+ * chat's own id once the agent said it), and the id the answer was sent to (a
+ * New chat page's draft id, or the chat's). Flows waiting on one answer (a
+ * switch, a handoff) match it by `sentFrom`: taken from whichever answer ended
+ * first, another chat's end linked them to the wrong chat.
+ */
+export type RunDone = (sessionId: string | null, sentFrom: string) => void;
+
 /** The newest `onDone` each chat's view gave, for the runs its queue starts. */
-const doneFor = new Map<string, (sessionId: string | null) => void>();
+const doneFor = new Map<string, RunDone>();
 const watchers = new Set<() => void>();
 let version = 0;
 let unlisten: (() => void) | null = null;
@@ -360,8 +395,12 @@ function revokeUrls(urls: readonly string[]): void {
 /**
  * The page opened a new chat's thread: the draft id its first answer also
  * stayed under goes. The answer itself lives on under the chat's own id.
+ * Claude Code, Copilot and Gemini CLI take the draft id as the chat's own, so
+ * there is no draft to forget: forgotten, it dropped the answer a "Send now"
+ * had started there meanwhile, which then ran on unseen.
  */
-export function forgetDraft(draftId: string): void {
+export function forgetDraft(draftId: string, chatId: string): void {
+  if (draftId === chatId) return;
   const slot = slots.get(draftId);
   if (!slot || slot.newChat) return;
   slots.delete(draftId);
@@ -373,6 +412,14 @@ function dropSlot(threadId: string): void {
   if (!slot) return;
   slots.delete(threadId);
   revokeUrls(slot.run.images ?? []);
+  revokeUrls(slot.run.previous?.images ?? []);
+}
+
+/** A finished answer kept under the next one, without what it kept itself. */
+function asPrevious(run: LiveRun): LiveRun {
+  const kept = { ...run };
+  delete kept.previous;
+  return kept;
 }
 
 /** The line over a paused queue: what happened, in plain words. */
@@ -403,6 +450,19 @@ function pauseAfterFailure(
 }
 
 /**
+ * Where a message from a New chat page goes: once the first answer made the
+ * chat, to that chat. The page opens it only after the list has it, a few
+ * seconds on; a message sent meanwhile went as another new chat (Codex, Cursor,
+ * OpenCode), or to a new session under an id Claude Code had taken already.
+ */
+function chatOf(target: RunTarget): RunTarget {
+  if (!target.newChat) return target;
+  const slot = slots.get(target.id);
+  if (!slot || slot.newChat || !slot.sessionId) return target;
+  return { ...slot.target, id: slot.sessionId, newChat: false };
+}
+
+/**
  * Send words (and images) to the chat: the bubble shows at once, the images
  * are kept by the desktop app, then the agent starts. False when nothing
  * could start at all (no bridge, no folder, or a run already going).
@@ -413,7 +473,7 @@ async function startRun(
   images: readonly DraftImage[],
   mode: RunMode,
   model: string | null,
-  onDone: (sessionId: string | null) => void,
+  onDone: RunDone,
   effort: RunEffort | null = null,
   extra: {
     /** What the agent gets instead of `text` (the bubble still shows `text`). */
@@ -433,7 +493,24 @@ async function startRun(
   const cwd = extra.cwd ?? target.cwd;
   if (!cwd || !bridge?.sendToThread) return false;
   if (slots.get(target.id)?.run.running) return false;
-  dropSlot(target.id);
+  // An answer that ended well stays shown under the next one until the chat as
+  // read holds it (`previous`); anything else goes, as before.
+  const before = slots.get(target.id)?.run ?? null;
+  // Only one that just ended: past the time a read takes, the chat holds it.
+  const previous =
+    before !== null &&
+    before.error === null &&
+    before.unsent !== true &&
+    Date.now() - (before.heardAt ?? Date.parse(before.sentAt)) <
+      RETIRE_ANYWAY_MS
+      ? before
+      : null;
+  if (previous) {
+    slots.delete(target.id);
+    revokeUrls(previous.previous?.images ?? []);
+  } else {
+    dropSlot(target.id);
+  }
   // A new message answers the plan card, whatever it says.
   clearPlan(target.id);
   const quiet = quietCommand(target.vendor, text);
@@ -447,6 +524,7 @@ async function startRun(
       running: true,
       error: null,
       heardAt: Date.now(),
+      ...(previous ? { previous: asPrevious(previous) } : {}),
       ...(extra.agentText !== undefined ? { sentText: extra.agentText } : {}),
       ...(extra.steer ? { steer: extra.steer } : {}),
       // The agent gets these words as they are, so a quiet command runs as one.
@@ -594,7 +672,7 @@ const rejoining = new Map<string, Promise<boolean>>();
  */
 export function rejoinRun(
   target: RunTarget,
-  onDone: (sessionId: string | null) => void,
+  onDone: RunDone,
 ): Promise<boolean> {
   const asking = rejoining.get(target.id);
   if (asking) return asking;
@@ -611,7 +689,7 @@ export function rejoinRun(
 
 async function showRunning(
   target: RunTarget,
-  onDone: (sessionId: string | null) => void,
+  onDone: RunDone,
   ask: (threadId: string) => Promise<ThreadRunning | null>,
 ): Promise<boolean> {
   const threadId = target.id;
@@ -640,7 +718,7 @@ async function showRunning(
     runId: found.runId,
     sessionId: threadId,
     newChat: false,
-    onDone: (sid) => (doneFor.get(threadId) ?? onDone)(sid),
+    onDone: (sid, from) => (doneFor.get(threadId) ?? onDone)(sid, from),
     sendNow: null,
     vendor: found.vendor,
     mode: found.mode,
@@ -684,7 +762,7 @@ function sendQueued(
     item.images,
     item.mode,
     item.model,
-    (sid) => doneFor.get(target.id)?.(sid),
+    (sid, from) => doneFor.get(target.id)?.(sid, from),
     item.effort ?? null,
     item.steer
       ? interrupted
@@ -720,7 +798,27 @@ function flush(threadId: string): void {
     changed();
     return;
   }
+  // Sent while you edit it, it went with the words from before your edit.
+  if (queue.editing === first.id) {
+    queue.heldByEdit = true;
+    changed();
+    return;
+  }
   sendQueued(threadId, first.id);
+}
+
+/**
+ * Hold a waiting message while you edit it (`id`), or let it go (null): one
+ * whose turn came meanwhile is sent then, with your words.
+ */
+export function holdQueued(threadId: string, id: string | null): void {
+  const queue = queues.get(threadId);
+  if (!queue) return;
+  queue.editing = id;
+  if (id !== null || !queue.heldByEdit) return;
+  queue.heldByEdit = false;
+  if (slots.get(threadId)?.run.running) return;
+  flush(threadId);
 }
 
 /**
@@ -765,6 +863,13 @@ function onEvent(event: ThreadRunEvent): void {
     changedSoon();
     return;
   }
+  if (event.kind === "compacting") {
+    slot.run = { ...slot.run, compacting: true };
+    changed();
+    return;
+  }
+  // Anything else read from it: the summary is written.
+  if (slot.run.compacting) slot.run = { ...slot.run, compacting: false };
   if (event.kind === "session") {
     slot.sessionId = event.sessionId;
     // The list may show a new chat under the agent's id now (`useRunningThreads`).
@@ -795,6 +900,12 @@ function onEvent(event: ThreadRunEvent): void {
     ? { ...slot.run, running: false, error: null }
     : failedRun(slot.run, event.error ?? "The agent stopped without a reply.");
   endedRuns.add(endedKey(event));
+  // A page open on a new chat under the agent's own id (Codex, Cursor,
+  // OpenCode) hears the run there too: that copy of the end is this end, and
+  // taken again it ended the chat twice and set the line going twice.
+  if (slot.sessionId && slot.sessionId !== event.threadId) {
+    endedRuns.add(endedKey({ ...event, threadId: slot.sessionId }));
+  }
   slot.runId = null;
   // The chat the page will know it by: a new one goes by the agent's id.
   const knownAs = slot.newChat
@@ -840,10 +951,11 @@ function onEvent(event: ThreadRunEvent): void {
   // The chat is read again once the saves it made are tied to it, so they show there.
   const links = slot.links ?? [];
   slot.links = [];
-  if (links.length === 0) slot.onDone(slot.sessionId);
+  if (links.length === 0) slot.onDone(slot.sessionId, slot.target.id);
   else {
     const sessionId = slot.sessionId;
-    void Promise.allSettled(links).then(() => slot.onDone(sessionId));
+    const sentFrom = slot.target.id;
+    void Promise.allSettled(links).then(() => slot.onDone(sessionId, sentFrom));
   }
 
   const queue = queues.get(queueId);
@@ -864,6 +976,7 @@ function onEvent(event: ThreadRunEvent): void {
   }
   if (queue.paused !== null) return;
   // Let the finished answer settle into the chat first (`clear`), or wait a moment.
+  if (queue.next) clearTimeout(queue.next);
   queue.next = setTimeout(() => flush(queueId), HANDOVER_MS);
   changed();
 }
@@ -1170,7 +1283,7 @@ export function tryUnsentAgain(threadId: string): boolean {
     againImages(slot.images),
     slot.mode,
     slot.model,
-    (sid) => (doneFor.get(threadId) ?? slot.onDone)(sid),
+    (sid, from) => (doneFor.get(threadId) ?? slot.onDone)(sid, from),
     slot.effort,
     slot.run.sentText !== undefined ? { agentText: slot.run.sentText } : {},
   );
@@ -1195,7 +1308,7 @@ export function continueInCopy(threadId: string, copyId: string): boolean {
     images,
     slot.mode,
     slot.model,
-    (sid) => doneFor.get(copyId)?.(sid),
+    (sid, from) => doneFor.get(copyId)?.(sid, from),
     slot.effort,
     {
       ...(slot.run.sentText !== undefined
@@ -1239,7 +1352,7 @@ export function useThreadRun(
   thread: RunTarget | null,
   mode: RunMode,
   model: string | null,
-  onDone: (sessionId: string | null) => void,
+  onDone: RunDone,
   /** How hard the agent thinks; null keeps its own default. */
   effort: RunEffort | null = null,
 ): {
@@ -1296,13 +1409,14 @@ export function useThreadRun(
       if (!thread || !thread.cwd || !threadsBridge()?.sendToThread) {
         return false;
       }
+      const target = chatOf(thread);
       const runMode = options.mode ?? mode;
-      const waiting = queues.get(thread.id);
+      const waiting = queues.get(target.id);
       const busy =
-        slots.get(thread.id)?.run.running === true ||
+        slots.get(target.id)?.run.running === true ||
         (waiting?.next ?? null) !== null;
       if (!busy) {
-        return startRun(thread, text, images, runMode, model, onDone, effort, {
+        return startRun(target, text, images, runMode, model, onDone, effort, {
           ...(options.preface
             ? { agentText: `${options.preface}\n\n${text}` }
             : {}),
@@ -1318,7 +1432,7 @@ export function useThreadRun(
         items: [],
         paused: null,
         // The folder the run went to (a new worktree), not only the box's.
-        target: slots.get(thread.id)?.target ?? thread,
+        target: slots.get(target.id)?.target ?? target,
         next: null,
       };
       queue.items = [
@@ -1332,7 +1446,7 @@ export function useThreadRun(
           effort,
         },
       ];
-      queues.set(thread.id, queue);
+      queues.set(target.id, queue);
       changed();
       return true;
     },
@@ -1379,6 +1493,7 @@ export function useThreadRun(
       remove: (id) => removeQueued(threadId, id),
       move: (id, index) => moveQueued(threadId, id, index),
       edit: (id, text) => editQueued(threadId, id, text),
+      hold: (id) => holdQueued(threadId, id),
       sendNow: (id) => sendQueuedNow(threadId, id),
       resume: () => resumeQueue(threadId),
     };

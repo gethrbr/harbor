@@ -298,6 +298,31 @@ describe('revert and undo', () => {
     expect(existsSync(join(outside, 'a.txt'))).toBe(false);
   });
 
+  it('keeps a revert whose Undo could not write every file back, so Undo can be tried again', async () => {
+    const outside = scratch();
+    const dir = repo({ 'sub/a.txt': 'one\n' });
+    const checkpoints = new ThreadCheckpoints({ env: process.env });
+    await runTurn(checkpoints, dir, () => writeFileSync(join(dir, 'sub', 'a.txt'), 'two\n'));
+    const reverted = await checkpoints.revert({ threadId: THREAD, cwd: dir, turn: 1 });
+    if (!reverted.ok) throw new Error(reverted.error);
+    // The folder is swapped for a link out of the repo before the Undo.
+    rmSync(join(dir, 'sub'), { recursive: true });
+    symlinkSync(outside, join(dir, 'sub'));
+    const undone = await checkpoints.undoRevert({ threadId: THREAD, cwd: dir, revertId: reverted.revertId });
+    expect(undone.ok && undone.failed.map((each) => each.path)).toEqual(['sub/a.txt']);
+    const listed = await checkpoints.list({ threadId: THREAD, cwd: dir });
+    expect(listed.ok && listed.reverts).toEqual([expect.objectContaining({ id: reverted.revertId })]);
+
+    // With the folder back, the same Undo goes through and the revert is gone.
+    unlinkSync(join(dir, 'sub'));
+    mkdirSync(join(dir, 'sub'));
+    const again = await checkpoints.undoRevert({ threadId: THREAD, cwd: dir, revertId: reverted.revertId });
+    expect(again.ok && again.failed).toEqual([]);
+    expect(readFileSync(join(dir, 'sub', 'a.txt'), 'utf8')).toBe('two\n');
+    const relisted = await checkpoints.list({ threadId: THREAD, cwd: dir });
+    expect(relisted.ok && relisted.reverts).toEqual([]);
+  });
+
   it('says plainly when there is nothing to revert, or no such turn', async () => {
     const dir = repo({ 'a.txt': 'one\n' });
     const checkpoints = new ThreadCheckpoints({ env: process.env });

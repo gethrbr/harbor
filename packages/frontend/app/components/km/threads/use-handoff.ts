@@ -52,8 +52,12 @@ interface PendingPick {
 export interface HandoffFlowInput {
   /** The chat the box writes to now, or null on New chat. */
   readonly chat: { id: string; cwd: string | null } | null;
-  /** New chat is open, with this agent and folder. */
-  readonly newChat: { vendor: string; folder: string | null } | null;
+  /** New chat is open, with this agent and folder, under this draft id. */
+  readonly newChat: {
+    id: string;
+    vendor: string;
+    folder: string | null;
+  } | null;
   /** An answer is running in the open chat or the new one. */
   readonly running: boolean;
   /** Send to the open chat, or start the new one; resolves false when nothing went. */
@@ -75,7 +79,8 @@ export interface HandoffFlow {
   /** Pick up on New chat: start it with this handoff. */
   readonly pickUp: (row: HandoffRow) => void;
   /** An answer ended; the page's own handling goes on after. */
-  readonly onRunDone: (sessionId: string | null, vendor: string) => void;
+  /** An answer ended: the chat it lives on, and the id it was sent to (`RunDone`). */
+  readonly onRunDone: (sessionId: string | null, sentFrom: string) => void;
   /**
    * A handoff is on its way into New chat: from the note being saved until its
    * first message has gone. The page shows that, not the empty New chat form.
@@ -102,8 +107,11 @@ export function useHandoffFlow(input: HandoffFlowInput): HandoffFlow {
   const handingRef = useRef<HandingOff | null>(null);
   const [pending, setPending] = useState<PendingPick | null>(null);
   const [picking, setPicking] = useState<{ vendor: string } | null>(null);
-  // The pickup the new chat's first message went out with, for its link.
-  const sentPick = useRef<string | null>(null);
+  // The pickup the new chat's first message went out with, for its link: the
+  // draft id it went to and its agent, so only that answer's end links it.
+  const sentPick = useRef<{ id: string; to: string; vendor: string } | null>(
+    null,
+  );
 
   const setHanding = (next: HandingOff | null): void => {
     handingRef.current = next;
@@ -126,12 +134,16 @@ export function useHandoffFlow(input: HandoffFlowInput): HandoffFlow {
   }, []);
 
   const sendPick = useCallback((id: string): void => {
-    const { running, send } = latest.current;
+    const { running, send, newChat } = latest.current;
     if (running) return;
-    sentPick.current = id;
+    // Only a new chat's first message is linked to the handoff it picks up.
+    const sent = newChat
+      ? { id, to: newChat.id, vendor: newChat.vendor }
+      : null;
+    sentPick.current = sent;
     void send(pickWords(id)).then((went) => {
       setPicking(null);
-      if (!went && sentPick.current === id) sentPick.current = null;
+      if (!went && sent && sentPick.current === sent) sentPick.current = null;
     });
   }, []);
   const pickUp = useCallback(
@@ -152,21 +164,23 @@ export function useHandoffFlow(input: HandoffFlowInput): HandoffFlow {
   }, [pending, input, sendPick]);
 
   const onRunDone = useCallback(
-    (sessionId: string | null, vendor: string): void => {
+    (sessionId: string | null, sentFrom: string): void => {
       const picked = sentPick.current;
-      if (picked && sessionId && latest.current.newChat) {
+      if (picked && picked.to === sentFrom) {
         sentPick.current = null;
+        if (!sessionId) return;
         rememberHandoffLink({
-          handoffId: picked,
+          handoffId: picked.id,
           toId: sessionId,
-          toVendor: vendor,
+          toVendor: picked.vendor,
           at: new Date().toISOString(),
         });
         void client.invalidateQueries({ queryKey: HANDOFFS_KEY });
         return;
       }
       const asked = handingRef.current;
-      if (!asked || latest.current.newChat) return;
+      // Only the end of the answer Hand off asked for: another chat's end is not it.
+      if (!asked || asked.fromId !== sentFrom) return;
       void (async () => {
         const read = latest.current.read ?? readBoth;
         const wait = latest.current.wait ?? sleep;

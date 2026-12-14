@@ -91,7 +91,13 @@ export interface SessionRule {
   readonly alwaysOn: boolean;
   /** How many times the chat's sessions got it. */
   readonly timesSent: number;
+  /** The first time any of the chat's sessions got it, ISO. */
   readonly firstSentAt: string;
+  /**
+   * The first time each session got it, ISO, keyed by session id. A chat that
+   * moved agents sends the same rule to each, so each send can list it.
+   */
+  readonly firstSentAtBySession: Readonly<Record<string, string>>;
   readonly status: SessionRuleStatus;
   /** What the mark rests on: the break records, or empty. */
   readonly signals: readonly SessionRuleSignal[];
@@ -166,6 +172,8 @@ interface Sent {
   first: Date;
   last: Date;
   sessions: Set<string>;
+  /** The first time each session got it. */
+  firstBySession: Map<string, Date>;
   /** The query tokens of the first serve that held it. */
   firstTokens: readonly string[];
 }
@@ -288,12 +296,21 @@ function sentByConvention(rows: readonly ServedRow[]): Map<string, Sent> {
           first: row.occurredAt,
           last: row.occurredAt,
           sessions: new Set(row.sessionId ? [row.sessionId] : []),
+          firstBySession: new Map(
+            row.sessionId ? [[row.sessionId, row.occurredAt]] : []
+          ),
           firstTokens: row.queryTokens ?? [],
         });
         continue;
       }
       was.times += 1;
-      if (row.sessionId) was.sessions.add(row.sessionId);
+      if (row.sessionId) {
+        was.sessions.add(row.sessionId);
+        const seen = was.firstBySession.get(row.sessionId);
+        if (!seen || row.occurredAt < seen) {
+          was.firstBySession.set(row.sessionId, row.occurredAt);
+        }
+      }
       if (row.occurredAt < was.first) {
         was.first = row.occurredAt;
         was.firstTokens = row.queryTokens ?? [];
@@ -583,6 +600,12 @@ export async function listSessionRules(
       alwaysOn: row.alwaysInject,
       timesSent: delivery.times,
       firstSentAt: delivery.first.toISOString(),
+      firstSentAtBySession: Object.fromEntries(
+        [...delivery.firstBySession].map(([id, first]) => [
+          id,
+          first.toISOString(),
+        ])
+      ),
       status,
       signals,
       checkedBy: status === 'ok' ? 'guard' : null,

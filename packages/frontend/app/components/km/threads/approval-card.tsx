@@ -153,6 +153,9 @@ const BUTTON = cn(
   KM_FOCUS,
 );
 
+/** How long a card shows before Enter allows it. */
+export const ARM_MS = 400;
+
 export function ApprovalCard({
   card,
   agent,
@@ -184,8 +187,14 @@ export function ApprovalCard({
   // (and a button, where Enter presses that button).
   useEffect(() => {
     if (!active || giving) return;
+    // A card that shows up under a key already down, or one pressed for
+    // something else as it arrived, must not allow the command unread.
+    const armedAt = Date.now() + ARM_MS;
     const onKey = (event: KeyboardEvent): void => {
       if (event.defaultPrevented || event.isComposing) return;
+      if (event.key === "Enter" && (event.repeat || Date.now() < armedAt)) {
+        return;
+      }
       if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) {
         return;
       }

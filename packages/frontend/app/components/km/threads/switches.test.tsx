@@ -40,6 +40,7 @@ import {
   SWITCH_RULES_MAX,
   withoutSwitched,
 } from "./switches";
+import { MARKS_KEY, parseMarks, resetMarksForTests } from "./thread-marks";
 import { agentMarks, ThreadView } from "./thread-view";
 import { useAgentSwitch } from "./use-agent-switch";
 
@@ -78,7 +79,11 @@ vi.mock("@/components/km/api", () => ({
   useKnowledgeItems: () => ({ data: ITEMS }),
 }));
 
-afterEach(() => resetSwitches());
+afterEach(() => {
+  resetSwitches();
+  window.localStorage.removeItem(MARKS_KEY);
+  resetMarksForTests();
+});
 
 const msg = (
   role: "user" | "agent",
@@ -635,7 +640,7 @@ describe("the chat view of a switched chat", () => {
       </QueryClientProvider>,
     );
     expect(
-      screen.getByRole("textbox", { name: "Message Codex…" }),
+      screen.getByRole("textbox", { name: "Message Codex in shop…" }),
     ).toBeInTheDocument();
   });
 });
@@ -661,6 +666,14 @@ describe("switching in an open chat", () => {
   );
 
   it("starts the new agent's own chat with the carried chat first, links it, then resumes it", async () => {
+    window.localStorage.setItem(
+      MARKS_KEY,
+      JSON.stringify({
+        names: { "claude-1": "Cart work" },
+        pinned: ["claude-1"],
+      }),
+    );
+    resetMarksForTests();
     const open = thread("claude-1", "claude");
     const { result, rerender } = renderHook(
       (props: { groups: ReturnType<typeof readSwitches> }) =>
@@ -717,18 +730,27 @@ describe("switching in an open chat", () => {
       "add a test",
     );
 
+    // Another chat's answer ending first is not the switch's.
+    expect(result.current.onDone("other-1", "other-1")).toBeNull();
+    expect(result.current.pending).not.toBeNull();
     let done: ReturnType<typeof result.current.onDone> = null;
     act(() => {
-      done = result.current.onDone("codex-thread-9");
+      done = result.current.onDone("codex-thread-9", target?.id ?? "");
     });
     expect(done).toEqual({
       sessionId: "codex-thread-9",
       model: "gpt-6.2-sol",
       isNew: true,
     });
+    // The pin and name you gave the chat stay on it under Codex's session.
+    const marks = parseMarks(window.localStorage.getItem(MARKS_KEY));
+    expect(marks.pinned).toContain("codex-thread-9");
+    expect(marks.names["codex-thread-9"]).toBe("Cart work");
     expect(result.current.pending).toBeNull();
     // A run that was no switch says nothing.
-    expect(result.current.onDone("codex-thread-9")).toBeNull();
+    expect(
+      result.current.onDone("codex-thread-9", target?.id ?? ""),
+    ).toBeNull();
 
     // From now on the chat's messages go to Codex's own chat, resumed.
     rerender({ groups: readSwitches() });
@@ -764,7 +786,7 @@ describe("switching in an open chat", () => {
       "Harbor moved this chat back to you from Codex.",
     );
     act(() => {
-      done = result.current.onDone("claude-1");
+      done = result.current.onDone("claude-1", "claude-1");
     });
     expect(done).toMatchObject({ sessionId: "claude-1", isNew: false });
     expect(
@@ -793,7 +815,7 @@ describe("switching in an open chat", () => {
     await act(async () => {
       await result.current.wrapSend(vi.fn().mockResolvedValue(false))("words");
     });
-    expect(result.current.onDone("x")).toBeNull();
+    expect(result.current.onDone("x", "x")).toBeNull();
     expect(readSwitches()).toEqual([]);
     act(() => result.current.cancel());
     expect(result.current.pending).toBeNull();

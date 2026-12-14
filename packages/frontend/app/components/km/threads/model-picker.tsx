@@ -38,6 +38,7 @@ import {
   agentName,
   isWritableAgent,
   threadsBridge,
+  type ThreadUsage,
 } from "@/components/km/threads/model";
 import {
   readRecentModels,
@@ -76,6 +77,31 @@ export function modelLabel(
   const kept = entry?.defaultModel;
   if (kept) return entry?.models.find((m) => m.id === kept)?.label ?? kept;
   return "Default model";
+}
+
+/**
+ * The model a chat last ran on, as its agent named it ("claude-fable-5-2"), as
+ * one of the agent's models in the list ("fable"), else as named; null when
+ * the chat does not say.
+ */
+export function ranOnModel(
+  entry: AgentCatalogEntry | undefined,
+  usage: ThreadUsage | null | undefined,
+): string | null {
+  const turns = usage?.turns ?? [];
+  let named: string | null = null;
+  for (let index = turns.length - 1; index >= 0 && !named; index -= 1) {
+    const model = turns[index]?.model ?? null;
+    if (model && !model.startsWith("<")) named = model;
+  }
+  if (!named) return null;
+  const models = entry?.models ?? [];
+  if (models.some((m) => m.id === named)) return named;
+  const lower = named.toLowerCase();
+  const alias = models
+    .filter((m) => lower.includes(m.id.toLowerCase()))
+    .sort((a, b) => b.id.length - a.id.length)[0];
+  return alias?.id ?? named;
 }
 
 /** Why an agent cannot be picked here, or null when it can. */
@@ -158,9 +184,17 @@ export function AgentModelPicker({
   lockedTo = null,
   disabled = false,
   trigger,
+  usage = null,
 }: {
   vendor: string;
+  /** The model picked; null keeps the agent's own. */
   model: string | null;
+  /**
+   * The open chat's usage: with no model picked, the chat runs on the model it
+   * last ran on (the agent resumes it so), which the box then names. Named by
+   * the setting instead, a chat started on Fable said "Opus".
+   */
+  usage?: ThreadUsage | null;
   onPick: (vendor: string, model: string | null) => void;
   /** An open chat keeps its agent: only its models can be picked. */
   lockedTo?: string | null;
@@ -182,6 +216,7 @@ export function AgentModelPicker({
   const search = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const current = catalog.find((entry) => entry.vendor === vendor);
+  const running = model ?? ranOnModel(current, usage);
   const showing = catalog.find((entry) => entry.vendor === shown) ?? current;
   const blocked = showing ? whyNot(showing, lockedTo) : null;
 
@@ -194,12 +229,12 @@ export function AgentModelPicker({
   );
   const lines = useMemo(() => [...groups.recent, ...groups.rest], [groups]);
   const inUse = (line: ModelLine): boolean =>
-    showing?.vendor === vendor && line.model === model;
+    showing?.vendor === vendor && line.model === running;
 
   // A new agent or a new search lights the model in use, else the top line.
   useEffect(() => {
     const at = lines.findIndex(
-      (line) => showing?.vendor === vendor && line.model === model,
+      (line) => showing?.vendor === vendor && line.model === running,
     );
     setLit(at >= 0 && !query ? at : 0);
     // Only a new list moves the light, not a new pick from outside.
@@ -260,10 +295,10 @@ export function AgentModelPicker({
         disabled={disabled}
         // The box's `/model` opens it (`composer.tsx`).
         data-composer-picker={trigger ? undefined : "model"}
-        aria-label={`${agentName(vendor)}, ${modelLabel(current, model)}`}
+        aria-label={`${agentName(vendor)}, ${modelLabel(current, running)}`}
         title={
           trigger
-            ? `Asks ${agentName(vendor)}, ${modelLabel(current, model)}. Pick another`
+            ? `Asks ${agentName(vendor)}, ${modelLabel(current, running)}. Pick another`
             : "Pick the model (Cmd+/)"
         }
         className={trigger?.className ?? COMPOSER_CONTROL}
@@ -271,7 +306,7 @@ export function AgentModelPicker({
         {trigger?.children ?? (
           <>
             <AgentLogo id={agentIdOf(vendor) ?? "claude"} size={14} />
-            <span className="truncate">{modelLabel(current, model)}</span>
+            <span className="truncate">{modelLabel(current, running)}</span>
             <ControlCaret />
           </>
         )}

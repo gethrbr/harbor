@@ -110,12 +110,8 @@ describe("where a chat works now", () => {
         <ChatHeaderMore branch={branch} tally={null} />
       </>,
     );
-    const part = document.querySelector('[data-header-part="branch"]');
-    expect(part).toHaveTextContent("fix/the-404s");
-    expect(part).toHaveTextContent("worktree");
-    expect(part?.getAttribute("title")).toContain(
-      "Started in ~/shop on feat/start.",
-    );
+    // The header is calm (project and title); the branch is in the menu.
+    expect(document.querySelector('[data-header-part="branch"]')).toBeNull();
     fireEvent.pointerDown(
       screen.getByRole("button", { name: "More about this chat" }),
       { button: 0, ctrlKey: false },
@@ -123,6 +119,7 @@ describe("where a chat works now", () => {
     expect(
       await screen.findByText("Started in ~/shop on feat/start."),
     ).toBeInTheDocument();
+    expect(screen.getByText("fix/the-404s")).toBeInTheDocument();
   });
 
   it("reads the PR tab from the folder it works in", async () => {

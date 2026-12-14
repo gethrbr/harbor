@@ -18,11 +18,8 @@
   font-family: "Hebrew UI";
   font-weight: 1 549;
   src:
-    local("ArialHebrew"),
-    local("Arial Hebrew"),
-    local("SegoeUI"),
-    local("Segoe UI"),
-    local("NotoSansHebrew-Regular"),
+    local("ArialHebrew"), local("Arial Hebrew"), local("SegoeUI"),
+    local("Segoe UI"), local("NotoSansHebrew-Regular"),
     local("Noto Sans Hebrew");
   unicode-range: U+0590-05FF, U+FB1D-FB4F;
 }
@@ -31,11 +28,8 @@
   font-family: "Hebrew UI";
   font-weight: 550 1000;
   src:
-    local("ArialHebrew-Bold"),
-    local("Arial Hebrew Bold"),
-    local("SegoeUI-Bold"),
-    local("Segoe UI Bold"),
-    local("NotoSansHebrew-Bold"),
+    local("ArialHebrew-Bold"), local("Arial Hebrew Bold"),
+    local("SegoeUI-Bold"), local("Segoe UI Bold"), local("NotoSansHebrew-Bold"),
     local("Noto Sans Hebrew Bold");
   unicode-range: U+0590-05FF, U+FB1D-FB4F;
 }
@@ -483,6 +477,7 @@
     --kind-tools: 174 38% 38%; /* teal */
     --kind-skills: 32 34% 48%; /* sand */
 
+
     /* The data palette is grey plus one accent. Anything that is not the point
        is drawn in the neutral ramp (`neutral-200` bars, `neutral-300` for a
        quieter share, on a `neutral-150` track). The one mark per card that is
@@ -596,7 +591,12 @@
        (`duration-base` is `var(--dur-base)`), and `duration-*` also sets
        `animation-duration`, so one utility governs both the enter keyframe and
        the hover transition. */
-    --ease-apple: cubic-bezier(0.23, 1, 0.32, 1); /* OpenBot's ease-out (2026-12-13): a fast start, a long soft landing */
+    --ease-apple: cubic-bezier(
+      0.23,
+      1,
+      0.32,
+      1
+    ); /* OpenBot's ease-out (2026-12-13): a fast start, a long soft landing */
     /* Its mirror, for the return leg. Derived, not chosen: reversing
        cubic-bezier(x1,y1,x2,y2) gives cubic-bezier(1-x2, 1-y2, 1-x1, 1-y1), the
        same method as the `collapsible-down`/`-up` pair in tailwind.config.ts. */
@@ -832,6 +832,7 @@
     --kind-memory: 262 48% 72%;
     --kind-tools: 174 40% 52%;
     --kind-skills: 32 40% 64%;
+
 
     /* A step lighter on the dark card. The verdicts are measured here on their
        own: the light set's green sits too close to the gold for a deutan reader. */

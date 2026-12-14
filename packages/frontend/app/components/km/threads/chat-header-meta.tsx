@@ -1,16 +1,8 @@
 /**
- * The chat header's words: the title, the branch and Harbor's tally ("Rules
- * sent 3 times"), and the "..." menu that always holds the branch and the
- * tally in full.
- *
- * Only the title truncates. The row wraps, and its second line is clipped,
- * so a part with no room drops out whole instead of shrinking to a stub:
- * - the title asks for 55% of the words row (about 40% of the header with
- *   its buttons) and grows to its full length;
- * - the branch asks for 8 characters and an ellipsis and grows to its name,
- *   and below that it drops out;
- * - the tally shows whole or not at all, and it drops out first.
- * Whatever drops out is still in the "..." menu.
+ * The chat header's words: the project (its square and name) and the title,
+ * nothing else, so the bar stays calm (founder, 12-14: "too overloaded"). The
+ * branch, the worktree and Harbor's tally ("Rules sent 3 times") are in the
+ * "..." menu and in the title's hover.
  */
 import { useEffect, useState } from "react";
 
@@ -29,9 +21,6 @@ import {
 import { copyText } from "@/lib/copy-text";
 import { cn } from "@/lib/utils";
 
-/** Each part sits on a full 44px line, so a part that wraps is out of view. */
-const LINE = "flex h-11 items-center";
-
 export interface HeaderBranch {
   name: string;
   /** Hover words: the branch, and the worktree's folder when it has one. */
@@ -44,67 +33,42 @@ export interface HeaderBranch {
 }
 
 export function ChatHeaderMeta({
-  agentId,
   name,
   branch,
   tally,
+  project = null,
 }: {
-  agentId: Parameters<typeof AgentLogo>[0]["id"] | null;
+  /** Kept for callers; the agent shows in the reply box, not here. */
+  agentId?: Parameters<typeof AgentLogo>[0]["id"] | null;
   name: string;
   branch: HeaderBranch | null;
   tally: string | null;
+  /** The chat's project, named first so you know where you type. */
+  project?: string | null;
 }): React.ReactElement {
   return (
-    <div className="flex h-11 min-w-0 flex-1 flex-wrap content-start items-center gap-x-2 overflow-hidden">
-      {agentId && (
-        <span className={cn(LINE, "flex-none")}>
-          <AgentLogo id={agentId} size={14} />
+    <div className="flex h-11 min-w-0 flex-1 items-center gap-2 overflow-hidden">
+      {project && (
+        <span
+          data-header-part="project"
+          className="flex min-w-0 max-w-[12rem] flex-none items-center gap-1.5 text-xs font-medium text-text-secondary"
+        >
+          <span className="min-w-0 truncate">{project}</span>
+          <span aria-hidden className="text-text-tertiary">
+            /
+          </span>
         </span>
       )}
       <h2
         dir="auto"
-        // Whatever the row has no room for is still one hover away.
+        // The branch and the tally live in the "..." menu; one hover away too.
         title={[name, branch ? `On ${branch.name}` : null, tally]
           .filter(Boolean)
           .join("\n")}
-        className={cn(
-          LINE,
-          "min-w-0 max-w-max grow-[3] basis-[55%] text-left text-xs font-medium text-text-primary",
-        )}
+        className="min-w-0 truncate text-left text-xs font-medium text-text-primary"
       >
-        <span className="min-w-0 truncate">{name}</span>
+        {name}
       </h2>
-      {branch && (
-        <span
-          title={branch.title}
-          data-header-part="branch"
-          className={cn(
-            LINE,
-            "min-w-0 max-w-max grow basis-[calc(8ch+1.75rem)] gap-1 text-2xs text-text-tertiary",
-          )}
-        >
-          <GitBranch aria-hidden className="size-3 flex-none" />
-          <span className="min-w-0 max-w-[16rem] truncate font-mono">
-            {branch.name}
-          </span>
-          {branch.worktree && (
-            <span className="flex-none rounded-sm bg-text-primary/[0.06] px-1 leading-4">
-              {branch.mark ?? "worktree"}
-            </span>
-          )}
-        </span>
-      )}
-      {tally && (
-        <span
-          data-header-part="tally"
-          className={cn(
-            LINE,
-            "ml-auto flex-none whitespace-nowrap text-2xs text-text-tertiary",
-          )}
-        >
-          {tally}
-        </span>
-      )}
     </div>
   );
 }

@@ -21,6 +21,8 @@ export interface StallInput {
   /** When the agent last printed anything, or the send when it has not yet, epoch ms. */
   heardAt: number;
   now: number;
+  /** Claude Code is compacting the chat: quiet until the summary is written. */
+  compacting?: boolean;
   /** An approval card waits on the person: the quiet is theirs. */
   waitingOnYou: boolean;
   /** What the agent did last, in the chat: a tool started last may still run. */
@@ -31,7 +33,11 @@ export interface StallInput {
 export function stalledFor(input: StallInput): number | null {
   if (!input.running || input.waitingOnYou) return null;
   const quiet = input.now - input.heardAt;
-  const limit = input.lastPart === "tool" ? STALL_AFTER_TOOL_MS : STALL_MS;
+  // A chat compacting prints nothing until its summary is written, minutes on a long one.
+  const limit =
+    input.lastPart === "tool" || input.compacting === true
+      ? STALL_AFTER_TOOL_MS
+      : STALL_MS;
   return quiet >= limit ? quiet : null;
 }
 

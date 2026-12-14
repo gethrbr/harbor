@@ -48,6 +48,7 @@ export function StallLine({
     heardAt: run.heardAt ?? Date.parse(run.sentAt),
     now,
     waitingOnYou,
+    compacting: run.compacting,
     lastPart: run.parts[run.parts.length - 1]?.kind ?? null,
   });
   if (quiet === null) return null;

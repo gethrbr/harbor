@@ -124,6 +124,14 @@ if (text === 'reply') {
   say({ type: 'result', subtype: 'success', is_error: false, result: 'Done.' });
   process.on('SIGTERM', () => undefined);
   setInterval(() => undefined, 1000);
+} else if (text === 'slow exit') {
+  // Answers, then takes a while to exit once its stdin closes (Claude Code's SessionEnd hooks).
+  const fs = require('node:fs');
+  process.on('SIGTERM', () => { fs.writeFileSync('sigterm', 'yes'); process.exit(143); });
+  assistant([{ type: 'text', text: 'Done.' }]);
+  say({ type: 'result', subtype: 'success', is_error: false, result: 'Done.' });
+  process.stdin.on('end', () => setTimeout(() => { fs.writeFileSync('session-end', 'yes'); process.exit(0); }, 1500));
+  setInterval(() => undefined, 1000);
 } else if (text === 'wait') {
   // Answers in two parts: the second when one more line comes in.
   assistant([{ type: 'text', text: 'Working.' }]);
@@ -140,6 +148,17 @@ if (text === 'reply') {
   ev({ type: 'content_block_stop', index: 0 });
   say({ type: 'assistant', message: { id: 'msg_1', role: 'assistant', content: [{ type: 'text', text: 'Fixing it.' }] } });
   setInterval(() => undefined, 1000);
+} else if (text === 'chatty') {
+  // Works on past the run's limit, printing all the while (a long turn, a compaction's thinking).
+  const ev = (event) => say({ type: 'stream_event', event, session_id: 's1', parent_tool_use_id: null, uuid: 'u' });
+  ev({ type: 'message_start', message: { id: 'm1' } });
+  const tick = setInterval(() => ev({ type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: '.' } }), 50);
+  setTimeout(() => {
+    clearInterval(tick);
+    assistant([{ type: 'text', text: 'Done at last.' }]);
+    say({ type: 'result', subtype: 'success', is_error: false, result: 'Done at last.' });
+    process.exit(0);
+  }, 600);
 } else if (text === 'stubborn') {
   process.on('SIGTERM', () => undefined);
   assistant([{ type: 'text', text: 'Working.' }]);
@@ -155,10 +174,29 @@ if (text === 'reply') {
     if (kind === 'shell') return;
     say({ type: 'system', subtype: 'task_notification', task_id: 'bg1', status: 'completed' });
     if (kind === 'agent quiet') return;
-    // The turn Claude Code takes with what the agent found.
-    assistant([{ type: 'text', text: 'Found it.' }]);
-    say({ type: 'result', subtype: 'success', is_error: false, result: 'Found it.' });
-    process.exit(0);
+    const done = () => {
+      // The turn Claude Code takes with what the agent found.
+      assistant([{ type: 'text', text: 'Found it.' }]);
+      say({ type: 'result', subtype: 'success', is_error: false, result: 'Found it.' });
+      process.exit(0);
+    };
+    if (kind === 'agent compacts') {
+      // That turn compacts the chat first: one status line, then nothing for longer than the wait.
+      say({ type: 'system', subtype: 'status', status: 'compacting', session_id: 's1' });
+      setTimeout(() => {
+        say({ type: 'system', subtype: 'status', status: null, compact_result: 'success', session_id: 's1' });
+        say({ type: 'system', subtype: 'compact_boundary', session_id: 's1', compact_metadata: { trigger: 'auto' } });
+        done();
+      }, 600);
+      return;
+    }
+    if (kind !== 'agent thinks') return done();
+    // That turn thinks a long while first: streamed, but nothing the chat shows.
+    const ev = (event) => say({ type: 'stream_event', event, session_id: 's1', parent_tool_use_id: null, uuid: 'u' });
+    ev({ type: 'message_start', message: { id: 'm2' } });
+    ev({ type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '' } });
+    const tick = setInterval(() => ev({ type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: '.' } }), 50);
+    setTimeout(() => { clearInterval(tick); done(); }, 600);
   }, 300);
   setInterval(() => undefined, 1000);
 }
@@ -206,6 +244,13 @@ if (text === 'reply') {
   process.exit(1);
 } else if (text === 'stderr only') {
   process.stderr.write('Error: thread not found\\n');
+  process.exit(1);
+} else if (text === 'not a repo') {
+  // codex-cli 0.177.4, word for word, outside a git repository.
+  process.stderr.write('Reading additional input from stdin...\\nNot inside a trusted directory and --skip-git-repo-check was not specified.\\n');
+  process.exit(1);
+} else if (text === 'no rollout') {
+  process.stderr.write('Error: thread/resume: thread/resume failed: no rollout found for thread id 019a0000-0000-7000-8000-000000000000 (code -32600)\\n');
   process.exit(1);
 }
 `;
@@ -672,7 +717,7 @@ describe('one run per thread', () => {
   });
 
   it('takes the next message when the last answer ended but its agent never exited', async () => {
-    const runs = new ThreadRuns({ env: env(), killGraceMs: 50 });
+    const runs = new ThreadRuns({ env: env(), killGraceMs: 50, exitGraceMs: 100 });
     const first = await runToEnd(runs, 'answer then hang');
     expect(first).toContainEqual(expect.objectContaining({ kind: 'done', ok: true }));
     expect(runs.rejoin('s1', () => undefined)).toBeNull();
@@ -699,6 +744,37 @@ describe('one run per thread', () => {
     const events = await runToEnd(runs, 'background agent quiet');
     expect(events.filter((event) => event.kind === 'done')).toEqual([expect.objectContaining({ kind: 'done', ok: true })]);
     runs.stopAll();
+  });
+
+  it("waits out a long think in the turn Claude Code takes after its agent, and shows that turn", async () => {
+    const runs = new ThreadRuns({ env: env(), killGraceMs: 50, settleMs: 200 });
+    const events = await runToEnd(runs, 'background agent thinks');
+    const texts = events.filter((event) => event.kind === 'text').map((event) => (event as { text: string }).text);
+    expect(texts).toEqual(['Researching in the background.', 'Found it.']);
+    expect(events.filter((event) => event.kind === 'done')).toHaveLength(1);
+    runs.stopAll();
+  });
+
+  it('waits out Claude Code compacting the chat in the turn it takes after its agent', async () => {
+    const runs = new ThreadRuns({ env: env(), killGraceMs: 50, settleMs: 200 });
+    const events = await runToEnd(runs, 'background agent compacts');
+    const texts = events.filter((event) => event.kind === 'text').map((event) => (event as { text: string }).text);
+    // Before the fix the run ended while it compacted, and "Found it." never showed.
+    expect(texts).toEqual(['Researching in the background.', 'Found it.']);
+    // The page hears it is compacting, so it says so and does not call the quiet stuck.
+    expect(events).toContainEqual(expect.objectContaining({ kind: 'compacting' }));
+    expect(events.filter((event) => event.kind === 'done')).toHaveLength(1);
+    runs.stopAll();
+  });
+
+  it('lets an agent whose answer ended run its exit hooks before the next message, and never kills it', async () => {
+    const runs = new ThreadRuns({ env: env(), killGraceMs: 50 });
+    await runToEnd(runs, 'slow exit');
+    await runs.waitForExit('s1');
+    expect(runs.isRunning('s1')).toBe(false);
+    expect(readFileSync(join(cwd, 'session-end'), 'utf8')).toBe('yes');
+    expect(() => readFileSync(join(cwd, 'sigterm'), 'utf8')).toThrow();
+    rmSync(join(cwd, 'session-end'), { force: true });
   });
 
   it('ends the answer at once when only a background shell (a dev server) still runs', async () => {
@@ -754,14 +830,21 @@ describe('one run per thread', () => {
     runs.stopAll();
   });
 
-  it('stops a run that goes on past its time', async () => {
+  it('stops a run that prints nothing for its time', async () => {
     const runs = new ThreadRuns({ env: env(), timeoutMs: 200 });
     const events = await runToEnd(runs, 'hang');
     expect(events.at(-1)).toMatchObject({
       kind: 'done',
       ok: false,
-      error: expect.stringMatching(/more than 30 minutes/),
+      error: expect.stringMatching(/nothing for 30 minutes/),
     });
+  });
+
+  it('never stops a run that keeps printing, however long it works', async () => {
+    const runs = new ThreadRuns({ env: env(), timeoutMs: 200 });
+    const events = await runToEnd(runs, 'chatty');
+    // Before the fix the run was stopped at its time while the agent still worked.
+    expect(events.at(-1)).toMatchObject({ kind: 'done', ok: true });
   });
 
   it('stopRun ends a run by its id, as when its page is gone', async () => {
@@ -1102,6 +1185,21 @@ describe('a message to Codex', () => {
       kind: 'done',
       ok: false,
       error: 'Error: thread not found',
+    });
+  });
+
+  it('says in plain words when Codex refuses a folder that is not a git repository, or lost the chat', async () => {
+    const runs = new ThreadRuns({ env: env() });
+    expect((await runToEnd(runs, 'not a repo', 'codex-thread-1', codex())).at(-1)).toMatchObject({
+      kind: 'done',
+      ok: false,
+      error:
+        'Codex only works in a git repository or a folder you trusted in Codex. Run `git init` in the folder or open it in Codex once, then send again.',
+    });
+    expect((await runToEnd(runs, 'no rollout', 'codex-thread-1', codex())).at(-1)).toMatchObject({
+      kind: 'done',
+      ok: false,
+      error: 'Codex no longer has this chat on this Mac (its history was removed), so it cannot carry on here. Start a new chat.',
     });
   });
 

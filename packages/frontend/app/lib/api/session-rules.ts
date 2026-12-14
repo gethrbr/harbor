@@ -36,7 +36,10 @@ export interface SessionRule {
   text: string;
   alwaysOn: boolean;
   timesSent: number;
+  /** The first time any of the chat's sessions got it. */
   firstSentAt: string;
+  /** The first time each session got it, by session id. Absent from an older server. */
+  firstSentAtBySession?: Record<string, string>;
   status: SessionRuleStatus;
   signals: SessionRuleSignal[];
   /** For "ok": the check that ran. */

@@ -61,6 +61,12 @@ export interface Runner {
   keepsNoImages?: boolean;
   /** No plan mode of its own Harbor has checked: in plan mode its message ends with a line asking for a plan. */
   plansByNote?: boolean;
+  /**
+   * A refusal this agent prints that Harbor knows, said in plain words: what went wrong
+   * and what the person can do. Given what the agent printed (its last error and the end
+   * of its stderr); null when it is not one.
+   */
+  refusal?: (printed: string) => string | null;
 }
 
 export const isObject = (value: unknown): value is Record<string, unknown> =>

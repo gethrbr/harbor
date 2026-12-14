@@ -20,6 +20,10 @@ import type {
   ThreadDetail,
   ThreadsBridge,
 } from "@/components/km/threads/model";
+import {
+  MARKS_KEY,
+  resetMarksForTests,
+} from "@/components/km/threads/thread-marks";
 import type {
   LiveRun,
   RunTarget,
@@ -28,13 +32,13 @@ import type {
 import ThreadsPage from "./threads";
 
 type Api = ReturnType<typeof fakeApi>;
-type OnDone = (sessionId: string | null) => void;
+type OnDone = (sessionId: string | null, sentFrom: string) => void;
 
 /** The runs the fake `useThreadRun` keeps, per chat or draft id, as the real store does. */
 const hoisted = vi.hoisted(() => ({
   api: null as unknown,
   runs: new Map<string, unknown>(),
-  doneFor: new Map<string, (sessionId: string | null) => void>(),
+  doneFor: new Map<string, OnDone>(),
   listeners: new Set<() => void>(),
   version: 0,
   forgotten: [] as string[],
@@ -318,7 +322,7 @@ async function finishRun(draftId: string, sessionId: string): Promise<void> {
   const done = hoisted.doneFor.get(draftId);
   expect(done).toBeDefined();
   await act(async () => {
-    done?.(sessionId);
+    done?.(sessionId, draftId);
   });
   await waitFor(() => expect(hoisted.forgotten).toContain(draftId), {
     timeout: 4000,
@@ -440,6 +444,26 @@ describe("Each chat's effort", () => {
       expect(screen.getByTestId("shown")).toHaveTextContent(`chat ${id}`),
     );
   }
+
+  it("leaves a chat you marked unread unread when it shows only because the asked one is gone", async () => {
+    window.localStorage.setItem(
+      MARKS_KEY,
+      JSON.stringify({ unread: ["chat-a", "chat-b"] }),
+    );
+    resetMarksForTests();
+    renderAt("/threads?thread=chat-gone", [
+      { path: "/threads", element: <ThreadsPage /> },
+    ]);
+    await waitFor(() =>
+      expect(screen.getByTestId("shown")).toHaveTextContent(/chat chat-/),
+    );
+    const unread = (): unknown =>
+      JSON.parse(window.localStorage.getItem(MARKS_KEY) ?? "{}").unread;
+    expect(unread()).toEqual(["chat-a", "chat-b"]);
+    await openChat("chat-b");
+    await waitFor(() => expect(unread()).toEqual(["chat-a"]));
+    window.localStorage.removeItem(MARKS_KEY);
+  });
 
   it("stays with the chat it was picked in: High in one chat leaves the next on Default", async () => {
     renderAt("/threads?thread=chat-a", [

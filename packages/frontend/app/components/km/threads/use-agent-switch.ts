@@ -31,6 +31,7 @@ import {
   type SwitchGroup,
   switchPreface,
 } from "./switches";
+import { carryMarks } from "./thread-marks";
 import { type RunTarget, type SendOptions, targetOf } from "./use-thread-run";
 
 /** A switch picked in the box, waiting for the next message. */
@@ -46,6 +47,8 @@ interface PendingSwitch {
 /** A switch sent, until its run says which session it became. */
 interface SentSwitch {
   from: { sessionId: string; vendor: string };
+  /** The id the switch's message was sent to: only that answer's end is the switch's. */
+  to: string;
   vendor: string;
   model: string | null;
   back: boolean;
@@ -91,7 +94,7 @@ export interface AgentSwitch {
     send: Send,
   ) => (text: string, images?: DraftImage[]) => Promise<boolean>;
   /** Call when a run ends: the switch it was, once its session is known. */
-  onDone: (sessionId: string | null) => SwitchDone | null;
+  onDone: (sessionId: string | null, sentFrom: string) => SwitchDone | null;
 }
 
 /** The project a folder is in, by its name, then the thread's repo name. */
@@ -211,6 +214,7 @@ export function useAgentSwitch(input: {
             newChat: true,
           }
       : base;
+  const targetId = target?.id ?? null;
 
   // What Harbor knows to carry: the chat, what it learned here, the folder's rules.
   const summary = useSummary();
@@ -271,9 +275,12 @@ export function useAgentSwitch(input: {
     (send: Send) =>
       async (text: string, images?: DraftImage[]): Promise<boolean> => {
         const words = carry(text.length);
-        if (!pendingNow || !base || !words) return send(text, images);
+        if (!pendingNow || !base || !words || !targetId) {
+          return send(text, images);
+        }
         sent.current = {
           from: { sessionId: base.id, vendor: base.vendor },
+          to: targetId,
           vendor: pendingNow.vendor,
           model: pendingNow.model,
           back: backTo !== null,
@@ -283,18 +290,23 @@ export function useAgentSwitch(input: {
         if (!taken) sent.current = null;
         return taken;
       },
-    [carry, pendingNow, base, backTo],
+    [carry, pendingNow, base, backTo, targetId],
   );
 
-  const onDone = useCallback((sessionId: string | null): SwitchDone | null => {
-    const done = sent.current;
-    if (!done) return null;
-    sent.current = null;
-    if (!sessionId) return null;
-    rememberSwitch(done.from, { sessionId, vendor: done.vendor }, done.at);
-    setPicked(null);
-    return { sessionId, model: done.model, isNew: !done.back };
-  }, []);
+  const onDone = useCallback(
+    (sessionId: string | null, sentFrom: string): SwitchDone | null => {
+      const done = sent.current;
+      // Another chat's answer ended meanwhile: the switch still waits for its own.
+      if (!done || done.to !== sentFrom) return null;
+      sent.current = null;
+      if (!sessionId) return null;
+      rememberSwitch(done.from, { sessionId, vendor: done.vendor }, done.at);
+      carryMarks(done.from.sessionId, sessionId);
+      setPicked(null);
+      return { sessionId, model: done.model, isNew: !done.back };
+    },
+    [],
+  );
 
   return {
     group,

@@ -362,6 +362,31 @@ export function updateMarks(change: (marks: ThreadMarks) => ThreadMarks): void {
   for (const listener of listeners) listener();
 }
 
+/**
+ * A chat that moved to another agent's session keeps your name and pin: the
+ * list shows it under the newest session (`switches.ts`), and both were kept
+ * under the one it left.
+ */
+export function carryMarks(from: string, to: string): void {
+  if (from === to) return;
+  updateMarks((marks) => {
+    const name = marks.names[from];
+    const pinnedAt = marks.pinned.indexOf(from);
+    if (name === undefined && pinnedAt === -1) return marks;
+    const pinned =
+      pinnedAt === -1
+        ? marks.pinned
+        : marks.pinned.flatMap((id) =>
+            id === from ? [to] : id === to ? [] : [id],
+          );
+    return {
+      ...marks,
+      names: name === undefined ? marks.names : { ...marks.names, [to]: name },
+      pinned,
+    };
+  });
+}
+
 /** Forget the store's copy; tests start each case from storage. */
 export function resetMarksForTests(): void {
   current = null;

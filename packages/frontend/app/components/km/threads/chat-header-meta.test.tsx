@@ -15,7 +15,7 @@ function openMenu(): void {
 }
 
 describe("the chat header", () => {
-  it("names the chat as its heading and shows the branch and the tally whole", () => {
+  it("shows only the title, with the branch and the tally one hover away", () => {
     render(
       <ChatHeaderMeta
         agentId={null}
@@ -24,11 +24,12 @@ describe("the chat header", () => {
         tally="Rules sent 3 times"
       />,
     );
-    expect(screen.getByRole("heading", { name: "Fix the login" })).toBeTruthy();
-    // Whole or not at all: the tally never truncates to a stub.
-    const tally = screen.getByText("Rules sent 3 times");
-    expect(tally.className).toContain("whitespace-nowrap");
-    expect(tally.className).not.toContain("truncate");
+    const heading = screen.getByRole("heading", { name: "Fix the login" });
+    // A calm bar: the branch and the tally live in the "..." menu.
+    expect(screen.queryByText("Rules sent 3 times")).toBeNull();
+    expect(screen.queryByText("feat/lynx-agent")).toBeNull();
+    expect(heading.getAttribute("title")).toContain("On feat/lynx-agent");
+    expect(heading.getAttribute("title")).toContain("Rules sent 3 times");
   });
 
   it("keeps the branch and the tally in the ... menu, whatever the header shows", async () => {

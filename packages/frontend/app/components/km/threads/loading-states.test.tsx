@@ -154,11 +154,10 @@ describe("a chat being read", () => {
     expect(container.querySelector("[data-chat-skeleton]")).not.toBeNull();
     expect(container.querySelector("[data-chat-lines]")).toBeNull();
     expect(screen.queryByText("Fixed it.")).toBeNull();
-    // The header names the chat and its branch; the box takes words now.
+    // The header names the chat; the box takes words now.
     expect(
       screen.getByRole("article", { name: "Fix the cart total" }),
     ).toBeTruthy();
-    expect(screen.getAllByText("fix/cart").length).toBeGreaterThan(0);
     expect(screen.getByRole("textbox")).toBeTruthy();
   });
 

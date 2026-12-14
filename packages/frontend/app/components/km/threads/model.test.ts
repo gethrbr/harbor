@@ -5,6 +5,7 @@ import {
   chatLines,
   filterThreads,
   promptTitle,
+  recentFolders,
   snapshotLines,
   type ThreadBlock,
   type ThreadEvent,
@@ -96,12 +97,38 @@ describe("chatLines", () => {
     ]);
   });
 
-  it("puts a learning or stop with no message at the foot", () => {
+  it("puts a learning or stop with no message where its time falls", () => {
     const lines = chatLines(talk, [], {
       learned: [learning(null)],
       blocked: [block(99)],
     });
-    expect(shape(lines).slice(-2)).toEqual(["learned", "stopped"]);
+    expect(shape(lines)).toEqual([
+      "use pnpm",
+      "learned",
+      "ok",
+      "ship it",
+      "stopped",
+      "blocked",
+    ]);
+  });
+
+  it("keeps a learning from words not shown here off the foot, so a new answer does not bring it back", () => {
+    // Learned before this chat's first message (in an earlier part of it).
+    const older = { ...learning(7), createdAt: "2026-12-10T09:00:00.000Z" };
+    const lines = chatLines(talk, [], { learned: [older] });
+    expect(shape(lines)).toEqual([
+      "learned",
+      "use pnpm",
+      "ok",
+      "ship it",
+      "blocked",
+    ]);
+  });
+
+  it("puts one with no message at the foot when it is newer than every line", () => {
+    const newest = { ...learning(null), createdAt: "2026-12-10T11:00:00.000Z" };
+    const lines = chatLines(talk, [], { learned: [newest] });
+    expect(shape(lines).at(-1)).toBe("learned");
   });
 
   it("draws the chat as before when Harbor could not be asked", () => {
@@ -288,5 +315,30 @@ describe("filterThreads", () => {
         (t) => t.id,
       ),
     ).toEqual(["b"]);
+  });
+
+  it("finds a chat by its title and by an ask no longer in the kept prompts", () => {
+    const threads = [
+      thread({ id: "a", title: "Ship the billing page", prompts: [] }),
+      thread({ id: "b", asks: ["rename the webhook queue"], prompts: [] }),
+      thread({ id: "c" }),
+    ];
+    const ids = (query: string): string[] =>
+      filterThreads(threads, { query, repo: null, agent: null }).map(
+        (t) => t.id,
+      );
+    expect(ids("billing")).toEqual(["a"]);
+    expect(ids("webhook")).toEqual(["b"]);
+  });
+});
+
+describe("recentFolders", () => {
+  it("skips a worktree Harbor made for one chat", () => {
+    expect(
+      recentFolders([
+        thread({ id: "w", cwd: "/Users/me/.harbor-worktrees/harbor-a1b2c3" }),
+        thread({ id: "s2" }),
+      ]),
+    ).toEqual(["/Users/me/harbor"]);
   });
 });

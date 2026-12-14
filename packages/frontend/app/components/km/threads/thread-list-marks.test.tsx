@@ -77,12 +77,12 @@ afterEach(() => {
 });
 
 describe("listItems with pins", () => {
-  it("puts the pinned threads under one Pinned heading, before the days", () => {
+  it("puts the pinned threads under one Pinned heading, before the projects", () => {
     const items = listItems(THREADS, NOW, new Set(["pinned"]));
     expect(items).toEqual([
       { kind: "day", label: PINNED_LABEL, count: 1 },
-      { kind: "thread", thread: PINNED },
-      { kind: "day", label: "Today", count: 1 },
+      { kind: "thread", thread: PINNED, named: true },
+      expect.objectContaining({ kind: "project", count: 1, folded: false }),
       { kind: "thread", thread: TODAY },
     ]);
   });
@@ -116,6 +116,13 @@ describe("ThreadList marks", () => {
     expect(screen.getByRole("menuitem", { name: /Unpin/ })).toBeVisible();
     fireEvent.click(screen.getByRole("menuitem", { name: /Mark as done/ }));
     expect(acts.archive).toHaveBeenCalledWith("pinned", true);
+  });
+
+  it("the menu offers Snooze when the page can snooze", () => {
+    const snooze = vi.fn<NonNullable<ThreadRowActions["snooze"]>>();
+    renderList({ actions: { ...actions(), snooze } });
+    fireEvent.contextMenu(rowOf("today"));
+    expect(screen.getByRole("menuitem", { name: /Snooze/ })).toBeVisible();
   });
 
   it("the menu marks a thread unread and asks to delete it from Harbor", () => {
@@ -269,7 +276,7 @@ describe("ThreadList marks", () => {
     const headings = screen
       .getAllByRole("heading")
       .map((heading) => heading.textContent);
-    expect(headings).toEqual(["Needs you3", "Pinned1", "Today1"]);
+    expect(headings).toEqual(["Needs you3", "Pinned1", "harbor-cloud"]);
     expect(rowOf("failed-one")).toHaveTextContent("Failed");
     expect(rowOf("finished-one")).toHaveTextContent(
       "New since you last looked.",

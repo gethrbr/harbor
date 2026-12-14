@@ -60,6 +60,7 @@ function renderList(onOpen = vi.fn()): ReturnType<typeof render> {
     <ThreadList
       threads={THREADS}
       total={THREADS.length}
+      firstFew={Infinity}
       openId="open"
       onOpen={onOpen}
       filter={{ query: "", repo: null, agent: null }}
@@ -81,18 +82,23 @@ function row(name: string): HTMLElement {
 }
 
 describe("listItems", () => {
-  it("puts a heading with its count before each day", () => {
-    const items = listItems(THREADS, NOW);
+  it("puts the project's name with its count over its chats, newest first", () => {
+    const items = listItems(THREADS, NOW, undefined, undefined, {
+      firstFew: Infinity,
+    });
     expect(items.map((item) => item.kind)).toEqual([
-      "day",
+      "project",
       "thread",
       "thread",
       "thread",
-      "day",
       "thread",
     ]);
-    expect(items[0]).toMatchObject({ label: "Today", count: 3 });
-    expect(items[4]).toMatchObject({ label: "Yesterday", count: 1 });
+    expect(items[0]).toMatchObject({
+      label: "harbor-cloud",
+      count: 4,
+      folded: false,
+      folder: "/Users/me/harbor",
+    });
   });
 });
 
@@ -128,7 +134,10 @@ describe("ThreadList", () => {
 
   it("keeps a right-to-left title in its own direction", () => {
     renderList();
-    expect(screen.getByText("שלום עולם")).toHaveAttribute("dir", "auto");
+    expect(screen.getByText("שלום עולם").closest("[dir]")).toHaveAttribute(
+      "dir",
+      "auto",
+    );
   });
 
   it("opens the thread a row is for", () => {
@@ -241,6 +250,7 @@ describe("the row menu's keys", () => {
       <ThreadList
         threads={THREADS}
         total={THREADS.length}
+        firstFew={Infinity}
         openId="open"
         onOpen={vi.fn()}
         filter={{ query: "", repo: null, agent: null }}
@@ -304,6 +314,7 @@ describe("picking many chats for one action", () => {
       <ThreadList
         threads={THREADS}
         total={THREADS.length}
+        firstFew={Infinity}
         openId="open"
         onOpen={onOpen}
         filter={{ query: "", repo: null, agent: null }}

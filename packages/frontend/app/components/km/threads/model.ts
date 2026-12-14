@@ -9,6 +9,7 @@ import { AGENT_IDS, type AgentId } from "@/lib/api/knowledge-contract";
 import { AGENTS } from "../model";
 import { chatTitle } from "./chat-title";
 import { splitCarried } from "./forks";
+import { harborWorktreeOf } from "./worktrees";
 
 export interface ThreadPrompt {
   readonly at: string;
@@ -1002,7 +1003,9 @@ export type ThreadRunEvent =
       plan: AgentPlanUsage;
     }
   /** The agent printed something, shown or not, at most every 15 seconds: it is not stuck. */
-  | { runId: string; threadId: string; kind: "alive" };
+  | { runId: string; threadId: string; kind: "alive" }
+  /** Claude Code is compacting the chat: nothing prints until the summary is written. */
+  | { runId: string; threadId: string; kind: "compacting" };
 
 /**
  * An ask Harbor answered for you: `chat` is "Allow for this chat" on the same
@@ -1077,7 +1080,10 @@ export function canWriteTo(thread: AgentThread): boolean {
 export function recentFolders(threads: readonly AgentThread[]): string[] {
   const seen: string[] = [];
   for (const thread of threads) {
-    if (thread.cwd && !seen.includes(thread.cwd)) seen.push(thread.cwd);
+    // A worktree Harbor made for one chat is that chat's: a new chat started
+    // there branched off the last chat's branch, or failed once it was removed.
+    if (!thread.cwd || harborWorktreeOf(thread.cwd) !== null) continue;
+    if (!seen.includes(thread.cwd)) seen.push(thread.cwd);
   }
   return seen;
 }
@@ -1145,7 +1151,8 @@ export function chatLines(
 /**
  * Harbor's learned and stopped lines, each under the person's message whose turn
  * it came from: a learning right under the words it was read from, a stop under
- * the ask the agent was working on. One with no message goes at the foot.
+ * the ask the agent was working on. One with no message here goes where its
+ * time falls (`byTime`).
  */
 function withMemory(
   lines: ChatLine[],
@@ -1187,11 +1194,11 @@ function withMemory(
   ];
   if (extra.length === 0) return lines;
   const byMessage = new Map<ThreadMessage, ChatLine[]>();
-  const atFoot: ChatLine[] = [];
+  const unplaced: ChatLine[] = [];
   for (const { index, line } of extra) {
     const message = index === null ? undefined : messages[index];
     if (!message) {
-      atFoot.push(line);
+      unplaced.push(line);
       continue;
     }
     byMessage.set(message, [...(byMessage.get(message) ?? []), line]);
@@ -1202,7 +1209,38 @@ function withMemory(
     if (line.kind === "message")
       placed.push(...(byMessage.get(line.message) ?? []));
   }
-  return [...placed, ...atFoot];
+  return byTime(placed, unplaced);
+}
+
+/**
+ * Lines with no message of this chat to sit under (read from words not shown
+ * here), each where its time falls: before the first line that came after it.
+ * One with no time, or newer than every line, goes at the foot. Put at the
+ * foot whatever their time, old lines rose under every new answer as if just
+ * learned (2026-12-14).
+ */
+function byTime(placed: ChatLine[], unplaced: readonly ChatLine[]): ChatLine[] {
+  if (unplaced.length === 0) return placed;
+  const out = [...placed];
+  const atFoot: ChatLine[] = [];
+  const sorted = [...unplaced].sort(
+    (a, b) => timeOf(lineAt(a)) - timeOf(lineAt(b)),
+  );
+  for (const line of sorted) {
+    const at = timeOf(lineAt(line));
+    if (Number.isNaN(at)) {
+      atFoot.push(line);
+      continue;
+    }
+    const before = out.findIndex((other) => {
+      if (other.kind !== "message") return false;
+      const otherAt = timeOf(lineAt(other));
+      return !Number.isNaN(otherAt) && otherAt > at;
+    });
+    if (before === -1) atFoot.push(line);
+    else out.splice(before, 0, line);
+  }
+  return [...out, ...atFoot];
 }
 
 /** The subagents grouped by the turn that started them, in order: one block per turn. */
@@ -1413,7 +1451,11 @@ export function filterThreads(
     if (filter.repo && thread.repo !== filter.repo) return false;
     if (filter.agent && thread.vendor !== filter.agent) return false;
     if (words === "") return true;
+    // The title the list shows and every ask: the prompts kept are only the
+    // newest few, so a chat was not found by the words of its own title.
     const text = [
+      threadTitle(thread),
+      ...(thread.asks ?? []),
       ...thread.prompts.map((p) => p.text),
       thread.reply ?? "",
       thread.repo ?? "",

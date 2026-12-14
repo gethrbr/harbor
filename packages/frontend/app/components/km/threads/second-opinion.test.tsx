@@ -321,6 +321,27 @@ describe("the panel", () => {
     expect(onContinue).toHaveBeenCalledOnce();
   });
 
+  it("holds Continue while the chat's own answer runs", () => {
+    renderWithQuery(
+      <OpinionPanel
+        opinion={OPINION}
+        first={{ vendor: "claude", text: "Yes." }}
+        onKeep={vi.fn()}
+        onContinue={null}
+        onClose={vi.fn()}
+        onStop={vi.fn()}
+        onRetry={vi.fn()}
+        onAskWith={vi.fn()}
+      />,
+    );
+    const button = screen.getByRole("button", { name: "Continue with Codex" });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute(
+      "title",
+      "Wait for the answer to end first.",
+    );
+  });
+
   it("says to pick another model when the agent refuses the one it was asked", () => {
     renderWithQuery(
       <OpinionPanel
