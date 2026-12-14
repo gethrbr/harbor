@@ -916,6 +916,14 @@ export interface AgentCatalogEntry {
   models: AgentModel[];
   /** The default model the person set in the agent's own config, when Harbor can read it. */
   defaultModel: string | null;
+  /** How hard it thinks by its own config, when Harbor can read it. */
+  effort: AgentEffortSetting;
+}
+
+/** An agent's own effort setting: its level, and per model id where it keeps one. */
+export interface AgentEffortSetting {
+  level: RunEffort | null;
+  byModel: Record<string, RunEffort>;
 }
 
 /** Every agent Harbor knows, installed or not, in a fixed order. */

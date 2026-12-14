@@ -1,7 +1,8 @@
 /**
  * How hard the agent thinks: a property in the box's row, only for an agent
  * whose CLI takes a level (Claude Code, Codex, Copilot; `composer-options.ts`).
- * Default leaves the agent's own setting alone.
+ * It always names the level that runs: the one picked, else the agent's own
+ * setting for the model (`shownEffort`). There is no "Default" (Roei, 2026-12-14).
  */
 import { useRef, useState } from "react";
 
@@ -28,10 +29,8 @@ const EFFORT_WORDS: Record<RunEffort, { name: string; line: string }> = {
   max: { name: "Max", line: "As much thinking as it can do. The slowest." },
 };
 
-type Choice = RunEffort | null;
-
-function nameOf(choice: Choice): string {
-  return choice === null ? "Default" : EFFORT_WORDS[choice].name;
+function nameOf(choice: RunEffort): string {
+  return EFFORT_WORDS[choice].name;
 }
 
 export function EffortPicker({
@@ -41,16 +40,17 @@ export function EffortPicker({
   disabled = false,
 }: {
   vendor: string;
+  /** The level that runs (`shownEffort`); null only for an agent with no levels. */
   effort: RunEffort | null;
-  onEffort: (effort: RunEffort | null) => void;
+  onEffort: (effort: RunEffort) => void;
   disabled?: boolean;
 }): React.ReactElement | null {
   const [open, setOpen] = useState(false);
   const list = useRef<HTMLDivElement>(null);
   const levels = effortsFor(vendor);
-  if (levels.length === 0) return null;
-  const choices: readonly Choice[] = [null, ...levels];
-  const choose = (choice: Choice): void => {
+  if (levels.length === 0 || effort === null) return null;
+  const choices = levels;
+  const choose = (choice: RunEffort): void => {
     onEffort(choice);
     setOpen(false);
   };
@@ -65,7 +65,7 @@ export function EffortPicker({
         className={COMPOSER_CONTROL}
       >
         <Gauge aria-hidden />
-        {effort === null ? "Effort" : nameOf(effort)}
+        {nameOf(effort)}
         <ControlCaret />
       </PopoverPrimitive.Trigger>
       <PopoverSurface
@@ -87,7 +87,8 @@ export function EffortPicker({
             if (event.key === "ArrowDown" || event.key === "ArrowUp") {
               event.preventDefault();
               const by = event.key === "ArrowDown" ? 1 : -1;
-              onEffort(choices[(at + by + choices.length) % choices.length]);
+              const next = choices[(at + by + choices.length) % choices.length];
+              if (next) onEffort(next);
             } else if (event.key === "Enter" || event.key === " ") {
               event.preventDefault();
               setOpen(false);
@@ -99,7 +100,7 @@ export function EffortPicker({
             const on = choice === effort;
             return (
               <div
-                key={choice ?? "default"}
+                key={choice}
                 role="radio"
                 aria-checked={on}
                 aria-label={nameOf(choice)}
@@ -118,9 +119,7 @@ export function EffortPicker({
                     {nameOf(choice)}
                   </span>
                   <span className="block text-xs leading-4 text-text-tertiary">
-                    {choice === null
-                      ? "The agent's own setting."
-                      : EFFORT_WORDS[choice].line}
+                    {EFFORT_WORDS[choice].line}
                   </span>
                 </span>
                 {on && (

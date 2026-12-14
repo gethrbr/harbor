@@ -824,6 +824,14 @@ export interface AgentCatalogEntry {
   models: AgentModel[];
   /** The person's own default in the agent's settings, when readable. */
   defaultModel: string | null;
+  /** How hard it thinks by its own config; absent from an older app. */
+  effort?: AgentEffortSetting;
+}
+
+/** An agent's own effort setting: its level, and per model id where it keeps one. */
+export interface AgentEffortSetting {
+  level: RunEffort | null;
+  byModel: Record<string, RunEffort>;
 }
 
 export interface AgentCatalog {

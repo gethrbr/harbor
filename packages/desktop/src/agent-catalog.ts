@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 
-import type { AgentCatalog, AgentCatalogEntry, AgentModel, AgentVendor } from './bridge.js';
+import type { AgentCatalog, AgentCatalogEntry, AgentEffortSetting, AgentModel, AgentVendor, RunEffort } from './bridge.js';
 import { binaryOnPath, isModelName } from './thread-runs.js';
 
 /** How long `<bin> --version` may take. */
@@ -274,6 +274,52 @@ const DEFAULT_MODEL: Readonly<Record<AgentVendor, (home: string, env: NodeJS.Pro
   },
 };
 
+/** A level Harbor can pass on (`low` to `max`); anything else, Codex's `minimal` too, is none. */
+const LEVELS: readonly string[] = ['low', 'medium', 'high', 'xhigh', 'max'];
+const levelOf = (value: unknown): RunEffort | null =>
+  typeof value === 'string' && LEVELS.includes(value) ? (value as RunEffort) : null;
+
+const NO_EFFORT: AgentEffortSetting = { level: null, byModel: {} };
+
+/**
+ * Claude Code's effort: `CLAUDE_CODE_EFFORT_LEVEL` wins over everything; else
+ * settings.json `"effortLevel"`, and `"modelSettings": { "<model id>": { "effortLevel" } }`.
+ */
+export function readClaudeEffort(settings: Record<string, unknown> | null, env: NodeJS.ProcessEnv): AgentEffortSetting {
+  const forced = levelOf(env['CLAUDE_CODE_EFFORT_LEVEL']);
+  if (forced !== null) return { level: forced, byModel: {} };
+  if (settings === null) return NO_EFFORT;
+  const byModel: Record<string, RunEffort> = {};
+  const models = settings['modelSettings'];
+  if (isObject(models)) {
+    for (const [id, each] of Object.entries(models)) {
+      const level = isObject(each) ? levelOf(each['effortLevel']) : null;
+      if (level !== null) byModel[id] = level;
+    }
+  }
+  return { level: levelOf(settings['effortLevel']), byModel };
+}
+
+/** Codex's top-level `model_reasoning_effort = "..."` in config.toml (not one inside a `[table]`). */
+export function readCodexEffort(toml: string): AgentEffortSetting {
+  for (const line of toml.split(/\r?\n/)) {
+    if (/^\s*\[/.test(line)) break;
+    const match = /^\s*model_reasoning_effort\s*=\s*(?:"([^"]*)"|'([^']*)')\s*(?:#.*)?$/.exec(line);
+    if (match !== null) return { level: levelOf(match[1] ?? match[2]), byModel: {} };
+  }
+  return NO_EFFORT;
+}
+
+/** How hard each agent thinks by its own config; Copilot keeps no level Harbor can read. */
+const EFFORT_SETTING: Readonly<Partial<Record<AgentVendor, (home: string, env: NodeJS.ProcessEnv) => AgentEffortSetting>>> = {
+  claude: (home, env) =>
+    readClaudeEffort(readJsonFile(join(envDir(env, 'CLAUDE_CONFIG_DIR', join(home, '.claude')), 'settings.json')), env),
+  codex: (home, env) => {
+    const toml = readText(join(envDir(env, 'CODEX_HOME', join(home, '.codex')), 'config.toml'));
+    return toml === null ? NO_EFFORT : readCodexEffort(toml);
+  },
+};
+
 /** Where an agent's models come from: listing commands and how their outputs read (null: it failed), or a fixed list. */
 type ModelSource =
   | { commands: ReadonlyArray<readonly string[]>; read: (outputs: ReadonlyArray<string | null>) => AgentModel[] }
@@ -368,7 +414,13 @@ export class AgentCatalogReader {
     } catch {
       defaultModel = null;
     }
-    const base = { vendor: spec.vendor, name: spec.name, defaultModel };
+    let effort = NO_EFFORT;
+    try {
+      effort = EFFORT_SETTING[spec.vendor]?.(this.home, this.env) ?? NO_EFFORT;
+    } catch {
+      effort = NO_EFFORT;
+    }
+    const base = { vendor: spec.vendor, name: spec.name, defaultModel, effort };
     if (binary === null) return { ...base, installed: false, version: null, models: [] };
     const { version, models } = await this.listed(spec, binary);
     return { ...base, installed: true, version, models };

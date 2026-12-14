@@ -8,7 +8,7 @@
  * Effort: Claude Code (`--effort`), Codex (`model_reasoning_effort`) and
  * Copilot (`--reasoning-effort`). The other three take no level.
  */
-import type { RunEffort, RunMode } from "./model";
+import type { AgentCatalogEntry, RunEffort, RunMode } from "./model";
 
 const PLANNERS: ReadonlySet<string> = new Set([
   "claude",
@@ -70,6 +70,75 @@ export function runEffortFor(
   vendor: string | null,
 ): RunEffort | null {
   return effort !== null && effortsFor(vendor).includes(effort) ? effort : null;
+}
+
+/**
+ * The level an agent runs at when its config sets none, which Harbor then sends,
+ * so the box never shows a bare "Effort" or "Default" (Roei, 2026-12-14).
+ */
+const UNSET_LEVEL: Readonly<Record<string, RunEffort>> = {
+  claude: "high",
+  codex: "medium",
+  copilot: "medium",
+};
+
+/** "claude-opus-5-5" as [5, 5], to find the newest id an alias names. */
+function versionOf(id: string): number[] {
+  return (id.match(/\d+/g) ?? []).map(Number);
+}
+
+function newer(a: string, b: string): number {
+  const [left, right] = [versionOf(a), versionOf(b)];
+  for (let at = 0; at < Math.max(left.length, right.length); at++) {
+    const diff = (right[at] ?? -1) - (left[at] ?? -1);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
+/**
+ * The level the agent's own config sets for this model: the model's own entry
+ * (by its id, or the newest id an alias such as `opus` names), else the agent's
+ * level. A null model is the agent's default model.
+ */
+export function configuredEffort(
+  model: string | null,
+  entry: Pick<AgentCatalogEntry, "defaultModel" | "effort"> | undefined,
+): RunEffort | null {
+  const setting = entry?.effort;
+  if (!setting) return null;
+  const name = model ?? entry.defaultModel;
+  if (name) {
+    const exact = setting.byModel[name];
+    if (exact) return exact;
+    const alias = new RegExp(`(^|-)${name.replace(/[^a-z0-9]/gi, "")}(-|$)`);
+    const named = Object.keys(setting.byModel)
+      .filter((id) => alias.test(id))
+      .sort(newer)[0];
+    if (named) return setting.byModel[named] ?? null;
+  }
+  return setting.level;
+}
+
+/**
+ * The level a run goes with and the box shows: the one picked, else the agent's
+ * own setting for this model, else the level Harbor sends when it has none.
+ * Null only for an agent whose CLI takes no level.
+ */
+export function shownEffort(
+  picked: RunEffort | null,
+  vendor: string | null,
+  model: string | null,
+  entry: Pick<AgentCatalogEntry, "defaultModel" | "effort"> | undefined,
+): RunEffort | null {
+  const levels = effortsFor(vendor);
+  if (levels.length === 0 || !vendor) return null;
+  const chosen = runEffortFor(picked, vendor);
+  if (chosen) return chosen;
+  const own = configuredEffort(model, entry);
+  if (own && levels.includes(own)) return own;
+  const fallback = UNSET_LEVEL[vendor] ?? levels[0] ?? null;
+  return fallback && levels.includes(fallback) ? fallback : (levels[0] ?? null);
 }
 
 const EFFORT_KEY = "harbor.threads.effort";

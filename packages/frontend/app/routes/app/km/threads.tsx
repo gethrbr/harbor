@@ -95,8 +95,8 @@ import {
 import {
   readChatEfforts,
   readEfforts,
-  runEffortFor,
   runModeFor,
+  shownEffort,
   writeChatEffort,
   writeEffort,
 } from "@/components/km/threads/composer-options";
@@ -157,7 +157,10 @@ import {
   threadRepos,
   threadsBridge,
 } from "@/components/km/threads/model";
-import { AgentModelPicker } from "@/components/km/threads/model-picker";
+import {
+  AgentModelPicker,
+  useAgentCatalog,
+} from "@/components/km/threads/model-picker";
 import { FADE, PANEL_SPRING } from "@/components/km/threads/motion";
 import { NewChatView } from "@/components/km/threads/new-chat";
 import {
@@ -1194,6 +1197,20 @@ export default function ThreadsPage(): React.ReactElement {
     useState<Record<string, RunEffort>>(readChatEfforts);
   const setChatEffort = (chatId: string, effort: RunEffort | null): void =>
     setChatEfforts(writeChatEffort(chatId, effort));
+  // The box always names the level that runs, and the run sends that level:
+  // picked, else the agent's own setting for the model (composer-options.ts).
+  const catalog = useAgentCatalog();
+  const effortOf = (
+    picked: RunEffort | null,
+    vendor: string | null,
+    model: string | null,
+  ): RunEffort | null =>
+    shownEffort(
+      picked,
+      vendor,
+      model,
+      catalog.find((entry) => entry.vendor === vendor),
+    );
   const recent = useMemo(() => recentFolders(threads), [threads]);
   const listedProjects = useListedProjects();
   const [newChoice, setNewChoice] = useState<{
@@ -1354,13 +1371,14 @@ export default function ThreadsPage(): React.ReactElement {
     runModeFor(mode, runVendor),
     startingNew ? newChoice.model : (agentSwitch.pending?.model ?? openModel),
     onRunDone,
-    runEffortFor(
+    effortOf(
       startingNew
         ? (efforts[newChoice.vendor] ?? null)
         : open
           ? (chatEfforts[open.id] ?? null)
           : null,
       runVendor,
+      startingNew ? newChoice.model : (agentSwitch.pending?.model ?? openModel),
     ),
   );
   draftSent.current = startingNew && run !== null;
@@ -1538,9 +1556,10 @@ export default function ThreadsPage(): React.ReactElement {
             node: (
               <EffortPicker
                 vendor={boxVendor}
-                effort={runEffortFor(
+                effort={effortOf(
                   open ? (chatEfforts[open.id] ?? null) : null,
                   boxVendor,
+                  agentSwitch.pending?.model ?? openModel,
                 )}
                 onEffort={(effort) => {
                   if (open) setChatEffort(open.id, effort);
@@ -1595,7 +1614,11 @@ export default function ThreadsPage(): React.ReactElement {
     const firstText = run.prompt;
     if (!continueInCopy(target.id, copyId)) return;
     newSends.current.set(copyId, {
-      effort: runEffortFor(efforts[target.vendor] ?? null, target.vendor),
+      effort: effortOf(
+        efforts[target.vendor] ?? null,
+        target.vendor,
+        openModel,
+      ),
       fork: {
         origin: { fromId: open.id, title: titleOf(open, marks) },
         firstText,
@@ -1709,7 +1732,11 @@ export default function ThreadsPage(): React.ReactElement {
     }
     const draftId = newId;
     newSends.current.set(draftId, {
-      effort: runEffortFor(efforts[newChoice.vendor] ?? null, newChoice.vendor),
+      effort: effortOf(
+        efforts[newChoice.vendor] ?? null,
+        newChoice.vendor,
+        newChoice.model,
+      ),
       fork: fork
         ? {
             origin: { fromId: fork.fromId, title: fork.title },
