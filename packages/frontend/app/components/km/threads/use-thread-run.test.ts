@@ -367,7 +367,7 @@ describe("useThreadRun", () => {
     // The answer stays on the New chat page until the page opens the chat,
     // so the page never flashes empty in between.
     expect(result.current.run?.running).toBe(false);
-    act(() => forgetDraft("draft"));
+    act(() => forgetDraft("draft", "codex-123"));
     expect(result.current.run).toBeNull();
   });
 

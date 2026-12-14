@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type DraftImage, takeImages } from "./attachments";
 import type { ThreadRunEvent } from "./model";
 import {
+  forgetDraft,
   HANDOVER_MS,
   resetRuns,
   type RunTarget,
@@ -227,6 +228,39 @@ describe("the queue while the agent answers", () => {
     });
     done("a", 2);
     expect(result.current.run?.running).toBe(false);
+  });
+
+  it("Send now in a new Claude Code chat keeps its answer live when the New chat page forgets its draft", async () => {
+    // Claude Code takes the page's id for a new chat, so the draft id is the chat's own.
+    const draft: RunTarget = {
+      id: "cc-1",
+      vendor: "claude",
+      cwd: "/w",
+      newChat: true,
+    };
+    const { result } = renderHook(() =>
+      useThreadRun(draft, "ask", null, () => undefined),
+    );
+    await act(() => result.current.send("first"));
+    emit({ runId: "r1", threadId: "cc-1", kind: "session", sessionId: "cc-1" });
+    await act(() => result.current.send("second"));
+    const second = result.current.queue?.items[0]?.id ?? "";
+    act(() => result.current.queue?.sendNow(second));
+    done("cc-1", 1, false, "Stopped.");
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(bridge.sent[1]).toMatchObject({ id: "cc-1", text: "second" });
+    // The New chat page opens the chat once it is listed, and forgets the draft.
+    act(() => forgetDraft("cc-1", "cc-1"));
+    expect(result.current.run).toMatchObject({
+      prompt: "second",
+      running: true,
+    });
+    emit({ runId: "r2", threadId: "cc-1", kind: "text", text: "on it" });
+    expect(result.current.run?.parts).toEqual([
+      { kind: "text", text: "on it" },
+    ]);
   });
 
   it("Send now on a message taken out of the line before the agent stopped pauses the rest, as a stop does", async () => {

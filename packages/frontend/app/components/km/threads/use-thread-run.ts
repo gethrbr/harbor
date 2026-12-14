@@ -360,8 +360,12 @@ function revokeUrls(urls: readonly string[]): void {
 /**
  * The page opened a new chat's thread: the draft id its first answer also
  * stayed under goes. The answer itself lives on under the chat's own id.
+ * Claude Code, Copilot and Gemini CLI take the draft id as the chat's own, so
+ * there is no draft to forget: forgotten, it dropped the answer a "Send now"
+ * had started there meanwhile, which then ran on unseen.
  */
-export function forgetDraft(draftId: string): void {
+export function forgetDraft(draftId: string, chatId: string): void {
+  if (draftId === chatId) return;
   const slot = slots.get(draftId);
   if (!slot || slot.newChat) return;
   slots.delete(draftId);

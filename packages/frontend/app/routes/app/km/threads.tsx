@@ -1191,7 +1191,7 @@ export default function ThreadsPage(): React.ReactElement {
       void untilListed(client, sessionId)
         .then(() => readBeforeOpening(client, sessionId))
         .then(() => {
-          forgetDraft(draftId);
+          forgetDraft(draftId, sessionId);
           if (shownDraft.current !== draftId) return;
           openThread(sessionId);
           setNewId(crypto.randomUUID());
