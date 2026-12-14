@@ -685,7 +685,9 @@ export class ThreadCheckpoints {
         const note = readNote(text(await mustGit(['cat-file', 'commit', sha], this.call(repo.root))));
         if (note?.kind !== 'revert') return { ok: false, error: 'Harbor could not undo: that revert is not one Harbor made.' };
         const failed = await this.restore(repo, sha, note.paths);
-        await git(['update-ref', '-d', ref], this.call(repo.root));
+        // A revert some files could not go back from is kept: Undo can be tried again,
+        // and its line stays on the page to show which files were not written.
+        if (failed.length === 0) await git(['update-ref', '-d', ref], this.call(repo.root));
         return { ok: true, files: note.paths.length, failed };
       });
     } catch (err) {
