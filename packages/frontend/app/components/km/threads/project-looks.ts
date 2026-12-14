@@ -168,3 +168,57 @@ export function useProjectColour(project: string): number {
 export function resetProjectLooksForTests(): void {
   current = null;
 }
+
+/**
+ * Each project's own site icon (the desktop app's `projectIcon`, which finds
+ * public/icon.svg and the like in its folder), read once per project and kept
+ * for the session: a data URL, null when it has none, undefined while unread.
+ */
+const icons = new Map<string, string | null>();
+const asked = new Set<string>();
+const iconListeners = new Set<() => void>();
+
+function watchIcons(listener: () => void): () => void {
+  iconListeners.add(listener);
+  return () => iconListeners.delete(listener);
+}
+
+type IconReader = (request: {
+  cwd: string;
+}) => Promise<
+  { ok: true; dataUrl: string | null } | { ok: false; error: string }
+>;
+
+/** Reads the project's icon from one of its folders, once per project. */
+export function askProjectIcon(
+  project: string,
+  cwd: string | null,
+  read: IconReader | undefined,
+): void {
+  if (!cwd || !read || asked.has(project)) return;
+  asked.add(project);
+  const settle = (dataUrl: string | null): void => {
+    icons.set(project, dataUrl);
+    for (const listener of iconListeners) listener();
+  };
+  read({ cwd }).then(
+    (reply) => settle(reply.ok ? reply.dataUrl : null),
+    // No icon is fine: the square shows the project's letter instead.
+    () => settle(null),
+  );
+}
+
+/** The project's icon as a data URL; null when it has none or is unread. */
+export function useProjectIcon(project: string): string | null {
+  return useSyncExternalStore(
+    watchIcons,
+    () => icons.get(project) ?? null,
+    () => null,
+  );
+}
+
+/** For tests: forget the icons read so far. */
+export function resetProjectIconsForTests(): void {
+  icons.clear();
+  asked.clear();
+}

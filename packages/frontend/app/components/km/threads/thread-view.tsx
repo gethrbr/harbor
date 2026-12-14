@@ -984,6 +984,7 @@ export function ThreadView({
           branch={branch}
           tally={tally ?? null}
           project={thread.repo ?? null}
+          cwd={thread.cwd}
         />
         {actions && (
           <div className="flex flex-none items-center">{actions}</div>

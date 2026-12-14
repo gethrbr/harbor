@@ -841,9 +841,12 @@ function AgentMark({
   vendor,
   running,
   project = null,
+  cwd = null,
 }: {
   vendor: string;
   running: boolean;
+  /** A folder of the project, where its own icon is looked for. */
+  cwd?: string | null;
   /** The chat's project: its square stands in for the agent's logo. */
   project?: string | null;
 }): React.ReactElement {
@@ -854,7 +857,7 @@ function AgentMark({
       className="relative grid size-4 flex-none place-items-center"
     >
       {project ? (
-        <ProjectMark project={project} />
+        <ProjectMark project={project} cwd={cwd} />
       ) : agent ? (
         <AgentLogo id={agent} size={16} />
       ) : (
@@ -1285,6 +1288,7 @@ const ThreadRow = memo(function ThreadRow({
         vendor={thread.vendor}
         running={running}
         project={thread.repo ?? null}
+        cwd={thread.cwd}
       />
     </span>
   );

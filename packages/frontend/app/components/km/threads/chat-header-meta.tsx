@@ -39,7 +39,10 @@ export function ChatHeaderMeta({
   branch,
   tally,
   project = null,
+  cwd = null,
 }: {
+  /** A folder of the project, where its own icon is looked for. */
+  cwd?: string | null;
   /** Kept for callers; the agent shows in the reply box, not here. */
   agentId?: Parameters<typeof AgentLogo>[0]["id"] | null;
   name: string;
@@ -55,7 +58,7 @@ export function ChatHeaderMeta({
           data-header-part="project"
           className="flex min-w-0 max-w-[12rem] flex-none items-center gap-1.5 text-xs font-medium text-text-secondary"
         >
-          <ProjectMark project={project} size={16} />
+          <ProjectMark project={project} cwd={cwd} size={16} />
           <span className="min-w-0 truncate">{project}</span>
           <span aria-hidden className="text-text-tertiary">
             /
