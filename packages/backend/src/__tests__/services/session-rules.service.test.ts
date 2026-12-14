@@ -411,6 +411,26 @@ describe('why a rule was sent and where it was learned', () => {
     expect(c1?.learnedIn).toBeNull();
   });
 
+  it('gives each session its own first-sent time, so a switched chat lists the rule at both sends', async () => {
+    const db = fakeDb({
+      live: [
+        served('r1', ['ka_conv_c1'], 0, { sessionId: 's1' }),
+        served('r2', ['ka_conv_c1'], 3, { sessionId: 's1' }),
+        served('r3', ['ka_conv_c1'], 9, { sessionId: 's2' }),
+        served('r4', ['ka_conv_c1'], 5, { sessionId: 's2' }),
+      ],
+      conventions: [{ id: 'c1', body: 'Never edit an applied migration' }],
+    });
+    const [rule] = (await listSessionRules(asPrisma(db), CALLER, ['s1', 's2']))
+      .rules;
+
+    expect(rule?.firstSentAt).toBe(at(0).toISOString());
+    expect(rule?.firstSentAtBySession).toEqual({
+      s1: at(0).toISOString(),
+      s2: at(5).toISOString(),
+    });
+  });
+
   it('carries the chat a rule was learned in, the agent session first', async () => {
     const db = fakeDb({
       live: [

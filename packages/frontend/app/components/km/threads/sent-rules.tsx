@@ -12,9 +12,11 @@
  * and is a plain fade under reduced motion.
  *
  * A rule belongs to the newest send at or before the time Harbor first sent it
- * (a few seconds of slack, since the line's time and the record's are written
- * apart). A line after compaction sends the same rules again, so it lists
- * only the ones that were new then.
+ * to that send's session (a few seconds of slack, since the line's time and
+ * the record's are written apart). A chat that moved agents has one session
+ * per agent, and each got the rule, so each agent's first send lists it. A
+ * line after compaction sends the same rules again, so it lists only the ones
+ * that were new then.
  */
 import { useMemo, useState } from "react";
 
@@ -42,6 +44,7 @@ import { agentIdOf, type ThreadEvent } from "./model";
 import { ROW, ROW_HOVER } from "./panel-frame";
 import { RuleMenu } from "./rule-menu";
 import { useChatSessions } from "./rules-it-got";
+import { groupOf, type SwitchGroup, useSwitchGroups } from "./switches";
 import { useOpenChat, useSessionAgents } from "./use-session-agents";
 
 /** How far a rule's first send may run ahead of the line it belongs to. */
@@ -63,17 +66,53 @@ function time(at: string): number {
   return Date.parse(at) || 0;
 }
 
-/** The rules first sent at the send at `at`, of the chat's sends. Pure, for its test. */
+/**
+ * The session a send at `at` went to: the agent the chat was on then, the
+ * newest stretch that began at or before it. Null for a chat that never moved.
+ */
+export function sessionAt(
+  group: SwitchGroup | null,
+  at: string,
+): string | null {
+  if (!group) return null;
+  const mine = time(at);
+  let found = group.segments[0]?.sessionId ?? null;
+  for (const segment of group.segments) {
+    // The first agent's stretch has no start: it runs from the beginning.
+    if (segment.at === "" || time(segment.at) <= mine) {
+      found = segment.sessionId;
+    }
+  }
+  return found;
+}
+
+/** When the session got the rule first; the chat's first time when unknown. */
+function firstSentTo(rule: SessionRule, session: string | null): string | null {
+  const bySession = rule.firstSentAtBySession;
+  // An older server, or a send whose session is unknown: the chat's first time.
+  if (!session || !bySession) return rule.firstSentAt;
+  return bySession[session] ?? null;
+}
+
+/**
+ * The rules first sent at the send at `at`, of the chat's sends, to the
+ * session that send went to (`session`; null when the chat has one).
+ * Pure, for its test.
+ */
 export function rulesSentAt(
   rules: readonly SessionRule[],
   sends: readonly string[],
   at: string,
+  session: string | null = null,
 ): SessionRule[] {
   const times = [...new Set(sends.map(time))].sort((a, b) => a - b);
   const mine = time(at);
   if (!times.includes(mine)) return [];
   return rules.filter((rule) => {
-    const first = time(rule.firstSentAt) + SLACK_MS;
+    const sentAt = firstSentTo(rule, session);
+    // This session never got it: it belongs to another agent's sends.
+    if (sentAt === null) return false;
+    const first = time(sentAt) + SLACK_MS;
     // The newest send at or before it; before every send, the first one.
     const owner = times.filter((t) => t <= first).pop() ?? times[0];
     return owner === mine;
@@ -92,12 +131,18 @@ function sendTail(kind: ThreadEvent["kind"] | undefined): string {
   return "";
 }
 
-/** The agent a send went to: the session its rules name, else the chat's own. */
+/**
+ * The agent a send went to: its own session's, else the session its rules
+ * name, else the chat's own.
+ */
 export function sendAgent(
   rules: readonly SessionRule[],
   agentOf: ReadonlyMap<string, AgentId>,
   vendor: string | undefined,
+  session: string | null = null,
 ): AgentId | null {
+  const own = session ? agentOf.get(session) : undefined;
+  if (own) return own;
   for (const rule of rules) {
     for (const session of rule.sessions ?? []) {
       const agent = agentOf.get(session);
@@ -144,19 +189,30 @@ function SentRulesList({
   const sessions = useChatSessions(scope.threadId);
   const { data } = useSessionRules(sessions);
   const agentOf = useSessionAgents();
+  const groups = useSwitchGroups();
+  const session = useMemo(
+    () => sessionAt(groupOf(groups, scope.threadId), at),
+    [groups, scope.threadId, at],
+  );
   const rules = useMemo(
-    () => (data ? rulesSentAt(data.rules, scope.sends, at) : []),
-    [data, scope.sends, at],
+    () => (data ? rulesSentAt(data.rules, scope.sends, at, session) : []),
+    [data, scope.sends, at, session],
   );
   if (rules.length === 0) return <ChatEvent>{children}</ChatEvent>;
-  const agent = sendAgent(rules, agentOf, scope.vendor);
+  const agent = sendAgent(rules, agentOf, scope.vendor, session);
   return (
     <MemoryMoment
       rules={rules}
       agent={agent}
       tail={sendTail(kind)}
+      // A send to one agent of a chat that moved: a rule learned with the
+      // chat's other agent is carried to this one, so it gets the mark too.
       carried={rules.map((rule) =>
-        carriedFrom(rule.learnedIn, { sessions, agent }, agentOf),
+        carriedFrom(
+          rule.learnedIn,
+          { sessions: session ? [session] : sessions, agent },
+          agentOf,
+        ),
       )}
     />
   );
