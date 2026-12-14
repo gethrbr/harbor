@@ -14,13 +14,13 @@ import { useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { fakeApi, renderAt } from "@/components/km/test-kit";
-import { MARKS_KEY } from "@/components/km/threads/thread-marks";
 import { HOLD_MS } from "@/components/km/threads/held-view";
 import type {
   AgentThread,
   ThreadDetail,
   ThreadsBridge,
 } from "@/components/km/threads/model";
+import { MARKS_KEY } from "@/components/km/threads/thread-marks";
 import type {
   LiveRun,
   RunTarget,
