@@ -20,7 +20,10 @@ import type {
   ThreadDetail,
   ThreadsBridge,
 } from "@/components/km/threads/model";
-import { MARKS_KEY } from "@/components/km/threads/thread-marks";
+import {
+  MARKS_KEY,
+  resetMarksForTests,
+} from "@/components/km/threads/thread-marks";
 import type {
   LiveRun,
   RunTarget,
@@ -447,6 +450,7 @@ describe("Each chat's effort", () => {
       MARKS_KEY,
       JSON.stringify({ unread: ["chat-a", "chat-b"] }),
     );
+    resetMarksForTests();
     renderAt("/threads?thread=chat-gone", [
       { path: "/threads", element: <ThreadsPage /> },
     ]);

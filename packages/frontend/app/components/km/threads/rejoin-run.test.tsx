@@ -142,7 +142,7 @@ describe("a chat whose answer the app still runs", () => {
     emit({ runId: "r9", threadId: "a", kind: "text", text: " Fixed it." });
     expect(shown()).toContain("Fixed it.");
     emit({ runId: "r9", threadId: "a", kind: "done", ok: true });
-    expect(onDone).toHaveBeenCalledWith("a");
+    expect(onDone).toHaveBeenCalledWith("a", "a");
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
   });
 
@@ -349,7 +349,9 @@ describe("a new chat's first answer, open under the agent's own id", () => {
     emit({ runId: "sent-1", threadId: "draft", kind: "done", ok: true });
     expect(opened.result.current.run?.running).toBe(false);
     expect(sent.result.current.run?.running).toBe(false);
-    await waitFor(() => expect(draftDone).toHaveBeenCalledWith("cx-1"));
+    await waitFor(() =>
+      expect(draftDone).toHaveBeenCalledWith("cx-1", "draft"),
+    );
   });
 
   it("keeps what you sent under Codex's id when the New chat page's line moves there too", async () => {
