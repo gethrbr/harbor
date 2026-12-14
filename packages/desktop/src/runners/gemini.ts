@@ -140,10 +140,23 @@ export function readGeminiLine(line: string, state: GeminiLineState): RunnerEven
   }
 }
 
+/**
+ * Gemini CLI in a folder it was never told to trust exits 55 with "Gemini CLI is not
+ * running in a trusted directory. To proceed, either use `--skip-trust`, set the
+ * `GEMINI_CLI_TRUST_WORKSPACE=true` environment variable, or trust this directory in
+ * interactive mode." (0.72.1). Harbor never skips that check for the person: it says how
+ * to trust the folder in Gemini CLI itself.
+ */
+export function geminiRefusal(printed: string): string | null {
+  if (!/--skip-trust|GEMINI_CLI_TRUST_WORKSPACE/.test(printed)) return null;
+  return 'Gemini CLI does not trust this folder yet. Open the folder in Gemini CLI once (run `gemini` there and trust it), then send again.';
+}
+
 export const GEMINI_RUNNER: Runner = {
   binary: 'gemini',
   args: geminiArgs,
   takesPageId: true,
+  refusal: geminiRefusal,
   reader: () => {
     const state = newGeminiLineState();
     return {

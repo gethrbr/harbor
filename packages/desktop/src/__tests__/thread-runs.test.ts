@@ -224,6 +224,13 @@ if (text === 'reply') {
 } else if (text === 'stderr only') {
   process.stderr.write('Error: thread not found\\n');
   process.exit(1);
+} else if (text === 'not a repo') {
+  // codex-cli 0.177.4, word for word, outside a git repository.
+  process.stderr.write('Reading additional input from stdin...\\nNot inside a trusted directory and --skip-git-repo-check was not specified.\\n');
+  process.exit(1);
+} else if (text === 'no rollout') {
+  process.stderr.write('Error: thread/resume: thread/resume failed: no rollout found for thread id 019a0000-0000-7000-8000-000000000000 (code -32600)\\n');
+  process.exit(1);
 }
 `;
 
@@ -1138,6 +1145,21 @@ describe('a message to Codex', () => {
       kind: 'done',
       ok: false,
       error: 'Error: thread not found',
+    });
+  });
+
+  it('says in plain words when Codex refuses a folder that is not a git repository, or lost the chat', async () => {
+    const runs = new ThreadRuns({ env: env() });
+    expect((await runToEnd(runs, 'not a repo', 'codex-thread-1', codex())).at(-1)).toMatchObject({
+      kind: 'done',
+      ok: false,
+      error:
+        'Codex only works in a git repository or a folder you trusted in Codex. Run `git init` in the folder or open it in Codex once, then send again.',
+    });
+    expect((await runToEnd(runs, 'no rollout', 'codex-thread-1', codex())).at(-1)).toMatchObject({
+      kind: 'done',
+      ok: false,
+      error: 'Codex no longer has this chat on this Mac (its history was removed), so it cannot carry on here. Start a new chat.',
     });
   });
 

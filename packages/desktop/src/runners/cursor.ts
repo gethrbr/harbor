@@ -80,9 +80,18 @@ export interface CursorLineState {
    * to repeat it). Null when none waits.
    */
   held: string | null;
+  /** Every delta of the run so far, joined: what the `result` line's text is made of. */
+  streamed: string;
 }
 
-export const newCursorLineState = (): CursorLineState => ({ shown: new Set(), model: '', segment: '', segments: 0, held: null });
+export const newCursorLineState = (): CursorLineState => ({
+  shown: new Set(),
+  model: '',
+  segment: '',
+  segments: 0,
+  held: null,
+  streamed: '',
+});
 
 /** The key the segment now growing goes by. */
 const cursorKey = (state: CursorLineState): string => `cursor:${state.segments}`;
@@ -90,6 +99,7 @@ const cursorKey = (state: CursorLineState): string => `cursor:${state.segments}`
 /** One delta: added to the growing segment, and to the page. */
 function growCursor(state: CursorLineState, text: string): RunnerEvent[] {
   state.segment += text;
+  state.streamed += text;
   return [{ kind: 'text-delta', key: cursorKey(state), text }];
 }
 
@@ -107,9 +117,21 @@ function endCursorSegment(state: CursorLineState, text: string): RunnerEvent[] {
 /**
  * Before a line that is not the assistant's words: a held line was the segment's flush,
  * and a tool or the result ends a segment whose flush never came.
+ *
+ * The one exception is a held line right before the result. Cursor's `result` text is
+ * every delta of the run joined (its `Q += textDelta`), so when that text is what
+ * streamed plus the held words, the held line was a delta that repeated the segment
+ * ("ha" then "ha"), not its flush.
  */
-function settleCursorText(state: CursorLineState, type: unknown): RunnerEvent[] {
-  if (state.held !== null) return endCursorSegment(state, state.held);
+function settleCursorText(state: CursorLineState, parsed: Record<string, unknown>): RunnerEvent[] {
+  const type = parsed['type'];
+  const held = state.held;
+  if (held !== null && type === 'result' && stringField(parsed, 'result') === state.streamed + held) {
+    state.held = null;
+    const delta = growCursor(state, held);
+    return [...delta, ...endCursorSegment(state, state.segment)];
+  }
+  if (held !== null) return endCursorSegment(state, held);
   if ((type === 'tool_call' || type === 'result') && state.segment !== '') return endCursorSegment(state, state.segment);
   return [];
 }
@@ -189,7 +211,7 @@ export function readCursorLine(line: string, state: CursorLineState): RunnerEven
   const parsed = parseObjectLine(line);
   if (parsed === null) return [];
   if (parsed['type'] === 'assistant') return readCursorWords(parsed, state);
-  return [...settleCursorText(state, parsed['type']), ...readCursorOther(parsed, state)];
+  return [...settleCursorText(state, parsed), ...readCursorOther(parsed, state)];
 }
 
 /** An `assistant` line: a delta, or the segment's flush (see `readCursorLine`). */

@@ -827,6 +827,23 @@ export function readCodexLine(line: string, state: CodexLineState): LineEvent[] 
   }
 }
 
+/**
+ * Codex's refusals on stderr, said in plain words (codex-cli 0.177.4). Outside a git
+ * repository or a folder trusted in Codex, `codex exec` exits 1 with "Not inside a
+ * trusted directory and --skip-git-repo-check was not specified." Harbor never passes
+ * that flag for the person. A resumed chat whose history Codex no longer has exits 1
+ * with "thread/resume failed: no rollout found for thread id <id>".
+ */
+export function codexRefusal(printed: string): string | null {
+  if (printed.includes('--skip-git-repo-check')) {
+    return 'Codex only works in a git repository or a folder you trusted in Codex. Run `git init` in the folder or open it in Codex once, then send again.';
+  }
+  if (printed.includes('no rollout found for thread id')) {
+    return 'Codex no longer has this chat on this Mac (its history was removed), so it cannot carry on here. Start a new chat.';
+  }
+  return null;
+}
+
 /** How one agent is run: its binary, its words, and how its output lines read. */
 interface AgentRun {
   find: (env: NodeJS.ProcessEnv) => string | null;
@@ -854,6 +871,8 @@ interface AgentRun {
   asksInChat?: boolean;
   /** No plan mode of its own: in plan mode its message ends with `PLAN_NOTE`. */
   plansByNote?: boolean;
+  /** A refusal the agent prints that Harbor says in plain words instead (see `Runner.refusal`). */
+  refusal?: (printed: string) => string | null;
 }
 
 /** Claude Code's words start with `-p`; the approval flags go right after it, each one a flag before the next. */
@@ -881,6 +900,7 @@ const RUNNABLE: Readonly<Record<string, AgentRun>> = {
     },
     seesImages: true,
     plansByNote: true,
+    refusal: codexRefusal,
   },
   // Cursor, Copilot, Gemini CLI and OpenCode: one file each under runners/.
   ...Object.fromEntries(
@@ -1439,7 +1459,9 @@ export class ThreadRuns {
       // An answer that ended well and went on for an agent stays a good answer.
       if (run.held) this.finish(run, true);
       const tail = stderr.trim().slice(-STDERR_TAIL);
-      this.finish(run, false, reader.lastError() || tail || noReply(vendor));
+      // A refusal Harbor knows is matched on all the stderr kept, not the tail cut mid-word.
+      const refused = agent.refusal?.(`${reader.lastError()}\n${stderr}`) ?? null;
+      this.finish(run, false, refused ?? (reader.lastError() || tail || noReply(vendor)));
     });
     return { ok: true, runId };
   }

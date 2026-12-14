@@ -132,6 +132,10 @@ if (text === 'reply') {
   delta('Half an answer.');
   process.stderr.write('Gemini CLI is not running in a trusted directory.\\n');
   process.exit(55);
+} else if (text === 'untrusted') {
+  // Gemini CLI 0.72.1, word for word: longer than the stderr tail a failure shows.
+  process.stderr.write('Gemini CLI is not running in a trusted directory. To proceed, either use \`--skip-trust\`, set the \`GEMINI_CLI_TRUST_WORKSPACE=true\` environment variable, or trust this directory in interactive mode. For more details, see https://geminicli.com/docs/cli/trusted-folders/#headless-and-automated-environments\\n');
+  process.exit(55);
 }
 `;
 
@@ -306,6 +310,19 @@ describe('Cursor', () => {
     expect(doneError(await runToEnd('cursor', 'stderr only'))).toBe('Workspace Trust Required');
   });
 
+  it('keeps a repeated word ("ha" then "ha") when the result says both were deltas, and still reads a lone flush', () => {
+    const words = (text: string): string =>
+      JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }] }, session_id: 's', timestamp_ms: 1 });
+    const result = (text: string): string => JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: text });
+    const read = (lines: string[]): unknown[] => {
+      const state = newCursorLineState();
+      return lines.flatMap((line) => readCursorLine(line, state)).filter((event) => event.kind === 'text');
+    };
+    expect(read([words('ha'), words('ha'), result('haha')])).toEqual([{ kind: 'text', text: 'haha', replaces: ['cursor:0'] }]);
+    // One delta, then its flush: the words once.
+    expect(read([words('Done.'), words('Done.'), result('Done.')])).toEqual([{ kind: 'text', text: 'Done.', replaces: ['cursor:0'] }]);
+  });
+
   it('reads an error result, and keeps the message last after --', () => {
     expect(readCursorLine(JSON.stringify({ type: 'result', subtype: 'error_max_turns', is_error: true }), newCursorLineState())).toEqual([
       { kind: 'done', ok: false, error: 'Cursor stopped: error_max_turns.' },
@@ -432,6 +449,12 @@ describe('Gemini CLI', () => {
     ]);
   });
 
+  it('says in plain words that Gemini CLI does not trust the folder, never to skip its check', async () => {
+    expect(doneError(await runToEnd('gemini', 'untrusted'))).toBe(
+      'Gemini CLI does not trust this folder yet. Open the folder in Gemini CLI once (run `gemini` there and trust it), then send again.'
+    );
+  });
+
   it('joins the message to --prompt=, so it is never read as a flag', () => {
     expect(geminiArgs(checked()).at(-1)).toBe('--prompt=-p --yolo');
   });
@@ -474,6 +497,17 @@ describe('OpenCode', () => {
     expect(doneError(await runToEnd('opencode', 'failed'))).toBe('No API key for anthropic.');
     expect(doneError(await runToEnd('opencode', 'error then exit 0'))).toBe('UnknownError');
     expect(doneError(await runToEnd('opencode', 'stderr only'))).toBe('Error: Session not found');
+  });
+
+  it("reads a 2.x error's message, else its type, so the page never says it stopped without a reply", () => {
+    const failed = (error: unknown): string => {
+      const state = newOpenCodeLineState();
+      readOpenCodeLine(JSON.stringify({ type: 'error', sessionID: 's', error }), state);
+      return state.lastError;
+    };
+    expect(failed({ type: 'provider.no-route', message: 'Model unavailable: x/y' })).toBe('Model unavailable: x/y');
+    expect(failed({ type: 'provider.no-route' })).toBe('provider.no-route');
+    expect(failed({ name: 'APIError', data: { message: 'No API key for anthropic.' } })).toBe('No API key for anthropic.');
   });
 
   it('never puts the message in its words', () => {
