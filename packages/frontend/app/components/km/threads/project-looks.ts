@@ -13,8 +13,20 @@ import { useSyncExternalStore } from "react";
 
 export const PROJECT_COLOURS = 8;
 
-/** The square's fill for each colour; literal so Tailwind keeps them. */
+/** The square's fill for each colour (an SVG fill); literal so Tailwind keeps them. */
 export const PROJECT_FILL: readonly string[] = [
+  "fill-project-1",
+  "fill-project-2",
+  "fill-project-3",
+  "fill-project-4",
+  "fill-project-5",
+  "fill-project-6",
+  "fill-project-7",
+  "fill-project-8",
+];
+
+/** The same colours as a background, for the colour picker's swatches. */
+export const PROJECT_SWATCH: readonly string[] = [
   "bg-project-1",
   "bg-project-2",
   "bg-project-3",

@@ -255,12 +255,12 @@ function renderView(
 }
 
 describe("thread view", () => {
-  it("shows the branch and the worktree mark in the header", () => {
+  it("keeps the branch one hover away from the header's title", () => {
     renderView();
-    const header = screen.getByRole("heading", { name: "Dark mode" })
-      .parentElement as HTMLElement;
-    expect(header).toHaveTextContent("harbor/add-dark-mode");
-    expect(header).toHaveTextContent("worktree");
+    // The bar is calm: the branch is in the title's hover and the "..." menu.
+    expect(
+      screen.getByRole("heading", { name: "Dark mode" }).getAttribute("title"),
+    ).toContain("On harbor/add-dark-mode");
   });
 
   it("forks from one of your messages", () => {

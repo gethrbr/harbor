@@ -70,7 +70,7 @@ import {
 import { FADE, ROW_SPRING } from "./motion";
 import {
   PROJECT_COLOUR_NAMES,
-  PROJECT_FILL,
+  PROJECT_SWATCH,
   setProjectColour,
   useProjectColour,
 } from "./project-looks";
@@ -263,7 +263,7 @@ function FocusChip({
                         aria-hidden
                         className={cn(
                           "size-3.5 flex-none rounded-[3px]",
-                          PROJECT_FILL[index],
+                          PROJECT_SWATCH[index],
                         )}
                       />
                       {name}

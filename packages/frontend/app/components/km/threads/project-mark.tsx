@@ -19,25 +19,34 @@ export function ProjectMark({
   className,
 }: {
   project: string;
-  /** 16 on a row, 14 in the header and menus. */
+  /** 16 on a row and in the header, 14 in menus. */
   size?: 14 | 16;
   className?: string;
 }): React.ReactElement {
   const colour = useProjectColour(project);
+  // Drawn as SVG so the letter sits on the square's true centre: as text in a
+  // box, the font's ascent pushed a small capital low (founder, 12-14).
   return (
-    <span
+    <svg
       aria-hidden
       data-project-mark={project}
-      className={cn(
-        "grid flex-none select-none place-items-center font-semibold leading-none text-white",
-        size === 16
-          ? "size-4 rounded-[4px] text-[10px]"
-          : "size-3.5 rounded-[3px] text-[9px]",
-        PROJECT_FILL[colour],
-        className,
-      )}
+      viewBox="0 0 16 16"
+      width={size}
+      height={size}
+      className={cn("flex-none select-none", className)}
     >
-      {projectLetter(project)}
-    </span>
+      <rect width="16" height="16" rx="4" className={PROJECT_FILL[colour]} />
+      <text
+        x="8"
+        y="8"
+        dy="0.35em"
+        textAnchor="middle"
+        fontSize="10"
+        fontWeight="600"
+        className="fill-white"
+      >
+        {projectLetter(project)}
+      </text>
+    </svg>
   );
 }

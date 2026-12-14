@@ -162,7 +162,9 @@ describe("the project on screen", () => {
       ),
     ];
     expect(marks.map((mark) => mark.textContent)).toEqual(["S", "H"]);
-    expect(marks[0]?.className).not.toBe(marks[1]?.className);
+    expect(marks[0]?.querySelector("rect")?.getAttribute("class")).not.toBe(
+      marks[1]?.querySelector("rect")?.getAttribute("class"),
+    );
   });
 
   it("names the chat's project in the header", () => {
