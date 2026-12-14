@@ -669,11 +669,13 @@ export default function ThreadsPage(): React.ReactElement {
   );
 
   // A click on "the agent is done" opens that chat (run-notice.ts).
-  // Opening a thread you marked unread reads it.
+  // Opening a thread you marked unread reads it. One shown only because the
+  // chat asked for is filtered out or gone was not opened by you: it stays unread.
   const openId = open?.id ?? null;
+  const readId = askedId === null || openId === askedId ? openId : null;
   useEffect(() => {
-    if (openId) markUnread(openId, false);
-  }, [openId, markUnread]);
+    if (readId) markUnread(readId, false);
+  }, [readId, markUnread]);
   // A finished or failed run leaves Needs you once you move on from its chat.
   useClearEndOnLeave(openId);
   // The chat open before New chat, with every session of it: "Where you left

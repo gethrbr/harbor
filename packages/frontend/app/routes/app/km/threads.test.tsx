@@ -14,6 +14,7 @@ import { useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { fakeApi, renderAt } from "@/components/km/test-kit";
+import { MARKS_KEY } from "@/components/km/threads/thread-marks";
 import { HOLD_MS } from "@/components/km/threads/held-view";
 import type {
   AgentThread,
@@ -440,6 +441,25 @@ describe("Each chat's effort", () => {
       expect(screen.getByTestId("shown")).toHaveTextContent(`chat ${id}`),
     );
   }
+
+  it("leaves a chat you marked unread unread when it shows only because the asked one is gone", async () => {
+    window.localStorage.setItem(
+      MARKS_KEY,
+      JSON.stringify({ unread: ["chat-a", "chat-b"] }),
+    );
+    renderAt("/threads?thread=chat-gone", [
+      { path: "/threads", element: <ThreadsPage /> },
+    ]);
+    await waitFor(() =>
+      expect(screen.getByTestId("shown")).toHaveTextContent(/chat chat-/),
+    );
+    const unread = (): unknown =>
+      JSON.parse(window.localStorage.getItem(MARKS_KEY) ?? "{}").unread;
+    expect(unread()).toEqual(["chat-a", "chat-b"]);
+    await openChat("chat-b");
+    await waitFor(() => expect(unread()).toEqual(["chat-a"]));
+    window.localStorage.removeItem(MARKS_KEY);
+  });
 
   it("stays with the chat it was picked in: High in one chat leaves the next on Default", async () => {
     renderAt("/threads?thread=chat-a", [
