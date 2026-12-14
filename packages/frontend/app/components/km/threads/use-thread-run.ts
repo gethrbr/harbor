@@ -42,6 +42,7 @@ import {
 } from "./model";
 import { clearPlan, planOf, setPlan } from "./plans";
 import { noticeRunEnd } from "./run-notice";
+import { RETIRE_ANYWAY_MS } from "./run-retire";
 
 /** A save the agent asked Harbor for in this answer, and Harbor's answer once it came. */
 export interface LiveSave extends HarborSave {
@@ -77,6 +78,12 @@ export interface LiveRun {
    * and "Try again", and no sent bubble shows.
    */
   unsent?: boolean;
+  /**
+   * The answer that ended just before this one in the same chat (a queued
+   * message went next): it stays on the page until the chat as read holds it,
+   * or it vanished for the seconds the read took.
+   */
+  previous?: LiveRun;
   /** What the agent got, when more than `prompt` (a fork's carried chat, a steer's note). */
   sentText?: string;
   /**
@@ -405,6 +412,14 @@ function dropSlot(threadId: string): void {
   if (!slot) return;
   slots.delete(threadId);
   revokeUrls(slot.run.images ?? []);
+  revokeUrls(slot.run.previous?.images ?? []);
+}
+
+/** A finished answer kept under the next one, without what it kept itself. */
+function asPrevious(run: LiveRun): LiveRun {
+  const kept = { ...run };
+  delete kept.previous;
+  return kept;
 }
 
 /** The line over a paused queue: what happened, in plain words. */
@@ -478,7 +493,24 @@ async function startRun(
   const cwd = extra.cwd ?? target.cwd;
   if (!cwd || !bridge?.sendToThread) return false;
   if (slots.get(target.id)?.run.running) return false;
-  dropSlot(target.id);
+  // An answer that ended well stays shown under the next one until the chat as
+  // read holds it (`previous`); anything else goes, as before.
+  const before = slots.get(target.id)?.run ?? null;
+  // Only one that just ended: past the time a read takes, the chat holds it.
+  const previous =
+    before !== null &&
+    before.error === null &&
+    before.unsent !== true &&
+    Date.now() - (before.heardAt ?? Date.parse(before.sentAt)) <
+      RETIRE_ANYWAY_MS
+      ? before
+      : null;
+  if (previous) {
+    slots.delete(target.id);
+    revokeUrls(previous.previous?.images ?? []);
+  } else {
+    dropSlot(target.id);
+  }
   // A new message answers the plan card, whatever it says.
   clearPlan(target.id);
   const quiet = quietCommand(target.vendor, text);
@@ -492,6 +524,7 @@ async function startRun(
       running: true,
       error: null,
       heardAt: Date.now(),
+      ...(previous ? { previous: asPrevious(previous) } : {}),
       ...(extra.agentText !== undefined ? { sentText: extra.agentText } : {}),
       ...(extra.steer ? { steer: extra.steer } : {}),
       // The agent gets these words as they are, so a quiet command runs as one.

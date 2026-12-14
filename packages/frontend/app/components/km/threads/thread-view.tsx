@@ -750,9 +750,15 @@ export function ThreadView({
   // read again as it works, and when it stops) stays out: the live answer
   // shows those words already.
   const passedOn = handedOver(live, lines);
+  // The answer before this one, until the chat as read holds it: the next
+  // queued message started before the read came in.
+  const previous =
+    !passedOn && live?.previous && !handedOver(live.previous, lines)
+      ? live.previous
+      : null;
   const settled = useMemo(
-    () => (passedOn ? lines : beforeLive(lines, live)),
-    [lines, live, passedOn],
+    () => (passedOn ? lines : beforeLive(lines, previous ?? live)),
+    [lines, live, passedOn, previous],
   );
   const drawn = useMemo(
     () => withDates(withHandoffLines(settled, handoffs ?? []), new Date()),
@@ -1122,6 +1128,16 @@ export function ThreadView({
                     {showLive && live && (
                       // One box for the live answer, so the running strip can take you to it.
                       <div data-live-answer className="flex flex-col">
+                        {previous && (
+                          <LiveAnswer
+                            run={previous}
+                            agent={boxAgent}
+                            agentId={boxAgentId}
+                            onUndoLearning={
+                              onUndoLearning ? undoLearning : undefined
+                            }
+                          />
+                        )}
                         <LiveAnswer
                           run={live}
                           agent={boxAgent}

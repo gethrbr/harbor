@@ -103,6 +103,28 @@ describe("the queue while the agent answers", () => {
     vi.useRealTimers();
   });
 
+  it("keeps the answer that just ended under the queued message that goes next", async () => {
+    const { result } = renderHook(() =>
+      useThreadRun(chat, "edits", "opus", () => undefined),
+    );
+    await act(() => result.current.send("first"));
+    await act(() => result.current.send("second"));
+    emit({ runId: "r1", threadId: "a", kind: "text", text: "Did the first." });
+    done("a", 1);
+    await act(async () => {
+      vi.advanceTimersByTime(HANDOVER_MS);
+      await Promise.resolve();
+    });
+    expect(result.current.run?.prompt).toBe("second");
+    // Shown until the chat as read holds it, or it vanished for the read's seconds.
+    expect(result.current.run?.previous).toMatchObject({
+      prompt: "first",
+      running: false,
+      parts: [{ kind: "text", text: "Did the first." }],
+    });
+    expect(result.current.run?.previous?.previous).toBeUndefined();
+  });
+
   it("holds a waiting message while you edit it, then sends your words", async () => {
     const { result } = renderHook(() =>
       useThreadRun(chat, "edits", "opus", () => undefined),
