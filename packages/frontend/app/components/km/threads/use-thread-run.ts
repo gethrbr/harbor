@@ -1066,6 +1066,30 @@ export function useRunningThreads(): ReadonlySet<string> {
   }, [seen]);
 }
 
+/**
+ * When each running chat's answer was sent, in ms, for the timer on its row.
+ * A run picked up again after a reload keeps the time the app started it.
+ */
+export function useRunStarts(): ReadonlyMap<string, number> {
+  const seen = useSyncExternalStore(
+    watch,
+    () => version,
+    () => 0,
+  );
+  return useMemo(() => {
+    void seen;
+    const starts = new Map<string, number>();
+    for (const [id, slot] of slots) {
+      if (!slot.run.running) continue;
+      const at = Date.parse(slot.run.sentAt);
+      if (Number.isNaN(at)) continue;
+      starts.set(id, at);
+      if (slot.newChat && slot.sessionId) starts.set(slot.sessionId, at);
+    }
+    return starts;
+  }, [seen]);
+}
+
 /** Forget every live answer and queue: for tests. */
 export function resetRuns(): void {
   for (const queue of queues.values()) if (queue.next) clearTimeout(queue.next);

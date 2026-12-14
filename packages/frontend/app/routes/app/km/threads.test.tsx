@@ -465,32 +465,38 @@ describe("Each chat's effort", () => {
     window.localStorage.removeItem(MARKS_KEY);
   });
 
-  it("stays with the chat it was picked in: High in one chat leaves the next on Default", async () => {
+  it("stays with the chat it was picked in: Low in one chat leaves the next on the agent's own level", async () => {
     renderAt("/threads?thread=chat-a", [
       { path: "/threads", element: <ThreadsPage /> },
     ]);
     await waitFor(() =>
       expect(screen.getByTestId("shown")).toHaveTextContent("chat chat-a"),
     );
+    // Never a bare "Effort" or "Default": the level that runs (Roei, 2026-12-14).
+    expect(effortButton()).toHaveAccessibleName(
+      "How hard the agent thinks: High",
+    );
     fireEvent.click(effortButton());
-    fireEvent.click(await screen.findByRole("radio", { name: "High" }));
+    expect(screen.queryByRole("radio", { name: "Default" })).toBe(null);
+    fireEvent.click(await screen.findByRole("radio", { name: "Low" }));
     await waitFor(() =>
       expect(effortButton()).toHaveAccessibleName(
-        "How hard the agent thinks: High",
+        "How hard the agent thinks: Low",
       ),
     );
-    expect(hoisted.efforts.get("chat-a")).toBe("high");
+    expect(hoisted.efforts.get("chat-a")).toBe("low");
 
     await openChat("chat-b");
-    // Before, the level was kept per agent: chat-b showed and sent High too.
+    // Before, the level was kept per agent: chat-b showed and sent Low too.
+    // Now it shows, and sends, the level Claude Code runs at with no setting.
     expect(effortButton()).toHaveAccessibleName(
-      "How hard the agent thinks: Default",
+      "How hard the agent thinks: High",
     );
-    expect(hoisted.efforts.get("chat-b")).toBeNull();
+    expect(hoisted.efforts.get("chat-b")).toBe("high");
 
     await openChat("chat-a");
     expect(effortButton()).toHaveAccessibleName(
-      "How hard the agent thinks: High",
+      "How hard the agent thinks: Low",
     );
   });
 });

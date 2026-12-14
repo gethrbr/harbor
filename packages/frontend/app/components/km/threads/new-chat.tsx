@@ -28,6 +28,7 @@ import {
   SWAP,
   useCalm,
 } from "@/components/km/threads/composer-motion";
+import { shownEffort } from "@/components/km/threads/composer-options";
 import type { ToolbarItem } from "@/components/km/threads/composer-toolbar";
 import { EffortPicker } from "@/components/km/threads/effort-picker";
 import {
@@ -302,7 +303,12 @@ export function NewChatView({
       node: (
         <EffortPicker
           vendor={choice.vendor}
-          effort={choice.effort ?? null}
+          effort={shownEffort(
+            choice.effort ?? null,
+            choice.vendor,
+            choice.model,
+            catalog.find((entry) => entry.vendor === choice.vendor),
+          )}
           onEffort={(effort) => onChoice({ ...choice, effort })}
           disabled={busy}
         />

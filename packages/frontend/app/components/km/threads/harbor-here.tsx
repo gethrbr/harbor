@@ -69,6 +69,24 @@ function hereBridge(): NonNullable<Window["harbor"]> | null {
 // Under kmKeys.all (`["km"]`), written out so a test mocking the api module still loads this one.
 export const FOLDER_SETUP_KEY = ["km", "folder-setup"] as const;
 const LISTED_KEY = ["km", "listed-projects"] as const;
+const NO_PROJECTS: readonly ListedProject[] = [];
+
+/**
+ * The projects the app's last scan listed, with their folders: the ones the
+ * Projects page shows. Under `["km"]`, so a scan or "Add a project" reads them
+ * again. Empty in a browser.
+ */
+export function useListedProjects(): readonly ListedProject[] {
+  const listed = useQuery({
+    queryKey: LISTED_KEY,
+    queryFn: async () => {
+      const list = hereBridge()?.listedProjects;
+      return list ? await list() : [];
+    },
+    enabled: Boolean(hereBridge()?.listedProjects),
+  });
+  return listed.data ?? NO_PROJECTS;
+}
 
 /** The listed project a folder is in: the one whose folder is it, or holds it, deepest first. */
 export function projectForFolder(
@@ -150,14 +168,7 @@ export function useHarborHere(
     Boolean(bridge?.folderSetup) &&
     !(Array.isArray(capabilities) && !capabilities.includes("folderSetup"));
   const summary = useSummary();
-  const listed = useQuery({
-    queryKey: LISTED_KEY,
-    queryFn: async () => {
-      const list = hereBridge()?.listedProjects;
-      return list ? await list() : [];
-    },
-    enabled: Boolean(bridge?.listedProjects),
-  });
+  const listed = useListedProjects();
   const setup = useQuery({
     queryKey: [...FOLDER_SETUP_KEY, folder],
     queryFn: async (): Promise<FolderSetupReply> => {
@@ -169,7 +180,7 @@ export function useHarborHere(
     staleTime: 30_000,
   });
   const [busy, setBusy] = useState<HarborHere["busy"]>(null);
-  const project = projectForFolder(folder, listed.data ?? []);
+  const project = projectForFolder(folder, listed);
   const repo = project
     ? summary.data?.repos.find((each) => each.id === project.id)
     : undefined;

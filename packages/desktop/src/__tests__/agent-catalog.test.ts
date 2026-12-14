@@ -11,7 +11,9 @@ import { CHANNELS, mainCapabilities } from '../bridge.js';
 import {
   AgentCatalogReader,
   CLAUDE_MODELS,
+  readClaudeEffort,
   readCodexDefault,
+  readCodexEffort,
   readCodexModels,
   readCopilotModels,
   readCursorModels,
@@ -107,8 +109,8 @@ beforeAll(() => {
     writeFileSync(script, `#!${process.execPath}\n${source}`);
     chmodSync(script, 0o755);
   }
-  writeFileSync(join(home, '.claude', 'settings.json'), JSON.stringify({ model: 'opus', permissions: {} }));
-  writeFileSync(join(home, '.codex', 'config.toml'), 'approval_policy = "never"\nmodel = "gpt-6.2-sol" # mine\n\n[profiles.fast]\nmodel = "gpt-a"\n');
+  writeFileSync(join(home, '.claude', 'settings.json'), JSON.stringify({ model: 'opus', permissions: {}, effortLevel: 'xhigh', modelSettings: { 'claude-opus-5-5': { effortLevel: 'medium' } } }));
+  writeFileSync(join(home, '.codex', 'config.toml'), 'approval_policy = "never"\nmodel = "gpt-6.2-sol" # mine\nmodel_reasoning_effort = "medium"\n\n[profiles.fast]\nmodel = "gpt-a"\n');
   writeFileSync(join(home, '.cursor', 'cli-config.json'), JSON.stringify({ model: { modelId: 'default', displayModelId: 'auto' } }));
   writeFileSync(join(home, '.copilot', 'settings.json'), '// User settings.\n{\n  "model": "gpt-6.1-sol"\n}\n');
   writeFileSync(join(home, '.gemini', 'settings.json'), JSON.stringify({ model: { name: 'gemini-3.8-flash' } }));
@@ -141,6 +143,7 @@ describe('the agent catalog', () => {
           version: '2.1.337 (Claude Code)',
           models: [...CLAUDE_MODELS],
           defaultModel: 'opus',
+          effort: { level: 'xhigh', byModel: { 'claude-opus-5-5': 'medium' } },
         },
         {
           vendor: 'codex',
@@ -153,6 +156,7 @@ describe('the agent catalog', () => {
             { id: 'gpt-new', label: 'GPT-New', note: 'Third.' },
           ],
           defaultModel: 'gpt-6.2-sol',
+          effort: { level: 'medium', byModel: {} },
         },
         {
           vendor: 'cursor',
@@ -165,6 +169,7 @@ describe('the agent catalog', () => {
             { id: 'sonnet-4-thinking', label: 'Sonnet 4 Thinking' },
           ],
           defaultModel: 'auto',
+          effort: { level: null, byModel: {} },
         },
         {
           vendor: 'copilot',
@@ -177,6 +182,7 @@ describe('the agent catalog', () => {
             { id: 'gpt-6.1-sol', label: 'gpt-6.1-sol' },
           ],
           defaultModel: 'gpt-6.1-sol',
+          effort: { level: null, byModel: {} },
         },
         {
           vendor: 'gemini',
@@ -188,6 +194,7 @@ describe('the agent catalog', () => {
             { id: 'gemini-3.8-flash', label: 'gemini-3.8-flash' },
           ],
           defaultModel: 'gemini-3.8-flash',
+          effort: { level: null, byModel: {} },
         },
         {
           vendor: 'opencode',
@@ -200,6 +207,7 @@ describe('the agent catalog', () => {
           ],
           // "rm -rf /" is not a model name Harbor would pass on.
           defaultModel: null,
+          effort: { level: null, byModel: {} },
         },
       ],
     });
@@ -332,5 +340,22 @@ describe('reading what the agents print', () => {
     expect(readCodexDefault("model='o3'\n")).toBe('o3');
     expect(readCodexDefault('model_reasoning_effort = "high"\n[profiles.x]\nmodel = "gpt-a"\n')).toBeNull();
     expect(readCodexDefault('model = "--flag"\n')).toBeNull();
+  });
+});
+
+describe('an agent effort setting', () => {
+  it("reads Claude Code's level and each model's own", () => {
+    const settings = { effortLevel: 'xhigh', modelSettings: { 'claude-opus-5-5': { effortLevel: 'medium' }, bad: { effortLevel: 'turbo' } } };
+    expect(readClaudeEffort(settings, {})).toEqual({ level: 'xhigh', byModel: { 'claude-opus-5-5': 'medium' } });
+  });
+
+  it('lets CLAUDE_CODE_EFFORT_LEVEL win over the settings file', () => {
+    expect(readClaudeEffort({ effortLevel: 'xhigh' }, { CLAUDE_CODE_EFFORT_LEVEL: 'low' })).toEqual({ level: 'low', byModel: {} });
+  });
+
+  it("reads Codex's top-level model_reasoning_effort only", () => {
+    expect(readCodexEffort('model = "gpt"\nmodel_reasoning_effort = "medium"\n')).toEqual({ level: 'medium', byModel: {} });
+    expect(readCodexEffort('[profiles.x]\nmodel_reasoning_effort = "high"\n').level).toBeNull();
+    expect(readCodexEffort('model_reasoning_effort = "minimal"\n').level).toBeNull();
   });
 });

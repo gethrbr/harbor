@@ -5,6 +5,7 @@ import {
   chatLines,
   filterThreads,
   promptTitle,
+  newChatFolders,
   recentFolders,
   snapshotLines,
   type ThreadBlock,
@@ -339,6 +340,26 @@ describe("recentFolders", () => {
         thread({ id: "w", cwd: "/Users/me/.harbor-worktrees/harbor-a1b2c3" }),
         thread({ id: "s2" }),
       ]),
+    ).toEqual(["/Users/me/harbor"]);
+  });
+});
+
+describe("newChatFolders", () => {
+  it("lists a project no chat ran in yet, after the chats' folders", () => {
+    expect(
+      newChatFolders(
+        ["/Users/me/harbor"],
+        ["/Users/me/zeta", "/Users/me/harbor", "/Users/me/alpha"],
+      ),
+    ).toEqual(["/Users/me/harbor", "/Users/me/alpha", "/Users/me/zeta"]);
+  });
+
+  it("puts a folder just picked first when it is in neither list", () => {
+    expect(
+      newChatFolders(["/Users/me/harbor"], [], "/Users/me/Harbor Chats"),
+    ).toEqual(["/Users/me/Harbor Chats", "/Users/me/harbor"]);
+    expect(
+      newChatFolders(["/Users/me/harbor"], [], "/Users/me/harbor"),
     ).toEqual(["/Users/me/harbor"]);
   });
 });

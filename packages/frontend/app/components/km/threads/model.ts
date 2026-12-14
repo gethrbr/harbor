@@ -742,7 +742,18 @@ export interface ThreadsBridge {
     path: string;
     force?: boolean;
   }): Promise<WorktreeRemoveReply>;
+  /**
+   * A folder for a new chat: `pick` opens the folder picker, `plain` answers
+   * `~/Harbor Chats` for a chat with no project. Absent in an older app.
+   */
+  chatFolder?(kind: "pick" | "plain"): Promise<ChatFolderReply>;
 }
+
+/** A folder for a new chat, a Cancel in the picker, or why not. */
+export type ChatFolderReply =
+  | { ok: true; folder: string }
+  | { ok: false; cancelled: true }
+  | { ok: false; error: string };
 
 /** The worktree made for a new chat: the folder it runs in and its new branch. */
 export type WorktreeCreateReply =
@@ -813,6 +824,14 @@ export interface AgentCatalogEntry {
   models: AgentModel[];
   /** The person's own default in the agent's settings, when readable. */
   defaultModel: string | null;
+  /** How hard it thinks by its own config; absent from an older app. */
+  effort?: AgentEffortSetting;
+}
+
+/** An agent's own effort setting: its level, and per model id where it keeps one. */
+export interface AgentEffortSetting {
+  level: RunEffort | null;
+  byModel: Record<string, RunEffort>;
 }
 
 export interface AgentCatalog {
@@ -1086,6 +1105,24 @@ export function recentFolders(threads: readonly AgentThread[]): string[] {
     if (!seen.includes(thread.cwd)) seen.push(thread.cwd);
   }
   return seen;
+}
+
+/**
+ * Every folder a new chat can start in: `chosen` first when it is in neither
+ * list (a folder just picked, or `~/Harbor Chats`), then the folders chats ran
+ * in, newest first, then the projects Harbor lists that no chat ran in yet, by
+ * name. A project added on the Projects page shows up here before its first chat.
+ */
+export function newChatFolders(
+  recent: readonly string[],
+  projects: readonly string[],
+  chosen: string | null = null,
+): string[] {
+  const unused = projects
+    .filter((path) => !recent.includes(path))
+    .sort((a, b) => a.localeCompare(b));
+  const all = [...recent, ...new Set(unused)];
+  return chosen && !all.includes(chosen) ? [chosen, ...all] : all;
 }
 
 /** A folder as the person reads it: `~` for the home folder. */

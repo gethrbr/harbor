@@ -19,6 +19,21 @@ const DropdownMenuSub = DropdownMenuPrimitive.Sub;
 
 const DropdownMenuRadioGroup = DropdownMenuPrimitive.RadioGroup;
 
+/**
+ * The menu's frame, shared by the menu and its submenus so they look alike.
+ * Night: OpenBot's frosted menu (2026-12-13), the frame at 65% under a 32px
+ * blur, edged by a ring of white at 11% instead of a border.
+ */
+const MENU_FRAME = cn(
+  "z-50 min-w-[8rem] overflow-x-hidden rounded-[14px] border border-edge bg-popover p-1.5 text-popover-foreground shadow-float",
+  "dark:border-transparent dark:bg-[#141414]/65 dark:backdrop-blur-[32px] dark:shadow-[inset_0_1px_0_rgba(255,255,255,.05),0_0_0_1px_rgba(255,255,255,.11),0_4px_6px_-1px_rgba(0,0,0,.45),0_2px_4px_-2px_rgba(0,0,0,.45)]",
+  "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2",
+);
+
+/** One row of a menu, shared by items and the row that opens a submenu. */
+const MENU_ROW =
+  "relative flex min-h-8 cursor-default select-none items-center gap-2 rounded-[10px] px-2.5 py-1.5 text-sm outline-none focus:bg-highlight focus:text-accent-foreground dark:focus:bg-white/[0.06] data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&>svg]:size-4 [&>svg]:shrink-0";
+
 const DropdownMenuSubTrigger = React.forwardRef<
   React.ElementRef<typeof DropdownMenuPrimitive.SubTrigger>,
   React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.SubTrigger> & {
@@ -28,14 +43,15 @@ const DropdownMenuSubTrigger = React.forwardRef<
   <DropdownMenuPrimitive.SubTrigger
     ref={ref}
     className={cn(
-      "flex cursor-default select-none items-center gap-2 rounded-lg px-2 py-1.5 text-xs outline-none transition-colors focus:bg-highlight data-[state=open]:bg-highlight [&_svg]:pointer-events-none [&_svg]:size-3.5 [&_svg]:shrink-0",
+      MENU_ROW,
+      "data-[state=open]:bg-highlight dark:data-[state=open]:bg-white/[0.06]",
       inset && "pl-8",
       className,
     )}
     {...props}
   >
     {children}
-    <ChevronRight className="ml-auto" />
+    <ChevronRight className="ml-auto size-3.5 text-text-tertiary" />
   </DropdownMenuPrimitive.SubTrigger>
 ));
 DropdownMenuSubTrigger.displayName =
@@ -45,14 +61,20 @@ const DropdownMenuSubContent = React.forwardRef<
   React.ElementRef<typeof DropdownMenuPrimitive.SubContent>,
   React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.SubContent>
 >(({ className, ...props }, ref) => (
-  <DropdownMenuPrimitive.SubContent
-    ref={ref}
-    className={cn(
-      "z-50 min-w-[8rem] overflow-hidden rounded-3xl border border-edge bg-popover p-1 text-popover-foreground shadow-float data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 origin-[--radix-dropdown-menu-content-transform-origin]",
-      className,
-    )}
-    {...props}
-  />
+  // In a portal, not inside the menu: the menu's backdrop blur makes it the
+  // box a fixed child is placed in, and its overflow clip then hid the
+  // submenu entirely (Snooze opened nothing, 2026-12-14).
+  <DropdownMenuPrimitive.Portal>
+    <DropdownMenuPrimitive.SubContent
+      ref={ref}
+      className={cn(
+        MENU_FRAME,
+        "origin-[--radix-dropdown-menu-content-transform-origin]",
+        className,
+      )}
+      {...props}
+    />
+  </DropdownMenuPrimitive.Portal>
 ));
 DropdownMenuSubContent.displayName =
   DropdownMenuPrimitive.SubContent.displayName;
@@ -66,11 +88,8 @@ const DropdownMenuContent = React.forwardRef<
       ref={ref}
       sideOffset={sideOffset}
       className={cn(
-        "z-50 max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-[8rem] overflow-y-auto overflow-x-hidden rounded-[14px] border border-edge bg-popover p-1.5 text-popover-foreground shadow-float",
-        // Night: OpenBot's frosted menu (2026-12-13), the frame at 65% under a
-        // 32px blur, edged by a ring of white at 11% instead of a border.
-        "dark:border-transparent dark:bg-[#141414]/65 dark:backdrop-blur-[32px] dark:shadow-[inset_0_1px_0_rgba(255,255,255,.05),0_0_0_1px_rgba(255,255,255,.11),0_4px_6px_-1px_rgba(0,0,0,.45),0_2px_4px_-2px_rgba(0,0,0,.45)]",
-        "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 origin-[--radix-dropdown-menu-content-transform-origin]",
+        MENU_FRAME,
+        "max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto origin-[--radix-dropdown-menu-content-transform-origin]",
         className,
       )}
       {...props}
@@ -92,11 +111,7 @@ const DropdownMenuItem = React.forwardRef<
 >(({ className, inset, ...props }, ref) => (
   <DropdownMenuPrimitive.Item
     ref={ref}
-    className={cn(
-      "relative flex min-h-8 cursor-default select-none items-center gap-2 rounded-[10px] px-2.5 py-1.5 text-sm outline-none focus:bg-highlight focus:text-accent-foreground dark:focus:bg-white/[0.06] data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&>svg]:size-4 [&>svg]:shrink-0",
-      inset && "pl-8",
-      className,
-    )}
+    className={cn(MENU_ROW, inset && "pl-8", className)}
     {...props}
   />
 ));

@@ -1,7 +1,8 @@
 /**
  * The left column of Threads: search, the project and agent filters, and the
  * chats under their project's name, newest first. A row is its title and
- * where it stands: "Answering" while its agent answers, a dot when the chat
+ * where it stands: while its agent answers, a light sweeps its title and a
+ * timer counts how long it has worked (Roei, 2026-12-14); a dot when the chat
  * moved on since you last had it open, else how long ago. No logos or colour
  * squares (founder, 12-14); each row leads with its agent's small logo.
  *
@@ -375,6 +376,7 @@ export interface ElsewhereCount {
 
 const NO_IDS: ReadonlySet<string> = new Set();
 const NO_RUNS = NO_IDS;
+const NO_STARTS: ReadonlyMap<string, number> = new Map();
 const NO_NAMES: Readonly<Record<string, string>> = {};
 const NO_COUNTS: ReadonlyMap<string, number> = new Map();
 const NO_REASONS: ReadonlyMap<string, NeedsYouReason> = new Map();
@@ -425,6 +427,7 @@ export function ThreadList({
   agents,
   now,
   running = NO_RUNS,
+  runStarts = NO_STARTS,
   names = NO_NAMES,
   pinned = NO_IDS,
   actions,
@@ -460,6 +463,8 @@ export function ThreadList({
   now: Date;
   /** Chats with an agent answering in them now. */
   running?: ReadonlySet<string>;
+  /** When each running chat's answer was sent (ms), for its row's timer. */
+  runStarts?: ReadonlyMap<string, number>;
   /** The names you gave threads, by id. */
   names?: Readonly<Record<string, string>>;
   /** The pinned threads; they come next in `threads`, after the ones that need you. */
@@ -589,6 +594,12 @@ export function ThreadList({
         open={thread.id === openId}
         tabStop={thread.id === tabStopId}
         running={isRunning}
+        // The open chat counts its time above the box; one timer, not two.
+        since={
+          isRunning && thread.id !== openId
+            ? (runStarts.get(thread.id) ?? null)
+            : null
+        }
         unread={
           thread.id !== openId &&
           !isRunning &&
@@ -1149,6 +1160,34 @@ export function backgroundTitle(count: number): string {
 const ROW_END =
   "transition-opacity duration-fast group-hover/row:opacity-0 group-has-[:focus-visible]/row:opacity-0 group-has-[[data-state=open]]/row:opacity-0";
 
+/** "0:42", "12:05", "1:02:10": how long a running answer has taken. */
+export function elapsedLabel(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = String(total % 60).padStart(2, "0");
+  return hours > 0
+    ? `${hours}:${String(minutes).padStart(2, "0")}:${seconds}`
+    : `${minutes}:${seconds}`;
+}
+
+/**
+ * A running row's timer. It ticks on its own, once a second, so the rest of
+ * the list never redraws for it.
+ */
+function Elapsed({ since }: { since: number }): React.ReactElement {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const tick = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(tick);
+  }, []);
+  return (
+    <span aria-hidden className="min-w-3.5 text-end tabular-nums">
+      {elapsedLabel(now - since)}
+    </span>
+  );
+}
+
 /** The menu's key hints, as the page's keys read them (use-thread-keys.ts). */
 const MENU_KEYS = { rename: "N", pin: "P", archive: "E" } as const;
 
@@ -1456,6 +1495,7 @@ const ThreadRow = memo(function ThreadRow({
   open,
   tabStop = false,
   running,
+  since = null,
   unread,
   failed = false,
   ago,
@@ -1474,6 +1514,8 @@ const ThreadRow = memo(function ThreadRow({
   /** The list's one Tab stop; the arrow keys reach the other rows. */
   tabStop?: boolean;
   running: boolean;
+  /** When its running answer was sent (ms); null when unknown or idle. */
+  since?: number | null;
   unread: boolean;
   /** Its last run failed since you last looked. */
   failed?: boolean;
@@ -1645,6 +1687,7 @@ const ThreadRow = memo(function ThreadRow({
               // Only this box carries dir: one on the inner span too hid the
               // words from it, and a long Hebrew title was cut to a bare "...".
               "relative min-w-0 flex-1 truncate text-left text-sm leading-5",
+              running && !waiting && "shimmer-title",
               open || unread || failed || waiting
                 ? "font-medium text-text-primary"
                 : "text-text-secondary",
@@ -1701,7 +1744,10 @@ const ThreadRow = memo(function ThreadRow({
               {waiting ? (
                 <span className="font-medium text-sun-text">Needs your OK</span>
               ) : running ? (
-                <span className="font-medium text-sun-text">Answering</span>
+                <>
+                  <span className="sr-only">Answering</span>
+                  {since !== null && <Elapsed since={since} />}
+                </>
               ) : failed ? (
                 <span className="font-medium text-destructive">Failed</span>
               ) : (
