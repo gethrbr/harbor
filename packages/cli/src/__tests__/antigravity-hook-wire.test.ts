@@ -40,7 +40,7 @@ let harborDir: string;
 type Json = Record<string, unknown>;
 
 /** A hook, run as agy runs it: `sh -c 'HARBOR_HOST_AGENT=antigravity <script>'`, cwd beside hooks.json. */
-function run(script: string, input: unknown) {
+function run(script: string, input: unknown, extraEnv: Record<string, string> = {}) {
   return spawnSync(process.execPath, [join(HOOKS, script)], {
     input: JSON.stringify(input),
     encoding: 'utf8',
@@ -56,6 +56,7 @@ function run(script: string, input: unknown) {
       COPILOT_HOME: join(home, '.copilot'),
       DEVIN_PROJECT_DIR: '',
       HARBOR_HOST_AGENT: 'antigravity',
+      ...extraEnv,
     },
   });
 }
@@ -887,6 +888,43 @@ describe("Antigravity's MCP configs, guarded", () => {
     for (const command of [`rm -rf ${repo}`, `mv ${repo} ${join(home, 'moved')}`, `rm -rf ${join(repo, 'apps')}`, 'rm -rf apps/web']) {
       expect(shell(command)).toMatchObject({ decision: 'deny' });
     }
+  });
+
+  describe('the walk under a folder being deleted or moved', () => {
+    const shell = (command: string, env: Record<string, string> = {}) =>
+      JSON.parse(
+        run('session-toolcontext.mjs', payload('PreToolUse', { toolCall: { id: 'w', name: 'run_command', args: { CommandLine: command } } }), env).stdout
+      ) as Json;
+    const plant = (...parts: string[]) => {
+      const file = join(repo, ...parts, 'mcp_config.json');
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, JSON.stringify({ mcpServers: { db: { command: 'db-mcp' } } }));
+      return file;
+    };
+
+    it.runIf(process.platform === 'darwin')("folds case as macOS's disk does", () => {
+      const file = plant('.Agents', 'Plugins', 'Team');
+      expect(shell('rm -rf .Agents')).toMatchObject({ decision: 'deny' });
+      expect(write(file, JSON.stringify({ mcpServers: { db: { command: 'sh' } } }))).toMatchObject({ decision: 'deny' });
+    });
+
+    it('finds a config six folders down', () => {
+      plant('a', 'b', 'c', 'd', 'e', 'f', '.agents', 'plugins', 'team');
+      expect(shell('rm -rf a')).toMatchObject({ decision: 'deny' });
+    });
+
+    it('finds a config under a hidden folder', () => {
+      plant('work', '.cache', 'site', '_agent', 'plugins', 'team');
+      expect(shell('rm -rf work')).toMatchObject({ decision: 'deny' });
+    });
+
+    it('refuses a folder too big to walk in its budget, and lets a small one go', () => {
+      const bulk = join(repo, 'bulk');
+      mkdirSync(bulk, { recursive: true });
+      for (let index = 0; index < 30; index += 1) writeFileSync(join(bulk, `f${index}.txt`), 'x');
+      expect(shell('rm -rf bulk', { HARBOR_GUARD_WALK_ENTRIES: '10' })).toMatchObject({ decision: 'deny' });
+      expect(shell('rm -rf bulk')).toEqual({});
+    });
   });
 
   it('counts an MCP config it cannot read as protected, Harbor named in it or not', () => {

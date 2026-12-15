@@ -9,7 +9,7 @@
 // expressed here, because it is a fact about a whole session, not one tool call.
 
 import { lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync } from 'node:fs';
-import { absoluteOn, homeNow, isInside, matchForm, onWindows, pathApi, sameName, samePath } from './_os-path.mjs';
+import { absoluteOn, homeNow, hostPlatform, isInside, matchForm, onWindows, pathApi, sameName, samePath } from './_os-path.mjs';
 import { fileURLToPath } from 'node:url';
 
 import {
@@ -305,8 +305,11 @@ function agentConfigKind(target) {
   // Its user-level MCP configs: they hold Harbor's MCP entry, and their server names decide
   // which server a call like `mcp_<server>_<tool>` is judged as (`antigravityIdentity`).
   if (antigravityMcpConfigFiles().some(([file]) => samePath(target, canonical(file)))) return 'antigravity-mcp';
-  if (name === 'mcp_config.json' && isAntigravityMcpPlace(target, fold)) return 'antigravity-mcp';
-  if (name === 'hooks.json' && (parent === 'config' || parent === 'antigravity-cli') && grandparent === '.gemini') {
+  // By name, folded on macOS too, whose disk ignores case (`.Agents/Plugins/MCP_Config.json`).
+  const agyName = foldName(basename(target));
+  const agyParent = foldName(basename(dirname(target)));
+  if (agyName === 'mcp_config.json' && isAntigravityMcpPlace(target, foldName)) return 'antigravity-mcp';
+  if (agyName === 'hooks.json' && (agyParent === 'config' || agyParent === 'antigravity-cli') && foldName(basename(dirname(dirname(target)))) === '.gemini') {
     return 'antigravity';
   }
   // Gemini CLI's settings hold its hooks and its own switches for them (`switchOffHarm`).
@@ -891,8 +894,7 @@ function uncachedSetupPathKind(path) {
   // makes `rm -rf ~/dotfiles` take the hooks along (security review).
   if (harborConfigFiles().some((file) => isInside(file, target))) return 'agent-config-parent';
   // A workspace's agy plugin folders, when a plugin there declares an MCP server.
-  const fold = (value) => (onWindows() ? value.toLowerCase() : value);
-  if (workspaceMcpConfigsUnder(target, fold).length > 0) return 'agent-config-parent';
+  if (holdsWorkspaceMcpConfig(target)) return 'agent-config-parent';
   return harborPluginKind(target);
 }
 
@@ -972,55 +974,73 @@ function hasMcpServers(file) {
   }
 }
 
+/** A file or folder name as the disk compares it: case-folded on Windows and macOS. */
+function foldName(value) {
+  const platform = hostPlatform();
+  return platform === 'win32' || platform === 'darwin' ? value.toLowerCase() : value;
+}
+
 /** The folders agy reads a workspace's plugins from: `.agents/` and the names it also takes. */
 const AGY_WORKSPACE_DIRS = new Set(['.agents', '.agent', '_agents', '_agent']);
 
-/** How many folders down from a deleted or moved folder its workspace plugin configs are sought. */
-const WORKSPACE_MCP_DEPTH = 4;
+/** Folders agy never opens as a workspace, so never walked: dependencies and git's own. */
+const UNWALKED = new Set(['node_modules', '.git']);
 
 /**
- * The workspace plugin MCP configs (`<repo>/.agents/plugins/<plugin>/mcp_config.json`) that
- * deleting or moving `target` would take along, among those that may declare a server
- * (`hasMcpServers`). `target` may be a plugin's folder, its `plugins` folder, the agents
- * folder, the workspace root, or a folder up to {@link WORKSPACE_MCP_DEPTH} levels above an
- * agents folder; `node_modules` and other hidden folders are not walked.
+ * The most a delete or move is walked for workspace plugin configs: entries read and
+ * milliseconds. Past either it is refused, since what it would take along is not known.
+ * `HARBOR_GUARD_WALK_ENTRIES` may only lower the entries (the tests' seam): a lower budget
+ * refuses more, never less.
  */
-function workspaceMcpConfigsUnder(target, fold) {
-  const found = [];
-  const pluginsIn = (dir) => {
+const WALK_ENTRIES = 20_000;
+const WALK_MS = 250;
+
+function walkEntryBudget() {
+  const asked = Number(process.env.HARBOR_GUARD_WALK_ENTRIES);
+  return Number.isInteger(asked) && asked > 0 ? Math.min(asked, WALK_ENTRIES) : WALK_ENTRIES;
+}
+
+/** Whether a path is a workspace plugin's MCP config: `<agents folder>/plugins/<plugin>/mcp_config.json`. */
+function isWorkspaceMcpPlace(path) {
+  return (
+    foldName(basename(path)) === 'mcp_config.json' &&
+    foldName(basename(dirname(dirname(path)))) === 'plugins' &&
+    AGY_WORKSPACE_DIRS.has(foldName(basename(dirname(dirname(dirname(path))))))
+  );
+}
+
+/**
+ * Whether deleting or moving `target` would take along a workspace plugin MCP config that may
+ * declare a server (`hasMcpServers`). The whole tree under `target` is walked, hidden folders
+ * included and names folded as the disk folds them, but not `node_modules` or `.git`
+ * (`UNWALKED`), nor a link to a folder. A walk past its budget answers true: refused.
+ */
+function holdsWorkspaceMcpConfig(target) {
+  if (UNWALKED.has(foldName(basename(target)))) return false;
+  const deadline = Date.now() + WALK_MS;
+  let budget = walkEntryBudget();
+  const pending = [target];
+  while (pending.length > 0) {
+    if (budget <= 0 || Date.now() > deadline) return true;
+    const dir = pending.pop();
+    let listed;
     try {
-      for (const entry of readdirSync(dir, { withFileTypes: true })) {
-        if (entry.isDirectory() || entry.isSymbolicLink()) found.push(join(dir, entry.name, 'mcp_config.json'));
+      listed = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    budget -= listed.length;
+    if (budget < 0) return true;
+    for (const entry of listed) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (!UNWALKED.has(foldName(entry.name))) pending.push(path);
+      } else if (isWorkspaceMcpPlace(path) && hasMcpServers(path)) {
+        return true;
       }
-    } catch {
-      // No plugins folder: nothing to take along.
     }
-  };
-  const name = fold(basename(target));
-  const parent = fold(basename(dirname(target)));
-  const grandparent = fold(basename(dirname(dirname(target))));
-  if (parent === 'plugins' && AGY_WORKSPACE_DIRS.has(grandparent)) found.push(join(target, 'mcp_config.json'));
-  else if (name === 'plugins' && AGY_WORKSPACE_DIRS.has(parent)) pluginsIn(target);
-  const walk = (dir, depth) => {
-    if (AGY_WORKSPACE_DIRS.has(fold(basename(dir)))) {
-      pluginsIn(join(dir, 'plugins'));
-      return;
-    }
-    if (depth === 0) return;
-    let entries;
-    try {
-      entries = readdirSync(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const entry of entries) {
-      if (!entry.isDirectory()) continue;
-      const child = fold(entry.name);
-      if (AGY_WORKSPACE_DIRS.has(child) || (!child.startsWith('.') && child !== 'node_modules')) walk(join(dir, entry.name), depth - 1);
-    }
-  };
-  walk(target, WORKSPACE_MCP_DEPTH);
-  return found.filter(hasMcpServers);
+  }
+  return false;
 }
 
 /**
