@@ -304,12 +304,14 @@ describe('what harbor daily prints', () => {
       repos: [],
       report: arm('skipped', 'Not signed in.'),
       usage: arm('skipped', 'Off. Nothing sent.'),
+      install: arm('skipped', 'Already counted.'),
       release: arm('ok', 'harborloop 0.6.38 is the latest.'),
     } satisfies DailyReport);
     expect(out).toBe(
       '· sign-in     Not set up on this machine yet: run harbor local.\n' +
         '· usage note  Not signed in.\n' +
         '· usage count Off. Nothing sent.\n' +
+        '· install     Already counted.\n' +
         '✓ new version harborloop 0.6.38 is the latest.'
     );
   });
@@ -322,6 +324,7 @@ describe('what harbor daily prints', () => {
       repos: [],
       report: arm('ok', 'Reported harborloop 0.6.38.'),
       usage: arm('skipped', 'Off. Nothing sent.'),
+      install: arm('skipped', 'Already counted.'),
       release: arm('ok', 'harborloop 0.6.38 is the latest.'),
     } satisfies DailyReport);
     expect(out.split('\n')[0]).toBe("✓ clean-up    removed an earlier version's file sync: its daily job and 2 files it wrote");
@@ -346,6 +349,28 @@ describe('the weekly usage count', () => {
     expect(report.credential.kind).toBe('skipped');
     expect(report.usage.kind).toBe('failed');
     expect(report.usage.detail).toContain('tries again next week');
+    expect(exitCodeForDaily(report)).toBe(0);
+  });
+});
+
+describe('the one-time install count', () => {
+  it('sends nothing from a test run, and nothing reaches any count host', async () => {
+    const report = await run();
+
+    expect(report.install).toEqual({ kind: 'skipped', detail: 'Not counted: this is a CI or test run.' });
+    expect(calls.filter((call) => call.url.includes('posthog'))).toEqual([]);
+  });
+
+  it('runs on a signed-out machine, and its failure never fails the run', async () => {
+    const { runDaily, exitCodeForDaily } = await import('../daily.js');
+    const install = vi.fn(async () => ({ kind: 'failed' as const, message: 'offline.' }));
+
+    const report = await runDaily({ endpoints: ENDPOINTS, fetchImpl: fakeFetch, home, now: () => NOW, retire, install });
+
+    expect(install).toHaveBeenCalledTimes(1);
+    expect(report.credential.kind).toBe('skipped');
+    expect(report.install.kind).toBe('failed');
+    expect(report.install.detail).toContain('tries again on the next run');
     expect(exitCodeForDaily(report)).toBe(0);
   });
 });
