@@ -7,6 +7,10 @@
 // of its last reply (its first sentence or two, markdown made plain text). A Codex chat run by
 // `codex exec` hands its Stop hook no reply, so its line carries its last ask instead.
 //
+// Each chat also carries its work, read off the end of its newest transcript (`_kept-work.mjs`):
+// the agent's own plan (its last to-do list) and the files it changed, so a new chat in any
+// agent can pick up the work, not only the conversation.
+//
 // One chat can span sessions: Claude Code starts a new session id on /compact, /clear and a
 // resume, and writes a `derived-from` line naming the old one into the new transcript; Harbor
 // Code moves a chat to another agent with a `<carried_chat>` first message. Those sessions are
@@ -21,6 +25,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { HANDOFF_DIR, ago, vendorName } from './_handoff.mjs';
+import { planProgress, readKeptWork } from './_kept-work.mjs';
 import { printable } from './_printable.mjs';
 import { redactSecrets, said } from './_shared.mjs';
 import { SAME_CHAT, chatSessions, plainAsk, skipReason, titleOfSessions, transcriptHead } from './_title.mjs';
@@ -40,7 +45,11 @@ export const SUMMARY_CHARS = 200;
 const LEARNED_RULES = 3;
 const LEARNED_CHARS = 140;
 /** The whole block, at most: a line that does not fit is left out, never cut. */
-export const LEFT_OFF_BLOCK_MAX = 1400;
+export const LEFT_OFF_BLOCK_MAX = 2000;
+/** Files a chat names, at most: their file names. */
+export const LEFT_OFF_FILES = 6;
+/** How much of each chat's transcript end is read for its plan and files. */
+const LEFT_OFF_TAIL_BYTES = 2 * 1024 * 1024;
 /** A session made this way continues its chat: it is not a new chat to brief. */
 const CONTINUES = new Set(['compact', 'resume', 'continue']);
 
@@ -162,6 +171,31 @@ function lastAskOf(prompts) {
   return '';
 }
 
+/** A path's file name. */
+function fileName(path) {
+  return String(path).split(/[\\/]/).filter(Boolean).pop() ?? '';
+}
+
+/**
+ * The work in a chat's newest transcript: its plan (the agent's last to-do list), the file
+ * names it changed (at most {@link LEFT_OFF_FILES}, each once), and how many plan steps are
+ * still open. Only a `.jsonl` or `.json` file is read, and only its end.
+ */
+function chatWork(transcriptPath) {
+  const none = { plan: null, files: [], open: 0 };
+  if (typeof transcriptPath !== 'string' || !/\.jsonl?$/.test(transcriptPath)) return none;
+  const work = readKeptWork(transcriptPath, { maxBytes: LEFT_OFF_TAIL_BYTES });
+  if (work === null) return none;
+  const names = [];
+  for (const path of work.files) {
+    const name = safeLine(fileName(path));
+    if (name !== '' && !names.includes(name)) names.push(name);
+    if (names.length >= LEFT_OFF_FILES) break;
+  }
+  const progress = planProgress(work.plan);
+  return { plan: work.plan, files: names, open: progress.total - progress.done };
+}
+
 /** The repo's short name for a title's fallback ("Claude Code chat in harbor"). */
 function repoOf(originUrl) {
   return String(originUrl).replace(/\.git$/, '').split(/[/:]/).filter(Boolean).pop() ?? '';
@@ -176,7 +210,8 @@ function repoOf(originUrl) {
  * @param {{ originUrl: string, sessionId: string, transcriptPath?: string,
  *   exclude?: string[], dir?: string, now?: number }} where
  * @returns {Array<{ vendor: string, sessionId: string, at: string, title: string,
- *   summary: string, summaryFrom: 'reply' | 'asks' }>}
+ *   summary: string, summaryFrom: 'reply' | 'asks', plan: Array<{ text: string, done: boolean }> | null,
+ *   files: string[], open: number }>}
  */
 export function leftOffChats({
   originUrl,
@@ -239,13 +274,15 @@ export function leftOffChats({
       title: head(title, TITLE_CHARS),
       summary: replied ? replySummary(replied.snap.lastReply) : head(lastAsk, SUMMARY_CHARS),
       summaryFrom: replied ? 'reply' : 'asks',
+      transcriptPath: newest.snap.transcriptPath,
       atMs: newest.at,
     });
   }
+  // The transcripts are read only for the chats that are named.
   return found
     .sort((a, b) => b.atMs - a.atMs)
     .slice(0, LEFT_OFF_CHATS)
-    .map(({ atMs: _atMs, ...chat }) => chat);
+    .map(({ atMs: _atMs, transcriptPath: path, ...chat }) => ({ ...chat, ...chatWork(path) }));
 }
 
 /** When the oldest chat the brief names was last seen: what "learned since" counts from. */
@@ -255,14 +292,23 @@ export function leftOffSince(chats) {
   return oldest;
 }
 
-function chatLine(chat, now) {
+function chatLines(chat, now) {
   const about =
     chat.summary === ''
       ? ''
       : chat.summaryFrom === 'reply'
         ? ` Its last reply began: ${chat.summary}`
         : ` No reply kept; its last ask: ${chat.summary}`;
-  return `- ${ago(chat.at, now)}, ${vendorName(chat.vendor)}: "${chat.title}".${about}`;
+  // The chat first; its plan and files after it, each left out alone when it does not fit.
+  const lines = [`- ${ago(chat.at, now)}, ${vendorName(chat.vendor)}: "${chat.title}".${about}`];
+  const plan = Array.isArray(chat.plan) ? chat.plan : [];
+  if (plan.length > 0) {
+    const { done, total, next } = planProgress(plan);
+    lines.push(`  Plan: ${done} of ${total} done${next === null ? '.' : `; next: ${safeLine(next)}`}`);
+  }
+  const files = Array.isArray(chat.files) ? chat.files : [];
+  if (files.length > 0) lines.push(`  Files changed: ${files.map((f) => safeLine(f)).join(', ')}`);
+  return lines;
 }
 
 /** The rule texts the server named as learned since, safe and capped. */
@@ -299,7 +345,12 @@ export function leftOffBlock(chats, learned = null, now = Date.now()) {
     return true;
   };
   let shown = 0;
-  for (const chat of chats) if (add(chatLine(chat, now))) shown += 1;
+  for (const chat of chats) {
+    const [first, ...work] = chatLines(chat, now);
+    if (!add(first)) continue;
+    shown += 1;
+    for (const line of work) add(line);
+  }
   if (shown === 0) return null;
   if (rules.length > 0 && add(said('Rules Harbor put live in this repo since then (follow them):'))) {
     for (const rule of rules) add(`- "${rule}"`);

@@ -163,6 +163,19 @@ if (text === 'reply') {
   process.on('SIGTERM', () => undefined);
   assistant([{ type: 'text', text: 'Working.' }]);
   setInterval(() => undefined, 1000);
+} else if (text === 'shell wakes') {
+  // Ends its answer while a background shell it started (CI it watches) runs; when the
+  // shell finishes, Claude Code takes a turn of its own: no message started it.
+  say({ type: 'system', subtype: 'task_started', task_id: 'sh1', task_type: 'local_bash', is_backgrounded: true });
+  assistant([{ type: 'text', text: 'Waiting for CI.' }]);
+  say({ type: 'result', subtype: 'success', is_error: false, result: 'Waiting for CI.' });
+  setTimeout(() => {
+    say({ type: 'system', subtype: 'task_notification', task_id: 'sh1', status: 'completed' });
+    assistant([{ type: 'text', text: 'CI is green, merging.' }]);
+    say({ type: 'result', subtype: 'success', is_error: false, result: 'CI is green, merging.' });
+    process.exit(0);
+  }, 400);
+  setInterval(() => undefined, 1000);
 } else if (text.startsWith('background ')) {
   // Ends its answer with a task of its own still working (Claude Code's task events).
   const kind = text.slice('background '.length);
@@ -847,14 +860,50 @@ describe('one run per thread', () => {
     expect(events.at(-1)).toMatchObject({ kind: 'done', ok: true });
   });
 
-  it('stopRun ends a run by its id, as when its page is gone', async () => {
+  it('lists the chats with an answer running, and not one whose answer ended', async () => {
     const runs = new ThreadRuns({ env: env() });
     const events: ThreadRunEvent[] = [];
     const reply = runs.send(request('hang'), (event) => events.push(event));
     if (!reply.ok) throw new Error(reply.error);
-    runs.stopRun(reply.runId);
-    expect(events.at(-1)).toMatchObject({ kind: 'done', error: STOPPED });
-    await expect.poll(() => runs.isRunning('s1')).toBe(false);
+    expect(runs.running()).toEqual([{ threadId: 's1', vendor: 'claude', cwd }]);
+    runs.stop('s1');
+    expect(runs.running()).toEqual([]);
+  });
+});
+
+describe('a turn Claude Code takes by itself after its answer ended', () => {
+  it('opens the run again under a new id, which a page can rejoin, and ends it once more', async () => {
+    const runs = new ThreadRuns({ env: env(), killGraceMs: 50 });
+    const events: ThreadRunEvent[] = [];
+    const reply = runs.send(request('shell wakes'), (event) => events.push(event));
+    if (!reply.ok) throw new Error(reply.error);
+    // The answer ends at once: a background shell is not waited on.
+    await expect.poll(() => events.some((event) => event.kind === 'done')).toBe(true);
+    expect(runs.running()).toEqual([]);
+
+    // The shell finishes and the agent works on: before the fix these words were dropped.
+    await expect.poll(() => events.some((event) => event.kind === 'text' && event.text === 'CI is green, merging.')).toBe(true);
+    const own = events.find((event) => event.kind === 'text' && event.text === 'CI is green, merging.');
+    expect(own?.runId).not.toBe(reply.runId);
+
+    await expect.poll(() => events.filter((event) => event.kind === 'done')).toHaveLength(2);
+    const ends = events.filter((event) => event.kind === 'done');
+    expect(ends.map((event) => event.runId)).toEqual([reply.runId, own?.runId]);
+    expect(ends[1]).toMatchObject({ ok: true });
+  });
+
+  it('is what a page that asks gets back: no message of yours, the turn so far', async () => {
+    const runs = new ThreadRuns({ env: env(), killGraceMs: 50 });
+    let rejoined: ReturnType<ThreadRuns['rejoin']> = null;
+    const reply = runs.send(request('shell wakes'), (event) => {
+      // Asked the moment the turn's first words come, as the page does.
+      if (event.kind === 'text' && event.text === 'CI is green, merging.') rejoined = runs.rejoin('s1', () => undefined);
+    });
+    if (!reply.ok) throw new Error(reply.error);
+    await expect.poll(() => rejoined).not.toBeNull();
+    expect(rejoined).toMatchObject({ own: true, text: '', vendor: 'claude' });
+    expect(rejoined).toHaveProperty('events', [expect.objectContaining({ kind: 'text', text: 'CI is green, merging.' })]);
+    runs.stopAll();
   });
 });
 

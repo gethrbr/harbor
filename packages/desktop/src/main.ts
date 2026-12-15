@@ -38,6 +38,15 @@ import { outsideScan } from '../../cli/src/knowledge/apply/guard.js';
 import { putFilesBack, writeChanges } from '../../cli/src/knowledge/apply/write-through.js';
 import { restoreFor, versionsFor, type RestoreReply, type VersionsReply } from './versions-bridge.js';
 import {
+  addMcpServerFor,
+  machineMcpOptions,
+  mcpServersFor,
+  undoMcpWriteFor,
+  type McpServersReply,
+  type McpSyncDeps,
+  type McpWriteReply,
+} from './mcp-sync-bridge.js';
+import {
   CHANNELS,
   type AgentCatalog,
   type ApplyResult,
@@ -58,6 +67,7 @@ import {
   type ThreadAttachReply,
   type ThreadImageReply,
   type ThreadReply,
+  type RunningThread,
   type ThreadRunning,
   type ThreadSendReply,
   type ThreadSteerReply,
@@ -141,6 +151,7 @@ import {
 import { trayIconFile } from './platform.js';
 import { opensInBrowser, pageMenu } from './page-menu.js';
 import { AgentCatalogReader } from './agent-catalog.js';
+import { AntigravityUsage } from './antigravity-usage.js';
 import { KeptImages, ThreadAttachments } from './thread-attachments.js';
 import { RunUsage, withRunUsage } from './run-usage.js';
 import { readThreadImage, ThreadImageRefs } from './thread-image-view.js';
@@ -149,6 +160,8 @@ import { pageMayHave } from './page-permissions.js';
 import { autoAnswerLogFile, binaryOnPath, type ThreadEventSink, ThreadRuns } from './thread-runs.js';
 import { ChatTitles, cheapModel, TITLE_VENDORS, type TitleWriter, titleRequests } from './chat-titles.js';
 import { AgentPlans } from './agent-plan.js';
+import { AgentAccounts, DEFAULT_ACCOUNT, defaultHome, type AddAgentAccountReply, type AgentAccountsReply, type AgentSignInReply } from './agent-accounts.js';
+import { codexPlanFromDisk, newerPlan } from './codex-limits.js';
 import { readThreadChanges, ruleFlagger, type ThreadChangesReply } from './thread-changes.js';
 import {
   ThreadCheckpoints,
@@ -256,6 +269,19 @@ function devFrontendOrigin(): string | null {
   }
 }
 
+/**
+ * `HARBOR_DESKTOP_DEV_CLI` (a path to a checkout's built `cli/dist/index.js`)
+ * runs that CLI under node instead of the installed `harbor`, so a dev window
+ * can show what a branch's CLI reads. A packaged app never reads it.
+ */
+function devCliInvocation(
+  invocation: ReturnType<typeof cliInvocation>
+): ReturnType<typeof cliInvocation> {
+  const entry = process.env['HARBOR_DESKTOP_DEV_CLI'];
+  if (app.isPackaged || !entry) return invocation;
+  return { ...invocation, command: 'node', prefix: [entry] };
+}
+
 function main(): void {
   // `electron .` is named "Electron" in the app menu and About; the packaged app is
   // already "Harbor" (productName). The settings folder is pinned first: it is
@@ -287,7 +313,7 @@ function main(): void {
     if (name !== 'PATH') process.env[name] = value;
   }
 
-  const invocation = cliInvocation(launch, process.env);
+  const invocation = devCliInvocation(cliInvocation(launch, process.env));
   const state: State = {
     origin: null,
     apiUrl: null,
@@ -318,8 +344,15 @@ function main(): void {
   const approvals = new ApprovalServer();
   // If it cannot listen, runs go on as before: in ask mode Claude Code refuses what needs an OK.
   approvals.listen().catch(() => undefined);
+  // A second Claude Code or Codex account per agent: a folder of its own in the app's
+  // folder, never in the agents' own homes (agent-accounts.ts).
+  const agentAccounts = new AgentAccounts({
+    file: join(app.getPath('userData'), 'agent-accounts.json'),
+    root: join(app.getPath('userData'), 'agent-accounts'),
+  });
   const threadRuns = new ThreadRuns({
     env: invocation.env,
+    accounts: agentAccounts,
     attachments: threadImages,
     approvals,
     // Each ask Harbor answered for the person, kept on this machine for the meter.
@@ -329,9 +362,13 @@ function main(): void {
     plans: new AgentPlans(join(app.getPath('userData'), 'agent-plans.json')),
     usage: runUsage,
     keptImages,
+    // A dev build only: `HARBOR_FAKE_LIMIT=claude` ends Claude Code's next run on a
+    // made-up usage limit, to watch the chat move to the next agent.
+    fakeLimit: app.isPackaged ? undefined : invocation.env['HARBOR_FAKE_LIMIT']?.trim() || undefined,
   });
   // The agents the Threads page can run, read on the same PATH, with their models.
   const agentCatalog = new AgentCatalogReader({ env: invocation.env });
+  const antigravityUsage = new AntigravityUsage({ env: invocation.env, cwd: homedir() });
   // A checkpoint of the chat's working tree before and after each turn Harbor runs, under
   // refs/harbor/ (thread-checkpoints.ts): a turn's diff, and Revert to before it.
   const threadCheckpoints = new ThreadCheckpoints({ env: invocation.env });
@@ -966,6 +1003,39 @@ pre{margin:0;padding:16px;font:12px/1.5 ui-monospace,Menlo,monospace;white-space
     if (!reply.ok && !('cancelled' in reply)) state.lastFailure = reply.error;
     return reply;
   });
+  // One MCP setup for every agent: each agent's MCP servers, "Add to the others", and Undo.
+  const mcpDeps: McpSyncDeps = {
+    options: machineMcpOptions,
+    confirm: async (question) => {
+      const options = {
+        type: 'question' as const,
+        message: question.message,
+        detail: question.detail,
+        buttons: [question.yes, 'Cancel'],
+        defaultId: 0,
+        cancelId: 1,
+        noLink: true,
+      };
+      const answer = state.window ? await dialog.showMessageBox(state.window, options) : await dialog.showMessageBox(options);
+      return answer.response === 0;
+    },
+  };
+  ipcMain.handle(CHANNELS.mcpServers, async (event): Promise<McpServersReply> => {
+    if (!trusted(event)) return { ok: false, error: 'Only the Harbor page can read your agents’ MCP servers.' };
+    return mcpServersFor(mcpDeps);
+  });
+  ipcMain.handle(CHANNELS.addMcpServer, async (event, id: unknown): Promise<McpWriteReply> => {
+    if (!trusted(event)) return { ok: false, error: 'Only the Harbor page can add an MCP server.' };
+    const reply = await addMcpServerFor(id, mcpDeps);
+    if (!reply.ok && !('cancelled' in reply)) state.lastFailure = reply.error;
+    return reply;
+  });
+  ipcMain.handle(CHANNELS.undoMcpWrite, async (event): Promise<McpWriteReply> => {
+    if (!trusted(event)) return { ok: false, error: 'Only the Harbor page can undo an MCP change.' };
+    const reply = await undoMcpWriteFor(mcpDeps);
+    if (!reply.ok && !('cancelled' in reply)) state.lastFailure = reply.error;
+    return reply;
+  });
   // Settings' usage-count switch: the CLI's own `harbor telemetry`, read and changed.
   const usageReply = async (action: 'status' | 'on' | 'off'): Promise<UsageReply> => {
     try {
@@ -1060,30 +1130,31 @@ pre{margin:0;padding:16px;font:12px/1.5 ui-monospace,Menlo,monospace;white-space
             error: "Only the Harbor page can show a thread's images.",
           })
   );
-  // The page each live run streams to, by run id: a page that reloads asks for its
-  // run again (`threadRunning`) and becomes the one it streams to.
+  // The page each live run streams to, by run id: a page that reloads, or the window
+  // opened again after you closed it, asks for its run again (`threadRunning`) and
+  // becomes the one it streams to. A page that is gone does not stop its run: closing
+  // the window on a Mac killed the agent mid-work, and the chat showed it stopped.
   interface RunPage {
     sender: WebContents;
     /** The turn's checkpoints: it sees every event, whichever page hears it. */
     turn: TurnRecorder | null;
-    /** A page that is gone cannot read the reply: its run stops. */
-    onGone: () => void;
   }
   const runPages = new Map<string, RunPage>();
   const sinkTo =
     (page: RunPage): ThreadEventSink =>
     (runEvent) => {
       const deliver = (): void => {
-        if (runEvent.kind === 'done') {
-          page.sender.removeListener('destroyed', page.onGone);
-          runPages.delete(runEvent.runId);
-        }
+        if (runEvent.kind === 'done') runPages.delete(runEvent.runId);
         if (!page.sender.isDestroyed()) page.sender.send(CHANNELS.threadEvent, runEvent);
       };
       page.turn?.see(runEvent);
       // The tree after the turn is kept before the page hears it ended, so it can list the turn.
-      if (runEvent.kind === 'done' && page.turn !== null) void page.turn.finish().finally(deliver);
-      else deliver();
+      // A turn is kept once: a turn the agent takes by itself after this end is not one of yours.
+      const turn = runEvent.kind === 'done' ? page.turn : null;
+      if (turn !== null) {
+        page.turn = null;
+        void turn.finish().finally(deliver);
+      } else deliver();
     };
   // The box under a thread: send the words to the thread's agent, carrying on that chat,
   // and stream its reply to the page that asked, and to no other.
@@ -1098,12 +1169,10 @@ pre{margin:0;padding:16px;font:12px/1.5 ui-monospace,Menlo,monospace;white-space
     // The tree before the turn, unless a run is going in this chat (that send is turned away).
     const sendId = typeof request === 'object' && request !== null ? (request as { id?: unknown }).id : undefined;
     const turn = typeof sendId === 'string' && threadRuns.isRunning(sendId) ? null : await threadCheckpoints.begin(request);
-    const page: RunPage = { sender: event.sender, turn, onGone: () => undefined };
+    const page: RunPage = { sender: event.sender, turn };
     const reply = threadRuns.send(request, sinkTo(page));
     if (reply.ok) {
-      page.onGone = () => threadRuns.stopRun(reply.runId);
       runPages.set(reply.runId, page);
-      page.sender.once('destroyed', page.onGone);
     } else {
       void turn?.discard();
     }
@@ -1113,19 +1182,20 @@ pre{margin:0;padding:16px;font:12px/1.5 ui-monospace,Menlo,monospace;white-space
   // gets the run so far, and the run's further events go to it from now on.
   ipcMain.handle(CHANNELS.threadRunning, (event, threadId: unknown): ThreadRunning | null => {
     if (!trusted(event)) return null;
-    const page: RunPage = { sender: event.sender, turn: null, onGone: () => undefined };
+    const page: RunPage = { sender: event.sender, turn: null };
     const running = threadRuns.rejoin(threadId, sinkTo(page));
     if (running === null) return null;
     const before = runPages.get(running.runId);
     if (before !== undefined) {
-      before.sender.removeListener('destroyed', before.onGone);
+      // The turn goes with the run to its new page, and is kept there once.
       page.turn = before.turn;
+      before.turn = null;
     }
-    page.onGone = () => threadRuns.stopRun(running.runId);
     runPages.set(running.runId, page);
-    page.sender.once('destroyed', page.onGone);
     return running;
   });
+  // Every chat with an answer running, for a page that lost them: it asks for each (`threadRunning`).
+  ipcMain.handle(CHANNELS.threadsRunning, (event): RunningThread[] => (trusted(event) ? threadRuns.running() : []));
   // Checkpoints of the turns Harbor ran: list them, a turn's diff, and revert with undo.
   const chatIdOf = (request: unknown): unknown =>
     typeof request === 'object' && request !== null ? (request as { threadId?: unknown }).threadId : undefined;
@@ -1400,8 +1470,30 @@ pre{margin:0;padding:16px;font:12px/1.5 ui-monospace,Menlo,monospace;white-space
           }
   );
   // The person's plan (sign-in, 5-hour and weekly limits) as the newest run reported it.
-  ipcMain.handle(CHANNELS.agentPlan, (event, vendor: unknown): AgentPlanUsage | null =>
-    trusted(event) ? threadRuns.agentPlan(vendor) : null
+  // Codex: its own rollouts also carry its limits, so a Codex used only in a terminal has a
+  // reading too. Only with no added Codex account: the accounts share one sessions folder,
+  // and a rollout does not say which account wrote it. Antigravity's runs carry no limits:
+  // `agy usage` says them (antigravity-usage.ts).
+  ipcMain.handle(CHANNELS.agentPlan, async (event, vendor: unknown, account?: unknown): Promise<AgentPlanUsage | null> => {
+    if (!trusted(event)) return null;
+    if (vendor === 'antigravity') return antigravityUsage.read();
+    const kept = threadRuns.agentPlan(vendor, account);
+    const onDefault = account === undefined || account === null || account === DEFAULT_ACCOUNT;
+    if (vendor !== 'codex' || !onDefault) return kept;
+    if (agentAccounts.list().some((each) => each.vendor === 'codex' && !each.isDefault)) return kept;
+    const home = defaultHome('codex', invocation.env);
+    return home === null ? kept : newerPlan(kept, codexPlanFromDisk(home));
+  });
+  // The accounts of each agent that can have more than one, and adding, removing and signing in.
+  ipcMain.handle(CHANNELS.agentAccounts, (event): AgentAccountsReply => ({ accounts: trusted(event) ? agentAccounts.list() : [] }));
+  ipcMain.handle(CHANNELS.addAgentAccount, (event, request: unknown): AddAgentAccountReply =>
+    trusted(event) ? agentAccounts.add(request, invocation.env) : { ok: false, error: 'Only the Harbor page can add an account.' }
+  );
+  ipcMain.handle(CHANNELS.removeAgentAccount, (event, request: unknown): { ok: true } | { ok: false; error: string } =>
+    trusted(event) ? agentAccounts.remove(request) : { ok: false, error: 'Only the Harbor page can remove an account.' }
+  );
+  ipcMain.handle(CHANNELS.agentSignIn, (event, request: unknown): AgentSignInReply =>
+    trusted(event) ? agentAccounts.signIn(request) : { ok: false, error: 'Only the Harbor page can sign in to an account.' }
   );
   // The person's answer to an approval card in the chat.
   ipcMain.handle(CHANNELS.threadApprove, (event, answer: unknown): { ok: boolean } =>

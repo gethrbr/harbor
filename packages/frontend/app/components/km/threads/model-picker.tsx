@@ -19,6 +19,7 @@ import { ArrowLeft, ArrowRight, CornerDownLeft } from "lucide-react";
 
 import { AgentLogo } from "@/components/km/agent-logo";
 import { KM_FOCUS } from "@/components/km/parts";
+import { isOnAccount } from "@/components/km/threads/account-models";
 import {
   COMPOSER_CONTROL,
   ControlCaret,
@@ -34,7 +35,7 @@ import {
 import { listMove } from "@/components/km/threads/list-keys";
 import {
   type AgentCatalogEntry,
-  agentIdOf,
+  logoIdOf,
   agentName,
   isWritableAgent,
   threadsBridge,
@@ -125,11 +126,17 @@ interface ModelLine {
   model: string | null;
   label: string;
   note?: string;
+  /** The account's plan cannot use it: drawn dimmed, after the rest. */
+  offAccount?: boolean;
 }
+
+/** What a model the account cannot use says in the list. */
+export const NOT_ON_PLAN = "Not on your plan";
 
 /**
  * An agent's lines: its default, then its models, with the ones used last
- * pulled to the top (`recent`) while nothing is searched. A search reads the
+ * pulled to the top (`recent`) while nothing is searched. Models the account
+ * cannot use come last, never among the recent ones. A search reads the
  * label, the id and the note.
  */
 export function pickRows(
@@ -142,16 +149,31 @@ export function pickRows(
       key: "default",
       model: null,
       label: "Default",
-      note: entry.defaultModel
-        ? `your setting, ${entry.defaultModel}`
-        : `${entry.name} decides`,
+      note: entry.settingNotOnAccount
+        ? `your setting, ${entry.settingNotOnAccount}, is not on this account`
+        : entry.defaultModel
+          ? `your setting, ${entry.defaultModel}`
+          : `${entry.name} decides`,
     },
-    ...entry.models.map((m) => ({
-      key: `m:${m.id}`,
-      model: m.id,
-      label: m.label,
-      note: m.note ?? (m.label === m.id ? undefined : m.id),
-    })),
+    ...entry.models.filter(isOnAccount).map(
+      (m): ModelLine => ({
+        key: `m:${m.id}`,
+        model: m.id,
+        label: m.label,
+        note: m.note ?? (m.label === m.id ? undefined : m.id),
+      }),
+    ),
+    ...entry.models
+      .filter((m) => !isOnAccount(m))
+      .map(
+        (m): ModelLine => ({
+          key: `m:${m.id}`,
+          model: m.id,
+          label: m.label,
+          note: NOT_ON_PLAN,
+          offAccount: true,
+        }),
+      ),
   ];
   const words = query.trim().toLowerCase();
   if (words) {
@@ -169,7 +191,9 @@ export function pickRows(
   const recent = recents
     .filter((r) => r.vendor === entry.vendor)
     .map((r) => all.find((line) => line.model === r.model))
-    .filter((line): line is ModelLine => line !== undefined);
+    .filter(
+      (line): line is ModelLine => line !== undefined && !line.offAccount,
+    );
   // The default alone is already the list's first line.
   if (recent.length === 1 && recent[0]?.model === null) {
     return { recent: [], rest: all };
@@ -305,7 +329,7 @@ export function AgentModelPicker({
       >
         {trigger?.children ?? (
           <>
-            <AgentLogo id={agentIdOf(vendor) ?? "claude"} size={14} />
+            <AgentLogo id={logoIdOf(vendor) ?? "claude"} size={14} />
             <span className="truncate">{modelLabel(current, running)}</span>
             <ControlCaret />
           </>
@@ -380,7 +404,7 @@ export function AgentModelPicker({
                     className="absolute inset-0 rounded-lg bg-text-primary/[0.05] opacity-0 transition-opacity duration-press group-hover/agent:opacity-100 group-aria-selected/agent:hidden"
                   />
                   <AgentLogo
-                    id={agentIdOf(entry.vendor) ?? "claude"}
+                    id={logoIdOf(entry.vendor) ?? "claude"}
                     size={16}
                     className={cn(
                       "relative transition-opacity duration-fast",
@@ -610,7 +634,12 @@ function ModelRow({
           inUse ? "bg-text-primary" : "bg-transparent",
         )}
       />
-      <span className="min-w-0 flex-none truncate text-xs text-text-primary">
+      <span
+        className={cn(
+          "min-w-0 flex-none truncate text-xs",
+          line.offAccount ? "text-text-tertiary" : "text-text-primary",
+        )}
+      >
         {line.label}
       </span>
       {line.note && (

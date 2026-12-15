@@ -23,8 +23,9 @@ import { ownWords as untypedOwnWords } from '../../hooks/_carried.mjs';
 // prettier-ignore
 import * as untypedTitle from '../../hooks/_title.mjs';
 
+import { antigravityChats, type AntigravityChat } from '../antigravity-chats.js';
 import { age, oneLine, plural } from '../console-format.js';
-import { OUTSIDE_REPOS_ORIGIN, isLocalRepoKey } from '../origin.js';
+import { OUTSIDE_REPOS_ORIGIN, isLocalRepoKey, repoOrigin } from '../origin.js';
 import { handoffDir, recallOutcomesFile } from '../paths.js';
 import { transcriptRoots } from '../transcripts.js';
 import { liveBackground } from './thread-background.js';
@@ -156,6 +157,11 @@ export interface ThreadsOptions {
   readonly claudeProjects?: string;
   /** Claude Code's live sessions folder. Defaults to the one beside `claudeProjects`. */
   readonly claudeSessions?: string;
+  /**
+   * Antigravity CLI's folder (`antigravity-chats.ts`), whose chats are listed too: Harbor has
+   * no hooks there to snapshot them. Left out, they are not (a test never reads the real one).
+   */
+  readonly antigravityHome?: string;
   /** Test seam: the time a watch's timeout is judged against. Defaults to `Date.now`. */
   readonly now?: () => number;
 }
@@ -282,6 +288,44 @@ export function threadFromSnapshot(snapshot: unknown, logs: ReadonlyMap<string, 
   };
 }
 
+/** How long a title from a chat's first message may be, as `_title.mjs` holds an ask to. */
+const AGENT_TITLE_MAX = 80;
+
+/**
+ * One Antigravity chat as a thread: its first message is its prompt and its title, and its
+ * repo is its folder's (asked of git once per folder through `origins`).
+ */
+export function threadFromAntigravity(chat: AntigravityChat, origins: Map<string, string>): AgentThread {
+  let originUrl: string | null = null;
+  if (chat.cwd !== null) {
+    if (!origins.has(chat.cwd)) origins.set(chat.cwd, repoOrigin(chat.cwd));
+    originUrl = origins.get(chat.cwd) || null;
+  }
+  const ask = titles.plainAsk(chat.preview);
+  const title = ask.length > AGENT_TITLE_MAX ? `${ask.slice(0, AGENT_TITLE_MAX - 1).trimEnd()}…` : ask;
+  return {
+    id: chat.id,
+    vendor: 'antigravity',
+    originUrl,
+    repo: repoName(originUrl, chat.cwd),
+    branch: null,
+    cwd: chat.cwd,
+    at: chat.at,
+    prompts: chat.preview === '' ? [] : [{ at: chat.at, text: chat.preview }],
+    reply: null,
+    delivery: { start: 0, updates: 0, afterCompact: 0, nothingNew: 0 },
+    title: title === '' ? `${vendorName('antigravity')} chat${chat.cwd === null ? '' : ` in ${basename(chat.cwd)}`}` : title,
+    asks: ask === '' ? [] : [ask],
+  };
+}
+
+/** Antigravity's chats in `home` as threads. Never throws. */
+async function antigravityThreads(home: string): Promise<AgentThread[]> {
+  const origins = new Map<string, string>();
+  const chats = await antigravityChats(home).catch(() => []);
+  return chats.map((chat) => threadFromAntigravity(chat, origins));
+}
+
 async function readText(path: string): Promise<string | null> {
   try {
     return await readFile(path, 'utf8');
@@ -328,6 +372,13 @@ export async function runThreads(options: ThreadsOptions = {}): Promise<ThreadsR
     if (seen === undefined || Date.parse(thread.at) > Date.parse(seen.at)) byId.set(thread.id, thread);
   }
 
+  // Antigravity's chats, from its own list: no hook snapshots them yet.
+  if (options.antigravityHome !== undefined) {
+    for (const thread of await antigravityThreads(options.antigravityHome)) {
+      if (!byId.has(thread.id)) byId.set(thread.id, thread);
+    }
+  }
+
   // Titles: a chat's sessions together, the original's first ask first.
   const { sessions, chatOf } = titles.chatSessions(snapshots);
   const byChat = new Map<string, TitledSession[]>();
@@ -337,6 +388,8 @@ export async function runThreads(options: ThreadsOptions = {}): Promise<ThreadsR
     .slice(0, THREADS_MAX)
     .map((thread) => {
       const members = byChat.get(chatOf(thread.id)) ?? [];
+      // A chat no hook kept (Antigravity's) brought its own title.
+      if (members.length === 0 && thread.title !== '') return thread;
       return {
         ...thread,
         title: titles.titleOfSessions(members, { agent: vendorName(thread.vendor), repo: thread.repo ?? '' }),

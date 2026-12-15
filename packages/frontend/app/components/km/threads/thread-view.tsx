@@ -32,9 +32,8 @@ import { SquareSlash } from "lucide-react";
 import { AgentLogo } from "@/components/km/agent-logo";
 import { type HowToDraft, howToDraftFrom } from "@/components/km/how-to-draft";
 import { SaveHowToSheet } from "@/components/km/how-to-sheet";
-import { dayLabel, timeLabel } from "@/components/km/model";
+import { dayLabel, type LogoId, timeLabel } from "@/components/km/model";
 import { KM_FOCUS } from "@/components/km/parts";
-import type { AgentId } from "@/lib/api/knowledge-contract";
 import { cn } from "@/lib/utils";
 
 import { quietCommand } from "./agent-builtins";
@@ -51,10 +50,13 @@ import {
   ChatBubble,
   ChatDate,
   ChatError,
+  ModelRefusedLine,
+  type ModelRetry,
   ChatEvent,
   ChatTyping,
 } from "./chat-parts";
 import { ChatReadError, ChatSkeleton } from "./chat-skeleton";
+import { CompactionKeptCard } from "./compaction-kept-card";
 import { ReplyBox } from "./composer";
 import type { ToolbarItem } from "./composer-toolbar";
 import { ContextMeter } from "./context-meter";
@@ -72,10 +74,11 @@ import {
 import { HarborAllowedLines } from "./harbor-allowed";
 import { ChatHowToSaved } from "./howto-line";
 import { SentImages } from "./image-tray";
+import { accountMoveFrom, relayFrom } from "./limit-relay";
 import { ChatLearned, ChatStopped } from "./memory-lines";
 import { MemoryRail } from "./memory-rail";
 import {
-  agentIdOf,
+  logoIdOf,
   agentName,
   type AgentThread,
   type ChatLine,
@@ -92,6 +95,7 @@ import {
 import { OpenFolderButton } from "./open-in-editor";
 import { ChatPeerMessage } from "./peer-line";
 import { PlanCard } from "./plan-card";
+import { AccountMoveEvent } from "./relay-cards";
 import type { OpinionAction } from "./reply-actions";
 import { BackgroundWork, ReplyWithSteps } from "./reply-steps";
 import {
@@ -367,7 +371,12 @@ function ChatRowView({
     line.kind === "message" && line.message.role === "user"
       ? splitSwitched(line.message.text)
       : null;
-  const markId = agentMark ? agentIdOf(agentMark) : null;
+  // A move to the agent's other account: one quiet line, not your words (limit-relay.ts).
+  const accountMove =
+    line.kind === "message" && line.message.role === "user" && !switched
+      ? accountMoveFrom(line.message.text)
+      : null;
+  const markId = agentMark ? logoIdOf(agentMark) : null;
   const saveHowTo = onSaveHowTo
     ? (text: string) => onSaveHowTo(text, lineKey(line))
     : undefined;
@@ -375,13 +384,19 @@ function ChatRowView({
     line.kind === "date" ? (
       <ChatDate at={line.at}>{line.label}</ChatDate>
     ) : line.kind === "event" && line.event.kind === "compacted" ? (
-      <QuietCommandLine
-        quiet={COMPACTED}
-        typed={line.event.command ?? ""}
-        running={false}
-        failed={false}
-        said={line.event.said ?? ""}
-      />
+      <>
+        <QuietCommandLine
+          quiet={COMPACTED}
+          typed={line.event.command ?? ""}
+          running={false}
+          failed={false}
+          said={line.event.said ?? ""}
+        />
+        <CompactionKeptCard
+          kept={line.event.kept}
+          agent={agentName(chatVendor)}
+        />
+      </>
     ) : line.kind === "event" ? (
       <SentRulesLine
         at={line.event.at ?? null}
@@ -413,31 +428,37 @@ function ChatRowView({
           <SwitchCard
             text={line.message.text}
             agent={agentName(line.message.vendor ?? chatVendor)}
-          />
-        )}
-        {(!switched ||
-          switched.rest.trim() !== "" ||
-          (line.message.images?.length ?? 0) > 0) && (
-          <ChatBubble
-            text={
-              switched
-                ? switched.rest
-                : forked
-                  ? forked.rest
-                  : (steeredWords(line.message.text) ??
-                    shownPickWords(line.message.text) ??
-                    line.message.text)
-            }
+            vendor={line.message.vendor ?? chatVendor}
             at={line.message.at}
-            joinsAbove={joinsAbove}
-            joinsBelow={joinsBelow}
-            onSaveRule={onSaveRule}
-            onSaveHowTo={saveHowTo}
-            onEdit={onEdit}
-            onFork={onFork ? () => onFork(line.message) : undefined}
-            images={line.message.images}
           />
         )}
+        {accountMove && (
+          <AccountMoveEvent move={accountMove} at={line.message.at} />
+        )}
+        {!accountMove &&
+          (!switched ||
+            (switched.rest.trim() !== "" && !relayFrom(switched.rest)) ||
+            (line.message.images?.length ?? 0) > 0) && (
+            <ChatBubble
+              text={
+                switched
+                  ? switched.rest
+                  : forked
+                    ? forked.rest
+                    : (steeredWords(line.message.text) ??
+                      shownPickWords(line.message.text) ??
+                      line.message.text)
+              }
+              at={line.message.at}
+              joinsAbove={joinsAbove}
+              joinsBelow={joinsBelow}
+              onSaveRule={onSaveRule}
+              onSaveHowTo={saveHowTo}
+              onEdit={onEdit}
+              onFork={onFork ? () => onFork(line.message) : undefined}
+              images={line.message.images}
+            />
+          )}
         {line.message.steered && (
           <p className="mt-1 pe-1 text-right text-xs text-text-tertiary">
             Sent while working
@@ -675,6 +696,9 @@ export function ThreadView({
   onCopyUnsent,
   banner,
   context,
+  limitMeter,
+  limitCard,
+  modelRetry = null,
   handoffs,
   actions,
   afterReply,
@@ -737,12 +761,18 @@ export function ThreadView({
   banner?: React.ReactNode;
   /** How full the chat's context was at its last model call; the box shows it when known. */
   context?: ThreadContext | null;
+  /** How much of its plan the box's agent has used, beside the context meter (`limit-meter.tsx`). */
+  limitMeter?: React.ReactNode;
+  /** A limit relay card at the chat's foot: the 90% warning, or what to do when the agent ran out. */
+  limitCard?: React.ReactNode;
+  /** The agent refused the model the live answer was sent with: the way on, under its error. */
+  modelRetry?: ModelRetry | null;
 }): React.ReactElement {
   const agent = agentName(thread.vendor);
-  const agentId = agentIdOf(thread.vendor);
+  const agentId = logoIdOf(thread.vendor);
   // The agent the box writes to and the live answer comes from: another one after a switch.
   const boxAgent = agentName(composer.vendor ?? thread.vendor);
-  const boxAgentId = agentIdOf(composer.vendor ?? thread.vendor);
+  const boxAgentId = logoIdOf(composer.vendor ?? thread.vendor);
   const reduced = useReducedMotion() ?? false;
   const { scrollerRef, contentRef, away, jumpToFoot } = useFollowFoot(reduced);
 
@@ -806,6 +836,7 @@ export function ThreadView({
         checkpoint={mark.checkpoint}
         chatTurn={mark.chatTurn}
         busy={running}
+        chatId={thread.id}
       />
     ) : (
       <RevertedLine
@@ -1148,6 +1179,7 @@ export function ThreadView({
                             onUndoLearning ? undoLearning : undefined
                           }
                           onCopyUnsent={onCopyUnsent}
+                          modelRetry={modelRetry}
                         />
                       </div>
                     )}
@@ -1161,6 +1193,7 @@ export function ThreadView({
                       />
                     )}
                     <PlanCard threadId={thread.id} />
+                    {limitCard}
                   </div>
                 )}
               </div>
@@ -1189,7 +1222,12 @@ export function ThreadView({
               busy={live?.running ?? false}
               disabled={composer.disabledReason !== null}
               controls={composer.controls}
-              meter={<ContextMeter context={context} />}
+              meter={
+                <>
+                  {limitMeter}
+                  <ContextMeter context={context} />
+                </>
+              }
               onSubmit={composer.send}
               onSteer={composer.steer}
               steersLive={steersLive(composer.vendor ?? thread.vendor)}
@@ -1335,21 +1373,26 @@ export function LiveAnswer({
   threadId,
   onUndoLearning,
   onCopyUnsent,
+  modelRetry = null,
 }: {
   run: LiveRun;
   agent: string;
   /** The agent's logo for its working state; found from its name when left out. */
-  agentId?: AgentId | null;
+  agentId?: LogoId | null;
   /** The chat, for the approval cards waiting in it; none without it. */
   threadId?: string;
   /** Undo on what the agent saved to Harbor in this answer; absent where Harbor cannot be asked. */
   onUndoLearning?: (learning: ThreadLearning) => Promise<boolean>;
   /** "Continue in a copy" on a message the chat never got (it runs in another window). */
   onCopyUnsent?: () => void;
+  /** The agent refused the model this answer was sent with: the way on, under the error. */
+  modelRetry?: ModelRetry | null;
 }): React.ReactElement {
   const reduced = useReducedMotion() ?? false;
   const waiting = usePendingApprovals(threadId ?? null).length > 0;
   const started = run.parts.length > 0;
+  // A move to the agent's other account shows as one quiet line (limit-relay.ts).
+  const runMove = accountMoveFrom(run.prompt);
   const segments = segmentsOf(run.parts);
   const lastSegment = segments[segments.length - 1];
   // A save's card comes after the tools it was saved in: those tools are still the newest.
@@ -1400,18 +1443,33 @@ export function LiveAnswer({
               .join("\n\n")
               .trim()}
           />
+        ) : run.own ? (
+          // A turn the agent took by itself: no message of yours started it.
+          <p className="pe-1 text-right text-xs text-text-tertiary">
+            {`${agent} went on by itself: something it started in the background finished.`}
+          </p>
         ) : (
           <>
             {/* A switch's first message: what Harbor carried, as the chat will keep it. */}
             {run.sentText !== undefined && (
-              <SwitchCard text={run.sentText} agent={agent} />
+              <SwitchCard
+                text={run.sentText}
+                agent={agent}
+                vendor={agentId ?? null}
+                at={run.sentAt}
+              />
             )}
             <SentImages urls={run.images ?? []} />
-            <ChatBubble
-              text={run.prompt}
-              at={run.sentAt}
-              sending={!started && run.running}
-            />
+            {/* A relay's own words show as its card, not as a message of yours. */}
+            {runMove && <AccountMoveEvent move={runMove} at={run.sentAt} />}
+            {!runMove &&
+              (run.sentText === undefined || !relayFrom(run.prompt)) && (
+                <ChatBubble
+                  text={run.prompt}
+                  at={run.sentAt}
+                  sending={!started && run.running}
+                />
+              )}
           </>
         )}
         {run.steer && (
@@ -1556,7 +1614,8 @@ export function LiveAnswer({
           waitingOnYou={waiting}
         />
       )}
-      {run.error && (
+      {/* A limit end is told by the relay's card (relay-cards.tsx), not as an error. */}
+      {run.error && !run.limit && (
         <motion.div
           className="mt-4"
           initial={reduced ? { opacity: 0 } : { opacity: 0, y: 4 }}
@@ -1564,6 +1623,7 @@ export function LiveAnswer({
           transition={reduced ? CROSSFADE : MESSAGE}
         >
           <ChatError>{run.error}</ChatError>
+          {modelRetry && <ModelRefusedLine retry={modelRetry} />}
         </motion.div>
       )}
     </>

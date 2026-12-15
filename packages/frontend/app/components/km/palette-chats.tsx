@@ -25,7 +25,7 @@ import {
 import { KM_NAMES, KM_PATHS } from "./paths";
 import {
   type AgentThread,
-  agentIdOf,
+  logoIdOf,
   agentName,
   agoLabel,
   isWritableAgent,
@@ -83,7 +83,7 @@ export function paletteFilter(
 
 /** The agent's logo in its colour, or its first letter when Harbor has none. */
 function ChatLogo({ vendor }: { vendor: string }): React.ReactElement {
-  const agent = agentIdOf(vendor);
+  const agent = logoIdOf(vendor);
   if (agent) return <AgentLogo id={agent} size={16} />;
   return (
     <span

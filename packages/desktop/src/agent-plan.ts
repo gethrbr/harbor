@@ -18,12 +18,14 @@
 //   "always absent for API-key, Bedrock, and Vertex sessions", so one means the plan.
 //
 // The newest reading is kept in memory and in a small JSON file in the app's own
-// folder (`userData`), so it is there after a restart. One per agent per computer: the
-// plan is the person's, not a chat's.
+// folder (`userData`), so it is there after a restart. One per agent and account per
+// computer (agent-accounts.ts): the plan is the account's, not a chat's. A reading from
+// before accounts carries no `account` and is read as the default account's.
 
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
+import { DEFAULT_ACCOUNT, isAccountId } from './agent-accounts.js';
 import type { AgentPlanUsage, PlanLimit, ThreadBilling } from './bridge.js';
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -114,10 +116,22 @@ function readUsage(value: unknown): AgentPlanUsage | null {
   const limits = value['limits'];
   if (billing !== null && !isBilling(billing)) return null;
   if (!Array.isArray(limits) || !limits.every(isPlanLimit)) return null;
-  return { vendor: value['vendor'], billing, limits, at: value['at'] };
+  const account = accountOf(value['account']);
+  return { vendor: value['vendor'], billing, limits, at: value['at'], ...(account === undefined ? {} : { account }) };
 }
 
-/** The newest plan reading per agent: in memory, and in `file` when one is given. */
+/** An added account's id, or undefined for the default one (and anything else). */
+function accountOf(value: unknown): string | undefined {
+  return isAccountId(value) && value !== DEFAULT_ACCOUNT ? value : undefined;
+}
+
+/** The key one reading is kept under: the agent, and the account when it is not the default. */
+export function planKey(vendor: string, account?: unknown): string {
+  const added = accountOf(account);
+  return added === undefined ? vendor : `${vendor}:${added}`;
+}
+
+/** The newest plan reading per agent and account: in memory, and in `file` when one is given. */
 export class AgentPlans {
   private readonly byVendor = new Map<string, AgentPlanUsage>();
 
@@ -130,38 +144,49 @@ export class AgentPlans {
       const parsed: unknown = JSON.parse(readFileSync(file, 'utf8'));
       for (const each of Array.isArray(parsed) ? parsed : []) {
         const usage = readUsage(each);
-        if (usage !== null) this.byVendor.set(usage.vendor, usage);
+        if (usage !== null) this.byVendor.set(planKey(usage.vendor, usage.account), usage);
       }
     } catch {
       // No file yet, or one Harbor cannot read: start empty.
     }
   }
 
-  /** The newest reading for one agent, or null when none was seen. */
-  get(vendor: unknown): AgentPlanUsage | null {
-    return typeof vendor === 'string' ? (this.byVendor.get(vendor) ?? null) : null;
+  /** The newest reading for one agent's account (the default one when left out), or null when none was seen. */
+  get(vendor: unknown, account?: unknown): AgentPlanUsage | null {
+    return typeof vendor === 'string' ? (this.byVendor.get(planKey(vendor, account)) ?? null) : null;
+  }
+
+  /** Every reading kept, per agent and account. */
+  all(): AgentPlanUsage[] {
+    return [...this.byVendor.values()];
   }
 
   /** A run said how it signs in. Answers the reading when it changed, else null. */
-  noteBilling(vendor: string, billing: ThreadBilling | null): AgentPlanUsage | null {
+  noteBilling(vendor: string, billing: ThreadBilling | null, account?: string): AgentPlanUsage | null {
     if (billing === null) return null;
-    const before = this.get(vendor);
+    const before = this.get(vendor, account);
     if (before?.billing === billing) return null;
     // A key and a plan's windows do not go together: an API key clears them.
-    return this.keep({ vendor, billing, limits: billing === 'api' ? [] : (before?.limits ?? []), at: this.now().toISOString() });
+    return this.keep({ ...this.whose(vendor, account), billing, limits: billing === 'api' ? [] : (before?.limits ?? []), at: this.now().toISOString() });
   }
 
   /** A run's `rate_limit_info`. Answers the reading when it changed, else null. */
-  noteRateLimit(vendor: string, info: unknown): AgentPlanUsage | null {
-    const before = this.get(vendor);
+  noteRateLimit(vendor: string, info: unknown, account?: string): AgentPlanUsage | null {
+    const before = this.get(vendor, account);
     const limits = claudeLimitsOf(info, before?.limits ?? []);
     if (limits === null) return null;
     // Only a plan sign-in gets these windows.
-    return this.keep({ vendor, billing: 'subscription', limits, at: this.now().toISOString() });
+    return this.keep({ ...this.whose(vendor, account), billing: 'subscription', limits, at: this.now().toISOString() });
+  }
+
+  /** The agent and, for an added account, its id, as a reading carries them. */
+  private whose(vendor: string, account: string | undefined): { vendor: string; account?: string } {
+    const added = accountOf(account);
+    return added === undefined ? { vendor } : { vendor, account: added };
   }
 
   private keep(usage: AgentPlanUsage): AgentPlanUsage {
-    this.byVendor.set(usage.vendor, usage);
+    this.byVendor.set(planKey(usage.vendor, usage.account), usage);
     if (this.file !== null) {
       try {
         mkdirSync(dirname(this.file), { recursive: true });

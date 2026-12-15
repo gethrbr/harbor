@@ -1,0 +1,218 @@
+/**
+ * Antigravity CLI's chats for `harbor threads` and `harbor thread`: the list from its
+ * `conversation_summaries.db`, and a chat's words from its ACP replay. Every fixture is
+ * shaped like a real agy 1.5.31 row or notification, written in a scratch folder: no test
+ * reads the real `~/.gemini`.
+ */
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  agyOnPath,
+  antigravityChats,
+  chatFromUpdates,
+  chatOfRow,
+  folderOf,
+  readAntigravityChat,
+  summaryTime,
+  type AcpReplay,
+} from '../antigravity-chats.js';
+import { runThread } from '../commands/thread.js';
+import { runThreads, threadFromAntigravity } from '../commands/threads.js';
+
+const CHAT = '1f72599d-16ed-4eac-8c7f-771e14baae4d';
+const EDITOR_CHAT = '3fe71bf8-cf0c-4f00-a5c5-a8b4d1cf2223';
+const OLDER = '44419c6b-ee81-4d82-9546-057c31225d8a';
+
+let root: string;
+let home: string;
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), 'harbor-antigravity-'));
+  home = join(root, 'antigravity-cli');
+  mkdirSync(join(home, 'conversations'), { recursive: true });
+  vi.stubEnv('HARBOR_HOME', join(root, 'harbor'));
+  vi.stubEnv('CLAUDE_CONFIG_DIR', join(root, 'claude'));
+  vi.stubEnv('CODEX_HOME', join(root, 'codex'));
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  rmSync(root, { recursive: true, force: true });
+});
+
+interface SyncDb {
+  exec(sql: string): void;
+  prepare(sql: string): { run(...params: unknown[]): unknown };
+  close(): void;
+}
+
+const hasSqlite = await import('node:sqlite').then(
+  () => true,
+  () => false
+);
+
+/** The summaries table as agy 1.5.31 creates it (the columns read here, and a few more). */
+async function writeSummaries(rows: readonly { id: string; preview: string; at: string; folders: string }[]): Promise<void> {
+  const { DatabaseSync } = (await import('node:sqlite')) as unknown as { DatabaseSync: new (path: string) => SyncDb };
+  const db = new DatabaseSync(join(home, 'conversation_summaries.db'));
+  db.exec(
+    'CREATE TABLE `conversation_summaries` (`conversation_id` text,`title` text NOT NULL DEFAULT "",`preview` text NOT NULL DEFAULT "",`step_count` integer NOT NULL DEFAULT 0,`last_modified_time` datetime NOT NULL,`workspace_uris` text NOT NULL,`status` text NOT NULL DEFAULT "",PRIMARY KEY (`conversation_id`));'
+  );
+  const insert = db.prepare('INSERT INTO conversation_summaries (conversation_id, preview, last_modified_time, workspace_uris) VALUES (?, ?, ?, ?)');
+  for (const row of rows) insert.run(row.id, row.preview, row.at, row.folders);
+  db.close();
+}
+
+/** The CLI's own copy of a chat: only its being there is read. */
+function ownCopy(id: string): void {
+  writeFileSync(join(home, 'conversations', `${id}.db`), '');
+}
+
+/** A replay as agy's ACP server sends it for the chat "היי". */
+const REPLAY: unknown[] = [
+  { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'היי' } },
+  { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'היי! איך ' }, messageId: 'step-1' },
+  { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'אפשר לעזור?' }, messageId: 'step-1' },
+  { sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'goal' }] },
+  { sessionUpdate: 'usage_update', used: 10784, size: 1048576 },
+];
+
+describe('reading a summaries row', () => {
+  it('takes the first file folder of workspace_uris as a path', () => {
+    // Built from this machine's paths: a file URL is `file:///C:/...` on Windows.
+    const shop = join(root, 'gtm-cockpit');
+    const spaced = join(root, 'a b');
+    expect(folderOf(JSON.stringify([pathToFileURL(shop).href]))).toBe(shop);
+    expect(folderOf(JSON.stringify(['https://example.com', pathToFileURL(spaced).href]))).toBe(spaced);
+    expect(folderOf('[]')).toBeNull();
+    expect(folderOf('not json')).toBeNull();
+  });
+
+  it("reads Go's time as SQLite keeps it", () => {
+    expect(summaryTime('2026-12-15 14:26:28.20526+00:00')).toBe('2026-12-15T14:26:28.205Z');
+    expect(summaryTime('soon')).toBeNull();
+  });
+
+  it('keeps only chats the CLI has its own copy of, with a real id', () => {
+    const folder = join(root, 'w');
+    const row = { conversation_id: CHAT, preview: ' היי ', last_modified_time: '2026-12-15 14:26:28+00:00', workspace_uris: JSON.stringify([pathToFileURL(folder).href]) };
+    expect(chatOfRow(row, () => true)).toEqual({ id: CHAT, cwd: folder, preview: 'היי', at: '2026-12-15T14:26:28.000Z' });
+    expect(chatOfRow(row, () => false)).toBeNull();
+    expect(chatOfRow({ ...row, conversation_id: '../../etc' }, () => true)).toBeNull();
+    expect(chatOfRow({ ...row, last_modified_time: '' }, () => true)).toBeNull();
+  });
+});
+
+describe('a replayed chat', () => {
+  it("joins the person's chunks, and the agent's by messageId, and drops the rest", () => {
+    expect(chatFromUpdates(REPLAY)).toEqual({
+      entries: [
+        { role: 'user', text: 'היי', at: null, images: [] },
+        { role: 'agent', text: 'היי! איך אפשר לעזור?', at: null, images: [] },
+      ],
+      usage: null,
+    });
+  });
+
+  it('keeps two replies apart, and leaves out an empty one', () => {
+    const read = chatFromUpdates([
+      { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'one' }, messageId: 'step-1' },
+      { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'two' }, messageId: 'step-3' },
+      { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '  ' }, messageId: 'step-5' },
+      { sessionUpdate: 'agent_message_chunk', content: { type: 'image', data: 'x' }, messageId: 'step-6' },
+    ]);
+    expect(read.entries.map((entry) => entry.text)).toEqual(['one', 'two']);
+  });
+
+  it('asks the replay for the chat in its folder, and says null when it failed', async () => {
+    const asked: [string, string][] = [];
+    const replay: AcpReplay = (id, cwd) => {
+      asked.push([id, cwd]);
+      return Promise.resolve(REPLAY);
+    };
+    expect((await readAntigravityChat(CHAT, '/w', replay))?.entries).toHaveLength(2);
+    expect(asked).toEqual([[CHAT, '/w']]);
+    expect(await readAntigravityChat(CHAT, '/w', () => Promise.resolve(null))).toBeNull();
+    expect(await readAntigravityChat(CHAT, '/w', () => Promise.reject(new Error('no agy')))).toBeNull();
+    expect(await readAntigravityChat('-rf', '/w', replay)).toBeNull();
+    expect(asked).toHaveLength(1);
+  });
+});
+
+describe('finding agy', () => {
+  it('looks in absolute PATH folders only, so a repo cannot plant one', () => {
+    const bin = join(root, 'bin');
+    const repo = join(root, 'repo');
+    mkdirSync(bin);
+    mkdirSync(repo);
+    for (const dir of [bin, repo]) {
+      writeFileSync(join(dir, 'agy'), '#!/bin/sh\n', { mode: 0o755 });
+      writeFileSync(join(dir, 'agy.exe'), '', { mode: 0o755 });
+    }
+    expect(agyOnPath({ PATH: ['.', 'repo', bin].join(delimiter) }, 'darwin')).toBe(join(bin, 'agy'));
+    expect(agyOnPath({ PATH: ['.', 'repo'].join(delimiter) }, 'darwin')).toBeNull();
+    expect(agyOnPath({ Path: bin }, 'win32')).toBe(join(bin, 'agy.exe'));
+    expect(agyOnPath({}, 'darwin')).toBeNull();
+  });
+});
+
+describe('an Antigravity chat as a thread', () => {
+  it('is titled by its first message, under its folder', () => {
+    const thread = threadFromAntigravity({ id: CHAT, cwd: root, preview: 'Fix the login page', at: '2026-12-15T14:26:28.205Z' }, new Map());
+    expect(thread).toMatchObject({ id: CHAT, vendor: 'antigravity', cwd: root, title: 'Fix the login page', asks: ['Fix the login page'], reply: null });
+    expect(thread.prompts).toEqual([{ at: '2026-12-15T14:26:28.205Z', text: 'Fix the login page' }]);
+  });
+
+  it('is named by its agent and folder when it has no first message', () => {
+    const thread = threadFromAntigravity({ id: CHAT, cwd: join(root, 'shop'), preview: '', at: '2026-12-15T14:26:28.205Z' }, new Map());
+    expect(thread.title).toBe('Antigravity chat in shop');
+    expect(thread.asks).toEqual([]);
+  });
+});
+
+describe.skipIf(!hasSqlite)('the list and the chat, from the summaries table', () => {
+  beforeEach(async () => {
+    await writeSummaries([
+      { id: CHAT, preview: 'היי', at: '2026-12-15 14:26:28.20526+00:00', folders: JSON.stringify([pathToFileURL(root).href]) },
+      { id: OLDER, preview: 'Read notes.txt', at: '2026-12-15 14:08:46+00:00', folders: '[]' },
+      // A chat of the Antigravity editor: the CLI has no copy of it, and cannot open it.
+      { id: EDITOR_CHAT, preview: 'Implementing Milestone', at: '2026-12-16 05:05:12+00:00', folders: '["file:///m"]' },
+    ]);
+    ownCopy(CHAT);
+    ownCopy(OLDER);
+  });
+
+  it('lists the CLI chats newest first, and finds one by id', async () => {
+    expect((await antigravityChats(home)).map((chat) => chat.id)).toEqual([CHAT, OLDER]);
+    expect(await antigravityChats(home, OLDER)).toEqual([{ id: OLDER, cwd: null, preview: 'Read notes.txt', at: '2026-12-15T14:08:46.000Z' }]);
+    expect(await antigravityChats(home, EDITOR_CHAT)).toEqual([]);
+    expect(await antigravityChats(join(root, 'none'))).toEqual([]);
+  });
+
+  it('puts them in harbor threads only when asked to', async () => {
+    const options = { dir: join(root, 'handoffs'), recallLog: join(root, 'recall.jsonl'), claudeProjects: join(root, 'claude', 'projects') };
+    expect((await runThreads(options)).threads).toEqual([]);
+    const { threads } = await runThreads({ ...options, antigravityHome: home });
+    expect(threads.map((thread) => [thread.id, thread.vendor, thread.title])).toEqual([
+      [CHAT, 'antigravity', 'היי'],
+      [OLDER, 'antigravity', 'Read notes.txt'],
+    ]);
+  });
+
+  it('opens one with harbor thread, which says where it could not read it', async () => {
+    const stores = { copilotSessions: join(root, 'copilot'), geminiTmp: join(root, 'gemini'), opencodeDb: join(root, 'opencode.db'), antigravityHome: home };
+    const options = { dir: join(root, 'handoffs'), recallLog: join(root, 'recall.jsonl'), claudeProjects: join(root, 'claude', 'projects'), codexSessions: join(root, 'codex', 'sessions'), agentStores: stores, learnedGraceMs: 0 };
+    // No `agy` here to replay it: the chat is found, and its read fails in words.
+    vi.stubEnv('PATH', join(root, 'no-bin'));
+    await expect(runThread(OLDER, options)).rejects.toThrow(
+      `Thread ${OLDER}'s chat could not be read: Antigravity CLI (agy acp) did not replay it from ${home}`
+    );
+    // Without the folder, it is not looked for.
+    await expect(runThread(OLDER, { ...options, agentStores: { ...stores, antigravityHome: undefined } })).rejects.toThrow(`No thread ${OLDER} on this machine`);
+  });
+});

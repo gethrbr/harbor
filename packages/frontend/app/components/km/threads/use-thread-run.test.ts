@@ -1,6 +1,11 @@
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import {
+  resetAccounts,
+  setAccountsForTest,
+  setChatAccount,
+} from "./agent-accounts";
 import type { ThreadRunEvent } from "./model";
 import {
   addEvent,
@@ -356,6 +361,31 @@ describe("useThreadRun", () => {
     expect(result.current.run?.parts).toEqual([
       { kind: "text", text: "still here" },
     ]);
+  });
+
+  it("keeps a chat on the account the relay moved it to for every later message", async () => {
+    setAccountsForTest([
+      { vendor: "claude", id: "default", name: "Default", isDefault: true },
+      { vendor: "claude", id: "work", name: "Work", isDefault: false },
+    ]);
+    try {
+      const { result } = renderHook(() =>
+        useThreadRun(chatA, "edits", null, () => undefined),
+      );
+      await act(() => result.current.send("first"));
+      expect(bridge.sent[0]).not.toHaveProperty("account");
+      emit({ runId: "r1", threadId: "a", kind: "done", ok: false });
+      // The relay's move: the account changes, and the chat goes on there.
+      setChatAccount("a", "claude", "work");
+      await act(() => result.current.send("Continue where you stopped."));
+      expect(bridge.sent[1]).toMatchObject({ id: "a", account: "work" });
+      emit({ runId: "r2", threadId: "a", kind: "done", ok: true });
+      // The person's next message, later: still on Work.
+      await act(() => result.current.send("and the tests"));
+      expect(bridge.sent[2]).toMatchObject({ id: "a", account: "work" });
+    } finally {
+      resetAccounts();
+    }
   });
 
   it("hands a new chat's own id to onDone", async () => {

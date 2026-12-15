@@ -157,6 +157,7 @@ export function useTerminalState(threadId: string): {
 /** For tests: forget every drawer. */
 export function resetTerminalState(): void {
   sessions.clear();
+  typedOnOpen.clear();
   set({ open: new Set(), split: new Set() });
 }
 
@@ -173,6 +174,37 @@ export function rememberSession(
   id: string,
 ): void {
   sessions.set(paneKey(threadId, pane), id);
+}
+
+/** A command waiting for a chat's first shell, typed in once it opens. */
+const typedOnOpen = new Map<string, string>();
+
+/**
+ * Open a chat's drawer and type `command` into its first shell, with Enter
+ * (an account's sign-in). A shell already shown gets it at once; else the
+ * shell takes it when it opens (`takeTypedCommand`).
+ */
+export function runInTerminal(threadId: string, command: string): void {
+  const id = sessions.get(paneKey(threadId, 0));
+  const write = terminalBridge()?.writeTerminal;
+  if (id && write && state.open.has(threadId)) {
+    write(id, `${command}\r`);
+    openTerminalFocused(threadId);
+    return;
+  }
+  typedOnOpen.set(threadId, command);
+  openTerminalFocused(threadId);
+}
+
+/** The command waiting for this chat's first shell, taken once; null for none. */
+export function takeTypedCommand(
+  threadId: string,
+  pane: number,
+): string | null {
+  if (pane !== 0) return null;
+  const command = typedOnOpen.get(threadId) ?? null;
+  typedOnOpen.delete(threadId);
+  return command;
 }
 
 /**

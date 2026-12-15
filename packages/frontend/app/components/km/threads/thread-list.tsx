@@ -62,7 +62,7 @@ import { useWaitingThreads } from "./approvals-store";
 import { HOVER_INTENT_MS } from "./chat-prefetch";
 import { listMove } from "./list-keys";
 import {
-  agentIdOf,
+  logoIdOf,
   agentName,
   agoLabel,
   type AgentThread,
@@ -1531,7 +1531,7 @@ const ThreadRow = memo(function ThreadRow({
   toFix?: number;
 }): React.ReactElement {
   // Each row leads with its agent's small logo, so whose chat it is shows at a glance.
-  const agent = agentIdOf(thread.vendor);
+  const agent = logoIdOf(thread.vendor);
   const waiting = useWaitingThreads().has(thread.id);
   const [menuOpen, setMenuOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);

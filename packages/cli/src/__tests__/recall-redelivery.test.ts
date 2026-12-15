@@ -244,6 +244,33 @@ describe('recall survives a compaction', () => {
     expect(outcomes('s1')).toEqual(['delivered', 'redelivered-after-compact']);
   });
 
+  it('sends back what the compaction dropped: the plan, the files changed and the asks, once', () => {
+    const path = join(repo, 'session.jsonl');
+    const said = (text: string): string => `${JSON.stringify({ type: 'user', message: { role: 'user', content: text } })}\n`;
+    const tool = (name: string, input: unknown): string =>
+      `${JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: name, name, input }] } })}\n`;
+    writeFileSync(path, said('release the app as 0.8.6'), 'utf8');
+    expect(injected(runHook('s9', 'release the app as 0.8.6', path))).not.toContain('<kept_after_compact>');
+
+    appendFileSync(
+      path,
+      tool('TodoWrite', { todos: [{ content: 'Sign the build', status: 'completed', activeForm: 'Signing' }, { content: 'Notarize it', status: 'pending', activeForm: 'Notarizing' }] }) +
+        tool('Edit', { file_path: join(repo, 'src', 'release.ts'), old_string: 'a', new_string: 'b' }) +
+        said('keep the version at 0.8.6') +
+        COMPACTION,
+      'utf8'
+    );
+    const after = injected(runHook('s9', 'continue', path));
+    expect(after).toContain(BLOCK);
+    expect(after).toContain('<kept_after_compact>');
+    expect(after).toContain('The plan: 1 of 2 done. Still open:\n- Notarize it');
+    expect(after).toContain('Files changed in this chat (1): src/release.ts.');
+    expect(after).toContain('- "release the app as 0.8.6"\n- "keep the version at 0.8.6"');
+
+    appendFileSync(path, said('continue'), 'utf8');
+    expect(injected(runHook('s9', 'and the notes', path))).not.toContain('<kept_after_compact>');
+  });
+
   it('tells the agent its context was dropped rather than repeating itself', () => {
     const path = join(repo, 'session.jsonl');
     writeFileSync(path, turn('start'), 'utf8');

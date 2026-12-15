@@ -1,6 +1,6 @@
 // The agents the Threads page can run, and the models each can run on.
 //
-// For each of the six agents: whether its binary is on the PATH the app runs agents
+// For each of the seven agents: whether its binary is on the PATH the app runs agents
 // with, its version, the models its own CLI lists, and the default model the person
 // set in its config. Every command here only lists (no prompt is ever sent), runs
 // with no shell and a short timeout, and its answer is kept for 10 minutes. Config
@@ -139,22 +139,46 @@ function codexCatalog(output: string | null): Array<Record<string, unknown>> {
 /**
  * `codex debug models --bundled` (the catalog this Codex ships with) and `codex debug
  * models` (the one it fetched for the account), each `{ models: [{ slug, display_name,
- * description, visibility, priority }] }`. The fetched one may list only some models
- * (on the first Mac it ran on, it left out the model the person's config names), so it
- * is laid over the bundled one by slug rather than replacing it. The ones Codex shows
- * in its own picker (`visibility: "list"`), in its order.
+ * description, visibility, priority }] }`. The fetched one lists only what the account's
+ * plan can use (on the first Mac it ran on, it left out the model the person's config
+ * names, and a run on that model failed: "not supported when using Codex with a ChatGPT
+ * account"). So it is laid over the bundled one by slug, and when it lists anything, a
+ * model only the bundled one has is marked `onAccount: false` and goes after the rest.
+ * The ones Codex shows in its own picker (`visibility: "list"`), in its order.
  */
 export function readCodexModels(bundled: string | null, fetched: string | null): AgentModel[] {
+  const account = codexCatalog(fetched);
+  const onAccount = new Set(account.map((each) => text(each['slug'])));
   const bySlug = new Map<string, Record<string, unknown>>();
-  for (const each of [...codexCatalog(bundled), ...codexCatalog(fetched)]) bySlug.set(text(each['slug']), each);
+  for (const each of [...codexCatalog(bundled), ...account]) bySlug.set(text(each['slug']), each);
   const shown = [...bySlug.values()].filter((each) => each['visibility'] === undefined || each['visibility'] === 'list');
+  const offAccount = (each: Record<string, unknown>): boolean => account.length > 0 && !onAccount.has(text(each['slug']));
   const rank = (each: Record<string, unknown>): number =>
     typeof each['priority'] === 'number' ? each['priority'] : Number.MAX_SAFE_INTEGER;
   return keep(
     shown
-      .sort((a, b) => rank(a) - rank(b))
-      .map((each) => model(text(each['slug']), text(each['display_name']), text(each['description'])))
+      .sort((a, b) => Number(offAccount(a)) - Number(offAccount(b)) || rank(a) - rank(b))
+      .map((each) => {
+        const found = model(text(each['slug']), text(each['display_name']), text(each['description']));
+        return found !== null && offAccount(each) ? { ...found, onAccount: false } : found;
+      })
   );
+}
+
+/**
+ * The default an agent runs on: the person's setting, unless the agent's list marks
+ * it as not on the account; then the first model the account can use, with the
+ * setting kept to say so. Unchanged when the list does not know the setting.
+ */
+export function usableDefault(
+  setting: string | null,
+  models: readonly AgentModel[]
+): { defaultModel: string | null; settingNotOnAccount?: string } {
+  if (setting === null) return { defaultModel: null };
+  const listed = models.find((each) => each.id === setting);
+  const first = models.find((each) => each.onAccount !== false);
+  if (listed?.onAccount !== false || first === undefined) return { defaultModel: setting };
+  return { defaultModel: first.id, settingNotOnAccount: setting };
 }
 
 /**
@@ -206,6 +230,31 @@ export function readOpenCodeModels(output: string): AgentModel[] {
     found.push(model(line, line.slice(slash + 1), line.slice(0, slash)));
   }
   return keep(found);
+}
+
+/**
+ * `agy models` (1.5.31): one `<id>\t<name>` line per model the account may use
+ * (`gemini-4-neon-medium\tGemini 4 Neon (Medium)`), the effort in the id. Signed out,
+ * it lists none and says "Please sign in" on stderr.
+ */
+export function readAntigravityModels(output: string): AgentModel[] {
+  const found: Array<AgentModel | null> = [];
+  for (const line of plainLines(output)) {
+    const match = /^(\S+)\s+(.+)$/.exec(line);
+    if (match === null) continue;
+    found.push(model(match[1] ?? '', match[2] ?? ''));
+  }
+  return keep(found);
+}
+
+/**
+ * The default model by an id Harbor can pass on. An agent that keeps the model's name
+ * instead (Antigravity's settings.json: `"model": "Gemini 4 Neon (Medium)"`) has it
+ * looked up among the models it lists. Null when it names none Harbor can pass on.
+ */
+export function defaultModelId(chosen: string | null, models: readonly AgentModel[]): string | null {
+  if (chosen === null) return null;
+  return passable(chosen) ?? models.find((each) => each.label === chosen.trim())?.id ?? null;
 }
 
 /** A file's text, or null when it cannot be read. */
@@ -271,6 +320,11 @@ const DEFAULT_MODEL: Readonly<Record<AgentVendor, (home: string, env: NodeJS.Pro
   opencode: (home, env) => {
     const dir = join(envDir(env, 'XDG_CONFIG_HOME', join(home, '.config')), 'opencode');
     return passable((readJsonFile(join(dir, 'opencode.json')) ?? readJsonFile(join(dir, 'opencode.jsonc')))?.['model']);
+  },
+  // ~/.gemini/antigravity-cli/settings.json `"model": "<name>"`: its name, made an id by `defaultModelId`.
+  antigravity: (home) => {
+    const chosen = readJsonFile(join(home, '.gemini', 'antigravity-cli', 'settings.json'))?.['model'];
+    return typeof chosen === 'string' && chosen.trim() !== '' ? chosen.trim() : null;
   },
 };
 
@@ -339,7 +393,7 @@ interface AgentSpec {
   list: ModelSource;
 }
 
-/** The six agents, in the order the page shows them. */
+/** The seven agents, in the order the page shows them. */
 export const AGENTS: readonly AgentSpec[] = [
   { vendor: 'claude', name: 'Claude Code', binary: 'claude', list: { fixed: CLAUDE_MODELS } },
   {
@@ -354,6 +408,7 @@ export const AGENTS: readonly AgentSpec[] = [
   { vendor: 'cursor', name: 'Cursor', binary: 'cursor-agent', list: listedBy(['models'], readCursorModels) },
   { vendor: 'copilot', name: 'Copilot', binary: 'copilot', list: listedBy(['help', 'config'], readCopilotModels) },
   { vendor: 'gemini', name: 'Gemini CLI', binary: 'gemini', list: listedBy(['models', '-o', 'json'], readGeminiModels) },
+  { vendor: 'antigravity', name: 'Antigravity', binary: 'agy', list: listedBy(['models'], readAntigravityModels) },
   { vendor: 'opencode', name: 'OpenCode', binary: 'opencode', list: listedBy(['models'], readOpenCodeModels) },
 ];
 
@@ -420,10 +475,10 @@ export class AgentCatalogReader {
     } catch {
       effort = NO_EFFORT;
     }
-    const base = { vendor: spec.vendor, name: spec.name, defaultModel, effort };
-    if (binary === null) return { ...base, installed: false, version: null, models: [] };
+    const base = { vendor: spec.vendor, name: spec.name, effort };
+    if (binary === null) return { ...base, defaultModel: defaultModelId(defaultModel, []), installed: false, version: null, models: [] };
     const { version, models } = await this.listed(spec, binary);
-    return { ...base, installed: true, version, models };
+    return { ...base, ...usableDefault(defaultModelId(defaultModel, models), models), installed: true, version, models };
   }
 
   /** The version and models one binary gives, from the cache when it is fresh. */

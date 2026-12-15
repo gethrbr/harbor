@@ -6,7 +6,7 @@
  */
 import { AGENT_IDS, type AgentId } from "@/lib/api/knowledge-contract";
 
-import { AGENTS } from "../model";
+import { isChatOnlyAgent, type LogoId, logoName } from "../model";
 import { chatTitle } from "./chat-title";
 import { splitCarried } from "./forks";
 import { harborWorktreeOf } from "./worktrees";
@@ -113,6 +113,24 @@ export interface ThreadEvent {
   readonly command?: string | null;
   /** `compacted` only: what the agent said back; empty when nothing. */
   readonly said?: string;
+  /**
+   * `compacted` only: what the chat held then, the things a compaction drops and
+   * Harbor sends back. Absent from an older CLI.
+   */
+  readonly kept?: CompactionKept;
+}
+
+/** One step of the agent's own plan (its to-do list). */
+export interface ThreadPlanItem {
+  readonly text: string;
+  readonly done: boolean;
+}
+
+/** What a chat held when it was compacted: its plan then, how many files it changed and asks it had. */
+export interface CompactionKept {
+  readonly plan: readonly ThreadPlanItem[] | null;
+  readonly files: number;
+  readonly asks: number;
 }
 
 /** The whole chat of one thread, with Harbor's events at their times. */
@@ -147,6 +165,11 @@ export interface ThreadDetail {
    * absent from an older CLI.
    */
   readonly edited?: readonly string[] | null;
+  /**
+   * The agent's own plan, its last to-do list (Claude Code's TodoWrite, Codex's
+   * update_plan). Null when it kept none; absent from an older CLI.
+   */
+  readonly plan?: readonly ThreadPlanItem[] | null;
   /**
    * The tokens this chat used, with a cost estimate where the model's price is
    * known. Null when no transcript was read or it says nothing; absent from an
@@ -365,6 +388,19 @@ export interface PlanLimit {
   readonly resetsAt: string | null;
 }
 
+/**
+ * A run that ended because its agent ran out of its plan's usage: the agent,
+ * when the limit resets, and the window that ran out ("5-hour limit"), each
+ * when known. The chat can then move to the next agent (`limit-relay.ts`).
+ */
+export interface RunLimit {
+  readonly vendor: string;
+  /** The added account that ran out (`agent-accounts.ts`); absent for the default one. */
+  readonly account?: string;
+  readonly resetsAt?: string;
+  readonly label?: string;
+}
+
 /** Past this percent of a plan limit, its row turns to the warning colour. */
 export const LIMIT_WARN_PERCENT = 80;
 
@@ -375,6 +411,8 @@ export const LIMIT_WARN_PERCENT = 80;
  */
 export interface AgentPlanUsage {
   readonly vendor: string;
+  /** The added account it is for; absent for the default account. */
+  readonly account?: string;
   readonly billing: ThreadBilling | null;
   readonly limits: readonly PlanLimit[];
   /** When it was reported (ISO). */
@@ -586,9 +624,6 @@ export interface ThreadPeerMessage {
   readonly messageIndex: number | null;
 }
 
-/** One earlier chat| null;
-}
-
 /** One earlier chat in the folder's repo, for a new chat's "Where you left off" card. */
 export interface LeftOffChat {
   readonly vendor: string;
@@ -601,6 +636,12 @@ export interface LeftOffChat {
   readonly summary: string;
   /** "asks" for a chat whose agent hands Harbor no reply (Codex run by the app). */
   readonly summaryFrom: "reply" | "asks";
+  /** The agent's own plan, its last to-do list; null when none. Absent from an older app. */
+  readonly plan?: readonly ThreadPlanItem[] | null;
+  /** The names of the files it changed, at most six. Absent from an older app. */
+  readonly files?: readonly string[];
+  /** How many plan steps are not done. Absent from an older app. */
+  readonly open?: number;
 }
 
 /** A how-to the agent saved in a chat with Harbor's tool. */
@@ -646,6 +687,11 @@ export interface ThreadsBridge {
    */
   threadRunning?(threadId: string): Promise<ThreadRunning | null>;
   /**
+   * Every chat the app runs an answer in, so a page that lost them (a reload, a
+   * window opened again) lists them as running. Absent in an app from before it.
+   */
+  threadsRunning?(): Promise<RunningThread[]>;
+  /**
    * "Send now" while Claude Code answers: the words go to the running agent,
    * which reads them after its current step, with no stop. `live: false` when
    * this agent or run cannot take them. Absent in an app from before it.
@@ -654,8 +700,31 @@ export interface ThreadsBridge {
     threadId: string;
     text: string;
   }): Promise<ThreadSteerReply>;
-  /** The person's plan as the agent's newest run reported it. Absent in an older app. */
-  agentPlan?(vendor: string): Promise<AgentPlanUsage | null>;
+  /**
+   * The person's plan for an agent's account (the default one when left out)
+   * as its newest run reported it. Absent in an older app.
+   */
+  agentPlan?(vendor: string, account?: string): Promise<AgentPlanUsage | null>;
+  /** Every account of Claude Code and Codex (`agent-accounts.ts`). Absent in an app from before accounts. */
+  agentAccounts?(): Promise<{ accounts: AgentAccount[] }>;
+  /** Add a named account; answers the command that signs in to it. */
+  addAgentAccount?(request: {
+    vendor: string;
+    name: string;
+  }): Promise<
+    | { ok: true; account: AgentAccount; signIn: string }
+    | { ok: false; error: string }
+  >;
+  /** Forget an added account and remove its folder. */
+  removeAgentAccount?(request: {
+    vendor: string;
+    account: string;
+  }): Promise<{ ok: true } | { ok: false; error: string }>;
+  /** The command that signs in to an account. */
+  agentSignIn?(request: {
+    vendor: string;
+    account: string;
+  }): Promise<{ ok: true; command: string } | { ok: false; error: string }>;
   /** Absent in an app from before the box took images. */
   attachToThread?(images: ThreadAttachImage[]): Promise<ThreadAttachReply>;
   /** One image a person put in a message, as a `data:` URL. Absent in an app from before images showed. */
@@ -812,6 +881,8 @@ export interface AgentModel {
   id: string;
   label: string;
   note?: string;
+  /** False: in the agent's catalog, but the signed-in account's plan cannot use it. */
+  onAccount?: false;
 }
 
 /** One agent on this computer: installed or not, and the models it offers. */
@@ -822,8 +893,14 @@ export interface AgentCatalogEntry {
   version: string | null;
   /** What the model picker offers; empty means the agent's default only. */
   models: AgentModel[];
-  /** The person's own default in the agent's settings, when readable. */
+  /**
+   * The model it runs on when none is picked: the person's own default in the
+   * agent's settings, when readable; the first one the account can use when
+   * that one is not on the account (`settingNotOnAccount`).
+   */
   defaultModel: string | null;
+  /** The model the person's settings name, when the account cannot use it. */
+  settingNotOnAccount?: string;
   /** How hard it thinks by its own config; absent from an older app. */
   effort?: AgentEffortSetting;
 }
@@ -873,6 +950,18 @@ export interface ThreadSendRequest {
   leftOffExclude?: string[];
   /** A new Claude Code chat that starts as a copy of this one, for a chat running in another window. */
   forkOf?: string;
+  /** The agent's added account to run on; absent for the default one. */
+  account?: string;
+}
+
+/** One account of an agent (the desktop app's `agent-accounts.ts`). */
+export interface AgentAccount {
+  readonly vendor: string;
+  /** `default` for the agent's normal account. */
+  readonly id: string;
+  /** "Default", "Work", "Personal". */
+  readonly name: string;
+  readonly isDefault: boolean;
 }
 
 /** One image for the agent: its MIME type and its bytes. */
@@ -894,6 +983,7 @@ export const WRITABLE_AGENTS = [
   "copilot",
   "gemini",
   "opencode",
+  "antigravity",
 ] as const;
 
 export type ThreadSendReply =
@@ -901,6 +991,14 @@ export type ThreadSendReply =
   | { ok: false; error: string };
 
 /** The answer running in a chat, as the app gives it back to a page that lost it. */
+/** A chat the app runs an answer in, as the list asks for them (`threadsRunning`). */
+export interface RunningThread {
+  /** The chat's id: a new chat's own id once its agent said one. */
+  threadId: string;
+  vendor: string;
+  cwd: string;
+}
+
 export interface ThreadRunning {
   runId: string;
   vendor: string;
@@ -912,6 +1010,11 @@ export interface ThreadRunning {
   model: string | null;
   effort: RunEffort | null;
   /** What it streamed so far that the chat shows, in order. */
+  /**
+   * A turn the agent took by itself after its answer ended (a background command it
+   * started finished): no message of yours started it, and `text` is empty.
+   */
+  own?: boolean;
   events: ThreadRunEvent[];
 }
 
@@ -992,6 +1095,8 @@ export type ThreadRunEvent =
       kind: "done";
       ok: boolean;
       error?: string;
+      /** It ended because the agent's usage ran out (the desktop app's `limit-end.ts`). */
+      limit?: RunLimit;
     }
   /** The agent's own id for this chat, once known (a new Codex chat gets its id from Codex). */
   | { runId: string; threadId: string; kind: "session"; sessionId: string }
@@ -1090,7 +1195,7 @@ export function isWritableAgent(vendor: string): boolean {
   return WRITABLE_AGENTS.some((agent) => agent === vendor);
 }
 
-/** Where the box can write: any of the six agents, in a known folder. */
+/** Where the box can write: any agent Harbor runs, in a known folder. */
 export function canWriteTo(thread: AgentThread): boolean {
   return isWritableAgent(thread.vendor) && thread.cwd !== null;
 }
@@ -1385,10 +1490,18 @@ export function agentIdOf(vendor: string): AgentId | null {
   return AGENT_IDS.find((id) => id === vendor) ?? null;
 }
 
+/**
+ * The agent's logo id: one Harbor's knowledge reads, or a chat-only agent
+ * (Antigravity), so a chat shows the right mark; null for any other.
+ */
+export function logoIdOf(vendor: string): LogoId | null {
+  return agentIdOf(vendor) ?? (isChatOnlyAgent(vendor) ? vendor : null);
+}
+
 /** "Claude Code", or the vendor's own word for an agent Harbor has no name for. */
 export function agentName(vendor: string): string {
-  const id = agentIdOf(vendor);
-  return id ? AGENTS[id].name : vendor;
+  const id = logoIdOf(vendor);
+  return id ? logoName(id) : vendor;
 }
 
 /** "handoff pick <id>", as the app sends it to pick up one handoff. */

@@ -323,6 +323,16 @@ export class RunGate {
     return true;
   }
 
+  /**
+   * The answer ended but its agent still runs: every card still waiting is a no, and
+   * the gate stays open. Claude Code may take a turn of its own later (a background
+   * command it started finished), and that turn's asks must still reach you: closed
+   * here, they were refused unseen.
+   */
+  endAnswer(): void {
+    for (const id of [...this.pending.keys()]) this.settle(id, { behavior: 'deny', message: DENIED_RUN_ENDED });
+  }
+
   /** The run is over: every card still waiting is a no, and no more are asked. */
   close(): void {
     this.closed = true;

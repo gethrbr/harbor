@@ -135,6 +135,9 @@ export const HOOK_FILES: readonly string[] = [
   // at module scope, so a missing copy is an import error on every prompt.
   '_left-off.mjs',
   '_title.mjs',
+  // The work a compaction drops (plan, files, asks). `session-context.mjs` and
+  // `_left-off.mjs` import it at module scope, so a missing copy is an import error on every prompt.
+  '_kept-work.mjs',
   // The turn check. `session-capture.mjs` imports it at module scope, so a missing copy is
   // an import error on every Stop.
   '_turn-check.mjs',

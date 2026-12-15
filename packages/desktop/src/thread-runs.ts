@@ -45,6 +45,8 @@ import { accessSync, appendFileSync, constants as fsConstants, mkdirSync, readFi
 import { delimiter, dirname, isAbsolute, join } from 'node:path';
 
 import { type AgentPlans, claudeBillingOf } from './agent-plan.js';
+import { type AgentAccounts, DEFAULT_ACCOUNT, isAccountId } from './agent-accounts.js';
+import { fakeLimitEnd, limitEndOf } from './limit-end.js';
 import { type ApprovalServer, ChatGrants, type OpenGate } from './approvals.js';
 import type {
   AgentPlanUsage,
@@ -54,6 +56,7 @@ import type {
   RunEffort,
   RunMode,
   ThreadRunEvent,
+  RunningThread,
   ThreadRunning,
   ThreadSendReply,
   ThreadSteerReply,
@@ -99,6 +102,7 @@ const AGENT_NAME: Readonly<Record<string, string>> = {
   copilot: 'GitHub Copilot',
   gemini: 'Gemini CLI',
   opencode: 'OpenCode',
+  antigravity: 'Antigravity',
 };
 
 /** The modes the page may ask for. */
@@ -236,6 +240,13 @@ export const isModelName = (value: unknown): value is string => typeof value ===
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** The added account a send names, or undefined for the default one (or none named). */
+export function runAccountOf(request: unknown): string | undefined {
+  if (!isObject(request)) return undefined;
+  const account = request['account'];
+  return isAccountId(account) && account !== DEFAULT_ACCOUNT ? account : undefined;
+}
 
 const isRunMode = (value: unknown): value is RunMode => typeof value === 'string' && (RUN_MODES as readonly string[]).includes(value);
 
@@ -949,6 +960,11 @@ export interface ThreadRunsOptions {
   autoAnswerLog?: string;
   /** Where the person's plan, as each run reports it, is kept (agent-plan.ts); without it nothing is kept. */
   plans?: AgentPlans;
+  /**
+   * The agents' added accounts (agent-accounts.ts): a send that names one runs with the
+   * agent's home set to that account's folder. Without it every run is on the default account.
+   */
+  accounts?: AgentAccounts;
   /** Where the tokens each turn used are kept, for an agent whose chat files keep no count (run-usage.ts). */
   usage?: RunUsage;
   /**
@@ -956,6 +972,12 @@ export interface ThreadRunsOptions {
    * message names the kept copy, not the message's temp file. Without it, the temp file.
    */
   keptImages?: { keep(path: string): string };
+  /**
+   * A dev build's test hook (`HARBOR_FAKE_LIMIT=<vendor>`): the next run of this agent
+   * ends at once as a usage limit hit, without starting the agent, so the limit relay
+   * can be watched. Never set in a packaged app.
+   */
+  fakeLimit?: string;
 }
 
 /** The file the app keeps the asks Harbor answered in: `auto-answers.jsonl` in the Harbor folder. */
@@ -1010,6 +1032,8 @@ interface Run {
   gate: OpenGate | null;
   /** The agent's vendor id. */
   vendor: string;
+  /** The folder the agent runs in. */
+  cwd: string;
   /**
    * For an agent that reads more lines while it answers (`liveInput`): the uuids of the
    * lines written and not yet taken in by a finished turn, and whether stdin is still
@@ -1035,6 +1059,12 @@ interface Run {
   settle: NodeJS.Timeout | null;
   /** An answer ended while an agent of Claude Code's own still worked: the run went on. */
   held: boolean;
+  /** The newest `rate_limit_info` Claude Code sent in this run, for telling a limit end (limit-end.ts). */
+  rateLimit: unknown;
+  /** Dev only (`HARBOR_FAKE_LIMIT`): the run ends as if its usage ran out. */
+  fakeLimit: boolean;
+  /** The added account it runs on (agent-accounts.ts); undefined for the default one. */
+  account: string | undefined;
 }
 
 /** The most events a run keeps for a page that rejoins it; the oldest go first past this. */
@@ -1052,6 +1082,9 @@ const REJOIN_KINDS: ReadonlySet<ThreadRunEvent['kind']> = new Set<ThreadRunEvent
   'approval-done',
   'approval-auto',
 ]);
+
+/** What starts a turn the agent takes by itself after its answer ended (`reopen`). */
+const OWN_TURN_KINDS: ReadonlySet<LineEvent['kind']> = new Set<LineEvent['kind']>(['text', 'text-delta', 'tool', 'compacting']);
 
 /** Why "Send now" cannot reach the running agent: it goes as the next turn instead. */
 export const notLive = (vendor: string): string =>
@@ -1073,8 +1106,11 @@ export class ThreadRuns {
   private readonly approvals: ApprovalServer | undefined;
   private readonly autoAnswerLog: string | undefined;
   private readonly plans: AgentPlans | undefined;
+  private readonly accounts: AgentAccounts | undefined;
   private readonly usage: RunUsage | undefined;
   private readonly keptImages: ThreadRunsOptions['keptImages'];
+  /** Cleared once used: only the next run of that agent ends on the made-up limit. */
+  private fakeLimit: string | undefined;
   /** Each chat's "Allow for this chat" answers, kept across its runs while the app runs. */
   private readonly grants = new Map<string, ChatGrants>();
   /** How many asks Harbor answered in each chat since the app started. */
@@ -1092,13 +1128,15 @@ export class ThreadRuns {
     this.approvals = options.approvals;
     this.autoAnswerLog = options.autoAnswerLog;
     this.plans = options.plans;
+    this.accounts = options.accounts;
     this.usage = options.usage;
     this.keptImages = options.keptImages;
+    this.fakeLimit = options.fakeLimit;
   }
 
   /** The person's plan for an agent as its newest run reported it; null when none did. */
-  agentPlan(vendor: unknown): AgentPlanUsage | null {
-    return this.plans?.get(vendor) ?? null;
+  agentPlan(vendor: unknown, account?: unknown): AgentPlanUsage | null {
+    return this.plans?.get(vendor, account) ?? null;
   }
 
   /**
@@ -1209,6 +1247,13 @@ export class ThreadRuns {
     return this.runs.get(threadId) ?? [...this.runs.values()].find((run) => !run.finished && run.sessionId === threadId);
   }
 
+  /** Every chat with an answer running: under its own id once a new chat's agent said one. */
+  running(): RunningThread[] {
+    return [...this.runs.values()]
+      .filter((run) => !run.finished)
+      .map((run) => ({ threadId: run.sessionId ?? run.threadId, vendor: run.vendor, cwd: run.cwd }));
+  }
+
   /** Whether a run is going in this thread. */
   isRunning(threadId: string): boolean {
     return this.runOf(threadId) !== undefined;
@@ -1274,8 +1319,23 @@ export class ThreadRuns {
       return { ok: false, error: `Writing to ${name} from Harbor is not built yet. Open the chat in ${name} to carry on.` };
     }
     if (this.isRunning(id)) return { ok: false, error: stillAnswering(vendor) };
+    // `HARBOR_FAKE_LIMIT`: this run answers as usual, then ends as if its usage ran out.
+    const fakeLimit = this.fakeLimit === vendor;
+    if (fakeLimit) this.fakeLimit = undefined;
     const binary = agent.find(this.env);
     if (binary === null) return { ok: false, error: agentMissing(vendor) };
+    // The account the chat runs on: its home variable set to that account's folder.
+    const asAccount = runAccountOf(request);
+    const accountEnv =
+      asAccount === undefined
+        ? { env: this.env }
+        : (this.accounts?.envFor(vendor, asAccount, this.env) ?? {
+            error: 'This Harbor cannot run an agent on another account yet. Restart Harbor, then send again.',
+          });
+    if ('error' in accountEnv) {
+      this.attachments?.release(asked.images);
+      return { ok: false, error: accountEnv.error };
+    }
 
     const runId = this.newRunId();
     const reader = agent.reader();
@@ -1308,10 +1368,12 @@ export class ThreadRuns {
         ? (this.approvals?.open({
             cwd,
             onAsk: (approval) => {
-              if (!run.finished) this.say(run, { runId, threadId: id, kind: 'approval', approval });
+              // An ask after the answer ended starts a turn the agent took by itself.
+              if (run.finished && !this.reopen(run, 'tool')) return;
+              this.say(run, { runId: run.runId, threadId: id, kind: 'approval', approval });
             },
             onSettled: (approvalId, decision) => {
-              if (!run.finished) this.say(run, { runId, threadId: id, kind: 'approval-done', approvalId, decision });
+              if (!run.finished) this.say(run, { runId: run.runId, threadId: id, kind: 'approval-done', approvalId, decision });
             },
             // A Harbor guardrail in Hold may be why it asks: the hook wrote the stop down
             // under this chat's session id (the thread id Claude Code runs as).
@@ -1322,7 +1384,7 @@ export class ThreadRuns {
             liftedFor: (request) => liftedGrant(guardStopFiles(this.env), id, cwd, request, { used: usedStops }),
             onAuto: (auto) => {
               const counted = this.noteAuto(id, auto);
-              if (!run.finished) this.say(run, { runId, threadId: id, kind: 'approval-auto', auto: counted });
+              if (!run.finished) this.say(run, { runId: run.runId, threadId: id, kind: 'approval-auto', auto: counted });
             },
           }) ?? null)
         : null;
@@ -1330,7 +1392,7 @@ export class ThreadRuns {
       cwd,
       // PWD too: a child keeps the app's PWD otherwise, and an agent that reads
       // its folder from it (OpenCode) would work in the wrong place.
-      env: { ...leftOffEnv(this.env, checked), PWD: cwd },
+      env: { ...leftOffEnv(accountEnv.env, checked), PWD: cwd },
       stdio: [input === null ? 'ignore' : 'pipe', 'pipe', 'pipe'],
       windowsHide: true,
     });
@@ -1365,6 +1427,7 @@ export class ThreadRuns {
       exited,
       gate,
       vendor,
+      cwd,
       live,
       sent: { startedAt, text: checked.text, mode: checked.mode, model: checked.model, effort: checked.effort ?? null },
       events: [],
@@ -1373,6 +1436,9 @@ export class ThreadRuns {
       agents: new Set(),
       settle: null,
       held: false,
+      rateLimit: undefined,
+      fakeLimit,
+      account: asAccount,
     };
     this.runs.set(id, run);
     // Claude Code, Copilot and Gemini CLI take the page's id as their own for a new
@@ -1398,14 +1464,18 @@ export class ThreadRuns {
         }
         // The plan's sign-in and limits are kept, but never shown as words in the chat.
         if (event.kind === 'account' || event.kind === 'rate-limit') {
+          if (event.kind === 'rate-limit') run.rateLimit = event.info;
           const plan =
             event.kind === 'account'
-              ? this.plans?.noteBilling(vendor, claudeBillingOf(event.apiKeySource, this.env))
-              : this.plans?.noteRateLimit(vendor, event.info);
-          if (plan && !run.finished) this.say(run, { runId, threadId: id, kind: 'agent-plan', plan });
+              ? this.plans?.noteBilling(vendor, claudeBillingOf(event.apiKeySource, accountEnv.env), asAccount)
+              : this.plans?.noteRateLimit(vendor, event.info, asAccount);
+          if (plan && !run.finished) this.say(run, { runId: run.runId, threadId: id, kind: 'agent-plan', plan });
           continue;
         }
-        if (run.finished) return;
+        // Claude Code may take a turn of its own after the answer ended: a background command
+        // it started (CI it watches, a dev server) finished. Dropped, the agent worked on, even
+        // merged, while the chat showed it idle. The run opens again under a new id instead.
+        if (run.finished && !this.reopen(run, event.kind)) return;
         if (event.kind === 'task') {
           if (event.open) run.agents.add(event.id);
           else if (run.agents.delete(event.id) && run.agents.size === 0 && run.held) this.settleLater(run);
@@ -1419,7 +1489,7 @@ export class ThreadRuns {
         // Compacting is the next turn's start: the run now ends at that turn's end. The page
         // says so, and does not call the quiet while the summary is written stuck.
         if (event.kind === 'compacting') {
-          this.say(run, { runId, threadId: id, kind: 'compacting' });
+          this.say(run, { runId: run.runId, threadId: id, kind: 'compacting' });
           continue;
         }
         if (event.kind === 'done') {
@@ -1439,7 +1509,7 @@ export class ThreadRuns {
           chatId = event.sessionId;
           if (event.sessionId !== id) run.sessionId = event.sessionId;
         }
-        this.say(run, { runId, threadId: id, ...event });
+        this.say(run, { runId: run.runId, threadId: id, ...event });
       }
     };
     const readLine = (line: string): void => deliver(reader.read(line));
@@ -1454,7 +1524,7 @@ export class ThreadRuns {
       if (!run.finished) run.timer.refresh();
       if (!run.finished && now - aliveAt >= this.aliveEveryMs) {
         aliveAt = now;
-        this.say(run, { runId, threadId: id, kind: 'alive' });
+        this.say(run, { runId: run.runId, threadId: id, kind: 'alive' });
       }
       // Claude Code's next turn after its own agent is done may start with nothing shown
       // (thinking, a tool call still streaming): the wait counts from its last word, not
@@ -1462,7 +1532,7 @@ export class ThreadRuns {
       if (run.settle !== null && !run.finished) this.settleLater(run);
       if (pageIdUnsaid && !run.finished) {
         pageIdUnsaid = false;
-        this.say(run, { runId, threadId: id, kind: 'session', sessionId: id });
+        this.say(run, { runId: run.runId, threadId: id, kind: 'session', sessionId: id });
       }
       pending += chunk;
       const lines = pending.split('\n');
@@ -1474,6 +1544,7 @@ export class ThreadRuns {
       stderr = (stderr + chunk).slice(-4 * STDERR_TAIL);
     });
     child.on('error', (err) => {
+      run.gate?.close();
       clearTimeout(run.timer);
       if (run.killTimer !== null) clearTimeout(run.killTimer);
       if (this.runs.get(id) === run) this.runs.delete(id);
@@ -1483,6 +1554,8 @@ export class ThreadRuns {
     child.on('close', (code: number | null) => {
       if (pending !== '') readLine(pending);
       pending = '';
+      // The agent is gone: its gate and the run's config file go with it.
+      run.gate?.close();
       clearTimeout(run.timer);
       if (run.killTimer !== null) clearTimeout(run.killTimer);
       if (this.runs.get(id) === run) this.runs.delete(id);
@@ -1525,16 +1598,28 @@ export class ThreadRuns {
     return { ok: true };
   }
 
-  /** Stop one run by its id (the page that started it is gone). */
-  stopRun(runId: string): void {
-    for (const run of this.runs.values()) {
-      if (run.runId === runId) this.end(run, STOPPED);
-    }
-  }
-
   /** Stop every run: the app is quitting. */
   stopAll(): void {
     for (const run of [...this.runs.values()]) this.end(run, STOPPED);
+  }
+
+  /**
+   * Open a finished run again when its agent starts a turn of its own: true when it did.
+   * Only while its agent still runs and no send waits to replace it (`waitForExit` takes
+   * it out of the list), and only for what a turn shows. The new id keeps the page from
+   * taking it for the answer that ended; the page asks for it (`rejoin`) and shows it.
+   */
+  private reopen(run: Run, kind: LineEvent['kind']): boolean {
+    if (!OWN_TURN_KINDS.has(kind)) return false;
+    if (this.runs.get(run.threadId) !== run || run.killTimer !== null) return false;
+    if (run.child.exitCode !== null || run.child.signalCode !== null) return false;
+    run.finished = false;
+    run.runId = this.newRunId();
+    run.events = [];
+    run.held = false;
+    run.sent = { ...run.sent, startedAt: new Date().toISOString(), text: '', own: true };
+    run.timer.refresh();
+    return true;
   }
 
   /** Tell the page the run is over, then kill it: SIGTERM, and SIGKILL if it lingers. */
@@ -1579,8 +1664,12 @@ export class ThreadRuns {
   }
 
   /** The run's one done event. */
-  private finish(run: Run, ok: boolean, error?: string): void {
+  private finish(run: Run, answered: boolean, reason?: string): void {
     if (run.finished) return;
+    // `HARBOR_FAKE_LIMIT`: whatever happened, the run ends as if its usage ran out.
+    const fake = run.fakeLimit && reason !== STOPPED ? fakeLimitEnd(run.vendor, new Date(), run.account) : null;
+    const ok = fake === null && answered;
+    const error = fake?.error ?? reason;
     run.finished = true;
     if (run.settle !== null) clearTimeout(run.settle);
     // Nothing more goes to an agent that reads lines while it answers: closing its stdin lets it exit.
@@ -1588,8 +1677,20 @@ export class ThreadRuns {
       run.live.open = false;
       if (run.child.stdin !== null && !run.child.stdin.destroyed) run.child.stdin.end();
     }
-    // Cards still waiting are a no, and the run's config file goes.
-    run.gate?.close();
-    this.emitTo(run, { runId: run.runId, threadId: run.threadId, kind: 'done', ok, ...(ok || error === undefined ? {} : { error }) });
+    // Cards still waiting are a no. The gate itself stays until the agent exits: a turn it
+    // takes by itself later (`reopen`) may still ask.
+    run.gate?.gate.endAnswer();
+    // A run you stopped did not run out, whatever Claude Code said before.
+    const ended = ok || error === STOPPED ? null : limitEndOf(run.vendor, error, run.rateLimit, this.plans?.get(run.vendor, run.account));
+    // The account that ran out goes with it, so the relay can try the agent's other account first.
+    const limit = fake?.limit ?? (ended !== null && run.account !== undefined ? { ...ended, account: run.account } : ended);
+    this.emitTo(run, {
+      runId: run.runId,
+      threadId: run.threadId,
+      kind: 'done',
+      ok,
+      ...(ok || error === undefined ? {} : { error }),
+      ...(limit === null ? {} : { limit }),
+    });
   }
 }

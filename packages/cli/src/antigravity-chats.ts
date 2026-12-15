@@ -1,0 +1,275 @@
+// Antigravity CLI's (`agy`) own chats, for `harbor threads` and `harbor thread`.
+//
+// Harbor has no hooks in Antigravity yet, so no snapshot names its chats; Antigravity's
+// own records do (agy 1.5.31, `~/.gemini/antigravity-cli/`):
+// - `conversation_summaries.db`, a SQLite table `conversation_summaries` with one row per
+//   chat: `conversation_id`, `preview` (the first message; `title` stays empty for a CLI
+//   chat), `last_modified_time` and `workspace_uris` (a JSON list of `file://` folders).
+//   It also lists chats of the Antigravity editor, which the CLI cannot open: a chat is
+//   only listed when `conversations/<id>.db`, the CLI's own copy, is there.
+// - `conversations/<id>.db` keeps each step as protobuf, which Harbor does not parse.
+//   The words are read the documented way instead: Antigravity's ACP server (`agy acp`,
+//   Agent Client Protocol) replays a chat on `session/load` as `session/update`
+//   notifications, `user_message_chunk` and `agent_message_chunk` (`messageId` per
+//   reply), then answers the request.
+//
+// Reads only: the database is opened read-only, and `session/load` changes nothing.
+
+import { spawn } from 'node:child_process';
+import { accessSync, constants as fsConstants, existsSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { delimiter, isAbsolute, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import type { AgentChatEntry, AgentThread } from './commands/thread-agents.js';
+
+/** One Antigravity chat as its summaries table lists it. */
+export interface AntigravityChat {
+  readonly id: string;
+  /** The folder it ran in, or null when the row names none. */
+  readonly cwd: string | null;
+  /** Its first message, or '' when the row has none. */
+  readonly preview: string;
+  /** ISO. */
+  readonly at: string;
+}
+
+/** Antigravity CLI's own folder: `~/.gemini/antigravity-cli`. */
+export function antigravityHome(home: string = homedir()): string {
+  return join(home, '.gemini', 'antigravity-cli');
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** A chat id as Antigravity writes it: safe as a file name and an argument. */
+const CHAT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+interface Statement {
+  all(...params: unknown[]): unknown[];
+}
+interface Database {
+  prepare(sql: string): Statement;
+  close(): void;
+}
+type DatabaseCtor = new (path: string, options: { readOnly: boolean }) => Database;
+
+async function sqlite(): Promise<DatabaseCtor | null> {
+  try {
+    const mod = (await import('node:sqlite')) as unknown as { DatabaseSync?: DatabaseCtor };
+    return mod.DatabaseSync ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** The first folder of a row's `workspace_uris`, as a path, or null. */
+export function folderOf(workspaceUris: unknown): string | null {
+  if (typeof workspaceUris !== 'string') return null;
+  let uris: unknown;
+  try {
+    uris = JSON.parse(workspaceUris);
+  } catch {
+    return null;
+  }
+  const first = Array.isArray(uris) ? uris.find((uri): uri is string => typeof uri === 'string' && uri.startsWith('file://')) : undefined;
+  if (first === undefined) return null;
+  try {
+    return fileURLToPath(first);
+  } catch {
+    return null;
+  }
+}
+
+/** `2026-12-15 14:26:28.20526+00:00` (Go's time as SQLite keeps it) as ISO, or null. */
+export function summaryTime(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const time = Date.parse(value.replace(' ', 'T'));
+  return Number.isFinite(time) ? new Date(time).toISOString() : null;
+}
+
+/** One summaries row as a chat, or null when it is not one the CLI can open. */
+export function chatOfRow(row: unknown, hasOwnCopy: (id: string) => boolean): AntigravityChat | null {
+  if (!isRecord(row)) return null;
+  const id = row['conversation_id'];
+  if (typeof id !== 'string' || !CHAT_ID.test(id) || !hasOwnCopy(id)) return null;
+  const at = summaryTime(row['last_modified_time']);
+  if (at === null) return null;
+  const preview = typeof row['preview'] === 'string' ? row['preview'].trim() : '';
+  return { id, cwd: folderOf(row['workspace_uris']), preview, at };
+}
+
+/** The most chats one list reads: as many as `harbor threads` shows. */
+const LIST_MAX = 200;
+
+/**
+ * Antigravity's chats on this machine, newest first; `id` alone when given. Empty when
+ * Antigravity never ran here, this Node has no `node:sqlite` (22.5 or later), or the table
+ * is not one this reader knows. Never throws.
+ */
+export async function antigravityChats(home: string, id?: string): Promise<AntigravityChat[]> {
+  const file = join(home, 'conversation_summaries.db');
+  if (!existsSync(file)) return [];
+  if (id !== undefined && !CHAT_ID.test(id)) return [];
+  const Ctor = await sqlite();
+  if (Ctor === null) return [];
+  let db: Database;
+  try {
+    db = new Ctor(file, { readOnly: true });
+  } catch {
+    return [];
+  }
+  try {
+    const columns = 'conversation_id, preview, last_modified_time, workspace_uris';
+    const rows =
+      id === undefined
+        ? db.prepare(`SELECT ${columns} FROM conversation_summaries ORDER BY last_modified_time DESC LIMIT ?`).all(LIST_MAX * 2)
+        : db.prepare(`SELECT ${columns} FROM conversation_summaries WHERE conversation_id = ?`).all(id);
+    const hasOwnCopy = (each: string): boolean => existsSync(join(home, 'conversations', `${each}.db`));
+    return rows
+      .map((row) => chatOfRow(row, hasOwnCopy))
+      .filter((chat): chat is AntigravityChat => chat !== null)
+      .slice(0, LIST_MAX);
+  } catch {
+    // A layout this reader does not know (a newer Antigravity): said as nothing, not guessed at.
+    return [];
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * A replayed chat's `session/update` notifications as its messages, oldest first: the
+ * person's chunks in a row make one message, and the agent's one per `messageId`. Other
+ * updates (commands, usage, tool calls) carry no words of the chat.
+ */
+export function chatFromUpdates(updates: readonly unknown[]): AgentThread {
+  const entries: { role: 'user' | 'agent'; text: string; key: string | null }[] = [];
+  for (const each of updates) {
+    if (!isRecord(each)) continue;
+    const kind = each['sessionUpdate'];
+    const role = kind === 'user_message_chunk' ? 'user' : kind === 'agent_message_chunk' ? 'agent' : null;
+    if (role === null) continue;
+    const content = each['content'];
+    if (!isRecord(content) || content['type'] !== 'text' || typeof content['text'] !== 'string') continue;
+    const key = role === 'agent' && typeof each['messageId'] === 'string' ? each['messageId'] : null;
+    const last = entries[entries.length - 1];
+    if (last !== undefined && last.role === role && last.key === key) last.text += content['text'];
+    else entries.push({ role, text: content['text'], key });
+  }
+  const chat: AgentChatEntry[] = entries
+    .filter((entry) => entry.text.trim() !== '')
+    .map((entry) => ({ role: entry.role, text: entry.text, at: null, images: [] }));
+  return { entries: chat, usage: null };
+}
+
+/** What one replay gave: the updates, in order, or null when it failed. */
+export type AcpReplay = (id: string, cwd: string) => Promise<unknown[] | null>;
+
+/** The longest a replay may take: `agy acp` starts Antigravity's own server first. */
+const REPLAY_TIMEOUT_MS = 30_000;
+
+/**
+ * `agy` on the PATH, from absolute PATH folders only, as an absolute path: a relative
+ * entry (such as `.`), or Windows' look in the current folder first, would run an `agy`
+ * planted in the chat's repo. Null when there is none.
+ */
+export function agyOnPath(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string | null {
+  const names = platform === 'win32' ? ['agy.exe'] : ['agy'];
+  for (const dir of (env['PATH'] ?? env['Path'] ?? '').split(delimiter)) {
+    if (dir === '' || !isAbsolute(dir)) continue;
+    for (const file of names.map((name) => join(dir, name))) {
+      try {
+        accessSync(file, fsConstants.X_OK);
+        if (statSync(file).isFile()) return file;
+      } catch {
+        // not here
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * `agy acp`, asked to replay chat `id` (`initialize`, then `session/load`): every
+ * `session/update` it sent for that chat before it answered, or null when agy is not
+ * there, refused, or took too long. The server is stopped once it answered. It runs in
+ * the home folder, never the chat's repo: the chat's folder goes in `session/load` only.
+ */
+export const replayWithAcp: AcpReplay = (id, cwd) =>
+  new Promise((resolve) => {
+    const agy = agyOnPath();
+    if (agy === null) {
+      resolve(null);
+      return;
+    }
+    let child: ReturnType<typeof spawn>;
+    try {
+      child = spawn(agy, ['acp'], { cwd: homedir(), stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
+    } catch {
+      resolve(null);
+      return;
+    }
+    const updates: unknown[] = [];
+    let settled = false;
+    const done = (value: unknown[] | null): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      child.stdin?.end();
+      child.kill('SIGTERM');
+      resolve(value);
+    };
+    const timer = setTimeout(() => done(null), REPLAY_TIMEOUT_MS);
+    const send = (message: Record<string, unknown>): void => {
+      child.stdin?.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
+    };
+    const onMessage = (message: Record<string, unknown>): void => {
+      // A request from agy (it has an id and a method): refused, so nothing waits on it.
+      if (typeof message['method'] === 'string' && message['id'] !== undefined) {
+        send({ id: message['id'], error: { code: -32601, message: 'Harbor only reads this chat.' } });
+        return;
+      }
+      if (message['method'] === 'session/update') {
+        const params = message['params'];
+        if (isRecord(params) && params['sessionId'] === id) updates.push(params['update']);
+        return;
+      }
+      if (message['id'] === 1) {
+        if (message['error'] !== undefined) done(null);
+        else send({ id: 2, method: 'session/load', params: { sessionId: id, cwd, mcpServers: [] } });
+        return;
+      }
+      if (message['id'] === 2) done(message['error'] === undefined ? updates : null);
+    };
+    let pending = '';
+    child.stdout?.setEncoding('utf8');
+    child.stdout?.on('data', (chunk: string) => {
+      pending += chunk;
+      const rows = pending.split('\n');
+      pending = rows.pop() ?? '';
+      for (const row of rows) {
+        let message: unknown;
+        try {
+          message = JSON.parse(row);
+        } catch {
+          continue;
+        }
+        if (isRecord(message)) onMessage(message);
+      }
+    });
+    child.on('error', () => done(null));
+    child.on('close', () => done(null));
+    send({ id: 1, method: 'initialize', params: { protocolVersion: 1, clientCapabilities: {} } });
+  });
+
+/**
+ * Antigravity chat `id`, run in `cwd`, as its messages; null when it could not be
+ * replayed. `replay` is how (`replayWithAcp`); a test passes its own.
+ */
+export async function readAntigravityChat(id: string, cwd: string, replay: AcpReplay = replayWithAcp): Promise<AgentThread | null> {
+  if (!CHAT_ID.test(id)) return null;
+  const updates = await replay(id, cwd).catch(() => null);
+  return updates === null ? null : chatFromUpdates(updates);
+}

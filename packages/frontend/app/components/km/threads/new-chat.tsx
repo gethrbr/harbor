@@ -4,8 +4,8 @@
  * it: memory is the point, so it is the one thing on the page besides the
  * box. When the first message goes, the box glides to the foot of the page
  * and the live answer rises in above it; the page then opens the chat it
- * made. The box's properties pick the agent and model, the folder and what
- * the agent may do.
+ * made. The box's properties pick the agent and model, the account it runs
+ * on (with two or more), the folder and what the agent may do.
  */
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
@@ -15,11 +15,14 @@ import { useSearchParams } from "react-router";
 
 import { AgentLogo } from "@/components/km/agent-logo";
 import { KM_FOCUS } from "@/components/km/parts";
+import { AccountPicker } from "@/components/km/threads/account-picker";
+import { DEFAULT_ACCOUNT } from "@/components/km/threads/agent-accounts";
 import {
   type DraftImage,
   imageNote,
 } from "@/components/km/threads/attachments";
 import { WorktreePicker } from "@/components/km/threads/branch-picker";
+import type { ModelRetry } from "@/components/km/threads/chat-parts";
 import { ReplyBox, ModePicker } from "@/components/km/threads/composer";
 import { useFolderFiles } from "@/components/km/threads/composer-help";
 import {
@@ -193,12 +196,21 @@ export function NewChatView({
   waiting = null,
   beside = NO_IDS,
   handingTo = null,
+  account = DEFAULT_ACCOUNT,
+  onAccount,
+  modelRetry = null,
 }: {
   choice: NewChatChoice;
   onChoice: (choice: NewChatChoice) => void;
+  /** The account of `choice.vendor` the first message runs on (`agent-accounts.ts`). */
+  account?: string;
+  /** Pick another; absent, no account picker. Shown only with two or more accounts. */
+  onAccount?: (account: string) => void;
   /** Folders chats ran in, newest first. */
   folders: readonly string[];
   live: LiveRun | null;
+  /** The agent refused the model the first message was sent with: the way on, under its error. */
+  modelRetry?: ModelRetry | null;
   /**
    * A handoff on its way in, to this agent: its first message is about to go.
    * Said in place of the question, so the page never shows an empty form there.
@@ -256,6 +268,13 @@ export function NewChatView({
   // A fork carries its own chat, so the card is for a plain new chat only.
   const leftOff = useLeftOff(fork || started ? null : choice.folder, beside);
   const [carry, setCarry] = useState(true);
+  // Words the card puts in the box ("Continue: <step>"); a new object each time.
+  const [fill, setFill] = useState<{ text: string } | null>(null);
+  const continueStep = (text: string): void => {
+    // The step needs the chat it came from: the card is switched back on.
+    setCarry(true);
+    setFill({ text });
+  };
 
   // Follow the answer as it streams in.
   useLayoutEffect(() => {
@@ -284,6 +303,23 @@ export function NewChatView({
         />
       ),
     },
+    ...(onAccount
+      ? [
+          {
+            // As in a chat's box: only with two or more accounts of the agent.
+            key: "account",
+            priority: 60,
+            node: (
+              <AccountPicker
+                vendor={choice.vendor}
+                account={account}
+                onPick={onAccount}
+                disabled={busy}
+              />
+            ),
+          },
+        ]
+      : []),
     {
       key: "folder",
       priority: 90,
@@ -404,7 +440,12 @@ export function NewChatView({
             className="quiet-scrollbar min-h-0 flex-1 overflow-y-auto"
           >
             <div className={cn(CHAT_COLUMN, "flex flex-col pb-10 pt-6")}>
-              <LiveAnswer run={live} agent={agent} threadId={threadId} />
+              <LiveAnswer
+                run={live}
+                agent={agent}
+                threadId={threadId}
+                modelRetry={modelRetry}
+              />
             </div>
           </motion.div>
         ) : (
@@ -453,6 +494,7 @@ export function NewChatView({
             disabled={disabledReason !== null}
             controls={controls}
             focusOnOpen
+            draft={fill}
             onSubmit={(text, images) =>
               send(
                 text,
@@ -481,6 +523,9 @@ export function NewChatView({
                   leftOff={leftOff}
                   carry={carry}
                   onCarry={setCarry}
+                  onContinue={
+                    disabledReason === null ? continueStep : undefined
+                  }
                 />
               )}
               {waiting && (

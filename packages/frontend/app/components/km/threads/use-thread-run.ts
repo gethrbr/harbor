@@ -18,6 +18,7 @@ import {
   useSyncExternalStore,
 } from "react";
 
+import { accountForSend } from "./agent-accounts";
 import { quietCommand } from "./agent-builtins";
 import { onApprovalEvent } from "./approvals-store";
 import { type DraftImage, dropImages, imageBytes } from "./attachments";
@@ -26,7 +27,7 @@ import {
   BUSY_ELSEWHERE_PAUSE,
   busyElsewhere,
 } from "./busy-elsewhere";
-import { notePlan } from "./live-plan";
+import { notePlan, refreshPlan } from "./live-plan";
 import {
   type AgentThread,
   agentName,
@@ -34,9 +35,11 @@ import {
   type HarborSaveResult,
   LIVE_STEER_AGENTS,
   type RunEffort,
+  type RunLimit,
   type RunMode,
   threadsBridge,
   type ThreadRunEvent,
+  type RunningThread,
   type ThreadRunning,
   type ThreadSteerReply,
 } from "./model";
@@ -105,6 +108,15 @@ export interface LiveRun {
   heardAt?: number;
   /** Claude Code is compacting the chat, until it next prints something the run reads. */
   compacting?: boolean;
+  /** It ended because the agent's usage ran out: the chat can move to the next agent (`limit-relay.ts`). */
+  limit?: RunLimit;
+  /** The model it was sent with; null for the agent's own default. */
+  model?: string | null;
+  /**
+   * A turn the agent took by itself after its answer ended (a background command
+   * it started finished): no message of yours above it, one line saying so.
+   */
+  own?: boolean;
 }
 
 /** Whether a part is the growing words named by one of `keys`. */
@@ -524,6 +536,7 @@ async function startRun(
       running: true,
       error: null,
       heardAt: Date.now(),
+      model,
       ...(previous ? { previous: asPrevious(previous) } : {}),
       ...(extra.agentText !== undefined ? { sentText: extra.agentText } : {}),
       ...(extra.steer ? { steer: extra.steer } : {}),
@@ -591,6 +604,8 @@ async function startRun(
     ...(extra.forkOf !== undefined && target.newChat
       ? { forkOf: extra.forkOf }
       : {}),
+    // The chat's account, read now: a relay that just switched it runs on the new one.
+    ...accountForSend(target.id, target.vendor),
   });
   if (slots.get(target.id) !== slot) return true;
   if (
@@ -687,6 +702,37 @@ export function rejoinRun(
   return rejoined;
 }
 
+/**
+ * Ask the app for every chat it runs an answer in, and show each one the page
+ * does not (`rejoinRun`): the list then marks it running, and the chat shows it.
+ */
+export async function rejoinAllRuns(): Promise<void> {
+  const list = threadsBridge()?.threadsRunning;
+  if (!list) return;
+  let running: readonly RunningThread[];
+  try {
+    running = await list();
+  } catch {
+    // An app from before it could list them: each chat still asks when opened.
+    return;
+  }
+  await Promise.all(
+    running
+      .filter((each) => !slots.get(each.threadId)?.run.running)
+      .map((each) =>
+        rejoinRun(
+          {
+            id: each.threadId,
+            vendor: each.vendor,
+            cwd: each.cwd,
+            newChat: false,
+          },
+          () => undefined,
+        ),
+      ),
+  );
+}
+
 async function showRunning(
   target: RunTarget,
   onDone: RunDone,
@@ -713,7 +759,9 @@ async function showRunning(
       running: true,
       error: null,
       heardAt: Date.now(),
+      model: found.model,
       ...(quiet ? { quiet } : {}),
+      ...(found.own ? { own: true } : {}),
     },
     runId: found.runId,
     sessionId: threadId,
@@ -856,6 +904,13 @@ function onEvent(event: ThreadRunEvent): void {
   if (endedRuns.has(endedKey(event))) return;
   const slot = slots.get(event.threadId);
   if (!slot) return;
+  // A run the page did not start, in a chat whose answer ended: the agent took a
+  // turn by itself (a background command it started finished). Taken as the ended
+  // answer's, it was lost; the page asks for it and shows it as it runs.
+  if (!slot.run.running) {
+    if (event.kind !== "done") void rejoinRun(slot.target, slot.onDone);
+    return;
+  }
   if (slot.runId !== null && event.runId !== slot.runId) return;
   // Anything from the agent says it is not stuck; only what shows redraws.
   slot.run = { ...slot.run, heardAt: Date.now() };
@@ -898,7 +953,13 @@ function onEvent(event: ThreadRunEvent): void {
   }
   slot.run = event.ok
     ? { ...slot.run, running: false, error: null }
-    : failedRun(slot.run, event.error ?? "The agent stopped without a reply.");
+    : {
+        ...failedRun(
+          slot.run,
+          event.error ?? "The agent stopped without a reply.",
+        ),
+        ...(event.limit ? { limit: event.limit } : {}),
+      };
   endedRuns.add(endedKey(event));
   // A page open on a new chat under the agent's own id (Codex, Cursor,
   // OpenCode) hears the run there too: that copy of the end is this end, and
@@ -911,6 +972,8 @@ function onEvent(event: ThreadRunEvent): void {
   const knownAs = slot.newChat
     ? (slot.sessionId ?? event.threadId)
     : event.threadId;
+  // Antigravity's runs carry no limits: the app reads them again once one ended.
+  if (slot.vendor === "antigravity") refreshPlan(slot.vendor);
   noticeRunEnd(knownAs, {
     vendor: slot.vendor,
     prompt: slot.run.prompt,
@@ -1053,6 +1116,23 @@ export function useRunningThreads(): ReadonlySet<string> {
     () => version,
     () => 0,
   );
+  // Chats the app runs an answer in that the page lost (a reload, the window
+  // opened again) are listed as running too: asked now and whenever you come back.
+  useEffect(() => {
+    const ask = (): void => {
+      void rejoinAllRuns();
+    };
+    const onVisible = (): void => {
+      if (document.visibilityState === "visible") ask();
+    };
+    ask();
+    window.addEventListener("focus", ask);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener("focus", ask);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, []);
   return useMemo(() => {
     void seen;
     const running = new Set<string>();
@@ -1315,6 +1395,34 @@ export function tryUnsentAgain(threadId: string): boolean {
 }
 
 /**
+ * "Try again with" another model, after the agent refused the one an answer
+ * was sent with: the same words, images, mode and effort (and, for a fork's
+ * or a switch's first message, the same carried chat) to the same chat, on
+ * `model`. A new chat the agent did start runs on as that chat. False when
+ * the chat's last answer did not end with an error.
+ */
+export function sendAgainOn(threadId: string, model: string): boolean {
+  const slot = slots.get(threadId);
+  if (!slot || slot.run.running || slot.run.error === null || slot.run.unsent) {
+    return false;
+  }
+  const target: RunTarget = slot.newChat
+    ? slot.target
+    : { ...slot.target, id: threadId, newChat: false };
+  void startRun(
+    target,
+    slot.run.prompt,
+    againImages(slot.images),
+    slot.mode,
+    model,
+    (sid, from) => (doneFor.get(threadId) ?? slot.onDone)(sid, from),
+    slot.effort,
+    slot.run.sentText !== undefined ? { agentText: slot.run.sentText } : {},
+  );
+  return true;
+}
+
+/**
  * "Continue in a copy" on a message the chat never got: a new Claude Code
  * chat, `copyId`, starts with the whole chat (`--fork-session`) and gets the
  * same message. The page opens `copyId` as its new chat to watch the answer,
@@ -1370,6 +1478,11 @@ export interface SendOptions {
   leftOff?: boolean;
   /** The chats that card left out (the one open beside the new chat), by session ids. */
   leftOffExclude?: readonly string[];
+  /**
+   * Send to this chat, on this model and effort, instead of the box's: a switch
+   * made in code (the limit relay) sends before the page has drawn the new target.
+   */
+  to?: { target: RunTarget; model: string | null; effort: RunEffort | null };
 }
 
 export function useThreadRun(
@@ -1379,6 +1492,8 @@ export function useThreadRun(
   onDone: RunDone,
   /** How hard the agent thinks; null keeps its own default. */
   effort: RunEffort | null = null,
+  /** When the chat was last read from disk: each new read asks the app what runs there. */
+  readAt = 0,
 ): {
   run: LiveRun | null;
   /**
@@ -1414,15 +1529,33 @@ export function useThreadRun(
     if (threadId) doneFor.set(threadId, onDone);
   }, [threadId, onDone]);
 
-  // An answer the app runs in this chat that the page lost (a reload) shows again.
+  // An answer the app runs in this chat that the page does not show (a reload, or
+  // a send the app took only after the page last asked) shows again. Asked when
+  // the chat opens, each time it is read again, and when you come back to the
+  // window: asked only on open, a send that waited for the answer before it to
+  // exit met "nothing runs", and the chat looked stuck while its agent worked.
+  // A chat whose answer the page already shows is not asked (`rejoinRun`).
   const rejoinable = thread !== null && !thread.newChat;
   const latest = useRef({ thread, onDone });
   latest.current = { thread, onDone };
   useEffect(() => {
-    const { thread: open, onDone: done } = latest.current;
-    if (!rejoinable || !open || open.id !== threadId) return;
-    void rejoinRun(open, done);
-  }, [threadId, rejoinable]);
+    if (!rejoinable) return;
+    const ask = (): void => {
+      const { thread: open, onDone: done } = latest.current;
+      if (!open || open.id !== threadId) return;
+      void rejoinRun(open, done);
+    };
+    const onVisible = (): void => {
+      if (document.visibilityState === "visible") ask();
+    };
+    ask();
+    window.addEventListener("focus", ask);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener("focus", ask);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [threadId, rejoinable, readAt]);
 
   const send = useCallback(
     async (
@@ -1430,26 +1563,38 @@ export function useThreadRun(
       images: readonly DraftImage[] = [],
       options: SendOptions = {},
     ): Promise<boolean> => {
-      if (!thread || !thread.cwd || !threadsBridge()?.sendToThread) {
+      const where = options.to?.target ?? thread;
+      if (!where || !where.cwd || !threadsBridge()?.sendToThread) {
         return false;
       }
-      const target = chatOf(thread);
+      const target = chatOf(where);
+      const runModel = options.to ? options.to.model : model;
+      const runEffort = options.to ? options.to.effort : effort;
       const runMode = options.mode ?? mode;
       const waiting = queues.get(target.id);
       const busy =
         slots.get(target.id)?.run.running === true ||
         (waiting?.next ?? null) !== null;
       if (!busy) {
-        return startRun(target, text, images, runMode, model, onDone, effort, {
-          ...(options.preface
-            ? { agentText: `${options.preface}\n\n${text}` }
-            : {}),
-          ...(options.cwd ? { cwd: options.cwd } : {}),
-          ...(options.leftOff === false ? { leftOff: false } : {}),
-          ...(options.leftOffExclude?.length
-            ? { leftOffExclude: options.leftOffExclude }
-            : {}),
-        });
+        return startRun(
+          target,
+          text,
+          images,
+          runMode,
+          runModel,
+          onDone,
+          runEffort,
+          {
+            ...(options.preface
+              ? { agentText: `${options.preface}\n\n${text}` }
+              : {}),
+            ...(options.cwd ? { cwd: options.cwd } : {}),
+            ...(options.leftOff === false ? { leftOff: false } : {}),
+            ...(options.leftOffExclude?.length
+              ? { leftOffExclude: options.leftOffExclude }
+              : {}),
+          },
+        );
       }
       nextQueued += 1;
       const queue: Queue = waiting ?? {
@@ -1466,8 +1611,8 @@ export function useThreadRun(
           text,
           images: [...images],
           mode: runMode,
-          model,
-          effort,
+          model: runModel,
+          effort: runEffort,
         },
       ];
       queues.set(target.id, queue);

@@ -59,17 +59,17 @@ describe('compactions in a Claude Code transcript', () => {
       stdout('\u001b[2mCompacted (ctrl+o to see full summary)\u001b[22m', 2),
       user('now the tests', 3),
     ];
-    expect(await read(rows)).toEqual([{ kind: 'compacted', at: T(2), command: '/compact keep the API notes', said: 'Compacted' }]);
+    expect(await read(rows)).toMatchObject([{ kind: 'compacted', at: T(2), command: '/compact keep the API notes', said: 'Compacted' }]);
   });
 
   it('reads the command lines when they come before the boundary', async () => {
     const rows = [user('hi', 0), typed('', 1), stdout('Compacted. 42K tokens freed.', 1), boundary(2, 'manual'), summary(2)];
-    expect(await read(rows)).toEqual([{ kind: 'compacted', at: T(2), command: '/compact', said: 'Compacted. 42K tokens freed.' }]);
+    expect(await read(rows)).toMatchObject([{ kind: 'compacted', at: T(2), command: '/compact', said: 'Compacted. 42K tokens freed.' }]);
   });
 
   it('says /compact for a manual boundary with no command line, and no command when the agent compacted on its own', async () => {
     const rows = ['not json {', boundary(1, 'manual'), summary(1), user('go on', 2), boundary(5, 'auto'), summary(5)];
-    expect(await read(rows)).toEqual([
+    expect(await read(rows)).toMatchObject([
       { kind: 'compacted', at: T(1), command: '/compact', said: '' },
       { kind: 'compacted', at: T(5), command: null, said: '' },
     ]);
@@ -85,7 +85,55 @@ describe('compactions in a Claude Code transcript', () => {
       stdout('Context: 12%', 3),
       { ...boundary(4, 'manual'), isSidechain: true },
     ];
-    expect(await read(rows)).toEqual([{ kind: 'compacted', at: T(3), command: '/compact', said: '' }]);
+    expect(await read(rows)).toMatchObject([{ kind: 'compacted', at: T(3), command: '/compact', said: '' }]);
+  });
+});
+
+describe('what a compaction dropped', () => {
+  const todo = (minute: number, todos: Array<{ content: string; status: string }>): Record<string, unknown> => ({
+    type: 'assistant',
+    sessionId: 's1',
+    timestamp: T(minute),
+    message: { role: 'assistant', model: 'claude-opus', content: [{ type: 'tool_use', id: `t${minute}`, name: 'TodoWrite', input: { todos: todos.map((t) => ({ ...t, activeForm: t.content })) } }] },
+  });
+  const edit = (minute: number, path: string): Record<string, unknown> => ({
+    type: 'assistant',
+    sessionId: 's1',
+    timestamp: T(minute),
+    message: { role: 'assistant', model: 'claude-opus', content: [{ type: 'tool_use', id: `e${minute}`, name: 'Edit', input: { file_path: path, old_string: 'a', new_string: 'b' } }] },
+  });
+
+  it('each compaction keeps the plan, files and asks the chat held when it happened', async () => {
+    const rows = [
+      user('fix the receipt copy on the local edition', 0),
+      todo(1, [
+        { content: 'Find where the receipt line comes from', status: 'completed' },
+        { content: 'Check the receipt in the real app', status: 'pending' },
+      ]),
+      edit(2, '/work/shop/src/receipt.tsx'),
+      edit(3, '/work/shop/src/receipt.tsx'),
+      user('and the test too', 4),
+      boundary(5, 'auto'),
+      summary(5),
+      edit(6, '/work/shop/src/receipt.test.tsx'),
+      user('ship it', 7),
+      boundary(8, 'manual'),
+    ];
+    const [first, second] = await read(rows);
+    expect(first?.kept).toEqual({
+      plan: [
+        { text: 'Find where the receipt line comes from', done: true },
+        { text: 'Check the receipt in the real app', done: false },
+      ],
+      files: 1,
+      asks: 2,
+    });
+    expect(second?.kept).toMatchObject({ files: 2, asks: 3 });
+  });
+
+  it('keeps nothing when the chat held nothing yet', async () => {
+    const [only] = await read([boundary(1, 'auto'), summary(1)]);
+    expect(only?.kept).toEqual({ plan: null, files: 0, asks: 0 });
   });
 });
 
@@ -123,11 +171,49 @@ describe('a thread with a compaction', () => {
     );
     const result = await runThread('s1', { learnings: async () => [] });
     expect(result.thread.messages.map((message) => message.text)).toEqual(['fix the cart', 'Fixed.', 'now the tests']);
-    expect(result.thread.events).toEqual([
+    expect(result.thread.events).toMatchObject([
       { kind: 'start', at: T(0) },
       { kind: 'compacted', at: T(2), command: '/compact', said: 'Compacted' },
       { kind: 'afterCompact', at: T(3) },
     ]);
     expect(renderThread(result)).toContain('  - The chat was compacted (/compact)');
+  });
+
+  it("carries the agent's last plan, and what each compaction dropped", async () => {
+    const dir = join(claude, 'projects', '-work-shop');
+    mkdirSync(dir, { recursive: true });
+    const plan = (minute: number, status: string): Record<string, unknown> => ({
+      type: 'assistant',
+      sessionId: 's1',
+      timestamp: T(minute),
+      message: {
+        role: 'assistant',
+        model: 'claude-opus',
+        content: [{ type: 'tool_use', id: `p${minute}`, name: 'TodoWrite', input: { todos: [{ content: 'Sign the build', status, activeForm: 'Signing' }, { content: 'Notarize it', status: 'pending', activeForm: 'Notarizing' }] } }],
+      },
+    });
+    const rows = [user('release the app', 0), plan(1, 'in_progress'), boundary(2, 'auto'), summary(2), plan(3, 'completed'), user('go on', 4)];
+    writeFileSync(join(dir, 's1.jsonl'), rows.map((row) => JSON.stringify(row)).join('\n') + '\n');
+    const result = await runThread('s1', { learnings: async () => [] });
+    expect(result.thread.plan).toEqual([
+      { text: 'Sign the build', done: true },
+      { text: 'Notarize it', done: false },
+    ]);
+    expect(result.thread.events).toEqual([
+      {
+        kind: 'compacted',
+        at: T(2),
+        command: null,
+        said: '',
+        kept: {
+          plan: [
+            { text: 'Sign the build', done: false },
+            { text: 'Notarize it', done: false },
+          ],
+          files: 0,
+          asks: 1,
+        },
+      },
+    ]);
   });
 });

@@ -4,11 +4,14 @@
  * `cli/src/hooks/_left-off.mjs`). The header says that in plain words, a switch says whether
  * this chat gets them ("Included" / "Left out"), and "See what it gets" opens the exact text
  * the agent will read. Each row is a chat: its agent, its title, the first sentence of its
- * last reply, and when. Nothing here is written by a model.
+ * last reply, and when. The newest chat also shows its work: the agent's own plan (its last
+ * to-do list, done steps struck through) and the files it changed, with "Continue the open
+ * step" to put that step in the box. Nothing here is written by a model.
  */
 import { useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
+import { Check } from "lucide-react";
 
 import { AgentLogo } from "@/components/km/agent-logo";
 import { Button } from "@/components/ui/button";
@@ -22,7 +25,12 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 
-import { agentIdOf, type LeftOffChat, threadsBridge } from "./model";
+import {
+  logoIdOf,
+  type LeftOffChat,
+  type ThreadPlanItem,
+  threadsBridge,
+} from "./model";
 import { ROW } from "./panel-frame";
 
 /** "just now", "12 min ago", "3h ago", "yesterday", "4 days ago". */
@@ -69,6 +77,58 @@ export function useLeftOff(
   return query.data ?? NONE;
 }
 
+/** The first step of a chat's plan that is not done, or null. */
+export function nextOpenStep(chat: LeftOffChat | undefined): string | null {
+  return chat?.plan?.find((item) => !item.done)?.text ?? null;
+}
+
+/** The words "Continue the open step" puts in the box. */
+export function continueText(step: string): string {
+  return `Continue: ${step}`;
+}
+
+/** A chat's plan as a quiet checklist: a done step ticked and struck through. */
+function PlanSteps({
+  plan,
+}: {
+  plan: readonly ThreadPlanItem[];
+}): React.ReactElement {
+  return (
+    <ul aria-label="Its plan" className="mt-1 flex flex-col gap-0.5">
+      {plan.map((item, index) => (
+        <li
+          key={`${index}:${item.text}`}
+          className="flex min-w-0 items-start gap-2 text-xs leading-5"
+        >
+          <span
+            aria-hidden
+            className={cn(
+              "mt-[3px] grid size-3.5 flex-none place-items-center rounded-[4px] border",
+              item.done
+                ? "border-transparent bg-muted text-text-tertiary"
+                : "border-border",
+            )}
+          >
+            {item.done && <Check className="size-2.5" strokeWidth={3} />}
+          </span>
+          <span
+            dir="auto"
+            className={cn(
+              "min-w-0 flex-1",
+              item.done
+                ? "text-text-tertiary line-through decoration-text-tertiary"
+                : "text-text-primary",
+            )}
+          >
+            <span className="sr-only">{item.done ? "Done: " : "Open: "}</span>
+            {item.text}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** The repo's name as the card says it: the folder's last part. */
 function repoName(folder: string): string {
   const parts = folder.split(/[\\/]/).filter(Boolean);
@@ -86,6 +146,7 @@ export function LeftOffCard({
   leftOff,
   carry,
   onCarry,
+  onContinue,
   now,
 }: {
   /** The agent the box starts, as the person reads it. */
@@ -95,6 +156,8 @@ export function LeftOffCard({
   /** False when the person switched it off for this chat. */
   carry: boolean;
   onCarry: (carry: boolean) => void;
+  /** Put "Continue: <step>" in the box; absent where the box cannot take it. */
+  onContinue?: (text: string) => void;
   /** For tests: the clock the times are read against. */
   now?: number;
 }): React.ReactElement | null {
@@ -103,6 +166,8 @@ export function LeftOffCard({
   if (chats.length === 0) return null;
   const repo = repoName(folder);
   const which = `${lastChats(chats.length)} in ${repo}`;
+  // Only the newest chat shows its work, so the card stays short.
+  const next = nextOpenStep(chats[0]);
   return (
     <section
       aria-label="Where you left off"
@@ -129,8 +194,10 @@ export function LeftOffCard({
           !carry && "opacity-50",
         )}
       >
-        {chats.map((chat) => {
-          const id = agentIdOf(chat.vendor);
+        {chats.map((chat, index) => {
+          const id = logoIdOf(chat.vendor);
+          const plan = index === 0 ? (chat.plan ?? []) : [];
+          const files = index === 0 ? (chat.files ?? []) : [];
           return (
             <li
               key={chat.sessionId}
@@ -167,22 +234,51 @@ export function LeftOffCard({
                       : chat.summary}
                   </span>
                 )}
+                {plan.length > 0 && <PlanSteps plan={plan} />}
+                {files.length > 0 && (
+                  <span className="mt-1 flex min-w-0 items-baseline gap-2 text-xs leading-5">
+                    <span className="flex-none text-text-tertiary">Files</span>
+                    <span
+                      title={files.join(", ")}
+                      className="min-w-0 truncate font-mono text-2xs text-text-secondary"
+                    >
+                      {files.join(" · ")}
+                    </span>
+                  </span>
+                )}
               </span>
             </li>
           );
         })}
       </ul>
-      {block && (
-        <div>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() => setSeeing(true)}
-            className="-ml-2 h-6 px-2 text-xs text-text-tertiary"
-          >
-            See what it gets
-          </Button>
+      {(block || (next && onContinue)) && (
+        <div className="flex items-center gap-1">
+          {block && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setSeeing(true)}
+              className="-ml-2 h-6 px-2 text-xs text-text-tertiary"
+            >
+              See what it gets
+            </Button>
+          )}
+          {next && onContinue && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              title={continueText(next)}
+              onClick={() => onContinue(continueText(next))}
+              className={cn(
+                "h-6 px-2 text-xs text-text-tertiary",
+                !block && "-ml-2",
+              )}
+            >
+              Continue the open step
+            </Button>
+          )}
           <Dialog open={seeing} onOpenChange={setSeeing}>
             <DialogContent className="max-w-xl gap-3 p-5">
               <DialogHeader>

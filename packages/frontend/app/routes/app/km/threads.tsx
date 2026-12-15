@@ -44,6 +44,17 @@ import { MANAGER_TOAST, managerError } from "@/components/km/rule-panel";
 import { undoHistory } from "@/components/km/session-store";
 import { undoAll } from "@/components/km/skill-sheet";
 import {
+  refusedRetry,
+  startModel,
+} from "@/components/km/threads/account-models";
+import { AccountPicker } from "@/components/km/threads/account-picker";
+import {
+  DEFAULT_ACCOUNT,
+  moveChatAccount,
+  setChatAccount,
+  useChatAccount,
+} from "@/components/km/threads/agent-accounts";
+import {
   sameChats,
   type TitleCandidate,
   titleCandidates,
@@ -62,6 +73,7 @@ import {
   ChatGuardrailsContext,
   useChatGuardrails,
 } from "@/components/km/threads/chat-guardrails";
+import type { ModelRetry } from "@/components/km/threads/chat-parts";
 import {
   CHAT_GC_MS,
   CHAT_STALE_MS,
@@ -174,6 +186,7 @@ import {
   clearPlan,
 } from "@/components/km/threads/plans";
 import { readFocus, writeFocus } from "@/components/km/threads/project-looks";
+import { RelayBackContext } from "@/components/km/threads/relay-cards";
 import {
   useClearEndOnLeave,
   useRunEnds,
@@ -233,6 +246,7 @@ import {
 } from "@/components/km/threads/thread-view";
 import { useAgentSwitch } from "@/components/km/threads/use-agent-switch";
 import { useHandoffFlow } from "@/components/km/threads/use-handoff";
+import { useLimitRelay } from "@/components/km/threads/use-limit-relay";
 import { useSideDocked } from "@/components/km/threads/use-side-docked";
 import {
   focusReplyBox,
@@ -246,6 +260,7 @@ import {
   forgetDraft,
   linkSaves,
   type RunTarget,
+  sendAgainOn,
   useRunningThreads,
   useRunStarts,
   useThreadRun,
@@ -1213,6 +1228,16 @@ export default function ThreadsPage(): React.ReactElement {
       model,
       catalog.find((entry) => entry.vendor === vendor),
     );
+  // The model a run goes with: with none picked, one the account can use when
+  // the agent's own setting is not on it (account-models.ts).
+  const modelFor = (
+    vendor: string | null,
+    model: string | null,
+  ): string | null =>
+    startModel(
+      catalog.find((entry) => entry.vendor === vendor),
+      model,
+    );
   const recent = useMemo(() => recentFolders(threads), [threads]);
   const listedProjects = useListedProjects();
   const [newChoice, setNewChoice] = useState<{
@@ -1231,6 +1256,10 @@ export default function ThreadsPage(): React.ReactElement {
     folder: null,
     worktree: worktreeByDefault(),
   }));
+  // The account New chat runs each agent on, as last picked there: it goes
+  // with the draft's first message (agent-accounts.ts), and the chat keeps it.
+  const [newAccounts, setNewAccounts] = useState<Record<string, string>>({});
+  const newAccount = newAccounts[newChoice.vendor] ?? DEFAULT_ACCOUNT;
   // The folders a new chat can start in: chats' folders, then the projects
   // the Projects page lists, and the one just picked if it is in neither.
   const folders = useMemo(
@@ -1328,6 +1357,8 @@ export default function ThreadsPage(): React.ReactElement {
       if (!sessionId) return;
       // The agent named the chat its own id (Codex does): its stand-in waits for that one.
       if (sessionId !== draftId) listSentAs(draftId, sessionId);
+      // The account the first message ran on stays the chat's.
+      moveChatAccount(draftId, sessionId);
       // The new chat keeps the level its first message went with.
       if (sentWith?.effort) setChatEffort(sessionId, sentWith.effort);
       // A fork keeps the link back, and is named by your words, not by the
@@ -1368,10 +1399,14 @@ export default function ThreadsPage(): React.ReactElement {
   // Plan mode falls back to Look only on an agent that cannot plan; effort
   // goes only to an agent whose CLI takes a level.
   const runVendor = target?.vendor ?? null;
+  const runModel = modelFor(
+    runVendor,
+    startingNew ? newChoice.model : (agentSwitch.pending?.model ?? openModel),
+  );
   const { run, send, steer, stop, clear, queue } = useThreadRun(
     target,
     runModeFor(mode, runVendor),
-    startingNew ? newChoice.model : (agentSwitch.pending?.model ?? openModel),
+    runModel,
     onRunDone,
     effortOf(
       startingNew
@@ -1380,10 +1415,125 @@ export default function ThreadsPage(): React.ReactElement {
           ? (chatEfforts[open.id] ?? null)
           : null,
       runVendor,
-      startingNew ? newChoice.model : (agentSwitch.pending?.model ?? openModel),
+      runModel,
     ),
+    chat.dataUpdatedAt,
   );
   draftSent.current = startingNew && run !== null;
+  // The limit relay: when the agent runs out, the chat moves to the next one
+  // in Settings, Chats, carrying the chat (use-limit-relay.tsx).
+  const relayChat = useCallback(
+    (vendor: string, text: string): Promise<boolean> => {
+      // Codex set to a model its plan lacks starts on one it has, not on the setting.
+      const model = modelFor(vendor, null);
+      return agentSwitch.relayTo({
+        send,
+        vendor,
+        model,
+        effort: effortOf(null, vendor, model),
+        mode: runModeFor(mode, vendor),
+        text,
+      });
+    },
+    // effortOf reads the catalog; it is rebuilt every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- see above
+    [agentSwitch.relayTo, send, mode, catalog],
+  );
+  // The account the box agent runs on in this chat (agent-accounts.ts).
+  const relayChatId = startingNew ? null : (target?.id ?? null);
+  const relayVendor = startingNew ? null : (agentSwitch.vendor ?? null);
+  const chatAccount = useChatAccount(relayChatId, relayVendor);
+  // The relay's first try: the same agent's other account, in the same chat.
+  const switchAccount = useCallback(
+    (account: string, text: string): Promise<boolean> => {
+      if (!relayChatId || !relayVendor) return Promise.resolve(false);
+      setChatAccount(relayChatId, relayVendor, account);
+      return send(text);
+    },
+    [relayChatId, relayVendor, send],
+  );
+  const limitRelay = useLimitRelay({
+    chatId: relayChatId,
+    vendor: relayVendor,
+    account: chatAccount,
+    switchAccount,
+    usage:
+      open && agentSwitch.vendor === open.vendor
+        ? (detail?.usage ?? null)
+        : null,
+    run: startingNew ? null : run,
+    stop,
+    relay: relayChat,
+  });
+  // The agent refused the model the answer went with (its plan lacks it): one
+  // click sends the same message again on a model the account lists, and the
+  // chat keeps that model. A switch the agent never started (the relay's, or
+  // one picked in the box) goes again as the switch, carrying the chat.
+  const sendAgainWith = (model: string): void => {
+    if (!target || !run) return;
+    if (startingNew) {
+      setNewChoice((choice) => ({ ...choice, model }));
+      sendAgainOn(target.id, model);
+      return;
+    }
+    const pending = agentSwitch.pending;
+    if (pending && target.newChat) {
+      void agentSwitch.relayTo({
+        send,
+        vendor: pending.vendor,
+        model,
+        effort: effortOf(
+          open ? (chatEfforts[open.id] ?? null) : null,
+          pending.vendor,
+          model,
+        ),
+        mode: runModeFor(mode, pending.vendor),
+        text: run.prompt,
+      });
+      return;
+    }
+    if (open) setThreadModel({ id: open.id, model });
+    sendAgainOn(target.id, model);
+  };
+  const refused =
+    run && !run.running && !run.limit && target
+      ? refusedRetry(
+          run.error,
+          run.model ?? null,
+          catalog.find((entry) => entry.vendor === target.vendor),
+        )
+      : null;
+  const modelRetry: ModelRetry | null =
+    refused && target
+      ? {
+          agent: agentName(target.vendor),
+          model: refused.model,
+          to: refused.to,
+          onRetry: () => {
+            if (refused.to) sendAgainWith(refused.to.id);
+          },
+        }
+      : null;
+  // A new chat's first answer ran out: it opens as a chat, where the relay
+  // above moves it on (the New chat page has no chat to carry yet).
+  const newRanOut =
+    startingNew && run !== null && !run.running && run.limit !== undefined;
+  useEffect(() => {
+    if (newRanOut) openThread(newId);
+    // openThread is rebuilt every render; only the run ending matters here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- see above
+  }, [newRanOut, newId]);
+  const switchVendor = agentSwitch.vendor;
+  const switchPick = agentSwitch.pick;
+  const relayBack = useMemo(
+    () => ({
+      current: switchVendor,
+      back: (vendor: string) => {
+        if (switchPick(vendor, null)) focusReplyBox();
+      },
+    }),
+    [switchVendor, switchPick],
+  );
   // "Build this" on a plan card: Edit here, and the agent goes ahead.
   const buildRef = useRef<(threadId: string) => void>(() => undefined);
   buildRef.current = (threadId: string): void => {
@@ -1494,6 +1644,7 @@ export default function ThreadsPage(): React.ReactElement {
   const canSend = Boolean(threadsBridge()?.sendToThread);
   // The agent the box writes to: the chat's own, or one picked for a switch.
   const boxVendor = runVendor ?? open?.vendor ?? "claude";
+  const boxAccount = useChatAccount(open?.id ?? null, boxVendor);
   const switching = agentSwitch.pending;
   const composer: ComposerTarget = {
     disabledReason: !open
@@ -1548,6 +1699,22 @@ export default function ThreadsPage(): React.ReactElement {
                   if (agentSwitch.pick(vendor, model)) return;
                   setThreadModel({ id: open.id, model });
                 }}
+                disabled={run?.running ?? false}
+              />
+            ),
+          },
+          {
+            // Only with two or more accounts of the box agent (agent-accounts.ts).
+            key: "account",
+            priority: 90,
+            node: (
+              <AccountPicker
+                vendor={boxVendor}
+                account={boxAccount}
+                chatId={open.id}
+                onPick={(account) =>
+                  setChatAccount(open.id, boxVendor, account)
+                }
                 disabled={run?.running ?? false}
               />
             ),
@@ -1746,6 +1913,9 @@ export default function ThreadsPage(): React.ReactElement {
           }
         : null,
     });
+    // The first message reads the draft's account as it goes (accountForSend);
+    // when the run ends, the chat it became keeps it (moveChatAccount).
+    setChatAccount(draftId, newChoice.vendor, newAccount);
     const taken = await send(text, images, {
       ...(cwd ? { cwd } : {}),
       ...(fork ? { preface: fork.preface } : {}),
@@ -1922,54 +2092,61 @@ export default function ThreadsPage(): React.ReactElement {
             value={(path) => setViewed({ id: open.id, path })}
           >
             <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-              <ThreadView
-                key={open.id}
-                thread={open}
-                reading={
-                  chatReading?.state === "reading"
-                    ? { ...chatReading, waited }
-                    : chatReading
-                }
-                title={titleOf(open, marks)}
-                lines={lines}
-                note={chatNote}
-                live={run}
-                composer={composer}
-                onSaveRule={saveRule}
-                onUndoLearning={detail?.learned ? undoLearning : undefined}
-                denialActions={denialActions}
-                afterReply={secondOpinion.afterReply}
-                opinionFor={secondOpinion.opinionFor}
-                onFork={composer.disabledReason === null ? forkFrom : undefined}
-                onCopyUnsent={
-                  canSend && target?.vendor === "claude"
-                    ? copyUnsent
-                    : undefined
-                }
-                banner={threadBanner}
-                workingIn={workingIn}
-                background={detail?.background ?? []}
-                context={detail?.usage?.context ?? null}
-                handoffs={openHandoffs}
-                actions={
-                  <>
-                    <HandOffButton
-                      disabledReason={handOffReason}
-                      busy={handoff.handingOff?.fromId === target?.id}
-                      onHandOff={handoff.handOff}
-                    />
-                    <TerminalButton
-                      threadId={open.id}
-                      cwd={here?.cwd ?? open.cwd}
-                    />
-                  </>
-                }
-                tally={chatTally(
-                  open.delivery,
-                  detail?.learned,
-                  detail?.blocked,
-                )}
-              />
+              <RelayBackContext.Provider value={relayBack}>
+                <ThreadView
+                  key={open.id}
+                  thread={open}
+                  reading={
+                    chatReading?.state === "reading"
+                      ? { ...chatReading, waited }
+                      : chatReading
+                  }
+                  title={titleOf(open, marks)}
+                  lines={lines}
+                  note={chatNote}
+                  live={run}
+                  composer={composer}
+                  onSaveRule={saveRule}
+                  onUndoLearning={detail?.learned ? undoLearning : undefined}
+                  denialActions={denialActions}
+                  afterReply={secondOpinion.afterReply}
+                  opinionFor={secondOpinion.opinionFor}
+                  onFork={
+                    composer.disabledReason === null ? forkFrom : undefined
+                  }
+                  onCopyUnsent={
+                    canSend && target?.vendor === "claude"
+                      ? copyUnsent
+                      : undefined
+                  }
+                  banner={threadBanner}
+                  workingIn={workingIn}
+                  background={detail?.background ?? []}
+                  context={detail?.usage?.context ?? null}
+                  limitMeter={limitRelay.meter}
+                  limitCard={limitRelay.card}
+                  modelRetry={modelRetry}
+                  handoffs={openHandoffs}
+                  actions={
+                    <>
+                      <HandOffButton
+                        disabledReason={handOffReason}
+                        busy={handoff.handingOff?.fromId === target?.id}
+                        onHandOff={handoff.handOff}
+                      />
+                      <TerminalButton
+                        threadId={open.id}
+                        cwd={here?.cwd ?? open.cwd}
+                      />
+                    </>
+                  }
+                  tally={chatTally(
+                    open.delivery,
+                    detail?.learned,
+                    detail?.blocked,
+                  )}
+                />
+              </RelayBackContext.Provider>
               <TerminalDrawer threadId={open.id} cwd={here?.cwd ?? open.cwd} />
             </div>
           </FileViewContext.Provider>
@@ -1998,8 +2175,13 @@ export default function ThreadsPage(): React.ReactElement {
               setEffort(choice.vendor, effort);
             }
           }}
+          account={newAccount}
+          onAccount={(account) =>
+            setNewAccounts((all) => ({ ...all, [newChoice.vendor]: account }))
+          }
           folders={folders}
           live={run}
+          modelRetry={modelRetry}
           handingTo={run ? null : (handoff.picking?.vendor ?? null)}
           threadId={newId}
           disabledReason={

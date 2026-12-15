@@ -20,6 +20,7 @@ import {
   readGeminiModels,
   readOpenCodeModels,
   readVersion,
+  usableDefault,
 } from '../agent-catalog.js';
 
 const ESC = '\u001b';
@@ -82,6 +83,9 @@ const GEMINI_LIST = JSON.stringify([
   { modelId: 'gemini-3.8-flash', id: 'gemini-3.8-flash', displayName: 'gemini-3.8-flash', description: '' },
 ]);
 
+/** `agy models` (1.5.31): `<id>\t<name>` per line; its spinner goes to stderr. */
+const AGY_LIST = 'gemini-4-neon-medium\tGemini 4 Neon (Medium)\ngemini-4-neon-high\tGemini 4 Neon (High)\nclaude-opus-5-5-high\tClaude Opus 5.5 (High)\nnot-a-line\n';
+
 let root = '';
 let bin = '';
 let home = '';
@@ -93,7 +97,7 @@ beforeAll(() => {
   home = join(root, 'home');
   log = join(root, 'calls.log');
   mkdirSync(bin);
-  for (const dir of ['.claude', '.codex', '.cursor', '.copilot', '.gemini', join('.config', 'opencode')]) {
+  for (const dir of ['.claude', '.codex', '.cursor', '.copilot', '.gemini', join('.gemini', 'antigravity-cli'), join('.config', 'opencode')]) {
     mkdirSync(join(home, dir), { recursive: true });
   }
   const agents: Array<[string, string]> = [
@@ -103,6 +107,7 @@ beforeAll(() => {
     ['copilot', fake("GitHub Copilot CLI 1.0.107.\nRun 'copilot update' to check for updates.\n", { 'help config': COPILOT_HELP })],
     ['gemini', fake(`\n  ${'9'.repeat(80)}\n`, { 'models -o json': GEMINI_LIST })],
     ['opencode', fake('1.2.3\n', { models: 'anthropic/claude-sonnet-5\nopenai/gpt-6.2-sol\nnot a model line\n' })],
+    ['agy', fake('1.5.31\n', { models: AGY_LIST })],
   ];
   for (const [name, source] of agents) {
     const script = join(bin, name);
@@ -115,6 +120,7 @@ beforeAll(() => {
   writeFileSync(join(home, '.copilot', 'settings.json'), '// User settings.\n{\n  "model": "gpt-6.1-sol"\n}\n');
   writeFileSync(join(home, '.gemini', 'settings.json'), JSON.stringify({ model: { name: 'gemini-3.8-flash' } }));
   writeFileSync(join(home, '.config', 'opencode', 'opencode.json'), JSON.stringify({ model: 'rm -rf /' }));
+  writeFileSync(join(home, '.gemini', 'antigravity-cli', 'settings.json'), JSON.stringify({ model: 'Gemini 4 Neon (Medium)', trustedWorkspaces: [] }));
 });
 
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -131,7 +137,7 @@ const calls = (): string[] => {
 };
 
 describe('the agent catalog', () => {
-  it('lists the six agents with their versions, the models their CLIs list and the defaults in their configs', async () => {
+  it('lists the seven agents with their versions, the models their CLIs list and the defaults in their configs', async () => {
     writeFileSync(log, '');
     const catalog = await new AgentCatalogReader({ env: env() }).read();
     expect(catalog).toEqual({
@@ -152,8 +158,9 @@ describe('the agent catalog', () => {
           version: 'codex-cli 0.172.0',
           models: [
             { id: 'gpt-a', label: 'GPT-A', note: 'First.' },
-            { id: 'gpt-b', label: 'GPT-B', note: 'Second.' },
             { id: 'gpt-new', label: 'GPT-New', note: 'Third.' },
+            // Only in the catalog Codex ships with: the account's plan cannot use it.
+            { id: 'gpt-b', label: 'GPT-B', note: 'Second.', onAccount: false },
           ],
           defaultModel: 'gpt-6.2-sol',
           effort: { level: 'medium', byModel: {} },
@@ -197,6 +204,20 @@ describe('the agent catalog', () => {
           effort: { level: null, byModel: {} },
         },
         {
+          vendor: 'antigravity',
+          name: 'Antigravity',
+          installed: true,
+          version: '1.5.31',
+          models: [
+            { id: 'gemini-4-neon-medium', label: 'Gemini 4 Neon (Medium)' },
+            { id: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)' },
+            { id: 'claude-opus-5-5-high', label: 'Claude Opus 5.5 (High)' },
+          ],
+          // Its settings.json keeps the model's name; the page gets its id.
+          defaultModel: 'gemini-4-neon-medium',
+          effort: { level: null, byModel: {} },
+        },
+        {
           vendor: 'opencode',
           name: 'OpenCode',
           installed: true,
@@ -225,6 +246,8 @@ describe('the agent catalog', () => {
         'cursor-agent models',
         'gemini --version',
         'gemini models -o json',
+        'agy --version',
+        'agy models',
         'opencode --version',
         'opencode models',
       ].sort()
@@ -241,6 +264,7 @@ describe('the agent catalog', () => {
       ['cursor', false, null, []],
       ['copilot', false, null, []],
       ['gemini', false, null, []],
+      ['antigravity', false, null, []],
       ['opencode', false, null, []],
     ]);
     // The configs still say the person's default.
@@ -254,13 +278,13 @@ describe('the agent catalog', () => {
     const reader = new AgentCatalogReader({ env: env(), now: () => now });
     const first = await Promise.all([reader.read(), reader.read()]);
     expect(first[0]).toEqual(first[1]);
-    expect(calls()).toHaveLength(12);
+    expect(calls()).toHaveLength(14);
     now += 10 * 60_000 - 1;
     await reader.read();
-    expect(calls()).toHaveLength(12);
+    expect(calls()).toHaveLength(14);
     now += 1;
     await reader.read();
-    expect(calls()).toHaveLength(24);
+    expect(calls()).toHaveLength(28);
   });
 
   it('reads the default fresh each time, even while the list is kept', async () => {
@@ -312,9 +336,18 @@ describe('reading what the agents print', () => {
   });
 
   it('reads Codex models in its own order, without hidden ones or ids Harbor cannot pass on', () => {
-    expect(readCodexModels(CODEX_BUNDLED, CODEX_FETCHED).map((each) => each.id)).toEqual(['gpt-a', 'gpt-b', 'gpt-new']);
-    // Either catalog alone still lists what it has.
-    expect(readCodexModels(CODEX_BUNDLED, null).map((each) => each.id)).toEqual(['gpt-a', 'gpt-b', 'gpt-old']);
+    // The account's models first; one only the bundled catalog has goes last, marked.
+    expect(readCodexModels(CODEX_BUNDLED, CODEX_FETCHED).map((each) => [each.id, each.onAccount])).toEqual([
+      ['gpt-a', undefined],
+      ['gpt-new', undefined],
+      ['gpt-b', false],
+    ]);
+    // Either catalog alone still lists what it has, none marked: with no account list, Harbor cannot tell.
+    expect(readCodexModels(CODEX_BUNDLED, null).map((each) => [each.id, each.onAccount])).toEqual([
+      ['gpt-a', undefined],
+      ['gpt-b', undefined],
+      ['gpt-old', undefined],
+    ]);
     expect(readCodexModels('not json', CODEX_FETCHED).map((each) => each.id)).toEqual(['gpt-a', 'gpt-new']);
     expect(readCodexModels(null, '{"models":"x"}')).toEqual([]);
   });
@@ -333,6 +366,31 @@ describe('reading what the agents print', () => {
     expect(readGeminiModels(GEMINI_LIST).map((each) => each.id)).toEqual(['auto', 'gemini-3.8-flash']);
     expect(readGeminiModels('{}')).toEqual([]);
     expect(readOpenCodeModels('a/b\n/x\ny/\nno-slash\na/b\n')).toEqual([{ id: 'a/b', label: 'b', note: 'a' }]);
+  });
+
+  it('starts on the first model the account lists when the setting is not on the account, and says so', () => {
+    const models = readCodexModels(CODEX_BUNDLED, CODEX_FETCHED);
+    expect(usableDefault('gpt-b', models)).toEqual({ defaultModel: 'gpt-a', settingNotOnAccount: 'gpt-b' });
+    // On the account, unknown to the list, or none set: the setting stands.
+    expect(usableDefault('gpt-new', models)).toEqual({ defaultModel: 'gpt-new' });
+    expect(usableDefault('gpt-6.2-sol', models)).toEqual({ defaultModel: 'gpt-6.2-sol' });
+    expect(usableDefault(null, models)).toEqual({ defaultModel: null });
+    // No account list: nothing is marked, so nothing changes.
+    expect(usableDefault('gpt-b', readCodexModels(CODEX_BUNDLED, null))).toEqual({ defaultModel: 'gpt-b' });
+    // Every listed model off the account: no better one to start on.
+    expect(usableDefault('x', [{ id: 'x', label: 'X', onAccount: false }])).toEqual({ defaultModel: 'x' });
+  });
+
+  it("gives Codex's default as the account's first model when its config names one the plan cannot use", async () => {
+    const own = join(root, 'home-off-plan');
+    mkdirSync(join(own, '.codex'), { recursive: true });
+    writeFileSync(join(own, '.codex', 'config.toml'), 'model = "gpt-b"\n');
+    const catalog = await new AgentCatalogReader({ env: { ...env(), HOME: own } }).read();
+    const codex = catalog.agents.find((agent) => agent.vendor === 'codex');
+    expect(codex?.defaultModel).toBe('gpt-a');
+    expect(codex?.settingNotOnAccount).toBe('gpt-b');
+    // The others keep theirs as set, with nothing said.
+    expect(catalog.agents.every((agent) => agent.vendor === 'codex' || agent.settingNotOnAccount === undefined)).toBe(true);
   });
 
   it("reads Codex's own top-level model, not a profile's", () => {

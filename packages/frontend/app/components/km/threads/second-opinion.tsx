@@ -18,9 +18,11 @@ import { KM_FOCUS } from "@/components/km/parts";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
+import { startModel } from "./account-models";
 import { ChatError, ChatTyping } from "./chat-parts";
 import {
   agentIdOf,
+  logoIdOf,
   agentName,
   type AgentThread,
   costLabel,
@@ -68,7 +70,7 @@ function AgentHeading({
   vendor: string;
   note?: string;
 }): React.ReactElement {
-  const id = agentIdOf(vendor);
+  const id = logoIdOf(vendor);
   return (
     <p className="flex items-center gap-1.5 text-xs font-medium leading-5 text-text-secondary">
       {id && <AgentLogo id={id} size={14} />}
@@ -354,7 +356,11 @@ export function useSecondOpinion(input: {
         chatId,
         replyKey,
         vendor: to,
-        model,
+        // With none picked, one the account can use (account-models.ts).
+        model: startModel(
+          catalog.find((entry) => entry.vendor === to),
+          model,
+        ),
         cwd: open.cwd,
         question: turn.question,
         text: opinionText({
@@ -366,7 +372,7 @@ export function useSecondOpinion(input: {
       });
       return null;
     },
-    [open, chatId, busy, messages, chatVendor, learned, folder],
+    [open, chatId, busy, messages, chatVendor, learned, folder, catalog],
   );
 
   const onSecond = useCallback(

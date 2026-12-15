@@ -13,6 +13,8 @@ import { useKnowledgeItems, useSummary } from "@/components/km/api";
 import type { DraftImage } from "./attachments";
 import {
   type AgentThread,
+  type RunEffort,
+  type RunMode,
   snapshotLines,
   type ThreadDetail,
   type ThreadMessage,
@@ -95,6 +97,25 @@ export interface AgentSwitch {
   ) => (text: string, images?: DraftImage[]) => Promise<boolean>;
   /** Call when a run ends: the switch it was, once its session is known. */
   onDone: (sessionId: string | null, sentFrom: string) => SwitchDone | null;
+  /**
+   * Switch to `vendor` and send `text` there at once, carrying the chat (the
+   * limit relay). `pick` then a send in the same tick would not carry it:
+   * the pending switch is only read on the next render. True when sent.
+   */
+  relayTo: (relay: Relay) => Promise<boolean>;
+}
+
+/** A switch made in code, sent at once (`relayTo`). */
+export interface Relay {
+  /** The page's send. */
+  send: Send;
+  vendor: string;
+  model: string | null;
+  /** How hard the new agent thinks; null keeps its own default. */
+  effort: RunEffort | null;
+  /** The mode it runs in, fitted to the new agent. */
+  mode?: RunMode;
+  text: string;
 }
 
 /** The project a folder is in, by its name, then the thread's repo name. */
@@ -232,11 +253,13 @@ export function useAgentSwitch(input: {
     [items.data, repoId],
   );
 
-  const carry = useCallback(
-    (textLength: number): Carried | null => {
-      if (!pendingNow || !base) return null;
-      if (backTo && group) {
-        const since = messagesSince(group, pendingNow.vendor, messages);
+  // What a switch to `vendor` carries: what happened since it left when it
+  // was in this chat before, else the whole chat.
+  const carryTo = useCallback(
+    (vendor: string, back: boolean, textLength: number): Carried | null => {
+      if (!base) return null;
+      if (back && group) {
+        const since = messagesSince(group, vendor, messages);
         return awayPreface({
           messages: since.messages,
           from: base.vendor,
@@ -252,7 +275,14 @@ export function useAgentSwitch(input: {
         textLength,
       });
     },
-    [pendingNow, base, backTo, group, messages, detail?.learned, folder],
+    [base, group, messages, detail?.learned, folder],
+  );
+  const carry = useCallback(
+    (textLength: number): Carried | null =>
+      pendingNow
+        ? carryTo(pendingNow.vendor, backTo !== null, textLength)
+        : null,
+    [carryTo, pendingNow, backTo],
   );
   const carried = useMemo(() => carry(0), [carry]);
 
@@ -293,6 +323,54 @@ export function useAgentSwitch(input: {
     [carry, pendingNow, base, backTo, targetId],
   );
 
+  const relayTo = useCallback(
+    async (relay: Relay): Promise<boolean> => {
+      if (!open || !base || relay.vendor === base.vendor) return false;
+      const back = group
+        ? (sessionsOf(group).find(
+            (segment) => segment.vendor === relay.vendor,
+          ) ?? null)
+        : null;
+      const words = carryTo(relay.vendor, back !== null, relay.text.length);
+      if (!words) return false;
+      const newId = crypto.randomUUID();
+      const to: RunTarget = back
+        ? {
+            id: back.sessionId,
+            vendor: relay.vendor,
+            cwd: base.cwd,
+            newChat: false,
+          }
+        : { id: newId, vendor: relay.vendor, cwd: base.cwd, newChat: true };
+      sent.current = {
+        from: { sessionId: base.id, vendor: base.vendor },
+        to: to.id,
+        vendor: relay.vendor,
+        model: relay.model,
+        back: back !== null,
+        at: new Date().toISOString(),
+      };
+      // The box shows the new agent at once, as after a pick.
+      setPicked({
+        openId: open.id,
+        vendor: relay.vendor,
+        model: relay.model,
+        newId,
+      });
+      const taken = await relay.send(relay.text, [], {
+        preface: words.preface,
+        ...(relay.mode ? { mode: relay.mode } : {}),
+        to: { target: to, model: relay.model, effort: relay.effort },
+      });
+      if (!taken) {
+        sent.current = null;
+        setPicked(null);
+      }
+      return taken;
+    },
+    [open, base, group, carryTo],
+  );
+
   const onDone = useCallback(
     (sessionId: string | null, sentFrom: string): SwitchDone | null => {
       const done = sent.current;
@@ -325,5 +403,6 @@ export function useAgentSwitch(input: {
     cancel,
     wrapSend,
     onDone,
+    relayTo,
   };
 }

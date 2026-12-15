@@ -36,6 +36,8 @@ import type {
   ThreadSubagent,
   ThreadSubagentStep,
   LeftOffChat,
+  ThreadPlanItem,
+  CompactionKept,
   ThreadContext,
   ThreadMessage,
   ThreadBackgroundTask,
@@ -556,6 +558,17 @@ export async function runAllowOnce(run: RunCli, code: string, because: string): 
   return { subject, minutes };
 }
 
+/** The most plan steps a chat carries, and file names a left-off chat carries, as the CLI caps them. */
+const PLAN_MAX = 12;
+const LEFT_OFF_FILES_MAX = 6;
+
+/** A left-off chat's work (its plan, the files it changed, the steps open), each field checked; empty from an older CLI. */
+function leftOffWork(chat: Record<string, unknown>): Pick<LeftOffChat, 'plan' | 'files' | 'open'> {
+  const plan = planItems(chat['plan']);
+  const files = Array.isArray(chat['files']) ? chat['files'].filter((file): file is string => typeof file === 'string').slice(0, LEFT_OFF_FILES_MAX) : [];
+  return { plan: plan.length > 0 ? plan : null, files, open: plan.filter((item) => !item.done).length };
+}
+
 /** What `harbor threads --left-off --json` answered, or null when the output is not its answer. */
 export function leftOffAnswer(stdout: string): { chats: LeftOffChat[]; block: string | null } | null {
   let parsed: unknown;
@@ -571,7 +584,7 @@ export function leftOffAnswer(stdout: string): { chats: LeftOffChat[]; block: st
     const { vendor, sessionId, at, title, summary, summaryFrom } = chat;
     if (typeof vendor !== 'string' || typeof sessionId !== 'string' || typeof title !== 'string' || typeof summary !== 'string') return [];
     if (typeof at !== 'string' || !Number.isFinite(Date.parse(at))) return [];
-    return [{ vendor, sessionId, at, title, summary, summaryFrom: summaryFrom === 'asks' ? 'asks' : 'reply' }];
+    return [{ vendor, sessionId, at, title, summary, summaryFrom: summaryFrom === 'asks' ? 'asks' : 'reply', ...leftOffWork(chat) }];
   });
   const block = typeof parsed['block'] === 'string' && rows.length > 0 ? parsed['block'] : null;
   return { chats: rows, block };
@@ -1028,6 +1041,33 @@ function threadBackground(thread: Record<string, unknown>): Pick<ThreadDetail, '
   return tasks.length > 0 ? { background: tasks } : {};
 }
 
+/** A list of plan steps as the CLI said them, capped; a step that is not one is dropped. */
+function planItems(value: unknown): ThreadPlanItem[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .flatMap((item): ThreadPlanItem[] => (isObject(item) && typeof item['text'] === 'string' ? [{ text: item['text'], done: item['done'] === true }] : []))
+    .slice(0, PLAN_MAX);
+}
+
+/** What a compaction dropped, as the CLI said it, or null when it said nothing or not that. */
+function compactionKept(value: unknown): CompactionKept | null {
+  if (!isObject(value)) return null;
+  const { files, asks } = value;
+  if (typeof files !== 'number' || !Number.isInteger(files) || files < 0) return null;
+  if (typeof asks !== 'number' || !Number.isInteger(asks) || asks < 0) return null;
+  const plan = planItems(value['plan']);
+  return { plan: plan.length > 0 ? plan : null, files, asks };
+}
+
+/** The chat's plan, as the CLI said it: left out when an older CLI said nothing. */
+function threadPlan(thread: Record<string, unknown>): Pick<ThreadDetail, 'plan'> {
+  const plan = thread['plan'];
+  if (plan === null) return { plan: null };
+  if (!Array.isArray(plan)) return {};
+  const items = planItems(plan);
+  return { plan: items.length > 0 ? items : null };
+}
+
 function threadEvent(value: unknown): ThreadEvent | null {
   if (!isObject(value)) return null;
   const { kind, at } = value;
@@ -1035,7 +1075,9 @@ function threadEvent(value: unknown): ThreadEvent | null {
   if (kind === 'compacted') {
     const command = stringOrNull(value['command']);
     const said = typeof value['said'] === 'string' ? value['said'] : '';
-    return command === undefined ? null : { kind, at, command, said };
+    if (command === undefined) return null;
+    const kept = compactionKept(value['kept']);
+    return { kind, at, command, said, ...(kept === null ? {} : { kept }) };
   }
   if (kind !== 'start' && kind !== 'update' && kind !== 'afterCompact') return null;
   return { kind, at };
@@ -1177,6 +1219,7 @@ export function parseThread(stdout: string): ThreadDetail | null {
     ...(thread['learnedLate'] === true ? { learnedLate: true as const } : {}),
     ...threadPeers(thread),
     ...threadEdited(thread),
+    ...threadPlan(thread),
     ...threadUsage(thread),
     ...threadHowTos(thread),
     ...threadSubagents(thread),

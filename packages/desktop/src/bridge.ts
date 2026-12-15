@@ -6,6 +6,7 @@
 import type { ApplyResult, Change } from '../../cli/src/knowledge/apply/changes.js';
 import type { FindingApplyReply } from './finding-applies.js';
 import type { RestoreReply, VersionsQuery, VersionsReply } from './versions-bridge.js';
+import type { McpServersReply, McpWriteReply } from './mcp-sync-bridge.js';
 import type { ThreadChangesReply } from './thread-changes.js';
 import type { RevertUndoReply, ThreadTurnsReply, TurnDiffReply, TurnRevertReply } from './thread-checkpoints.js';
 import type { FileImageReply, OpenFileReply, TextFileReply } from './file-preview.js';
@@ -28,10 +29,12 @@ import type { ScriptEvent, ScriptRunReply, ScriptsListReply, ScriptStopReply, Sc
 import type { CheckLogReply, MergePullRequestReply, PrChecksReply, PullRequestReply, ThreadPrsReply } from './thread-prs.js';
 import type { TerminalCloseReply, TerminalEvent, TerminalOpenReply, TerminalOpenRequest } from './terminals.js';
 import type { DictationEvent, DictationReply, DictationStartReply, DictationStatus } from './dictation.js';
+import type { AddAgentAccountReply, AgentAccountsReply, AgentSignInReply } from './agent-accounts.js';
 
 export type { AgentCommand, AgentCommandsReply, ThreadFilesReply } from './thread-composer.js';
 
 export type { FindingApplyReply } from './finding-applies.js';
+export type { AddAgentAccountReply, AgentAccount, AgentAccountsReply, AgentSignInReply } from './agent-accounts.js';
 
 // The changes the page asks for are the CLI applier's: `harbor needs fix` writes the same ones.
 export type {
@@ -146,6 +149,7 @@ export type CheckReply = { ok: true; projects: ProjectCheck[] } | { ok: false; e
 export type AllowOnceReply = { ok: true; subject: string; minutes: number } | { ok: false; error: string };
 
 export type { KeptVersion, RestoredFile, RestoreReply, VersionsQuery, VersionsReply } from './versions-bridge.js';
+export type { McpServersReply, McpWriteReply } from './mcp-sync-bridge.js';
 export type { ConnectAgentReply, FolderCheck, FolderSetupReply, HarborHereReply } from './folder-setup.js';
 export type {
   CheckBucket,
@@ -341,6 +345,15 @@ export interface ThreadEvent {
   command?: string | null;
   /** `compacted` only: what the agent said back; empty when nothing. */
   said?: string;
+  /** `compacted` only: what the chat held then (its plan, how many files changed, how many asks). Absent from an older CLI. */
+  kept?: CompactionKept;
+}
+
+/** What a chat held when it was compacted: what the compaction dropped and Harbor sent back. */
+export interface CompactionKept {
+  plan: ThreadPlanItem[] | null;
+  files: number;
+  asks: number;
 }
 
 /**
@@ -374,6 +387,8 @@ export interface ThreadDetail {
    * transcript was read. Absent from an older CLI.
    */
   edited?: string[] | null;
+  /** The agent's own plan, its last to-do list; null when it kept none or no transcript was read. Absent from an older CLI. */
+  plan?: ThreadPlanItem[] | null;
   /**
    * The tokens the chat used and a cost estimate; null when no transcript was read or it
    * carries no usage. Absent from an older CLI.
@@ -667,6 +682,11 @@ export interface ThreadSendRequest {
    * --fork-session --session-id <id>`): for a chat running in another window.
    */
   forkOf?: string;
+  /**
+   * The agent's account to run on (agent-accounts.ts): an added account's id, or absent
+   * (or `default`) for the person's normal one. Claude Code and Codex only.
+   */
+  account?: string;
 }
 
 /** One earlier chat in the repo, as `harbor threads --left-off --json` names it. */
@@ -681,6 +701,18 @@ export interface LeftOffChat {
   summary: string;
   /** `asks` for a chat whose agent hands Harbor no reply (`codex exec`). */
   summaryFrom: 'reply' | 'asks';
+  /** The agent's own plan, its last to-do list (at most 12 steps); null when it kept none. Absent from an older CLI. */
+  plan?: ThreadPlanItem[] | null;
+  /** The names of the files it changed, at most six. Absent from an older CLI. */
+  files?: string[];
+  /** How many plan steps are not done. Absent from an older CLI. */
+  open?: number;
+}
+
+/** One step of a chat's plan (the agent's own to-do list). */
+export interface ThreadPlanItem {
+  text: string;
+  done: boolean;
 }
 
 /**
@@ -726,6 +758,14 @@ export type ThreadSendReply = { ok: true; runId: string } | { ok: false; error: 
  * renderer that crashed): what was sent, how, and the events it streamed so far, in
  * order. The page that asks gets the run's further events (`threadRunning`).
  */
+/** A chat the app runs an answer in, as the list asks for them (`threadsRunning`). */
+export interface RunningThread {
+  /** The chat's id: a new chat's own id once its agent said one. */
+  threadId: string;
+  vendor: string;
+  cwd: string;
+}
+
 export interface ThreadRunning {
   runId: string;
   vendor: string;
@@ -737,6 +777,11 @@ export interface ThreadRunning {
   model: string | null;
   effort: RunEffort | null;
   /** What it streamed so far that the chat shows: words, tools, saves and approval cards. */
+  /**
+   * A turn the agent took by itself after its answer ended (a background command it
+   * started finished): no message of yours started it, and `text` is empty.
+   */
+  own?: boolean;
   events: ThreadRunEvent[];
 }
 
@@ -763,11 +808,27 @@ export type ThreadSteerReply = { ok: true } | { ok: false; error: string; live: 
  */
 export interface AgentPlanUsage {
   vendor: string;
+  /** The added account it is for (agent-accounts.ts); absent for the default account. */
+  account?: string;
   billing: ThreadBilling | null;
   /** The 5-hour and weekly windows, as last reported; empty when none was. */
   limits: PlanLimit[];
   /** When it was last reported (ISO). */
   at: string;
+}
+
+/**
+ * A run that ended because its agent ran out of its plan's usage (limit-end.ts): the
+ * page moves the chat to the next agent in the person's order.
+ */
+export interface RunLimit {
+  vendor: string;
+  /** The added account that ran out (agent-accounts.ts); absent for the default account. */
+  account?: string;
+  /** When the limit resets (ISO), when it is known. */
+  resetsAt?: string;
+  /** The window that ran out ("5-hour limit"), when it is known. */
+  label?: string;
 }
 
 /**
@@ -792,7 +853,8 @@ export type ThreadRunEvent =
   | ({ runId: string; threadId: string; kind: 'harbor-saved'; call: string } & HarborSaveResult)
   /** A plan the agent proposed in plan mode through a tool of its own (Claude Code's ExitPlanMode). */
   | { runId: string; threadId: string; kind: 'plan'; text: string }
-  | { runId: string; threadId: string; kind: 'done'; ok: boolean; error?: string }
+  /** The run's end. `limit` when it ended because the agent's usage ran out (limit-end.ts). */
+  | { runId: string; threadId: string; kind: 'done'; ok: boolean; error?: string; limit?: RunLimit }
   /** The agent wants to do something that needs the person's OK: show the card. */
   | { runId: string; threadId: string; kind: 'approval'; approval: ApprovalAsk }
   /** A card was answered, by the person, by "Allow for this chat", or by the 10-minute clock. */
@@ -894,13 +956,19 @@ export interface ThreadApprovalAnswer {
 }
 
 /** The agents Harbor knows, by the vendor id a thread carries. */
-export type AgentVendor = 'claude' | 'codex' | 'cursor' | 'copilot' | 'gemini' | 'opencode';
+export type AgentVendor = 'claude' | 'codex' | 'cursor' | 'copilot' | 'gemini' | 'opencode' | 'antigravity';
 
 /** One model the model picker offers: `id` is what goes to the agent's model flag. */
 export interface AgentModel {
   id: string;
   label: string;
   note?: string;
+  /**
+   * False: the agent's own catalog has it, but the account it is signed in to
+   * cannot use it (Codex lists every model it ships with, and separately the
+   * ones the account's plan allows). Absent when Harbor cannot tell or it can.
+   */
+  onAccount?: false;
 }
 
 /** One agent on this machine: whether it is installed, its version, and its models. */
@@ -914,8 +982,14 @@ export interface AgentCatalogEntry {
   version: string | null;
   /** What the model picker offers; empty means the agent's default only. */
   models: AgentModel[];
-  /** The default model the person set in the agent's own config, when Harbor can read it. */
+  /**
+   * The model the agent runs on when none is picked: the one the person set in
+   * its own config, when Harbor can read it. When that one is not on the
+   * account (`settingNotOnAccount`), the first model the account can use.
+   */
   defaultModel: string | null;
+  /** The model the person's config names, when the account cannot use it; `defaultModel` is then another. */
+  settingNotOnAccount?: string;
   /** How hard it thinks by its own config, when Harbor can read it. */
   effort: AgentEffortSetting;
 }
@@ -991,6 +1065,12 @@ export interface HarborBridge {
    * change they were kept for, or null. What each file holds now is kept first.
    */
   restoreVersions(ids: string[], historyId: string | null): Promise<RestoreReply>;
+  /** Every MCP server each agent has at user scope, and what each agent without it would get. Reads only. */
+  mcpServers(): Promise<McpServersReply>;
+  /** "Add to the others": one server into every agent without it, after asking with the exact lines. */
+  addMcpServer(id: string): Promise<McpWriteReply>;
+  /** Take back the last `addMcpServer`, after asking. */
+  undoMcpWrite(): Promise<McpWriteReply>;
   /** Calls `listener` with where the scan stands now, then on every change. Returns the unsubscribe. */
   onScan(listener: (state: ScanState) => void): () => void;
   applyChanges(changes: Change[]): Promise<ApplyResult>;
@@ -1038,13 +1118,26 @@ export interface HarborBridge {
    * its further events come to this page on `onThreadEvent`. Null when none runs.
    */
   threadRunning(threadId: string): Promise<ThreadRunning | null>;
+  /** Every chat the app runs an answer in, so a page that lost them lists them as running. */
+  threadsRunning(): Promise<RunningThread[]>;
   /**
    * "Send now" while Claude Code answers: the words go to the running agent, which
    * reads them after its current step. Other agents answer `live: false`.
    */
   steerThread(request: ThreadSteerRequest): Promise<ThreadSteerReply>;
-  /** The person's plan for an agent as its newest run here reported it; null when none did. Reads only. */
-  agentPlan(vendor: string): Promise<AgentPlanUsage | null>;
+  /**
+   * The person's plan for an agent's account (the default one when left out) as its
+   * newest run here reported it; null when none did. Reads only.
+   */
+  agentPlan(vendor: string, account?: string): Promise<AgentPlanUsage | null>;
+  /** Every account of the agents that can have more than one (agent-accounts.ts). Reads only. */
+  agentAccounts(): Promise<AgentAccountsReply>;
+  /** Add a named account to Claude Code or Codex: a folder of its own in the app's folder. */
+  addAgentAccount(request: { vendor: string; name: string }): Promise<AddAgentAccountReply>;
+  /** Forget an added account and remove its folder. */
+  removeAgentAccount(request: { vendor: string; account: string }): Promise<{ ok: true } | { ok: false; error: string }>;
+  /** The command that signs in to an account, for the chat's terminal. Reads only. */
+  agentSignIn(request: { vendor: string; account: string }): Promise<AgentSignInReply>;
   /**
    * Keep one message's images (at most 5) where the agent can read them: a fresh
    * folder in the app's temp folder, removed when the run ends. Answers the paths.
@@ -1274,6 +1367,9 @@ export const CHANNELS = {
   allowOnce: 'harbor:allow-once',
   fileVersions: 'harbor:file-versions',
   restoreVersions: 'harbor:restore-versions',
+  mcpServers: 'harbor:mcp-servers',
+  addMcpServer: 'harbor:add-mcp-server',
+  undoMcpWrite: 'harbor:undo-mcp-write',
   usageCount: 'harbor:usage-count',
   setUsageCount: 'harbor:set-usage-count',
   threads: 'harbor:threads',
@@ -1284,8 +1380,13 @@ export const CHANNELS = {
   threadSend: 'harbor:thread-send',
   threadStop: 'harbor:thread-stop',
   threadRunning: 'harbor:thread-running',
+  threadsRunning: 'harbor:threads-running',
   threadSteer: 'harbor:thread-steer',
   agentPlan: 'harbor:agent-plan',
+  agentAccounts: 'harbor:agent-accounts',
+  addAgentAccount: 'harbor:add-agent-account',
+  removeAgentAccount: 'harbor:remove-agent-account',
+  agentSignIn: 'harbor:agent-sign-in',
   threadAttach: 'harbor:thread-attach',
   threadImage: 'harbor:thread-image',
   /** Main to page: a run's events, sent to the page that started it. */

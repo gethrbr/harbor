@@ -14,17 +14,19 @@ import { useEffect, useRef } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 
 import { AgentLogo } from "@/components/km/agent-logo";
-import { AGENTS } from "@/components/km/model";
+import { AGENTS, CHAT_ONLY_AGENTS, type LogoId } from "@/components/km/model";
 import { HarbourMark } from "@/components/km/parts";
-import type { AgentId } from "@/lib/api/knowledge-contract";
 import { cn } from "@/lib/utils";
 
 import { CROSSFADE, LABEL } from "./chat-motion";
 import { clockText } from "./stream-model";
 
 /** An agent's id from its name as the chat writes it ("Claude Code"). */
-export function agentIdByName(name: string): AgentId | null {
-  const found = Object.values(AGENTS).find((agent) => agent.name === name);
+export function agentIdByName(name: string): LogoId | null {
+  const found = [
+    ...Object.values(AGENTS),
+    ...Object.values(CHAT_ONLY_AGENTS),
+  ].find((agent) => agent.name === name);
   return found ? found.id : null;
 }
 
@@ -93,7 +95,7 @@ export function RunningClock({
 function LivingMark({
   agentId,
 }: {
-  agentId: AgentId | null;
+  agentId: LogoId | null;
 }): React.ReactElement {
   return (
     <span aria-hidden className="grid size-5 flex-none place-items-center">
@@ -122,7 +124,7 @@ export function Thinking({
   since,
 }: {
   agent: string;
-  agentId: AgentId | null;
+  agentId: LogoId | null;
   /** What it is doing now: "Thinking", "Running npm test". */
   label: string;
   /** When the work started, for the clock; no clock without it. */

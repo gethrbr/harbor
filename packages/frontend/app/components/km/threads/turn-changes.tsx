@@ -112,7 +112,14 @@ const QUIET_BUTTON = cn(
 );
 
 /** One file of a turn's diff: its row, and its diff when open. */
-function TurnFile({ file }: { file: ChangedFile }): React.ReactElement {
+function TurnFile({
+  file,
+  chatId,
+}: {
+  file: ChangedFile;
+  /** The chat whose comments the diff shows and takes; absent, no comments. */
+  chatId?: string;
+}): React.ReactElement {
   const [open, setOpen] = useState(false);
   const { folder, name } = splitPath(file.path);
   const reason = skipReason(file);
@@ -159,7 +166,13 @@ function TurnFile({ file }: { file: ChangedFile }): React.ReactElement {
         (reason ? (
           <p className="px-3 py-2 text-xs text-text-tertiary">{reason}</p>
         ) : (
-          file.patch && <DiffView patch={file.patch} cut={file.cut} />
+          file.patch && (
+            <DiffView
+              patch={file.patch}
+              cut={file.cut}
+              comments={chatId ? { chatId, path: file.path } : undefined}
+            />
+          )
         ))}
     </div>
   );
@@ -169,9 +182,12 @@ function TurnFile({ file }: { file: ChangedFile }): React.ReactElement {
 function FileBox({
   query,
   empty,
+  chatId,
 }: {
   query: UseQueryResult<TurnDiffReply>;
   empty: string;
+  /** The chat whose comments the diffs show and take; absent, no comments. */
+  chatId?: string;
 }): React.ReactElement {
   if (query.isPending) {
     return <p className="px-3 py-2 text-xs text-text-tertiary">Reading…</p>;
@@ -192,7 +208,11 @@ function FileBox({
   return (
     <div className="max-h-[28rem] overflow-y-auto">
       {reply.files.map((file) => (
-        <TurnFile key={`${file.oldPath ?? ""}>${file.path}`} file={file} />
+        <TurnFile
+          key={`${file.oldPath ?? ""}>${file.path}`}
+          file={file}
+          chatId={chatId}
+        />
       ))}
       {reply.truncated && (
         <p className="border-t border-border px-3 py-2 text-xs text-text-tertiary">
@@ -223,6 +243,7 @@ export function TurnChanges({
   checkpoint,
   chatTurn,
   busy,
+  chatId,
 }: {
   threadId: string;
   cwd: string;
@@ -231,6 +252,8 @@ export function TurnChanges({
   chatTurn: number;
   /** The agent is answering in this chat: nothing can be reverted now. */
   busy: boolean;
+  /** The chat (not the agent session) whose diff comments the files take; absent, none. */
+  chatId?: string;
 }): React.ReactElement | null {
   const [open, setOpen] = useState(false);
   const [asking, setAsking] = useState(false);
@@ -320,7 +343,11 @@ export function TurnChanges({
 
       {open && (
         <div className="mt-1.5 overflow-hidden rounded-lg border border-border">
-          <FileBox query={diff} empty="This turn changed no files." />
+          <FileBox
+            query={diff}
+            empty="This turn changed no files."
+            chatId={chatId}
+          />
         </div>
       )}
 

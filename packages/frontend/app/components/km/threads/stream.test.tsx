@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import { AgentLogo } from "../agent-logo";
 import { ChatAgentMessage, ChatToolLine, ChatTyping } from "./chat-parts";
 import type { ChatLine } from "./model";
 import { ReplyWithSteps } from "./reply-steps";
@@ -40,6 +41,22 @@ describe("the working line", () => {
     expect(
       screen.getByRole("status", { name: "Codex is working: Thinking" }),
     ).toBeInTheDocument();
+  });
+
+  it("shows Antigravity's own mark, not Harbor's, by id or by name", () => {
+    // The path, not the whole svg: each drawing gets its own gradient id.
+    const shape = (root: ParentNode): string | null | undefined =>
+      root.querySelector("svg path")?.getAttribute("d");
+    const mark = shape(render(<AgentLogo id="antigravity" />).container);
+    expect(mark).toBeTruthy();
+    for (const typing of [
+      <ChatTyping key="id" agent="Antigravity" agentId="antigravity" />,
+      <ChatTyping key="name" agent="Antigravity" />,
+    ]) {
+      const { container, unmount } = render(typing);
+      expect(shape(container.querySelector('[role="status"]')!)).toBe(mark);
+      unmount();
+    }
   });
 });
 

@@ -12,21 +12,43 @@ import { KM_FOCUS } from "@/components/km/parts";
 import { cn } from "@/lib/utils";
 
 import { ChatEvent } from "./chat-parts";
+import { relayFrom } from "./limit-relay";
+import { RelayTakeover } from "./relay-cards";
 import { carriedLine, carriedSummary, splitSwitched } from "./switches";
 
 export function SwitchCard({
   text,
   agent,
+  vendor = null,
+  at = null,
 }: {
   /** The whole message the switch sent: what Harbor carried, then the person's words. */
   text: string;
   /** The agent it went to, as the chat names it ("Codex"). */
   agent: string;
+  /** Its vendor id, for its logo on a relay's card. */
+  vendor?: string | null;
+  /** When it was sent, for a relay's "3:02 PM · Claude Code hit its 5-hour limit". */
+  at?: string | null;
 }): React.ReactElement | null {
   const [open, setOpen] = useState(false);
   const switched = splitSwitched(text);
   const summary = carriedSummary(text);
   if (!switched || !summary) return null;
+  // A switch Harbor made because the agent ran out: the takeover card instead.
+  const relay = relayFrom(switched.rest);
+  if (relay) {
+    return (
+      <RelayTakeover
+        from={relay}
+        agent={agent}
+        vendor={vendor}
+        at={at}
+        switched={switched}
+        summary={summary}
+      />
+    );
+  }
   return (
     <div data-switch-card>
       <ChatEvent>

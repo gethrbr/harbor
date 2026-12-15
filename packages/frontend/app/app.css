@@ -1554,3 +1554,15 @@ button[role="switch"] > span {
     }
   }
 }
+
+/* Code shows the characters as typed: JetBrains Mono's ligatures drew an HTML
+   comment's "<!--" and "-->" as arrows in chat replies. */
+@layer base {
+  code,
+  kbd,
+  pre,
+  samp,
+  .font-mono {
+    font-variant-ligatures: none;
+  }
+}

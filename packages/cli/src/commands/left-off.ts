@@ -26,6 +26,12 @@ export interface LeftOffChat {
   readonly summary: string;
   /** `asks` for a chat whose agent hands the hooks no reply (`codex exec`). */
   readonly summaryFrom: 'reply' | 'asks';
+  /** The agent's own plan, its last to-do list (at most 12 steps), or null when it kept none. */
+  readonly plan: ReadonlyArray<{ readonly text: string; readonly done: boolean }> | null;
+  /** The names of the files it changed, at most six, first touched first. */
+  readonly files: readonly string[];
+  /** How many plan steps are not done. */
+  readonly open: number;
 }
 
 export interface LeftOffResult {
@@ -87,6 +93,13 @@ export function renderLeftOff(result: LeftOffResult): string {
   for (const chat of result.chats) {
     lines.push(`  ${printable(chat.at)}  ${printable(chat.vendor)}: ${printable(chat.title)}`);
     lines.push(`      ${chat.summaryFrom === 'reply' ? '' : 'last ask: '}${printable(chat.summary)}`);
+    const plan = chat.plan ?? [];
+    if (plan.length > 0) {
+      const next = plan.find((item) => !item.done);
+      const done = plan.length - chat.open;
+      lines.push(`      plan: ${done} of ${plan.length} done${next ? `; next: ${printable(next.text)}` : ''}`);
+    }
+    if (chat.files.length > 0) lines.push(`      files: ${chat.files.map((file) => printable(file)).join(', ')}`);
   }
   return lines.join('\n');
 }

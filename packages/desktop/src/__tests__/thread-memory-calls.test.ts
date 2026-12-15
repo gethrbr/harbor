@@ -5,6 +5,35 @@ import { describe, expect, it } from 'vitest';
 import { leftOffAnswer, parseThread, parseThreads, runLeftOff, runTurnCheck, turnCheckAnswer, type RunCli } from '../harbor-cli.js';
 import { checkSendRequest, leftOffEnv } from '../thread-runs.js';
 
+describe('parseThread plan and what a compaction kept', () => {
+  const base = { id: 's1', vendor: 'claude', source: 'transcript', messages: [], truncated: false };
+  const plan = [
+    { text: 'Sign the build', done: true },
+    { text: 'Notarize it', done: false },
+  ];
+  const compacted = { kind: 'compacted', at: '2026-12-11T10:00:00.000Z', command: null, said: '' };
+
+  it('copies the plan and each compaction\'s kept work, dropping what is not one', () => {
+    const thread = parseThread(
+      JSON.stringify({
+        ok: true,
+        thread: {
+          ...base,
+          plan: [...plan, { done: true }],
+          events: [{ ...compacted, kept: { plan, files: 14, asks: 38 } }, { ...compacted, kept: { plan: null, files: -1, asks: 2 } }],
+        },
+      })
+    );
+    expect(thread?.plan).toEqual(plan);
+    expect(thread?.events).toEqual([{ ...compacted, kept: { plan, files: 14, asks: 38 } }, compacted]);
+  });
+
+  it('leaves the plan out for an older CLI, and keeps a null', () => {
+    expect(parseThread(JSON.stringify({ ok: true, thread: { ...base, events: [] } }))).not.toHaveProperty('plan');
+    expect(parseThread(JSON.stringify({ ok: true, thread: { ...base, events: [], plan: null } }))?.plan).toBeNull();
+  });
+});
+
 describe('parseThread sentBack', () => {
   const base = {
     id: 's1',
@@ -59,7 +88,20 @@ describe('leftOffAnswer', () => {
       chats: [chat, { ...chat, at: 'x' }, { ...chat, title: 3 }, { ...chat, summary: undefined }, null],
       block: BLOCK,
     });
-    expect(leftOffAnswer(out)).toEqual({ chats: [chat], block: BLOCK });
+    // An older CLI says nothing of the work: no plan, no files.
+    expect(leftOffAnswer(out)).toEqual({ chats: [{ ...chat, plan: null, files: [], open: 0 }], block: BLOCK });
+  });
+
+  it("reads each chat's plan and files, dropping a step or a file that is not one", () => {
+    const plan = [
+      { text: 'Fix the failing receipt test', done: true },
+      { text: 'Check the receipt in the real app', done: false },
+    ];
+    const out = JSON.stringify({
+      chats: [{ ...chat, plan: [...plan, { text: 4 }, 'x'], files: ['receipt.tsx', 9, 'receipt.test.tsx'], open: 99 }],
+      block: BLOCK,
+    });
+    expect(leftOffAnswer(out)?.chats[0]).toEqual({ ...chat, plan, files: ['receipt.tsx', 'receipt.test.tsx'], open: 1 });
   });
 
   it('is null for output that is not its answer, and has no text with no chats', () => {
@@ -105,7 +147,7 @@ describe('the CLI calls', () => {
 
   it('asks the CLI for where you left off and the turn check, in the folder', async () => {
     expect(await runLeftOff(answering(0, JSON.stringify({ chats: [chat], block: BLOCK })), '/r/widgets')).toEqual({
-      chats: [chat],
+      chats: [{ ...chat, plan: null, files: [], open: 0 }],
       block: BLOCK,
     });
     expect(calls.at(-1)).toEqual(['threads', '--left-off', '--json', '--cwd', '/r/widgets']);

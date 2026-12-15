@@ -29,6 +29,9 @@ interface Chat {
   title: string;
   summary: string;
   summaryFrom: string;
+  plan?: Array<{ text: string; done: boolean }> | null;
+  files?: string[];
+  open?: number;
 }
 interface LeftOffModule {
   leftOffChats(where: {
@@ -231,6 +234,54 @@ describe('the brief', () => {
     ]);
     expect(leftOffNotice(chats)).toBe('Harbor: told the agent where you left off here (2 recent chats: Codex, Claude Code).');
     expect(leftOffSince(chats)).toBe(new Date(NOW - 26 * HOUR).toISOString());
+  });
+
+  it("carries each chat's work: its plan, how many steps are open, and the files it changed", async () => {
+    const path = join(home, 'work.jsonl');
+    const tool = (name: string, input: unknown): string =>
+      JSON.stringify({ type: 'assistant', sessionId: 'w', timestamp: new Date(NOW - 2 * HOUR).toISOString(), message: { role: 'assistant', content: [{ type: 'tool_use', id: name, name, input }] } });
+    writeFileSync(
+      path,
+      [
+        tool('Edit', { file_path: '/work/widgets/src/receipt.tsx', old_string: 'a', new_string: 'b' }),
+        tool('Write', { file_path: '/work/widgets/src/receipt.test.tsx', content: 'x' }),
+        tool('Edit', { file_path: '/work/widgets/src/receipt.tsx', old_string: 'b', new_string: 'c' }),
+        tool('TodoWrite', {
+          todos: [
+            { content: 'Find where the receipt line comes from', status: 'completed', activeForm: 'Finding' },
+            { content: 'Local edition copy', status: 'completed', activeForm: 'Writing' },
+            { content: 'Fix the failing receipt test', status: 'completed', activeForm: 'Fixing' },
+            { content: 'Check the receipt in the real app, light and dark', status: 'pending', activeForm: 'Checking' },
+          ],
+        }),
+      ].join('\n')
+    );
+    snap('claude', 'w', 2, { title: 'fix the receipt copy on the local edition', lastReply: 'Fixed the copy.', transcriptPath: path });
+    snap('codex', 'n', 3, { transcriptPath: join(home, 'missing.jsonl') });
+    snap('codex', 'x', 4, { transcriptPath: '/etc/passwd' });
+    const { leftOffChats, leftOffBlock } = await leftOff();
+    const chats = leftOffChats({ originUrl: KEY, sessionId: 'me', dir, now: NOW });
+    expect(chats[0]).toMatchObject({
+      sessionId: 'w',
+      plan: [
+        { text: 'Find where the receipt line comes from', done: true },
+        { text: 'Local edition copy', done: true },
+        { text: 'Fix the failing receipt test', done: true },
+        { text: 'Check the receipt in the real app, light and dark', done: false },
+      ],
+      files: ['receipt.tsx', 'receipt.test.tsx'],
+      open: 1,
+    });
+    // No transcript, or one that is not an agent's chat file: no work, never an error.
+    expect(chats[1]).toMatchObject({ plan: null, files: [], open: 0 });
+    expect(chats[2]).toMatchObject({ plan: null, files: [], open: 0 });
+
+    const lines = leftOffBlock(chats, null, NOW)?.split('\n') ?? [];
+    expect(lines.slice(2, 5)).toEqual([
+      '- 2h ago, Claude Code: "Fix the receipt copy on the local edition". Its last reply began: Fixed the copy.',
+      '  Plan: 3 of 4 done; next: Check the receipt in the real app, light and dark',
+      '  Files changed: receipt.tsx, receipt.test.tsx',
+    ]);
   });
 
   it('cannot be closed from inside an earlier reply, and drops a line that does not fit', async () => {
