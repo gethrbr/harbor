@@ -6,12 +6,13 @@
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  agyOnPath,
   antigravityChats,
   chatFromUpdates,
   chatOfRow,
@@ -140,6 +141,23 @@ describe('a replayed chat', () => {
     expect(await readAntigravityChat(CHAT, '/w', () => Promise.reject(new Error('no agy')))).toBeNull();
     expect(await readAntigravityChat('-rf', '/w', replay)).toBeNull();
     expect(asked).toHaveLength(1);
+  });
+});
+
+describe('finding agy', () => {
+  it('looks in absolute PATH folders only, so a repo cannot plant one', () => {
+    const bin = join(root, 'bin');
+    const repo = join(root, 'repo');
+    mkdirSync(bin);
+    mkdirSync(repo);
+    for (const dir of [bin, repo]) {
+      writeFileSync(join(dir, 'agy'), '#!/bin/sh\n', { mode: 0o755 });
+      writeFileSync(join(dir, 'agy.exe'), '', { mode: 0o755 });
+    }
+    expect(agyOnPath({ PATH: ['.', 'repo', bin].join(delimiter) }, 'darwin')).toBe(join(bin, 'agy'));
+    expect(agyOnPath({ PATH: ['.', 'repo'].join(delimiter) }, 'darwin')).toBeNull();
+    expect(agyOnPath({ Path: bin }, 'win32')).toBe(join(bin, 'agy.exe'));
+    expect(agyOnPath({}, 'darwin')).toBeNull();
   });
 });
 

@@ -16,9 +16,9 @@
 // Reads only: the database is opened read-only, and `session/load` changes nothing.
 
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { accessSync, constants as fsConstants, existsSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import type { AgentChatEntry, AgentThread } from './commands/thread-agents.js';
@@ -171,15 +171,42 @@ export type AcpReplay = (id: string, cwd: string) => Promise<unknown[] | null>;
 const REPLAY_TIMEOUT_MS = 30_000;
 
 /**
+ * `agy` on the PATH, from absolute PATH folders only, as an absolute path: a relative
+ * entry (such as `.`), or Windows' look in the current folder first, would run an `agy`
+ * planted in the chat's repo. Null when there is none.
+ */
+export function agyOnPath(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string | null {
+  const names = platform === 'win32' ? ['agy.exe'] : ['agy'];
+  for (const dir of (env['PATH'] ?? env['Path'] ?? '').split(delimiter)) {
+    if (dir === '' || !isAbsolute(dir)) continue;
+    for (const file of names.map((name) => join(dir, name))) {
+      try {
+        accessSync(file, fsConstants.X_OK);
+        if (statSync(file).isFile()) return file;
+      } catch {
+        // not here
+      }
+    }
+  }
+  return null;
+}
+
+/**
  * `agy acp`, asked to replay chat `id` (`initialize`, then `session/load`): every
  * `session/update` it sent for that chat before it answered, or null when agy is not
- * there, refused, or took too long. The server is stopped once it answered.
+ * there, refused, or took too long. The server is stopped once it answered. It runs in
+ * the home folder, never the chat's repo: the chat's folder goes in `session/load` only.
  */
 export const replayWithAcp: AcpReplay = (id, cwd) =>
   new Promise((resolve) => {
+    const agy = agyOnPath();
+    if (agy === null) {
+      resolve(null);
+      return;
+    }
     let child: ReturnType<typeof spawn>;
     try {
-      child = spawn('agy', ['acp'], { cwd, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
+      child = spawn(agy, ['acp'], { cwd: homedir(), stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
     } catch {
       resolve(null);
       return;
