@@ -6,7 +6,9 @@
 //   chat: `conversation_id`, `preview` (the first message; `title` stays empty for a CLI
 //   chat), `last_modified_time` and `workspace_uris` (a JSON list of `file://` folders).
 //   It also lists chats of the Antigravity editor, which the CLI cannot open: a chat is
-//   only listed when `conversations/<id>.db`, the CLI's own copy, is there.
+//   only listed when `conversations/<id>.db`, the CLI's own copy, is there. A subagent
+//   the agent started has a row (and a copy) of its own, with no preview and its chat's
+//   id in `parent_conversation_id`: it is part of that chat, not a chat in the list.
 // - `conversations/<id>.db` keeps each step as protobuf, which Harbor does not parse.
 //   The words are read the documented way instead: Antigravity's ACP server (`agy acp`,
 //   Agent Client Protocol) replays a chat on `session/load` as `session/update`
@@ -90,11 +92,23 @@ export function folderOf(workspaceUris: unknown): string | null {
   }
 }
 
-/** `2026-12-15 14:26:28.20526+00:00` (Go's time as SQLite keeps it) as ISO, or null. */
+/**
+ * `2026-12-15 14:26:28.20526+00:00` (Go's time as SQLite keeps it) as ISO, or null. Go's
+ * zero time (`0001-01-01 00:00:00+00:00`) is null too: agy keeps it for a chat with no
+ * message yet (`agy` opened and closed, a subagent just starting).
+ */
 export function summaryTime(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
+  if (typeof value !== 'string' || value.startsWith('0001-01-01')) return null;
   const time = Date.parse(value.replace(' ', 'T'));
   return Number.isFinite(time) ? new Date(time).toISOString() : null;
+}
+
+/** True when a summaries row is a subagent's: it names the chat that started it. */
+export function isSubagentRow(row: unknown): boolean {
+  if (!isRecord(row)) return false;
+  const parent = row['parent_conversation_id'];
+  const depth = row['nesting_depth'];
+  return (typeof parent === 'string' && parent !== '') || (typeof depth === 'number' && depth > 0);
 }
 
 /** One summaries row as a chat, or null when it is not one the CLI can open. */
@@ -155,13 +169,28 @@ export async function antigravityChats(
     return [];
   }
   try {
-    const columns = 'conversation_id, preview, last_modified_time, workspace_uris';
+    // A subagent's columns, where this agy has them (1.5.31 does).
+    const known = new Set(
+      db
+        .prepare('PRAGMA table_info(conversation_summaries)')
+        .all()
+        .map((column) => (isRecord(column) ? column['name'] : undefined))
+    );
+    const columns = ['conversation_id', 'preview', 'last_modified_time', 'workspace_uris', 'parent_conversation_id', 'nesting_depth']
+      .filter((column, index) => index < 4 || known.has(column))
+      .join(', ');
+    // Subagents are left out before the limit, so a busy chat's many never crowd chats out.
+    const chatsOnly = known.has('parent_conversation_id') ? " WHERE parent_conversation_id = ''" : '';
     const rows =
       id === undefined
-        ? db.prepare(`SELECT ${columns} FROM conversation_summaries ORDER BY last_modified_time DESC LIMIT ?`).all(LIST_MAX * 2)
+        ? db
+            .prepare(`SELECT ${columns} FROM conversation_summaries${chatsOnly} ORDER BY last_modified_time DESC LIMIT ?`)
+            .all(LIST_MAX * 2)
         : db.prepare(`SELECT ${columns} FROM conversation_summaries WHERE conversation_id = ?`).all(id);
     const hasOwnCopy = (each: string): boolean => existsSync(join(home, 'conversations', `${each}.db`));
     return rows
+      // Listed, a subagent was a second "Antigravity chat in <folder>" row beside its chat.
+      .filter((row) => id !== undefined || !isSubagentRow(row))
       .map((row) => chatOfRow(row, hasOwnCopy))
       .filter((chat): chat is AntigravityChat => chat !== null)
       .filter((chat) => id !== undefined || chat.cwd === null || !inTempFolder(chat.cwd, scratch))

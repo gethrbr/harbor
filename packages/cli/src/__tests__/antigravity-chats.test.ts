@@ -19,6 +19,7 @@ import {
   chatOfRow,
   folderOf,
   inTempFolder,
+  isSubagentRow,
   readAntigravityChat,
   summaryTime,
   type AcpReplay,
@@ -30,6 +31,9 @@ const CHAT = '1f72599d-16ed-4eac-8c7f-771e14baae4d';
 const EDITOR_CHAT = '3fe71bf8-cf0c-4f00-a5c5-a8b4d1cf2223';
 const OLDER = '44419c6b-ee81-4d82-9546-057c31225d8a';
 const SCRATCH_CHAT = '9b3c1d2e-5f60-4a7b-8c9d-0e1f2a3b4c5d';
+const SUB_A = '2d13020d-3b94-4ec3-8e99-88876d7813d6';
+const SUB_B = '00d7caa6-88ab-421a-9acb-adf2ff6a44d2';
+const EMPTY_CHAT = '4496837c-9b68-42e0-a294-4a551ec9cc39';
 /** A project folder outside every temp folder; only its path is read, never the folder. */
 const PROJECT = resolve('/work/shop');
 
@@ -96,6 +100,16 @@ describe('reading a summaries row', () => {
     expect(folderOf(JSON.stringify(['https://example.com', pathToFileURL(spaced).href]))).toBe(spaced);
     expect(folderOf('[]')).toBeNull();
     expect(folderOf('not json')).toBeNull();
+  });
+
+  it("says nothing for Go's zero time, a chat with no message yet", () => {
+    expect(summaryTime('0001-01-01 00:00:00+00:00')).toBeNull();
+  });
+
+  it('knows a subagent row by the chat that started it', () => {
+    expect(isSubagentRow({ parent_conversation_id: CHAT, nesting_depth: 1 })).toBe(true);
+    expect(isSubagentRow({ parent_conversation_id: '', nesting_depth: 0 })).toBe(false);
+    expect(isSubagentRow({ conversation_id: CHAT })).toBe(false);
   });
 
   it("reads Go's time as SQLite keeps it", () => {
@@ -235,6 +249,27 @@ describe.skipIf(!hasSqlite)('the list and the chat, from the summaries table', (
     } finally {
       await new Promise((resolve) => writer.once('exit', resolve));
     }
+  });
+
+  it("leaves out a chat's subagents and a chat with no message yet, as agy 1.5.31 writes them", async () => {
+    const { DatabaseSync } = (await import('node:sqlite')) as unknown as { DatabaseSync: new (path: string) => SyncDb };
+    const db = new DatabaseSync(join(home, 'conversation_summaries.db'));
+    db.exec('ALTER TABLE conversation_summaries ADD COLUMN `parent_conversation_id` text NOT NULL DEFAULT ""');
+    db.exec('ALTER TABLE conversation_summaries ADD COLUMN `nesting_depth` integer NOT NULL DEFAULT 0');
+    const insert = db.prepare(
+      'INSERT INTO conversation_summaries (conversation_id, preview, last_modified_time, workspace_uris, parent_conversation_id, nesting_depth) VALUES (?, ?, ?, ?, ?, ?)'
+    );
+    const folder = JSON.stringify([pathToFileURL(PROJECT).href]);
+    // Two of the research subagents a chat started: no preview, newer than their chat.
+    insert.run(SUB_A, '', '2026-12-16 16:26:40+00:00', folder, CHAT, 1);
+    insert.run(SUB_B, '', '0001-01-01 00:00:00+00:00', folder, CHAT, 1);
+    // `agy` opened and closed with no message: Go's zero time.
+    insert.run(EMPTY_CHAT, '', '0001-01-01 00:00:00+00:00', folder, '', 0);
+    db.close();
+    for (const each of [SUB_A, SUB_B, EMPTY_CHAT]) ownCopy(each);
+    expect((await antigravityChats(home)).map((chat) => chat.id)).toEqual([CHAT, OLDER]);
+    // Asked for by id, a subagent is still found.
+    expect((await antigravityChats(home, SUB_A)).map((chat) => chat.id)).toEqual([SUB_A]);
   });
 
   it('puts them in harbor threads only when asked to', async () => {
