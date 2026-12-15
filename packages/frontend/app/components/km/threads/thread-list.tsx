@@ -381,6 +381,7 @@ const NO_NAMES: Readonly<Record<string, string>> = {};
 const NO_COUNTS: ReadonlyMap<string, number> = new Map();
 const NO_REASONS: ReadonlyMap<string, NeedsYouReason> = new Map();
 const NO_THREADS: readonly AgentThread[] = [];
+const NO_KEYS: ReadonlyMap<string, string> = new Map();
 const NO_ELSEWHERE: readonly ElsewhereCount[] = [];
 
 /**
@@ -441,9 +442,16 @@ export function ThreadList({
   onIntent,
   onNewIn,
   firstFew = PROJECT_FIRST_FEW,
+  rowKeys = NO_KEYS,
 }: {
   /** How many chats a project shows before "Show N more". */
   firstFew?: number;
+  /**
+   * The key a chat's row keeps, by its id, when not its id: a new chat its
+   * agent named keeps its stand-in's draft id (`draftsByChat`), so the row
+   * stays put as the list reads it, as a Claude Code chat's does.
+   */
+  rowKeys?: ReadonlyMap<string, string>;
   /** + on a project's heading: a new chat in that folder. */
   onNewIn?: (folder: string) => void;
   /** Focused on one project: the other projects with chats that need you. */
@@ -580,6 +588,14 @@ export function ThreadList({
   const intent = useRowIntent(onIntent);
   const filtered =
     filter.query !== "" || filter.repo !== null || filter.agent !== null;
+  // A kept key that another row goes by as its id is not taken: two rows never share one.
+  const keyOf = useMemo(() => {
+    const ids = new Set([...threads, ...done].map((thread) => thread.id));
+    return (id: string): string => {
+      const key = rowKeys.get(id);
+      return key !== undefined && !ids.has(key) ? key : id;
+    };
+  }, [threads, done, rowKeys]);
   const row = (
     thread: AgentThread,
     isDone: boolean,
@@ -589,7 +605,7 @@ export function ThreadList({
     const isRunning = running.has(thread.id);
     return (
       <ThreadRow
-        key={thread.id}
+        key={keyOf(thread.id)}
         thread={thread}
         open={thread.id === openId}
         tabStop={thread.id === tabStopId}
@@ -604,11 +620,14 @@ export function ThreadList({
           thread.id !== openId &&
           !isRunning &&
           reason !== "failed" &&
+          reason !== "ranOut" &&
           (reason === "finished" ||
             markedUnread.has(thread.id) ||
             hasNewActivity(thread, seen))
         }
-        failed={reason === "failed"}
+        // The open chat shows how its run ended in the chat itself.
+        failed={reason === "failed" && thread.id !== openId}
+        ranOut={reason === "ranOut" && thread.id !== openId}
         ago={agoLabel(thread.at, now)}
         onOpen={openRow}
         name={names[thread.id] ?? null}
@@ -1498,6 +1517,7 @@ const ThreadRow = memo(function ThreadRow({
   since = null,
   unread,
   failed = false,
+  ranOut = false,
   ago,
   onOpen,
   name = null,
@@ -1519,6 +1539,8 @@ const ThreadRow = memo(function ThreadRow({
   unread: boolean;
   /** Its last run failed since you last looked. */
   failed?: boolean;
+  /** Its last run stopped on the agent's usage limit since you last looked. */
+  ranOut?: boolean;
   ago: string;
   onOpen: (id: string) => void;
   /** The name you gave it; null shows its first words. */
@@ -1565,7 +1587,8 @@ const ThreadRow = memo(function ThreadRow({
     !open && "hover:bg-secondary",
     // Moving by key: no hover light under a resting pointer.
     !open && "[[data-key-nav]_&]:hover:bg-transparent",
-    KM_FOCUS,
+    // Focus shows as the row's fill, never a white outline around it (founder, 12-15).
+    "outline-none focus-visible:bg-secondary",
   );
   // The open row's fill appears in place, as in Linear: a click lands on a row
   // the hover already lit, so nothing moves. A shared fill sliding between rows
@@ -1688,7 +1711,7 @@ const ThreadRow = memo(function ThreadRow({
               // words from it, and a long Hebrew title was cut to a bare "...".
               "relative min-w-0 flex-1 truncate text-left text-sm leading-5",
               running && !waiting && "shimmer-title",
-              open || unread || failed || waiting
+              open || unread || failed || ranOut || waiting
                 ? "font-medium text-text-primary"
                 : "text-text-secondary",
             )}
@@ -1750,6 +1773,8 @@ const ThreadRow = memo(function ThreadRow({
                 </>
               ) : failed ? (
                 <span className="font-medium text-destructive">Failed</span>
+              ) : ranOut ? (
+                <span className="font-medium">Out of usage</span>
               ) : (
                 <>
                   <AnimatePresence initial={false}>

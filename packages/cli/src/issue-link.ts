@@ -45,6 +45,7 @@ const AGENT_OPTION: Record<AgentId, string> = {
   copilot: 'GitHub Copilot',
   gemini: 'Gemini CLI',
   opencode: 'OpenCode',
+  antigravity: 'Antigravity CLI',
 };
 
 const NO_AGENTS: AgentPresence = {
@@ -54,9 +55,10 @@ const NO_AGENTS: AgentPresence = {
   copilot: false,
   gemini: false,
   opencode: false,
+  antigravity: false,
 };
 
-const AGENT_ORDER: readonly AgentId[] = ['claude', 'codex', 'cursor', 'copilot', 'gemini', 'opencode'];
+const AGENT_ORDER: readonly AgentId[] = ['claude', 'codex', 'cursor', 'copilot', 'gemini', 'opencode', 'antigravity'];
 
 /** One check that failed: its name, and the plain message the person saw. */
 export interface FailedCheck {

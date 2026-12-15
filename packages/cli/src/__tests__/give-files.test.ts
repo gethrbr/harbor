@@ -12,6 +12,7 @@ const FOLDERS = {
   codexDir: '/u/.codex',
   geminiDir: '/u/.gemini',
   openCodeConfigDir: '/u/.config/opencode',
+  antigravityDir: '/u/.gemini',
 };
 
 describe('giveFilesOf', () => {

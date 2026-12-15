@@ -17,6 +17,7 @@ import * as copilot from './copilot.js';
 import * as cursor from './cursor.js';
 import { AgentConfigsUnreadableError, type ConfigFault } from './config-fault.js';
 import type { AgentId } from './detect.js';
+import * as antigravity from './antigravity.js';
 import * as gemini from './gemini.js';
 import * as opencode from './opencode.js';
 
@@ -56,6 +57,10 @@ export async function agentConfigFaults(
     }
     if (agent === 'gemini') {
       faults.push(...(await gemini.configFaults(home)));
+      continue;
+    }
+    if (agent === 'antigravity') {
+      faults.push(...(await antigravity.configFaults(home)));
       continue;
     }
     if (agent === 'opencode') {

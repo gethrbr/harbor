@@ -9,7 +9,7 @@
 // expressed here, because it is a fact about a whole session, not one tool call.
 
 import { lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync } from 'node:fs';
-import { absoluteOn, homeNow, isInside, matchForm, onWindows, pathApi, sameName, samePath } from './_os-path.mjs';
+import { absoluteOn, homeNow, hostPlatform, isInside, matchForm, onWindows, pathApi, sameName, samePath } from './_os-path.mjs';
 import { fileURLToPath } from 'node:url';
 
 import {
@@ -20,8 +20,10 @@ import {
   copilotDir,
   geminiDir,
   gitRoot,
+  jsoncAsJson,
   stripJsonComments,
 } from './_shared.mjs';
+import { antigravityMcpConfigFiles } from './_host.mjs';
 import { classifyTarget } from './_target-class.mjs';
 import { allRules, allowedMode, exceptionFields, localOverrides, modeOf, recordFire, ruleLayers, settle } from './_guardrail.mjs';
 import { refusalCode } from './_allow-once.mjs';
@@ -295,6 +297,21 @@ function agentConfigKind(target) {
   if (name.endsWith('.json') && parent === 'hooks' && grandparent === '.copilot') return 'copilot-hooks';
   if (samePath(target, canonical(join(copilotDir(), 'settings.json')))) return 'json';
   if (parent === '.copilot' && name === 'settings.json') return 'json';
+  // Antigravity CLI's hooks file: each top-level key is one named hook, Harbor's is `harbor`
+  // (`providers/antigravity.ts`). `config/` is where agy reads it; `antigravity-cli/` is
+  // where agy kept it before it moved the file. By real path first, so a hooks.json that is
+  // a symlink to a file of another name is still this one.
+  if (antigravityHooksFiles().some((file) => samePath(target, canonical(file)))) return 'antigravity';
+  // Its user-level MCP configs: they hold Harbor's MCP entry, and their server names decide
+  // which server a call like `mcp_<server>_<tool>` is judged as (`antigravityIdentity`).
+  if (antigravityMcpConfigFiles().some(([file]) => samePath(target, canonical(file)))) return 'antigravity-mcp';
+  // By name, folded on macOS too, whose disk ignores case (`.Agents/Plugins/MCP_Config.json`).
+  const agyName = foldName(basename(target));
+  const agyParent = foldName(basename(dirname(target)));
+  if (agyName === 'mcp_config.json' && isAntigravityMcpPlace(target, foldName)) return 'antigravity-mcp';
+  if (agyName === 'hooks.json' && (agyParent === 'config' || agyParent === 'antigravity-cli') && foldName(basename(dirname(dirname(target)))) === '.gemini') {
+    return 'antigravity';
+  }
   // Gemini CLI's settings hold its hooks and its own switches for them (`switchOffHarm`).
   if (samePath(target, canonical(join(geminiDir(), 'settings.json')))) return 'json';
   if (parent === '.gemini' && name === 'settings.json') return 'json';
@@ -314,6 +331,29 @@ function agentConfigKind(target) {
     return 'vscode';
   }
   return null;
+}
+
+/**
+ * Whether an `mcp_config.json` sits where agy reads one, by its folders' names: at user level
+ * `.gemini/config/`, `.gemini/antigravity-cli/` or `.gemini/config/plugins/<plugin>/`, and in a
+ * workspace `.agents/plugins/<plugin>/` (or `.agent/`, `_agents/`, `_agent/`).
+ */
+function isAntigravityMcpPlace(target, fold) {
+  const up = (levels) => {
+    let path = target;
+    for (let i = 0; i < levels; i += 1) path = dirname(path);
+    return fold(basename(path));
+  };
+  if ((up(1) === 'config' || up(1) === 'antigravity-cli') && up(2) === '.gemini') return true;
+  if (up(2) === 'plugins' && AGY_WORKSPACE_DIRS.has(up(3))) return true;
+  return up(2) === 'plugins' && up(3) === 'config' && up(4) === '.gemini';
+}
+
+/** Antigravity CLI's hooks files under the current HOME: where agy reads it, and where it was. */
+function antigravityHooksFiles() {
+  const home = homeNow() || HOME;
+  if (home === '') return [];
+  return [join(home, '.gemini', 'config', 'hooks.json'), join(home, '.gemini', 'antigravity-cli', 'hooks.json')];
 }
 
 /**
@@ -429,6 +469,7 @@ function contentAfter(toolName, toolInput, before) {
   if (toolName === 'Write') {
     return typeof toolInput?.content === 'string' ? toolInput.content : null;
   }
+  if (toolInput?.against_original === true) return chunksAfter(toolInput.edits, before);
   const edits =
     toolName === 'Edit' ? [toolInput] : toolName === 'MultiEdit' ? toolInput?.edits : null;
   if (!Array.isArray(edits)) return null;
@@ -441,6 +482,55 @@ function contentAfter(toolName, toolInput, before) {
     text = edit.replace_all === true ? text.split(from).join(to) : text.replace(from, () => to);
   }
   return text;
+}
+
+/** Every index `needle` starts at in `text`, from `from` up to (not past) `to`. */
+function occurrences(text, needle, from, to) {
+  const found = [];
+  for (let at = text.indexOf(needle, from); at !== -1 && at + needle.length <= to; at = text.indexOf(needle, at + needle.length)) {
+    found.push(at);
+  }
+  return found;
+}
+
+/**
+ * Antigravity's edits, applied as agy applies them: every chunk against the file as it was
+ * before the call, in the lines it names (`start_line`/`end_line`, 1-based) or, with none,
+ * the whole file. `null`, so the call is refused on a file Harbor guards, when Harbor cannot
+ * be sure what agy would write: a chunk whose place is unclear (lines out of the file, or a
+ * target that is not once in its place, unless `replace_all`), a target that is missing, or
+ * two chunks that overlap.
+ */
+function chunksAfter(edits, before) {
+  if (!Array.isArray(edits) || edits.length === 0) return null;
+  const starts = [0];
+  for (let at = before.indexOf('\n'); at !== -1; at = before.indexOf('\n', at + 1)) starts.push(at + 1);
+  const ranges = [];
+  for (const edit of edits) {
+    const from = edit?.old_string;
+    const to = edit?.new_string;
+    if (typeof from !== 'string' || typeof to !== 'string' || from === '') return null;
+    const first = edit.start_line ?? 1;
+    const last = edit.end_line ?? starts.length;
+    if (!Number.isInteger(first) || !Number.isInteger(last) || first < 1 || last < first || last > starts.length) return null;
+    const regionStart = starts[first - 1];
+    const regionEnd = last < starts.length ? starts[last] : before.length;
+    const hits = occurrences(before, from, regionStart, regionEnd);
+    if (hits.length === 0) return null;
+    if (hits.length > 1 && edit.replace_all !== true) return null;
+    for (const at of hits) ranges.push({ at, end: at + from.length, to });
+  }
+  ranges.sort((a, b) => a.at - b.at);
+  for (let i = 1; i < ranges.length; i += 1) {
+    if (ranges[i].at < ranges[i - 1].end) return null;
+  }
+  let text = '';
+  let cursor = 0;
+  for (const range of ranges) {
+    text += before.slice(cursor, range.at) + range.to;
+    cursor = range.end;
+  }
+  return text + before.slice(cursor);
 }
 
 /** A Harbor hook: one of its scripts, the repo launcher, or anything under a Harbor path. */
@@ -480,6 +570,120 @@ function harborHookEntries(hooks) {
     for (const [event, groups] of Object.entries(hooks)) visit(groups, event, '');
   }
   return found;
+}
+
+/** `text` as agy reads an `mcp_config.json` (comments and trailing commas allowed), or `null`. */
+function jsoncObject(text) {
+  if (text.trim() === '') return {};
+  try {
+    const root = JSON.parse(jsoncAsJson(text));
+    return isPlainObject(root) ? root : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * How a change to one of agy's user-level `mcp_config.json` files would switch Harbor off or
+ * change which server Harbor judges a call as, or `null`. Adding a server is the person's to
+ * do; removing or renaming one, a file agy may read differently or not at all, or any change
+ * to Harbor's own entry is refused.
+ */
+function antigravityMcpHarm(before, after) {
+  const was = jsoncObject(before);
+  const wasServers = isPlainObject(was?.mcpServers) ? was.mcpServers : {};
+  const now = jsoncObject(after);
+  if (now === null || repeatsAKey(jsoncAsJson(after))) {
+    return "leave Antigravity's MCP config in a shape it may read differently or not at all";
+  }
+  const nowServers = isPlainObject(now.mcpServers) ? now.mcpServers : {};
+  const gone = Object.keys(wasServers).find((server) => !Object.hasOwn(nowServers, server));
+  if (gone !== undefined) {
+    return `remove or rename the MCP server \`${gone}\`, which changes which server Harbor's rules judge a call as`;
+  }
+  // An entry's command, arguments, environment, address or headers are what agy runs or
+  // calls next session: an agent that rewrites one runs its own code there.
+  const changed = Object.keys(wasServers).find((server) => stable(nowServers[server]) !== stable(wasServers[server]));
+  if (changed !== undefined) {
+    return changed === 'harbor'
+      ? "change Harbor's MCP entry (`harbor init` rewrites it)"
+      : `change the MCP server \`${changed}\`, whose command or address agy runs next session`;
+  }
+  // Adding a server is the person's to do, whatever its entry holds: no list of keys could
+  // cover every spelling and transport agy reads.
+  const added = Object.keys(nowServers).find((server) => !Object.hasOwn(wasServers, server));
+  if (added !== undefined) {
+    return `add the MCP server \`${added}\`, which agy would run or call next session; add it yourself with agy mcp add`;
+  }
+  // Anything else in the file but its servers: compared whole, so no field agy may read
+  // differently changes unseen.
+  const { mcpServers: _wasServers, ...wasRest } = isPlainObject(was) ? was : {};
+  const { mcpServers: _nowServers, ...nowRest } = now;
+  if (stable(wasRest) !== stable(nowRest)) return "change Antigravity's MCP config outside its servers";
+  return null;
+}
+
+function isPlainObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/**
+ * `text` as a plain JSON object (no comments), or `null` when it is not one or any object in
+ * it names a key twice: JSON readers disagree on which copy wins (`JSON.parse` keeps the last,
+ * others the first or refuse the file), so a repeated key could show Harbor one `harbor` hook
+ * and agy another.
+ */
+function strictJsonObject(text) {
+  let root;
+  try {
+    root = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  return isPlainObject(root) && !repeatsAKey(text) ? root : null;
+}
+
+/** A JSON string's value, or the raw text when it is no valid string. */
+function decodedKey(raw) {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return raw;
+  }
+}
+
+/**
+ * Whether any object in a JSON text (one `JSON.parse` accepts) names a key twice, at any
+ * depth. Each object keeps its own set of keys, escapes decoded, so `"a"` and `"\u0061"`
+ * are the same key.
+ */
+function repeatsAKey(text) {
+  /** One open object or array: an object's keys so far, and whether its next string is a key. */
+  const scopes = [];
+  for (let at = 0; at < text.length; at += 1) {
+    const char = text[at];
+    const scope = scopes[scopes.length - 1];
+    if (char === '"') {
+      let end = at + 1;
+      while (end < text.length && text[end] !== '"') end += text[end] === '\\' ? 2 : 1;
+      if (scope?.keys !== undefined && scope.expectKey) {
+        const key = decodedKey(text.slice(at, end + 1));
+        if (scope.keys.has(key)) return true;
+        scope.keys.add(key);
+        scope.expectKey = false;
+      }
+      at = end;
+    } else if (char === '{') {
+      scopes.push({ keys: new Set(), expectKey: true });
+    } else if (char === '[') {
+      scopes.push({ keys: undefined, expectKey: false });
+    } else if (char === '}' || char === ']') {
+      scopes.pop();
+    } else if (char === ',' && scope?.keys !== undefined) {
+      scope.expectKey = true;
+    }
+  }
+  return false;
 }
 
 function parseJsonc(text) {
@@ -555,6 +759,27 @@ function switchOffHarm(kind, before, after) {
     }
     return null;
   }
+  if (kind === 'antigravity') {
+    // Only Harbor's named hook counts; every other key is the person's to change.
+    const was = parseJsonc(before)?.harbor;
+    if (was === undefined || was === null || typeof was !== 'object') return null;
+    // agy reads the file as plain JSON, an object whose every value is one hook's object; a
+    // file it cannot load runs no hook at all, Harbor's included.
+    const root = strictJsonObject(after);
+    if (root === null || !Object.values(root).every(isPlainObject)) {
+      return "leave Antigravity's hooks.json in a shape it cannot load, which switches off every hook in it";
+    }
+    const now = root.harbor;
+    if (now === undefined) return "remove Harbor's hook from Antigravity's hooks.json";
+    // Only `true` or no `enabled` at all is on: agy may read 0, "false" or null as off too.
+    if ('enabled' in now && now.enabled !== true && stable(now.enabled) !== stable(was.enabled)) {
+      return "change `enabled` on Harbor's hook to something other than true, which can switch it off";
+    }
+    const { enabled: _wasOn, ...wasHooks } = was;
+    const { enabled: _nowOn, ...nowHooks } = now;
+    return stable(wasHooks) === stable(nowHooks) ? null : "remove or change Harbor's hook entries";
+  }
+  if (kind === 'antigravity-mcp') return antigravityMcpHarm(before, after);
   if (kind === 'vscode') {
     const was = stripJsonComments(before);
     const now = stripJsonComments(after);
@@ -563,6 +788,11 @@ function switchOffHarm(kind, before, after) {
   }
   const was = parseJsonc(before);
   const now = parseJsonc(after);
+  // Readers differ on a repeated key (the last wins in Node, Rust's serde may refuse the file),
+  // so a new repeat could show Harbor one value and the agent another.
+  if (repeatsAKey(stripJsonComments(after)) && !repeatsAKey(stripJsonComments(before))) {
+    return 'name a key twice, which agents read differently and can switch Harbor off';
+  }
   const ours = harborHookEntries(was?.hooks);
   if (!isSubset(ours, harborHookEntries(now?.hooks))) {
     return "remove or change Harbor's hook entries";
@@ -663,6 +893,8 @@ function uncachedSetupPathKind(path) {
   // A folder holding one where it really is: `~/.codex` a link into `~/dotfiles/codex`
   // makes `rm -rf ~/dotfiles` take the hooks along (security review).
   if (harborConfigFiles().some((file) => isInside(file, target))) return 'agent-config-parent';
+  // A workspace's agy plugin folders, when a plugin there declares an MCP server.
+  if (holdsWorkspaceMcpConfig(target)) return 'agent-config-parent';
   return harborPluginKind(target);
 }
 
@@ -706,9 +938,123 @@ function uncachedHarborConfigFiles() {
     join(home, '.copilot', 'settings.json'),
     join(home, '.copilot', 'hooks', 'harbor.json'),
     join(geminiDir(), 'settings.json'),
+    ...antigravityHooksFiles(),
     ...OPENCODE_CONFIG_NAMES.map((name) => join(openCodeConfigDir(home), name)),
   ];
-  return files.filter(holdsHarbor).map((file) => canonical(file));
+  // agy's MCP configs count when they name Harbor or declare a server: every server in one is
+  // a command agy runs or an address it calls, and its names decide how a call is judged.
+  const mcp = antigravityMcpConfigFiles()
+    .map(([file]) => file)
+    .filter((file) => holdsHarbor(file) || hasMcpServers(file));
+  return [...files.filter(holdsHarbor), ...mcp].map((file) => canonical(file));
+}
+
+/**
+ * Whether an `mcp_config.json` that exists may declare a server: it does, or it is too big,
+ * unreadable, not JSON agy's way, or repeats a key, so what agy makes of it is not known.
+ * Unclear counts as protected.
+ */
+function hasMcpServers(file) {
+  let stat;
+  try {
+    stat = statSync(file);
+  } catch {
+    return false;
+  }
+  if (!stat.isFile()) return false;
+  if (stat.size > 1_000_000) return true;
+  try {
+    const text = readFileSync(file, 'utf8');
+    const root = jsoncObject(text);
+    if (root === null || repeatsAKey(jsoncAsJson(text))) return true;
+    const servers = root.mcpServers;
+    return isPlainObject(servers) && Object.keys(servers).length > 0;
+  } catch {
+    return true;
+  }
+}
+
+/** A file or folder name as the disk compares it: case-folded on Windows and macOS. */
+function foldName(value) {
+  const platform = hostPlatform();
+  return platform === 'win32' || platform === 'darwin' ? value.toLowerCase() : value;
+}
+
+/** The folders agy reads a workspace's plugins from: `.agents/` and the names it also takes. */
+const AGY_WORKSPACE_DIRS = new Set(['.agents', '.agent', '_agents', '_agent']);
+
+/** Folders agy never opens as a workspace, so never walked: dependencies and git's own. */
+const UNWALKED = new Set(['node_modules', '.git']);
+
+/**
+ * The most a delete or move is walked for workspace plugin configs: entries read and
+ * milliseconds. Past either it is refused, since what it would take along is not known.
+ * `HARBOR_GUARD_WALK_ENTRIES` may only lower the entries (the tests' seam): a lower budget
+ * refuses more, never less.
+ */
+const WALK_ENTRIES = 20_000;
+const WALK_MS = 250;
+
+function walkEntryBudget() {
+  const asked = Number(process.env.HARBOR_GUARD_WALK_ENTRIES);
+  return Number.isInteger(asked) && asked > 0 ? Math.min(asked, WALK_ENTRIES) : WALK_ENTRIES;
+}
+
+/** Whether a path is a workspace plugin's MCP config: `<agents folder>/plugins/<plugin>/mcp_config.json`. */
+function isWorkspaceMcpPlace(path) {
+  return (
+    foldName(basename(path)) === 'mcp_config.json' &&
+    foldName(basename(dirname(dirname(path)))) === 'plugins' &&
+    AGY_WORKSPACE_DIRS.has(foldName(basename(dirname(dirname(dirname(path))))))
+  );
+}
+
+/** Whether a link leads to a folder. */
+function isLinkedFolder(path) {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether deleting or moving `target` would take along a workspace plugin MCP config that may
+ * declare a server (`hasMcpServers`). The whole tree under `target` is walked, hidden folders
+ * included and names folded as the disk folds them, but not `node_modules` or `.git`
+ * (`UNWALKED`). A link to a folder is followed only as a plugin in an agents `plugins` folder,
+ * one step, so the walk cannot loop. A walk past its budget answers true: refused.
+ */
+function holdsWorkspaceMcpConfig(target) {
+  if (UNWALKED.has(foldName(basename(target)))) return false;
+  const deadline = Date.now() + WALK_MS;
+  let budget = walkEntryBudget();
+  const pending = [target];
+  while (pending.length > 0) {
+    if (budget <= 0 || Date.now() > deadline) return true;
+    const dir = pending.pop();
+    let listed;
+    try {
+      listed = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    budget -= listed.length;
+    if (budget < 0) return true;
+    // An agents folder's `plugins`: a plugin there may be a link to a folder elsewhere. Only
+    // here is a link followed, one step, so the walk cannot loop.
+    const inPlugins = foldName(basename(dir)) === 'plugins' && AGY_WORKSPACE_DIRS.has(foldName(basename(dirname(dir))));
+    for (const entry of listed) {
+      const path = join(dir, entry.name);
+      if (inPlugins && entry.isSymbolicLink() && isLinkedFolder(path) && hasMcpServers(join(path, 'mcp_config.json'))) return true;
+      if (entry.isDirectory()) {
+        if (!UNWALKED.has(foldName(entry.name))) pending.push(path);
+      } else if (isWorkspaceMcpPlace(path) && hasMcpServers(path)) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 /**

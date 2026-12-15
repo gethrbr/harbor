@@ -3,7 +3,7 @@
 // (see tsconfig.hooks.json); this file is type-only, never emitted, never
 // shipped: the hooks build includes `.mjs` alone and `files` ships `hooks/`.
 
-export type CredentialAgent = 'claude' | 'codex' | 'cursor' | 'copilot' | 'gemini' | 'opencode';
+export type CredentialAgent = 'claude' | 'codex' | 'cursor' | 'copilot' | 'gemini' | 'opencode' | 'antigravity';
 
 export interface ActiveCredential {
   agent: CredentialAgent | null;
@@ -37,9 +37,11 @@ export function readUsableAuth(): UsableAuth | null;
 export function asBearer(raw: unknown): string | null;
 export function copilotMcpConfigPath(): string;
 export function geminiSettingsPath(): string;
+export function antigravityMcpConfigPath(): string;
 export function openCodeConfigFiles(): string[];
 export function readOpenCodeBearer(): { path: string; header: string } | null;
 export function stripJsonComments(raw: string): string;
+export function jsoncAsJson(raw: string): string;
 /** The document with the Harbor `Authorization` replaced, or null when it has none. */
 export function setCodexAuthorization(content: string, headerValue: string): string | null;
 export function resolveMintProvider(
@@ -49,6 +51,7 @@ export function resolveMintProvider(
   hasCopilot?: boolean,
   hasGemini?: boolean,
   hasOpenCode?: boolean,
+  hasAntigravity?: boolean,
 ): string;
 export function readSyncedConfig(): SyncedConfig | null;
 export function refreshSyncedOrigins(): Promise<Set<string> | null>;

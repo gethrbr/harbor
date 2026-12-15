@@ -29,15 +29,15 @@ export const AGENTS: Record<AgentId, AgentMeta> = {
   copilot: { id: "copilot", name: "Copilot" },
   gemini: { id: "gemini", name: "Gemini CLI" },
   opencode: { id: "opencode", name: "OpenCode" },
+  antigravity: { id: "antigravity", name: "Antigravity" },
 };
 
 /**
- * Agents the Threads page runs that Harbor's knowledge does not read yet: no rules
- * file, no hooks. Each is a chat agent with a logo and a name, and nothing more.
+ * Agents the Threads page runs whose rules files Harbor's knowledge does not read
+ * yet. Each is a chat agent with a logo and a name. None today: Antigravity was one
+ * until the scan read its rules, skills and past chats.
  */
-export const CHAT_ONLY_AGENTS = {
-  antigravity: { id: "antigravity", name: "Antigravity" },
-} as const;
+export const CHAT_ONLY_AGENTS: Readonly<Record<never, AgentMeta>> = {};
 export type ChatOnlyAgentId = keyof typeof CHAT_ONLY_AGENTS;
 
 /** Any agent with a logo: one Harbor's knowledge reads, or a chat-only one. */
@@ -47,8 +47,7 @@ export const isChatOnlyAgent = (id: string): id is ChatOnlyAgentId =>
   Object.hasOwn(CHAT_ONLY_AGENTS, id);
 
 /** An agent's name, for any agent with a logo. */
-export const logoName = (id: LogoId): string =>
-  isChatOnlyAgent(id) ? CHAT_ONLY_AGENTS[id].name : AGENTS[id].name;
+export const logoName = (id: LogoId): string => AGENTS[id].name;
 
 /** Where a rule is written, in the words the screens use. */
 export const SOURCE_LABELS: Record<SourceKind, string> = {
@@ -60,6 +59,7 @@ export const SOURCE_LABELS: Record<SourceKind, string> = {
   "copilot-path-instructions": "Copilot path instructions",
   "gemini-md": "GEMINI.md",
   "windsurf-rules": ".windsurfrules",
+  "antigravity-rule": "Antigravity rules",
   // The files every project reads, by their path from the home folder.
   "global-claude-md": "~/.claude/CLAUDE.md",
   "global-agents-md": "~/.codex/AGENTS.md",
@@ -79,6 +79,7 @@ export const SOURCE_SHORT: Record<SourceKind, string> = {
   "copilot-path-instructions": "Co",
   "gemini-md": "Ge",
   "windsurf-rules": "Wi",
+  "antigravity-rule": "An",
   "global-claude-md": "~",
   "global-agents-md": "~",
   "claude-memory": "Me",

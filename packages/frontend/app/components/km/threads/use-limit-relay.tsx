@@ -230,16 +230,24 @@ export function useLimitRelay(input: LimitRelayInput): LimitRelay {
     [navigate],
   );
 
-  // The warning: at 90% of the fullest window, once per chat and window.
+  // The warning: at 90% of the fullest window, once per chat and window. It
+  // belongs to the agent and account it was raised for: once the chat has
+  // moved on (a relay to Codex, the other account), it is not that agent's
+  // warning any more.
   const [warning, setWarning] = useState<{
     chatId: string;
+    vendor: string;
+    account: string;
     limit: PlanLimit;
   } | null>(null);
   useEffect(() => {
-    if (!chatId || !fullest || !shouldWarn(chatId, fullest)) return;
+    if (!chatId || !vendor || !fullest || !shouldWarn(chatId, fullest)) return;
+    // Already out until it resets: "about 8% left" would be false.
+    const out = ranOut.get(planKey(vendor, account));
+    if (out && Date.parse(out.resetsAt ?? "") > Date.now()) return;
     markWarned(chatId, fullest);
-    setWarning({ chatId, limit: fullest });
-  }, [chatId, fullest]);
+    setWarning({ chatId, vendor, account, limit: fullest });
+  }, [chatId, vendor, account, fullest]);
 
   // A run that ended on a limit: move the chat, or offer to.
   const [ended, setEnded] = useState<{
@@ -254,6 +262,8 @@ export function useLimitRelay(input: LimitRelayInput): LimitRelay {
     if (handled.has(key)) return;
     handled.add(key);
     noteRanOut(limit, Date.now());
+    // It ran out: the offer or the move replaces the warning that came before it.
+    setWarning(null);
     const to = targetFor(limit.vendor, limit.account);
     if (!to || prefs.relayMode !== "auto") {
       setEnded({ chatId, limit });
@@ -328,15 +338,22 @@ export function useLimitRelay(input: LimitRelayInput): LimitRelay {
       ) : (
         <NoRelayCard limit={ended.limit} onSettings={toSettings} />
       );
-  } else if (warning && warning.chatId === chatId && vendor) {
+  } else if (
+    warning &&
+    warning.chatId === chatId &&
+    warning.vendor === vendor &&
+    warning.account === account
+  ) {
     card = (
       <LimitWarningCard
-        vendor={vendor}
+        vendor={warning.vendor}
         limit={warning.limit}
-        next={next ? (next.kind === "agent" ? next.vendor : vendor) : null}
+        next={
+          next ? (next.kind === "agent" ? next.vendor : warning.vendor) : null
+        }
         {...(next?.kind === "account"
           ? {
-              nextName: `your other ${agentName(vendor)} account (${next.account.name})`,
+              nextName: `your other ${agentName(warning.vendor)} account (${next.account.name})`,
             }
           : {})}
         onKeep={() => setWarning(null)}

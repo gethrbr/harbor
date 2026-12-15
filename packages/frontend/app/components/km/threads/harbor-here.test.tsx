@@ -274,3 +274,42 @@ describe("a new chat's folder", () => {
     expect(screen.queryByText(/isn't a Harbor project yet/)).toBeNull();
   });
 });
+
+describe("Antigravity, which harbor init wires", () => {
+  const WIRED = [...HEALTHY, line("Antigravity", "ok")];
+
+  it("reads its own line in harbor status, like any agent Harbor wires", () => {
+    expect(agentLink(WIRED, "antigravity")).toEqual({ state: "connected" });
+    expect(agentLink(HEALTHY, "antigravity")).toEqual({
+      state: "off",
+      detail: "not set up",
+      fix: null,
+    });
+    expect(agentLink(null, "antigravity")).toEqual({ state: "unknown" });
+  });
+
+  it("says nothing more once it is connected", async () => {
+    install([{ ok: true, checks: WIRED, guardOn: true }]);
+    draw(<HarborHereRows folder={FOLDER} repo="shop" vendor="antigravity" />);
+    expect(await screen.findByText("Antigravity is connected")).toBeTruthy();
+    expect(screen.queryByText(/isn't in Antigravity/)).toBeNull();
+  });
+
+  it("offers the usual Fix when its hooks are missing, connects it and rechecks", async () => {
+    const fake = install([
+      { ok: true, checks: HEALTHY, guardOn: true },
+      { ok: true, checks: WIRED, guardOn: true },
+    ]);
+    draw(<HarborHereHint folder={FOLDER} vendor="antigravity" />);
+    expect(
+      await screen.findByText("Harbor isn't connected to Antigravity here."),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Fix" }));
+    await waitFor(() =>
+      expect(fake.connectAgent).toHaveBeenCalledWith("antigravity"),
+    );
+    await waitFor(() =>
+      expect(screen.queryByText(/isn't connected/)).toBeNull(),
+    );
+  });
+});

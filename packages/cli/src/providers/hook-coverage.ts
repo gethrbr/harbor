@@ -110,6 +110,9 @@ export const RECEIPT_GAP: Readonly<Record<AgentId, string | null>> = {
   gemini: null,
   // A plugin speaks to the model and the event bus only; no hook output reaches the person.
   opencode: 'its plugins have no way to show the person a line',
+  // Its documented line for the person (`metadata.user_markdown`) is unproven, and its strict
+  // parser would drop the recall beside a key it refuses. See `_receipt.mjs`.
+  antigravity: 'Harbor does not send it the line yet',
 };
 
 /** `['a','b','c']` → `"a, b and c"`. */

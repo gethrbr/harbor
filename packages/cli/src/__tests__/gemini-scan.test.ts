@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { scanKnowledge } from '../knowledge/scan.js';
 
 const SCAN_AT = new Date('2026-12-08T09:00:00.000Z');
-const GEMINI_ONLY = { claude: false, codex: false, cursor: false, copilot: false, gemini: true, opencode: false } as const;
+const GEMINI_ONLY = { claude: false, codex: false, cursor: false, copilot: false, gemini: true, opencode: false, antigravity: false } as const;
 
 let home: string;
 

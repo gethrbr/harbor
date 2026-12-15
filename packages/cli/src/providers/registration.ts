@@ -15,6 +15,7 @@ import * as codex from './codex.js';
 import * as copilot from './copilot.js';
 import * as cursor from './cursor.js';
 import type { AgentId } from './detect.js';
+import * as antigravity from './antigravity.js';
 import * as gemini from './gemini.js';
 import * as opencode from './opencode.js';
 
@@ -77,6 +78,14 @@ const REGISTRATIONS: Record<AgentId, AgentRegistration> = {
     hooksInstalled: opencode.pluginInstalled,
     readMcp: opencode.readOpenCodeConfig,
     mcpInstalled: opencode.hasMcpServer,
+  },
+  // Antigravity CLI: Harbor's named hook in `~/.gemini/config/hooks.json`, its MCP entry in
+  // `mcp_config.json` beside it.
+  antigravity: {
+    readHooks: antigravity.readHooksFile,
+    hooksInstalled: antigravity.hasHooks,
+    readMcp: antigravity.readMcpFile,
+    mcpInstalled: antigravity.hasMcpServer,
   },
 };
 

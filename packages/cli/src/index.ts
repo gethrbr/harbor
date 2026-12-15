@@ -318,7 +318,8 @@ export const LOCAL_USAGE = `harbor: your coding agents' memory, on this machine
                          --server <url> when it is not at http://localhost:4100;
                          --codex/--no-codex, --cursor/--no-cursor,
                          --copilot/--no-copilot, --gemini/--no-gemini,
-                         --opencode/--no-opencode; --no-bind leaves this repo off)
+                         --opencode/--no-opencode, --antigravity/--no-antigravity;
+                         --no-bind leaves this repo off)
                         (with --local it copies no rules file into Harbor: the
                          app reads them where they are; --import-rules copies
                          this repo's committed CLAUDE.md and AGENTS.md once;
@@ -608,7 +609,7 @@ async function runLocalVerb(rest: readonly string[], flags: ParsedArgs['flags'])
     throw err;
   }
   deps.say('connecting your coding agents and this repo');
-  const passed = ['codex', 'cursor', 'copilot', 'gemini', 'opencode', 'import-rules']
+  const passed = ['codex', 'cursor', 'copilot', 'gemini', 'opencode', 'antigravity', 'import-rules']
     .flatMap((name) => [flags[name] === true ? `--${name}` : null, flags[`no-${name}`] === true ? `--no-${name}` : null])
     .filter((flag): flag is string => flag !== null);
   if (flags['no-bind'] === true) passed.push('--no-bind');
@@ -727,6 +728,8 @@ export async function main(argv: readonly string[]): Promise<number> {
           flags['no-gemini'] === true ? false : flags.gemini === true ? true : undefined,
         opencode:
           flags['no-opencode'] === true ? false : flags.opencode === true ? true : undefined,
+        antigravity:
+          flags['no-antigravity'] === true ? false : flags.antigravity === true ? true : undefined,
         // Absent: the local edition sends nothing and asks nothing; elsewhere
         // it asks on a terminal (Enter is no) and sends nothing without one.
         importRules: importRulesFlag(flags),

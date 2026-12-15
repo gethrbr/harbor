@@ -29,6 +29,7 @@ import {
   HARBOR_DIR,
   hostIsCopilot,
   hostIsDevin,
+  hostIsAntigravity,
   hostIsGemini,
   hostIsOpenCode,
   MARKER_TTL_MS,
@@ -83,6 +84,7 @@ export function sessionVendor(input) {
   // Named by the variable Harbor's own entry (Gemini) or plugin (OpenCode) sets, as Copilot is.
   if (hostIsGemini()) return 'gemini';
   if (hostIsOpenCode()) return 'opencode';
+  if (hostIsAntigravity()) return 'antigravity';
   const transcript = typeof input?.transcript_path === 'string' ? input.transcript_path : '';
   const codexTranscript = basename(transcript).startsWith('rollout-');
   if (hostIsDevin() && !CLAUDE_TRANSCRIPT_RE.test(transcript) && !codexTranscript) return 'devin';

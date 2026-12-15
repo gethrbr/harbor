@@ -122,7 +122,7 @@ describe('the loading table', () => {
 
   it('says who reads each file, as the plan lists it', () => {
     expect(LOADED_BY['claude-md']).toEqual(['claude', 'cursor']);
-    expect(LOADED_BY['agents-md']).toEqual(['codex', 'cursor', 'copilot', 'opencode']);
+    expect(LOADED_BY['agents-md']).toEqual(['codex', 'cursor', 'copilot', 'opencode', 'antigravity']);
     expect(LOADED_BY['cursor-rule']).toEqual(['cursor']);
     expect(LOADED_BY.cursorrules).toEqual(['cursor']);
     expect(LOADED_BY['copilot-instructions']).toEqual(['copilot']);
@@ -131,7 +131,8 @@ describe('the loading table', () => {
     expect(LOADED_BY['global-agents-md']).toEqual(['codex']);
     expect(LOADED_BY['claude-memory']).toEqual(['claude']);
     expect(LOADED_BY['codex-memory']).toEqual(['codex']);
-    expect(LOADED_BY['gemini-md']).toEqual(['gemini']);
+    expect(LOADED_BY['gemini-md']).toEqual(['gemini', 'antigravity']);
+    expect(LOADED_BY['antigravity-rule']).toEqual(['antigravity']);
   });
 
   it('keeps only the agents found on this Mac', () => {
@@ -143,7 +144,7 @@ describe('the loading table', () => {
   it('gives a skill to the agent whose folder it is in', () => {
     // OpenCode also reads Claude's skill folders and the shared one.
     expect(skillLoaders('claude')).toEqual(['claude', 'opencode']);
-    expect(skillLoaders('agents')).toEqual(['codex', 'cursor', 'opencode', 'gemini']);
+    expect(skillLoaders('agents')).toEqual(['codex', 'cursor', 'opencode', 'gemini', 'antigravity']);
     expect(skillLoaders('opencode')).toEqual(['opencode']);
   });
 

@@ -9,7 +9,7 @@
  * all three mirrors and the fixtures together.
  */
 
-export const AGENT_IDS = ['claude', 'codex', 'cursor', 'copilot', 'gemini', 'opencode'] as const;
+export const AGENT_IDS = ['claude', 'codex', 'cursor', 'copilot', 'gemini', 'opencode', 'antigravity'] as const;
 export type AgentId = (typeof AGENT_IDS)[number];
 
 export const SOURCE_KINDS = [
@@ -21,6 +21,7 @@ export const SOURCE_KINDS = [
   'copilot-path-instructions',
   'gemini-md',
   'windsurf-rules',
+  'antigravity-rule',
   'global-claude-md',
   'global-agents-md',
   'claude-memory',

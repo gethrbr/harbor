@@ -20,7 +20,8 @@ import { resolveOpenCodePaths } from '../providers/opencode-paths.js';
 import { SKILL_FILE } from '../providers/surfaces.js';
 import type { ClaudeContext } from './builtin-skills.js';
 import type { AgentId, KnowledgeRepo, SkillOverride } from './contract.js';
-import { globalFileRefusal, readInside, type MachinePaths } from './sources.js';
+import { ANTIGRAVITY_ROOTS } from './loads.js';
+import { antigravityRulesDir, globalFileRefusal, readInside, type MachinePaths } from './sources.js';
 
 /** The most of `description` and `when_to_use` together that Claude Code lists per skill. */
 export const CLAUDE_DESCRIPTION_CHARS = 1536;
@@ -183,7 +184,7 @@ interface OtherAgentRoots {
 }
 
 /**
- * The skill folders Codex, Cursor, Gemini CLI and OpenCode list, matching the roots the
+ * The skill folders Codex, Cursor, Gemini CLI, Antigravity and OpenCode list, matching the roots the
  * scan reads (`sources.ts`, `skillLoaders`). Null for Claude Code (its list is fitted to a
  * budget above) or an agent with no skills.
  */
@@ -194,6 +195,9 @@ function otherAgentRoots(agent: AgentId, paths: MachinePaths): OtherAgentRoots |
   if (agent === 'gemini') {
     const geminiDir = paths.geminiDir ?? resolveGeminiPaths(paths.home, {}).geminiDir;
     return { machine: [join(geminiDir, 'skills'), sharedUser], repo: ['.gemini', '.agents'] };
+  }
+  if (agent === 'antigravity') {
+    return { machine: [join(antigravityRulesDir(paths.home), 'config', 'skills')], repo: [...ANTIGRAVITY_ROOTS] };
   }
   // OpenCode also reads Claude Code's skill folders, but those rows are Claude Code's: listing
   // them again would show each such skill twice in the app. The scan's items still say that

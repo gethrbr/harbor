@@ -17,6 +17,7 @@ const SHORT: Record<AgentId, string> = {
   copilot: "Copilot",
   gemini: "Gemini",
   opencode: "OpenCode",
+  antigravity: "Antigravity",
 };
 
 /** "Codex", "Codex and Copilot", "Codex, Cursor and Copilot". */

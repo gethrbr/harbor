@@ -13,8 +13,8 @@ import { claudeReadsAgentsMd } from '../knowledge/loads.js';
 import { scanKnowledge } from '../knowledge/scan.js';
 import { SCAN_AT, buildKnowledgeHome, type KnowledgeHome } from './helpers/knowledge-home.js';
 
-const ALL = { claude: true, codex: true, cursor: true, copilot: true, gemini: false, opencode: false } as const;
-const NO_CODEX = { claude: true, codex: false, cursor: true, copilot: true, gemini: false, opencode: false } as const;
+const ALL = { claude: true, codex: true, cursor: true, copilot: true, gemini: false, opencode: false, antigravity: false } as const;
+const NO_CODEX = { claude: true, codex: false, cursor: true, copilot: true, gemini: false, opencode: false, antigravity: false } as const;
 
 let fixture: KnowledgeHome;
 let savedHarborHome: string | undefined;

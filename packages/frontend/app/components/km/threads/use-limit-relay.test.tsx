@@ -177,4 +177,43 @@ describe("the meter and the warning", () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(again.result.current.card).toBeNull();
   });
+
+  it("drops Claude Code's warning once the chat has moved to Codex", async () => {
+    bridge(["claude", "codex"]);
+    writeChatPrefs({ relayOrder: ["codex", "claude"] });
+    const { result, rerender, input } = setup({ usage: { limits: [close] } });
+    await waitFor(() => expect(result.current.card).not.toBeNull());
+    rerender({ ...input, vendor: "codex", usage: null });
+    expect(result.current.card).toBeNull();
+  });
+
+  it("never warns about an agent that already ran out, in any chat", async () => {
+    bridge(["claude", "codex"]);
+    writeChatPrefs({ relayOrder: ["codex", "claude"] });
+    const first = setup({
+      chatId: "claude-1",
+      usage: { limits: [close] },
+      run: ended(),
+    });
+    await waitFor(() => expect(first.result.current.card).not.toBeNull());
+    first.unmount();
+    const next = setup({ chatId: "codex-2", usage: { limits: [close] } });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(next.result.current.card).toBeNull();
+  });
+
+  it("a run that ran out replaces the warning with the offer", async () => {
+    bridge(["claude", "codex"]);
+    writeChatPrefs({ relayOrder: ["codex", "claude"] });
+    const { result, rerender, input } = setup({ usage: { limits: [close] } });
+    await waitFor(() => expect(result.current.card).not.toBeNull());
+    rerender({ ...input, usage: { limits: [close] }, run: ended() });
+    await waitFor(() => {
+      render(<>{result.current.card}</>);
+      expect(
+        screen.getByRole("button", { name: /^Continue in/ }),
+      ).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/has about 9% left/)).toBeNull();
+  });
 });

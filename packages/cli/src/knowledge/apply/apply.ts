@@ -33,8 +33,8 @@ import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, normalize, relative, sep } from 'node:path';
 
 import { GEMINI_DEFAULT_CONTEXT } from '../agent-settings.js';
-import { CODEX_OVERRIDE } from '../loads.js';
-import { CODEX_MEMORY_HANDBOOK, CODEX_MEMORY_SUMMARY, repoKind } from '../sources.js';
+import { ANTIGRAVITY_RULE_NAMES, CODEX_OVERRIDE } from '../loads.js';
+import { antigravityRulesDir, CODEX_MEMORY_HANDBOOK, CODEX_MEMORY_SUMMARY, repoKind } from '../sources.js';
 import { resolveCodexPaths } from '../../providers/codex.js';
 import { resolveGeminiPaths } from '../../providers/gemini-paths.js';
 import { resolveOpenCodePaths } from '../../providers/opencode-paths.js';
@@ -243,6 +243,8 @@ export function globalRulesFiles(realHome: string, env: NodeJS.ProcessEnv = proc
     // Gemini CLI reads this one instead when its `context.fileName` names AGENTS.md.
     join(resolveGeminiPaths(realHome, env).geminiDir, 'AGENTS.md'),
     resolveOpenCodePaths(realHome, env).globalAgentsMd,
+    // Antigravity's, always under the home folder: the same files when `GEMINI_CLI_HOME` is not set.
+    ...ANTIGRAVITY_RULE_NAMES.map((name) => join(antigravityRulesDir(realHome), name)),
   ];
 }
 

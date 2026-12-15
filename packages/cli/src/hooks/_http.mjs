@@ -4,7 +4,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { copilotMcpConfigPath, geminiSettingsPath, readOpenCodeBearer, isKeySafeApiBase, readActiveCredential, readUsableAuth, resolveMintProvider, setCodexAuthorization, stripJsonComments } from './_credentials.mjs';
+import { antigravityMcpConfigPath, copilotMcpConfigPath, geminiSettingsPath, readOpenCodeBearer, isKeySafeApiBase, readActiveCredential, readUsableAuth, resolveMintProvider, setCodexAuthorization, stripJsonComments } from './_credentials.mjs';
 import { CLAUDE_MCP_CONFIG_PATH, CLAUDE_SETTINGS_PATH, CODEX_CONFIG_PATH, CURSOR_MCP_PATH, HARBOR_DIR, HARBOR_HOME_IS_OWN, HARBOR_MCP_KEY, REQUEST_TIMEOUT_MS, readJsonFile } from './_home.mjs';
 import { lockWithin, tryLock, writeAtomicSync } from './_lock.mjs';
 
@@ -163,7 +163,8 @@ async function healAuthHeaderOnce() {
         active.agent === 'cursor',
         active.agent === 'copilot',
         active.agent === 'gemini',
-        active.agent === 'opencode'
+        active.agent === 'opencode',
+        active.agent === 'antigravity'
       ),
     }
   );
@@ -193,6 +194,7 @@ function persistHealedBearer(headerValue, agent) {
   else if (agent === 'copilot') persistMcpServersBearer(copilotMcpConfigPath(), headerValue);
   else if (agent === 'gemini') persistMcpServersBearer(geminiSettingsPath(), headerValue);
   else if (agent === 'opencode') persistOpenCodeBearer(headerValue);
+  else if (agent === 'antigravity') persistMcpServersBearer(antigravityMcpConfigPath(), headerValue);
 }
 
 /**
@@ -218,7 +220,8 @@ function persistOpenCodeBearer(headerValue) {
 }
 
 /**
- * Copilot's `mcp-config.json` or Gemini's `settings.json`: replace the same key, in JSON.
+ * Copilot's `mcp-config.json`, Gemini's `settings.json` or Antigravity's `mcp_config.json`:
+ * replace the same key, in JSON.
  * Cursor's rules exactly (`persistCursorBearer`): replace only, never create, and decline a
  * file carrying comments rather than re-serialise them away.
  */
@@ -234,7 +237,8 @@ function persistMcpServersBearer(path, headerValue) {
     const servers = root.mcpServers;
     if (!servers || typeof servers !== 'object' || Array.isArray(servers)) return;
     const previous = servers[HARBOR_MCP_KEY];
-    if (!previous || typeof previous !== 'object' || typeof previous.url !== 'string') {
+    // `url`, or `serverUrl` where Antigravity CLI keeps it (`agy mcp add` writes that key).
+    if (!previous || typeof previous !== 'object' || (typeof previous.url !== 'string' && typeof previous.serverUrl !== 'string')) {
       return;
     }
     servers[HARBOR_MCP_KEY] = {

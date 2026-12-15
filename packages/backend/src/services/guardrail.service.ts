@@ -212,7 +212,14 @@ export interface IncomingFire {
   /** The reason a person typed for `harbor allow-once`, on that call's fire. */
   exceptionReason?: string;
   /** Harbor Guard Part 3: the host the hook ran under, when the CLI sent it. */
-  agent?: 'claude' | 'codex' | 'cursor' | 'copilot' | 'gemini' | 'opencode';
+  agent?:
+    | 'claude'
+    | 'codex'
+    | 'cursor'
+    | 'copilot'
+    | 'gemini'
+    | 'opencode'
+    | 'antigravity';
   /** Harbor Guard Part 3: `machine.json`'s opaque id, the key of a `Machine` row. */
   machineKey?: string;
 }

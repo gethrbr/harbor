@@ -199,6 +199,7 @@ const ROOT_NAME: Record<AgentId, string> = {
   copilot: 'AGENTS.md',
   gemini: 'GEMINI.md',
   opencode: 'AGENTS.md',
+  antigravity: 'AGENTS.md',
 };
 
 /** The file `agent` reads in project `repoId` (null: every project), there yet or not. */

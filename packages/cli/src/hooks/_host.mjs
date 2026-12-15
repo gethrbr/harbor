@@ -2,9 +2,12 @@
 // Cursor, Copilot and Devin payloads, tool names and file paths.
 // Node built-ins only, like every hook module, and nothing here may throw to the hook.
 
-import { closeSync, existsSync, openSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, statSync, unlinkSync, writeSync } from 'node:fs';
 import { basename, isAbsolute, join, resolve } from 'node:path';
+import { jsoncAsJson } from './_credentials.mjs';
 import { HARBOR_DIR, HARBOR_HOME_IS_OWN, HOME, readJsonFile } from './_home.mjs';
+import { gitRoot } from './_origin.mjs';
+import { homeNow } from './_os-path.mjs';
 import { resolve as resolveCommand } from './_resolve-command.mjs';
 import { isSecretFile } from './_session-read.mjs';
 import { COPILOT_TOOL_NAMES } from './_transcript.mjs';
@@ -32,7 +35,7 @@ import { COPILOT_TOOL_NAMES } from './_transcript.mjs';
  */
 let agentHint = null;
 
-/** `'cursor' | 'copilot' | 'gemini' | 'opencode' | null`: what `adoptHookInput` last learned. */
+/** `'cursor' | 'copilot' | 'gemini' | 'opencode' | 'antigravity' | null`: what `adoptHookInput` last learned. */
 export function hookAgent() {
   return agentHint;
 }
@@ -130,6 +133,16 @@ export function geminiWillCompress(input, cwd, dir = geminiDir()) {
 }
 
 /**
+ * Whether this hook process was spawned by Harbor's own Antigravity CLI (`agy`) hook. agy
+ * hands a handler no `env`, so every command `providers/antigravity.ts` writes into
+ * `~/.gemini/config/hooks.json` starts `HARBOR_HOST_AGENT=antigravity`. Read at call time,
+ * for the tests.
+ */
+export function hostIsAntigravity() {
+  return process.env[COPILOT_HOST_ENV] === 'antigravity';
+}
+
+/**
  * Whether this hook process was spawned by Harbor's OpenCode plugin, which sets
  * `HARBOR_HOST_AGENT=opencode` on every script it runs and hands it a payload already in
  * Claude Code's shape.
@@ -210,6 +223,7 @@ export function hostAgentName() {
   if (agentHint === 'copilot') return 'copilot';
   if (agentHint === 'gemini') return 'gemini';
   if (agentHint === 'opencode') return 'opencode';
+  if (agentHint === 'antigravity') return 'antigravity';
   const path = adoptedTranscriptPath;
   if (/[\\/]sessions[\\/](?:.+[\\/])?rollout-[^\\/]*\.jsonl$/.test(path)) return 'codex';
   if (/[\\/]projects[\\/][^\\/]+[\\/][0-9a-f-]{36}\.jsonl$/i.test(path)) return 'claude';
@@ -261,10 +275,16 @@ export function adoptHookInput(input) {
           ? 'gemini'
           : hostIsOpenCode()
             ? 'opencode'
-            : null;
+            : hostIsAntigravity()
+              ? 'antigravity'
+              : null;
   if (agentHint === 'gemini') {
     adoptGeminiInput(input);
     speakGemini();
+  }
+  if (agentHint === 'antigravity') {
+    adoptAntigravityInput(input);
+    speakAntigravity();
   }
   adoptedCwd = hookCwd(input);
   let event = canonicalEvent(input?.hook_event_name);
@@ -478,6 +498,638 @@ function speakGemini() {
     }
     return write(chunk, ...rest);
   };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Antigravity CLI (`agy` 1.5.31), read off the hooks reference agy installs with itself
+// (`antigravity-cli/builtin/skills/agy-customizations/docs/hooks.md`). Its payload is
+// camelCase (`conversationId`, `transcriptPath`, `hookEventName`, `toolCall: {id, name,
+// args}`), its events are its own, and it parses each event's answer strictly: one key it
+// does not know voids the whole answer, and the hook fails open. So every answer is built
+// here, per event, from Claude Code's, and nothing else reaches agy's stdout.
+
+/**
+ * agy's events, in Claude Code's names. `PreInvocation` fires before EVERY model call in a
+ * turn; only the first (`invocationNum` 0) is the person's prompt.
+ */
+export const ANTIGRAVITY_EVENTS = {
+  SessionStart: 'SessionStart',
+  PreInvocation: 'UserPromptSubmit',
+  PreToolUse: 'PreToolUse',
+  PostToolUse: 'PostToolUse',
+  Stop: 'Stop',
+};
+
+/**
+ * agy's tool names that have a Claude name: the model's tool names (its transcripts, and
+ * `ANTIGRAVITY_TOOL_NAME` in `desktop/src/runners/antigravity.ts`, read off real runs) and the
+ * step-type names its hooks reference matches on ("lowercasing the step type and removing the
+ * `CORTEX_STEP_TYPE_` prefix", read off the agy 1.5.31 binary). A name in neither is judged by
+ * its arguments (`antigravityToolByShape`), so no tool skips the rules for being new.
+ */
+export const ANTIGRAVITY_TOOL_NAMES = {
+  run_command: 'Bash',
+  shell_exec: 'Bash',
+  send_command_input: 'Bash',
+  read_file: 'Read',
+  view_file: 'Read',
+  view_file_outline: 'Read',
+  view_code_item: 'Read',
+  view_content_chunk: 'Read',
+  read_notebook: 'Read',
+  edit_file: 'Edit',
+  replace_file_content: 'Edit',
+  multi_replace_file_content: 'Edit',
+  sed_file: 'Edit',
+  code_action: 'Edit',
+  file_change: 'Edit',
+  edit_notebook: 'Edit',
+  write_file: 'Write',
+  write_to_file: 'Write',
+  write_blob: 'Write',
+  list_dir: 'LS',
+  list_directory: 'LS',
+  find_by_name: 'Glob',
+  find: 'Glob',
+  grep_search: 'Grep',
+  search_web: 'WebSearch',
+  read_url_content: 'WebFetch',
+  invoke_subagent: 'Agent',
+};
+
+/**
+ * The argument names agy gives a file. A call that names two different files by two of them
+ * is refused (`antigravityToolOf`): the rules would judge one and agy could write the other.
+ */
+const ANTIGRAVITY_PATH_KEYS = ['Path', 'AbsolutePath', 'TargetFile', 'FilePath', 'File', 'DirectoryPath'];
+/** The argument names that carry a whole file's new text, refused the same way when they differ. */
+const ANTIGRAVITY_CONTENT_KEYS = ['Content', 'CodeContent'];
+
+/**
+ * The one argument each of agy's shell tools runs: `run_command` its `CommandLine`,
+ * `send_command_input` the `Input` it types into a running command. A tool not listed here
+ * (`shell_exec`, an unnamed one) runs whichever command argument it carries, so all of them
+ * must say the same.
+ */
+const ANTIGRAVITY_COMMAND_FIELD = { run_command: 'CommandLine', send_command_input: 'Input' };
+
+function isRecord(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/**
+ * What an unnamed tool does, by its arguments, deny-by-default: a command line is a shell
+ * call, and any call that names a file is a write to it (`Write` when it carries the whole
+ * text, else `Edit`), so a file rule judges it. `''` when it names neither.
+ */
+function antigravityToolByShape(args) {
+  if (!isRecord(args)) return '';
+  if (ANTIGRAVITY_COMMAND_KEYS.some((key) => key in args)) return 'Bash';
+  const named = ANTIGRAVITY_PATH_KEYS.some((key) => stringField(antigravityArg(args[key])) !== '');
+  if (!named) return '';
+  return ANTIGRAVITY_CONTENT_KEYS.some((key) => key in args) ? 'Write' : 'Edit';
+}
+
+/**
+ * The argument names that carry shell text: a command line, or the text `send_command_input`
+ * types into a running one.
+ */
+const ANTIGRAVITY_COMMAND_KEYS = ['CommandLine', 'Command', 'Input', 'Text', 'InputText'];
+
+/**
+ * The names agy calls every MCP tool through: its `CORTEX_STEP_TYPE_MCP_TOOL` step (`mcp_tool`,
+ * the name its hooks match on), and `call_mcp_tool`, the tool `agy acp` loads MCP tools lazily
+ * with (`serverName`/`toolName`, read off the agy 1.5.31 binary). Only under these does an
+ * argument say which server is called, since there it is what agy dispatches on.
+ */
+const ANTIGRAVITY_MCP_DISPATCHERS = new Set(['mcp_tool', 'call_mcp_tool']);
+
+/** The server names one agy `mcp_config.json` declares (JSONC, as agy reads it), or none. */
+function mcpServersIn(file) {
+  try {
+    const servers = JSON.parse(jsoncAsJson(readFileSync(file, 'utf8')))?.mcpServers;
+    return isRecord(servers) ? Object.keys(servers) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** The plugin folders under `dir`, each `[name, folder]`, or none. */
+function pluginFolders(dir) {
+  try {
+    return readdirSync(dir, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() || entry.isSymbolicLink())
+      .map((entry) => [entry.name, join(dir, entry.name)]);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * agy's user-level MCP config files under the current HOME, the only ones Harbor trusts to
+ * name servers: `config/mcp_config.json`, the file agy used before it moved that one
+ * (`antigravity-cli/`), and each installed plugin's own (`config/plugins/<plugin>/`), each
+ * `[file, plugin or '']`. A workspace's `.agents/plugins/` is never read: the repo, or the
+ * agent, writes those, and a name there could change which server a call is judged as.
+ */
+export function antigravityMcpConfigFiles() {
+  const home = homeNow() || HOME;
+  if (home === '') return [];
+  const gemini = join(home, '.gemini');
+  const files = [
+    [join(gemini, 'config', 'mcp_config.json'), ''],
+    [join(gemini, 'antigravity-cli', 'mcp_config.json'), ''],
+  ];
+  for (const [plugin, folder] of pluginFolders(join(gemini, 'config', 'plugins'))) files.push([join(folder, 'mcp_config.json'), plugin]);
+  return files;
+}
+
+/**
+ * Every MCP server name agy can call, from `antigravityMcpConfigFiles`, read at call time. A
+ * plugin's server is named `<plugin>_<server>`, as agy namespaces it.
+ */
+function antigravityMcpServers() {
+  const names = antigravityMcpConfigFiles().flatMap(([file, plugin]) =>
+    mcpServersIn(file).map((server) => (plugin === '' ? server : `${plugin}_${server}`))
+  );
+  return [...new Set(names)];
+}
+
+/**
+ * The MCP call a dispatcher makes, `mcp__<server>__<tool>`, configured or not, so a rule
+ * about that server's tools judges it either way; `''` when the call does not say both.
+ */
+function antigravityDispatchedMcp(args) {
+  const record = isRecord(args) ? args : {};
+  const server = agreedText(record, ['serverName', 'ServerName', 'server_name']);
+  const tool = agreedText(record, ['toolName', 'ToolName', 'tool_name']);
+  if (server.clash || tool.clash) return '';
+  return server.value !== '' && tool.value !== '' ? `mcp__${server.value}__${tool.value}` : '';
+}
+
+/**
+ * The one text `keys` carry in `record` (each decoded as `antigravityArg` does), compared
+ * after `same`: `clash` when two of them say different things, since the gate would judge
+ * one while the tool may act on the other. Empty values say nothing.
+ */
+function agreedText(record, keys, same = (value) => value) {
+  const said = keys.map((key) => stringField(antigravityArg(record[key]))).filter((value) => value.trim() !== '');
+  const distinct = new Set(said.map(same));
+  return { value: said[0] ?? '', clash: distinct.size > 1 };
+}
+
+/**
+ * The MCP call a tool's own name says, `mcp_<server>_<tool>`, for the ONE configured server
+ * name it starts with; `''` when none does, and `null` when two do (`git` and `git_hub` both
+ * start `mcp_git_hub_merge`): agy's split is not known, so the call is refused rather than
+ * judged as either. Arguments are never read here: the model writes them, and only the name
+ * is what agy dispatches on.
+ */
+function antigravityNamedMcp(name, servers) {
+  if (!name.startsWith('mcp_')) return '';
+  const rest = name.slice('mcp_'.length);
+  const known = servers.filter((candidate) => candidate !== '' && rest.startsWith(`${candidate}_`) && rest.length > candidate.length + 1);
+  if (known.length > 1) return null;
+  return known.length === 0 ? '' : `mcp__${known[0]}__${rest.slice(known[0].length + 1)}`;
+}
+
+/**
+ * One agy tool call's name in Claude's spelling, and why it cannot be trusted (`''` when it
+ * can). In this order: a name agy uses (the table), an MCP dispatcher's server and tool from
+ * its arguments, a name that starts with exactly one configured MCP server, then the
+ * arguments' shape, so a command or a file always reaches the shell or file rules. Last, an
+ * `mcp_<a>_<b>` no configured server owns is split at its first `_`, and anything else keeps
+ * its name. A dispatcher whose arguments do not say one server and one tool, and a name two
+ * configured servers could own, keep their own name and are unclear.
+ */
+function antigravityIdentity(raw, args) {
+  const name = stringField(raw);
+  if (Object.hasOwn(ANTIGRAVITY_TOOL_NAMES, name)) return { name: ANTIGRAVITY_TOOL_NAMES[name], unclear: '' };
+  if (ANTIGRAVITY_MCP_DISPATCHERS.has(name)) {
+    const dispatched = antigravityDispatchedMcp(args);
+    return dispatched !== ''
+      ? { name: dispatched, unclear: '' }
+      : { name, unclear: 'it does not say which one MCP server and tool it calls' };
+  }
+  const named = antigravityNamedMcp(name, antigravityMcpServers());
+  if (named === null) return { name, unclear: 'its name fits two of your MCP servers, so which one it calls is unclear' };
+  if (named !== '') return { name: named, unclear: '' };
+  const shaped = antigravityToolByShape(args);
+  if (shaped !== '') return { name: shaped, unclear: '' };
+  const split = /^mcp_([^_]+)_(.+)$/.exec(name);
+  return { name: split ? `mcp__${split[1]}__${split[2]}` : name, unclear: '' };
+}
+
+/** One agy tool call's name in Claude's spelling (`antigravityIdentity`). */
+export function antigravityToolName(raw, args) {
+  return antigravityIdentity(raw, args).name;
+}
+
+/**
+ * One argument as agy meant it. Its transcript keeps every argument JSON-encoded
+ * (`"Path": "\"/a/b.ts\""`); its hook payload shows them plain. Either reads the same here.
+ */
+function antigravityArg(value) {
+  if (typeof value !== 'string' || value.length < 2 || !value.startsWith('"') || !value.endsWith('"')) return value;
+  try {
+    const parsed = JSON.parse(value);
+    return typeof parsed === 'string' ? parsed : value;
+  } catch {
+    return value;
+  }
+}
+
+/** `AllowMultiple`, on a call or on one of its edits, as Claude's `replace_all`. */
+function replaceAll(source) {
+  return source.AllowMultiple === true || source.AllowMultiple === 'true' ? { replace_all: true } : {};
+}
+
+/** A 1-based line number agy sends (a number, or one JSON-encoded), or undefined. */
+function lineNumber(raw) {
+  const value = antigravityArg(raw);
+  const number = typeof value === 'string' && /^\d+$/.test(value.trim()) ? Number(value) : value;
+  return typeof number === 'number' && Number.isInteger(number) && number > 0 ? number : undefined;
+}
+
+/**
+ * `StartLine`/`EndLine`, where agy places an edit, as `start_line`/`end_line`. One that is
+ * given but is no line number becomes `0`, which the file guardrail reads as an unclear place.
+ */
+function placed(source) {
+  const line = (value) => (value === undefined || value === null || value === '' ? undefined : (lineNumber(value) ?? 0));
+  const start = line(source.StartLine);
+  const end = line(source.EndLine);
+  return { ...(start === undefined ? {} : { start_line: start }), ...(end === undefined ? {} : { end_line: end }) };
+}
+
+/**
+ * One edit row: its target, its replacement, `replace_all`, and its lines when agy gave them.
+ * `Target`/`TargetContent` (and the two replacement names) that say different things are
+ * noted in `unclear`.
+ */
+function antigravityEdit(source, unclear) {
+  const target = agreedText(source, ['Target', 'TargetContent']);
+  const replacement = agreedText(source, ['Replacement', 'ReplacementContent']);
+  if (target.clash || replacement.clash) unclear.push('an edit names two different targets or replacements');
+  return { old_string: target.value, new_string: replacement.value, ...replaceAll(source), ...placed(source) };
+}
+
+/**
+ * A list of edits (`Edits` of `edit_file`, `ReplacementChunks` of `multi_replace_file_content`),
+ * a list or the list JSON-encoded, as Claude's `{old_string, new_string, replace_all}` rows,
+ * each with its `start_line`/`end_line` when agy placed it. `null` when there is no list; a list
+ * Harbor cannot read whole (not JSON, not a list, a row that is not an object) is noted in
+ * `unclear`, since agy might apply what Harbor skipped.
+ */
+function antigravityEdits(value, unclear) {
+  if (value === undefined || value === null || value === '') return null;
+  let list = value;
+  if (typeof list === 'string') {
+    try {
+      list = JSON.parse(list);
+    } catch {
+      list = null;
+    }
+  }
+  if (!Array.isArray(list) || !list.every(isRecord)) {
+    unclear.push('its list of edits could not be read');
+    return [];
+  }
+  return list.map((row) => antigravityEdit(row, unclear));
+}
+
+/** The shell text a call runs: its tool's own argument, or the one all its command arguments agree on. */
+function antigravityCommand(rawName, args, unclear) {
+  const own = ANTIGRAVITY_COMMAND_FIELD[rawName];
+  const all = agreedText(args, ANTIGRAVITY_COMMAND_KEYS);
+  if (all.clash) unclear.push('it carries two different commands');
+  const command = own === undefined ? all.value : stringField(args[own]);
+  if (command.trim() === '') unclear.push('it carries no command Harbor can read');
+  return command;
+}
+
+/**
+ * agy's arguments (`CommandLine`, `Path`/`TargetFile`, `Target`/`Replacement`, `Edits` or
+ * `ReplacementChunks`, `Content`/`CodeContent`, `Query`/`SearchPath`, `Prompt`/`Role`/
+ * `TypeName`) as Claude's, so the guardrails and the file rules read one vocabulary. Anything
+ * not named here is kept as it came.
+ *
+ * The gate must read what agy acts on, so wherever two arguments could each be the one agy
+ * uses (two file names, two texts, two commands, an edit list beside a single edit) and they
+ * differ, or the one that matters cannot be read, the reason goes into `unclear` and
+ * `antigravityToolOf`'s caller refuses the call.
+ *
+ * Every edit call keeps each of its edits whole in `edits`, with its own target, replacement
+ * and lines, and says `against_original`: agy places every chunk in the file as it was before
+ * the call, so the file guardrail checks them that way, not one after another
+ * (`contentAfter` in `_file-guardrail.mjs`). `new_string` holds every replacement for the
+ * readers that rank on the change; one edit also keeps Claude's `old_string`.
+ */
+export function antigravityToolInputAsClaude(tool, raw, cwd, rawName = '', unclear = []) {
+  if (!isRecord(raw)) {
+    if (tool === 'Bash' || tool === 'Write' || tool === 'Edit') unclear.push('its arguments could not be read');
+    return raw;
+  }
+  const args = Object.fromEntries(Object.entries(raw).map(([key, value]) => [key, antigravityArg(value)]));
+  const named = agreedText(args, ANTIGRAVITY_PATH_KEYS, (value) => againstCwd(value, cwd));
+  if (named.clash) unclear.push('it names two different files');
+  const path = named.value;
+  const file = path === '' ? {} : { file_path: againstCwd(path, cwd) };
+  if (tool === 'Bash') return { ...args, command: antigravityCommand(rawName, args, unclear) };
+  if (tool === 'Read') return { ...args, ...file };
+  if (tool === 'LS') return path === '' ? args : { ...args, ...file, path: againstCwd(path, cwd) };
+  if (tool === 'Write' || tool === 'Edit') {
+    if (path === '') unclear.push('it names no file Harbor can read');
+  }
+  if (tool === 'Write') {
+    // An empty text counts here: writing nothing is a change too.
+    const texts = ANTIGRAVITY_CONTENT_KEYS.map((key) => args[key]).filter((value) => typeof value === 'string');
+    if (new Set(texts).size > 1) unclear.push('it carries two different texts for the file');
+    return { ...args, ...file, content: texts[0] ?? '' };
+  }
+  if (tool === 'Edit') {
+    const fromEdits = antigravityEdits(args.Edits, unclear);
+    const fromChunks = antigravityEdits(args.ReplacementChunks, unclear);
+    if (fromEdits !== null && fromChunks !== null) unclear.push('it carries two lists of edits');
+    const listed = fromEdits ?? fromChunks;
+    const single = ['Target', 'TargetContent', 'Replacement', 'ReplacementContent'].some((key) => key in args);
+    if (listed !== null && single) unclear.push('it carries a list of edits and a single edit beside it');
+    const edits = listed !== null && listed.length > 0 ? listed : [antigravityEdit(args, unclear)];
+    const together = { edits, against_original: true, new_string: edits.map((edit) => edit.new_string).join('\n') };
+    return edits.length > 1 ? { ...args, ...file, ...together } : { ...args, ...file, ...together, old_string: edits[0].old_string };
+  }
+  if (tool === 'Grep') return { ...args, pattern: stringField(args.Query), path: stringField(args.SearchPath) };
+  if (tool === 'Glob') return { ...args, pattern: stringField(args.Pattern), path: stringField(args.SearchDirectory) };
+  if (tool === 'Agent') {
+    return { ...args, prompt: stringField(args.Prompt), description: stringField(args.Role), subagent_type: stringField(args.TypeName) };
+  }
+  return args;
+}
+
+/**
+ * One agy call as Claude's tool name and input: `MultiEdit` when one edit call carries
+ * several edits, so every edit is judged. `unclear` says why Harbor cannot be sure what the
+ * call does (`''` when it can): an MCP dispatcher that does not say one server and one tool,
+ * or arguments that disagree with each other (`antigravityToolInputAsClaude`). A hook refuses
+ * such a call (`antigravityAnswer`).
+ */
+export function antigravityToolOf(rawName, givenArgs, cwd) {
+  const name = stringField(rawName);
+  const rawArgs = argumentsOf(givenArgs);
+  const identity = antigravityIdentity(name, rawArgs);
+  const named = identity.name;
+  const reasons = identity.unclear === '' ? [] : [identity.unclear];
+  const input = antigravityToolInputAsClaude(named, rawArgs, cwd, name, reasons);
+  const tool = named === 'Edit' && Array.isArray(input?.edits) && input.edits.length > 1 ? 'MultiEdit' : named;
+  return { tool, input, unclear: reasons[0] ?? '' };
+}
+
+/** A path through its symlinks, or `null` when it does not exist. */
+function realPath(path) {
+  try {
+    return realpathSync.native(path);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether `target` is in the same repo as `workspace` (its git root, by real path), or, for a
+ * workspace in no repo, inside the workspace and in no repo of its own.
+ */
+function sameWorkspaceRepo(workspace, target) {
+  if (workspace === '' || target === '') return false;
+  const realWorkspace = realPath(workspace);
+  const realTarget = realPath(target);
+  if (realWorkspace === null || realTarget === null) return false;
+  const workspaceRoot = gitRoot(realWorkspace);
+  const targetRoot = gitRoot(realTarget);
+  if (workspaceRoot !== null) return targetRoot !== null && realPath(targetRoot) === realPath(workspaceRoot);
+  return targetRoot === null && (realTarget === realWorkspace || realTarget.startsWith(`${realWorkspace}/`) || realTarget.startsWith(`${realWorkspace}\\`));
+}
+
+/** A call's arguments: an object, or one JSON-encoded as a whole. */
+function argumentsOf(args) {
+  if (typeof args !== 'string') return args;
+  try {
+    return JSON.parse(args);
+  } catch {
+    return args;
+  }
+}
+
+/** The person's words in agy's `<USER_REQUEST>` frame (its transcript), or the text as it came. */
+export function antigravityPrompt(text) {
+  const raw = stringField(text);
+  const inner = /<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>/.exec(raw);
+  return inner ? inner[1] : raw;
+}
+
+/** The agy event and conversation this process answers, set by `adoptAntigravityInput`. */
+let antigravityEvent = '';
+let antigravitySession = '';
+
+/**
+ * Why Harbor cannot be sure what this process's tool call does (`antigravityToolOf`), or
+ * `''`. The rules would judge one thing while agy did another, so the call is refused.
+ */
+let antigravityUnclear = '';
+
+/** The refusal for an unclear call, naming why. */
+function antigravityUnclearReason(why) {
+  return `Harbor refused this call because ${why}, so its guardrails cannot tell what it would do. Call the tool again with one plain value for each argument.`;
+}
+
+/**
+ * agy's payload in Claude Code's shape, in place. A `PreInvocation` past the turn's first
+ * model call keeps its own name and gets no `prompt`, so the recall hook does nothing for it
+ * (no second bundle, no second session-row prompt); its answer is only the notes the tool
+ * events left (`antigravityAnswer`). `continuationActive` is Claude's `stop_hook_active`: the
+ * Stop after a turn Harbor continued lets the agent stop.
+ */
+export function adoptAntigravityInput(input) {
+  if (input === null || typeof input !== 'object') return;
+  const event = stringField(input.hookEventName) || stringField(input.hook_event_name);
+  antigravityEvent = event;
+  const laterCall = event === 'PreInvocation' && typeof input.invocationNum === 'number' && input.invocationNum > 0;
+  input.hook_event_name = laterCall ? event : Object.hasOwn(ANTIGRAVITY_EVENTS, event) ? ANTIGRAVITY_EVENTS[event] : event;
+  if (typeof input.session_id !== 'string') input.session_id = stringField(input.conversationId);
+  antigravitySession = input.session_id;
+  if (typeof input.transcript_path !== 'string') input.transcript_path = stringField(input.transcriptPath);
+  if (stringField(input.cwd).trim() === '' && Array.isArray(input.workspacePaths) && typeof input.workspacePaths[0] === 'string') {
+    input.cwd = input.workspacePaths[0];
+  }
+  if (input.hook_event_name === 'UserPromptSubmit' && typeof input.prompt !== 'string') {
+    input.prompt = antigravityPrompt(input.lastUserInput);
+  }
+  const call = input.toolCall;
+  if (call !== null && typeof call === 'object' && !Array.isArray(call)) {
+    const { tool, input: toolInput, unclear } = antigravityToolOf(call.name, call.args, stringField(input.cwd));
+    input.tool_name = tool;
+    input.tool_input = toolInput;
+    if (typeof call.id === 'string') input.tool_use_id = call.id;
+    antigravityUnclear = unclear;
+    // A command runs where its `Cwd` says. The agent writes that argument, so it may only move
+    // the command within the workspace's own repo, whose rules are the same; anywhere else,
+    // whose rules could be looser, the call is refused.
+    const runsIn = tool === 'Bash' && isRecord(toolInput) ? stringField(antigravityArg(toolInput.Cwd)).trim() : '';
+    if (runsIn !== '') {
+      const workspace = stringField(input.cwd);
+      const target = againstCwd(runsIn, workspace);
+      if (sameWorkspaceRepo(workspace, target)) input.cwd = target;
+      else if (antigravityUnclear === '') antigravityUnclear = "it runs in a folder outside this workspace's repo, whose rules may differ";
+    }
+  }
+  if (event === 'Stop') input.stop_hook_active = input.continuationActive === true;
+}
+
+/** Claude's `additionalContext` in any of the spellings Harbor's hooks write, or `''`. */
+function contextOf(out) {
+  return (
+    stringField(out?.hookSpecificOutput?.additionalContext) ||
+    stringField(out?.additionalContext) ||
+    stringField(out?.additional_context)
+  );
+}
+
+/**
+ * Claude Code's answer as agy's, for one agy event. Only the keys agy documents for that
+ * event, since any other voids the answer:
+ * - `PreInvocation`/`SessionStart`: `{injectSteps, terminationBehavior}`. Context, and the
+ *   `notes` earlier tool events left, go in as system messages; a blocked prompt is an
+ *   `errorMessage` step and `terminate`. The person's line (`systemMessage`) is not sent:
+ *   `receiptCapable` says no for agy.
+ * - `PreToolUse`: `{decision, reason}` for a `deny` or an `ask`, else `{}`. An `allow` is
+ *   never sent, since it would skip agy's own permission prompt.
+ * - `PostToolUse`: `{}`. It has no context channel (`overwriteResult` replaces the result).
+ * - `Stop`: `{decision: "continue", reason}` where Claude would be blocked or handed Stop
+ *   context, else `{}`.
+ */
+export function asAntigravityOutput(out, event, notes = []) {
+  const answer = out !== null && typeof out === 'object' && !Array.isArray(out) ? out : {};
+  const context = contextOf(answer);
+  const blocked = answer.decision === 'block' || answer.decision === 'deny';
+  const reason = stringField(answer.reason);
+  if (event === 'PreInvocation' || event === 'SessionStart') {
+    const steps = [...notes, context]
+      .filter((text) => text !== '')
+      .map((text) => ({ systemMessage: { systemMessage: text } }));
+    if (blocked && reason !== '') steps.push({ errorMessage: { userMessage: reason } });
+    return { injectSteps: steps, terminationBehavior: blocked ? 'terminate' : '' };
+  }
+  if (event === 'PreToolUse') {
+    const specific = answer.hookSpecificOutput;
+    const decision = stringField(specific?.permissionDecision) || (blocked ? 'deny' : '');
+    if (decision !== 'deny' && decision !== 'ask') return {};
+    return { decision, reason: stringField(specific?.permissionDecisionReason) || reason };
+  }
+  if (event === 'Stop') {
+    const said = blocked ? reason : context;
+    return said === '' ? {} : { decision: 'continue', reason: said };
+  }
+  return {};
+}
+
+/**
+ * Where a tool event's context waits for the next model call: agy's tool events cannot hand
+ * the model text, and its `PreInvocation` can, before the call that reads the tool's result.
+ * One JSON string per line, per conversation.
+ */
+function antigravityNotesPath(sessionId) {
+  if (!/^[A-Za-z0-9-]{1,128}$/.test(sessionId)) return '';
+  return join(HARBOR_DIR, 'antigravity-notes', `${sessionId}.jsonl`);
+}
+
+function keepAntigravityNote(sessionId, text) {
+  const path = antigravityNotesPath(sessionId);
+  if (path === '') return;
+  try {
+    mkdirSync(join(HARBOR_DIR, 'antigravity-notes'), { recursive: true, mode: 0o700 });
+    appendFileSync(path, `${JSON.stringify(text)}\n`, { mode: 0o600 });
+  } catch {
+    // A note that cannot be kept is one the agent goes without; the call itself goes on.
+  }
+}
+
+/** The notes waiting for this conversation, taken (each once), oldest first. */
+export function takeAntigravityNotes(sessionId) {
+  const path = antigravityNotesPath(sessionId);
+  if (path === '') return [];
+  // Renamed first, so a tool event writing now starts a new file rather than losing a line.
+  const taken = `${path}.${process.pid}`;
+  try {
+    renameSync(path, taken);
+  } catch {
+    return [];
+  }
+  try {
+    const notes = [];
+    for (const line of readFileSync(taken, 'utf8').split('\n')) {
+      try {
+        const text = JSON.parse(line);
+        if (typeof text === 'string' && text !== '' && !notes.includes(text)) notes.push(text);
+      } catch {
+        // A torn line is skipped.
+      }
+    }
+    return notes;
+  } catch {
+    return [];
+  } finally {
+    try {
+      unlinkSync(taken);
+    } catch {
+      // Already gone.
+    }
+  }
+}
+
+/** This process's answer to agy: tool context kept for later, waiting notes taken now. */
+function antigravityAnswer(out) {
+  const event = antigravityEvent;
+  if (event === 'PreToolUse' && antigravityUnclear !== '') {
+    return { decision: 'deny', reason: antigravityUnclearReason(antigravityUnclear) };
+  }
+  if (event === 'PreToolUse' || event === 'PostToolUse') {
+    const context = contextOf(out);
+    if (context !== '') keepAntigravityNote(antigravitySession, context);
+  }
+  const notes = event === 'PreInvocation' || event === 'SessionStart' ? takeAntigravityNotes(antigravitySession) : [];
+  return asAntigravityOutput(out, event, notes);
+}
+
+let speakingAntigravity = false;
+let antigravityAnswered = false;
+
+/**
+ * Every JSON answer a Harbor hook writes goes out in agy's shape, and a hook that wrote
+ * nothing still answers once, at exit: agy reads an empty stdout as invalid JSON (it logs
+ * it), and a later `PreInvocation` has the waiting notes to hand over.
+ */
+function speakAntigravity() {
+  if (speakingAntigravity) return;
+  speakingAntigravity = true;
+  const write = process.stdout.write.bind(process.stdout);
+  process.stdout.write = (chunk, ...rest) => {
+    if (typeof chunk === 'string' && chunk.trimStart().startsWith('{')) {
+      try {
+        const answer = antigravityAnswer(JSON.parse(chunk));
+        antigravityAnswered = true;
+        return write(JSON.stringify(answer), ...rest);
+      } catch {
+        // Not one JSON value: it goes out unchanged.
+      }
+    }
+    return write(chunk, ...rest);
+  };
+  process.on('exit', () => {
+    if (antigravityAnswered) return;
+    try {
+      writeSync(1, JSON.stringify(antigravityAnswer({})));
+    } catch {
+      // stdout is gone; agy fails open.
+    }
+  });
 }
 
 /**

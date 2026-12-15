@@ -226,6 +226,7 @@ describe('init records what it was told to skip', () => {
       copilot: false,
       gemini: true,
       opencode: true,
+      antigravity: true,
     });
     expect(initArgv(choices)).toEqual([
       'init',
@@ -252,7 +253,7 @@ describe('init records what it was told to skip', () => {
 
     const { readInstallChoices, initArgv } = await import('../install-choices.js');
     const choices = await readInstallChoices();
-    // A record from before Copilot, Gemini CLI and OpenCode carries no key for
+    // A record from before Copilot, Gemini CLI, OpenCode and Antigravity carries no key for
     // them, and opts out of nothing.
     expect(choices).toEqual({
       codex: true,
@@ -260,6 +261,7 @@ describe('init records what it was told to skip', () => {
       copilot: true,
       gemini: true,
       opencode: true,
+      antigravity: true,
     });
     expect(initArgv(choices)).toEqual(['init', '--no-import-rules']);
 

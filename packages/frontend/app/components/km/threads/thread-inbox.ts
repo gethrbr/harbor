@@ -11,10 +11,11 @@ import type { AgentThread } from "./model";
 import type { RunEnds } from "./run-ends";
 
 /** Why a chat is under "Needs you", most pressing first. */
-export type NeedsYouReason = "waiting" | "failed" | "finished";
+export type NeedsYouReason = "waiting" | "ranOut" | "failed" | "finished";
 
 const RANK: Readonly<Record<NeedsYouReason, number>> = {
   waiting: 0,
+  ranOut: 1,
   failed: 1,
   finished: 2,
 };
@@ -53,7 +54,8 @@ export function needsYouReason(
   if (input.running.has(id)) return null;
   const end = input.ends[id];
   if (!end) return null;
-  return end.ok ? "finished" : "failed";
+  if (end.ok) return "finished";
+  return end.limit ? "ranOut" : "failed";
 }
 
 function newestFirst(a: AgentThread, b: AgentThread): number {

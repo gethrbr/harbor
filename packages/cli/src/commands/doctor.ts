@@ -62,6 +62,7 @@ import { askCodexHookTrust, type CodexProbeHost } from '../providers/codex-trust
 import * as copilot from '../providers/copilot.js';
 import * as cursor from '../providers/cursor.js';
 import { detectAgents, type AgentId, type AgentPresence } from '../providers/detect.js';
+import * as antigravity from '../providers/antigravity.js';
 import * as gemini from '../providers/gemini.js';
 import * as opencode from '../providers/opencode.js';
 import {
@@ -272,6 +273,8 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
     geminiSettings,
     openCodeConfig,
     openCodePlugin,
+    antigravityHooks,
+    antigravityMcp,
   ] = await Promise.all([
     claude.readClaudeSettings(),
     claude.readClaudeMcpConfig(),
@@ -286,6 +289,8 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
     gemini.readGeminiSettings(opts.home),
     opencode.readOpenCodeConfig(opts.home).catch(() => ''),
     opencode.readOpenCodePlugin(opts.home).catch(() => ''),
+    antigravity.readHooksFile(opts.home).catch(() => ''),
+    antigravity.readMcpFile(opts.home).catch(() => ''),
   ]);
 
   // The installed bearer, read from the same place the hooks read it, not our
@@ -299,7 +304,8 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
     cursor.readInstalledToken(cursorMcpJson) ??
     copilot.readInstalledToken(copilotMcpConfig) ??
     gemini.readInstalledToken(geminiSettings) ??
-    opencode.readInstalledToken(openCodeConfig);
+    opencode.readInstalledToken(openCodeConfig) ??
+    antigravity.readInstalledToken(antigravityMcp);
   if (!installedToken) {
     // Name every file the hook would have looked in, and only those. Listing a
     // config for an agent the user does not run sends them to a file they should
@@ -311,6 +317,7 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
       ...(present.copilot ? ['~/.copilot/mcp-config.json'] : []),
       ...(present.gemini ? ['~/.gemini/settings.json'] : []),
       ...(present.opencode ? ['~/.config/opencode/opencode.json'] : []),
+      ...(present.antigravity ? ['~/.gemini/config/mcp_config.json'] : []),
     ];
     checks.push({
       label: 'Token',
@@ -436,6 +443,7 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
   appendCopilotChecks(agentChecks, present, copilotMcpConfig, copilotHooksJson, vscodeHooksOff);
   appendGeminiChecks(agentChecks, present, geminiSettings);
   appendOpenCodeChecks(agentChecks, present, openCodeConfig, openCodePlugin);
+  appendAntigravityChecks(agentChecks, present, antigravityHooks, antigravityMcp);
   // Neither agent said anything: nothing detected, nothing configured.
   // `selectAgents` falls back to Claude in exactly this case, so the report does
   // too - a `doctor` that prints no agent line at all would go green on a
@@ -1398,6 +1406,57 @@ function appendCopilotChecks(
       fix: 'set "chat.useHooks": true in VS Code\'s settings',
     });
   }
+}
+
+/**
+ * Antigravity CLI: the same ladder, over its two files (`~/.gemini/config/hooks.json` and
+ * `mcp_config.json`), plus the `enabled: false` agy reads on Harbor's named hook.
+ */
+function appendAntigravityChecks(checks: Check[], present: AgentPresence, hooksJson: string, mcpConfig: string): void {
+  const label = 'Antigravity';
+  const hasMcp = antigravity.hasMcpServer(mcpConfig);
+  const hooks = antigravity.readInstalledHooks(hooksJson);
+  if (!present.antigravity && !hasMcp && !hooks.installed) return;
+  const fail = (detail: string, fix = 'harbor init'): void => {
+    checks.push({ label, state: 'fail', detail, fix });
+  };
+  if (!hasMcp && !hooks.installed) {
+    checks.push({
+      label,
+      state: 'warn',
+      detail: 'installed on this machine, but not configured: its sessions get nothing',
+      fix: 'harbor init --antigravity',
+    });
+    return;
+  }
+  if (!hooks.installed) return fail('MCP tools are configured, but no hooks: nothing runs on a session');
+  if (!hasMcp) return fail('hooks are registered, but there is no MCP bearer for them to use');
+  if (hooks.disabled) {
+    return fail(
+      'Harbor\'s hook says "enabled": false: its recall, guardrails and capture do not run',
+      'remove "enabled": false from "harbor" in ~/.gemini/config/hooks.json'
+    );
+  }
+  const stale = hooks.commands.filter((c) => !c.startsWith(hooksBinDir()));
+  if (stale.length > 0) {
+    checks.push(staleHooksCheck(stale[0]!.replace(/[\\/][^\\/]+$/, ''), label));
+    return;
+  }
+  const missing = antigravity.MANAGED_HOOK_EVENTS.filter((event) => !hooks.events.includes(event));
+  if (missing.length > 0) {
+    checks.push({
+      label,
+      state: 'warn',
+      detail: `${hooks.events.length} of ${antigravity.MANAGED_HOOK_EVENTS.length} hook events registered; missing ${missing.join(', ')}`,
+      fix: 'harbor init  (rewrites Harbor\'s hook in hooks.json)',
+    });
+    return;
+  }
+  checks.push({
+    label,
+    state: 'ok',
+    detail: `${hooks.commands.length} hooks installed, recall on every prompt, guardrails and capture`,
+  });
 }
 
 /**

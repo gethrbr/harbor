@@ -114,6 +114,11 @@ export function readActiveCredential() {
     const hinted = asBearer(readOpenCodeAuthHeader());
     if (hinted !== null) return { agent: 'opencode', header: hinted };
   }
+    // And for Antigravity CLI, on the variable every Harbor command in its `hooks.json` sets.
+  if (hookAgent() === 'antigravity') {
+    const hinted = asBearer(readAntigravityAuthHeader());
+    if (hinted !== null) return { agent: 'antigravity', header: hinted };
+  }
   const claude = asBearer(readClaudeAuthHeader());
   if (claude !== null) return { agent: 'claude', header: claude };
   const codex = asBearer(readCodexAuthHeader());
@@ -128,6 +133,8 @@ export function readActiveCredential() {
   if (gemini !== null) return { agent: 'gemini', header: gemini };
   const opencode = asBearer(readOpenCodeAuthHeader());
   if (opencode !== null) return { agent: 'opencode', header: opencode };
+  const antigravity = asBearer(readAntigravityAuthHeader());
+  if (antigravity !== null) return { agent: 'antigravity', header: antigravity };
   return { agent: null, header: null };
 }
 
@@ -241,7 +248,7 @@ export function openCodeConfigFiles() {
 }
 
 /** JSONC as JSON: comments stripped, then trailing commas, strings left alone. */
-function jsoncAsJson(raw) {
+export function jsoncAsJson(raw) {
   const text = stripJsonComments(raw);
   let out = '';
   for (let i = 0; i < text.length; i += 1) {
@@ -287,6 +294,19 @@ function readOpenCodeAuthHeader() {
 /** The bearer `providers/gemini.ts` writes, in the same place Copilot's sits. */
 function readGeminiAuthHeader() {
   return readMcpServersBearer(geminiSettingsPath());
+}
+
+/**
+ * Antigravity CLI's MCP servers, `~/.gemini/config/mcp_config.json`, where
+ * `providers/antigravity.ts` writes Harbor's entry as `agy mcp add` does. KEEP IN SYNC with
+ * `resolveAntigravityPaths` there.
+ */
+export function antigravityMcpConfigPath() {
+  return join(HOME, '.gemini', 'config', 'mcp_config.json');
+}
+
+function readAntigravityAuthHeader() {
+  return readMcpServersBearer(antigravityMcpConfigPath());
 }
 
 /** `mcpServers.harbor.headers.Authorization` in a JSON file that may carry comments, or null. */
@@ -518,7 +538,8 @@ export function resolveMintProvider(
   hasCursor = readCursorAuthHeader() !== null,
   hasCopilot = readCopilotAuthHeader() !== null,
   hasGemini = readGeminiAuthHeader() !== null,
-  hasOpenCode = readOpenCodeAuthHeader() !== null
+  hasOpenCode = readOpenCodeAuthHeader() !== null,
+  hasAntigravity = readAntigravityAuthHeader() !== null
 ) {
   if (hasClaude) return 'claude_code';
   if (hasCodex) return 'codex';
@@ -527,6 +548,7 @@ export function resolveMintProvider(
   if (hasCopilot) return 'copilot';
   if (hasGemini) return 'gemini_cli';
   if (hasOpenCode) return 'opencode';
+  if (hasAntigravity) return 'antigravity';
   // No config is readable (hand-edited, or mid-write). `claude_code` is
   // what `init` configures, so it is the honest guess rather than `other`.
   return 'claude_code';

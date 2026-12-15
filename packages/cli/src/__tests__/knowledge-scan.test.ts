@@ -30,14 +30,14 @@ import { itemId } from '../knowledge/split.js';
 import { SCAN_AT, SECRET_TEXT, buildKnowledgeHome, type KnowledgeHome } from './helpers/knowledge-home.js';
 
 const GOLDEN = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'knowledge', 'snapshot.golden.json');
-const ALL = { claude: true, codex: true, cursor: true, copilot: true, gemini: false, opencode: false } as const;
+const ALL = { claude: true, codex: true, cursor: true, copilot: true, gemini: false, opencode: false, antigravity: false } as const;
 /** Who loads an item, and who loads it only in its folder. */
 interface KnowledgeItemView {
   loadedBy: string[];
   onlyInFolder: string[];
 }
 
-const CLAUDE_ONLY = { claude: true, codex: false, cursor: false, copilot: false, gemini: false, opencode: false } as const;
+const CLAUDE_ONLY = { claude: true, codex: false, cursor: false, copilot: false, gemini: false, opencode: false, antigravity: false } as const;
 
 let fixture: KnowledgeHome;
 let savedHarborHome: string | undefined;
@@ -623,7 +623,7 @@ describe('harbor knowledge, on a scratch home', () => {
       expect(part?.tokens).toBe(listed.reduce((sum, row) => sum + row.tokens, 0));
     }
     // No Claude Code scanned: no budget.
-    const codexOnly = { claude: false, codex: true, cursor: false, copilot: false, gemini: false, opencode: false };
+    const codexOnly = { claude: false, codex: true, cursor: false, copilot: false, gemini: false, opencode: false, antigravity: false };
     expect((await scanKnowledge({ home: fixture.home, env: {}, now: SCAN_AT, agents: codexOnly, skipUnder: [] })).skillListBudget).toBeUndefined();
   });
 

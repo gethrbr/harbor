@@ -8,6 +8,7 @@ import {
   render,
   renderHook,
   screen,
+  within,
 } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -30,10 +31,11 @@ import {
   isOut,
   limitHitLine,
   markWarned,
-  meterLabel,
   relayChoice,
   relayFrom,
   relayWords,
+  shortestFirst,
+  shortLabel,
   shouldWarn,
 } from "./limit-relay";
 import { notePlan, resetPlans } from "./live-plan";
@@ -134,13 +136,16 @@ afterEach(() => {
 });
 
 describe("the meter's figures", () => {
-  it("picks the fullest window and names 5-hour windows short", () => {
+  it("picks the fullest window, names each short and puts the shortest first", () => {
     const weekly = limit("Weekly limit", 41, IN_3D);
     const fiveHour = limit("5-hour limit", 82);
     expect(fullestLimit([weekly, fiveHour])).toBe(fiveHour);
     expect(fullestLimit([])).toBeNull();
-    expect(meterLabel("5-hour limit")).toBe("5h limit");
-    expect(meterLabel("Weekly limit")).toBe("Weekly limit");
+    expect(shortLabel("5-hour limit")).toBe("5h");
+    expect(shortLabel("Weekly limit")).toBe("Week");
+    expect(shortLabel("30-day limit")).toBe("30d");
+    expect(shortLabel("Daily limit")).toBe("Daily");
+    expect(shortestFirst([weekly, fiveHour])).toEqual([fiveHour, weekly]);
   });
 
   it("knows an agent is out only while its full window has not reset", () => {
@@ -456,7 +461,7 @@ describe("the meter", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("shows the fullest window, and every agent and the order on a click", async () => {
+  it("shows every window short, and every agent and the order on a click", async () => {
     catalogBridge(["claude", "codex", "gemini"]);
     notePlan(plan("gemini", [limit("Daily limit", 4)]));
     writeChatPrefs({ relayOrder: ["codex", "gemini", "claude"] });
@@ -472,25 +477,23 @@ describe("the meter", () => {
       ),
     );
     const button = screen.getByRole("button", {
-      name: /82% of its 5-hour limit used/,
+      name: /82% of its 5-hour limit, 41% of its weekly limit used/,
     });
-    expect(button).toHaveTextContent("5h limit82%");
+    // Shortest window first, both on the button.
+    expect(button).toHaveTextContent("5h82%·Week41%");
     fireEvent.click(button);
     expect(await screen.findByText("Usage")).toBeInTheDocument();
     // Every window of the open agent, and each other agent's, with its reset.
-    expect(screen.getByText("82% used")).toBeInTheDocument();
-    expect(screen.getByText("41% used")).toBeInTheDocument();
-    expect(screen.getByText("Resets Fri")).toBeInTheDocument();
-    expect(screen.getByText("4% used")).toBeInTheDocument();
-    expect(screen.getAllByText(`Resets ${clock(IN_2H)}`)).toHaveLength(2);
-    expect(
-      screen.getByText("No usage seen yet from Codex"),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        "If Claude Code runs out, Harbor asks, then moves the chat to Codex (then Gemini CLI).",
-      ),
-    ).toBeInTheDocument();
+    // One line per window: short name, bar, percent, reset.
+    const popover = screen.getByRole("list", { name: "Usage limits" });
+    expect(within(popover).getByText("82%")).toBeInTheDocument();
+    expect(within(popover).getByText("41%")).toBeInTheDocument();
+    expect(within(popover).getByText("Fri")).toBeInTheDocument();
+    expect(within(popover).getByText("4%")).toBeInTheDocument();
+    expect(within(popover).getAllByText(clock(IN_2H))).toHaveLength(2);
+    // Only readings: no line for an agent without one, and no relay sentence.
+    expect(screen.queryByText(/No usage seen yet/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/runs out/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Accounts and order" }));
     expect(onChangeOrder).toHaveBeenCalledOnce();
   });
@@ -597,7 +600,7 @@ describe("the cards", () => {
     if (!switched || !summary) throw new Error("not a switch");
     expect(carriedRows(switched, summary)).toEqual([
       { label: "The chat", value: "all 2 messages" },
-      { label: "Your rules", value: "1" },
+      { label: "Rules carried", value: "1" },
       { label: "Files named", value: "receipt.tsx, receipt.test.tsx" },
     ]);
     const back = vi.fn();

@@ -1921,6 +1921,7 @@ describe('the Receipt line, per agent', () => {
     copilot: false,
     gemini: false,
     opencode: false,
+    antigravity: false,
     ...agents,
   });
 

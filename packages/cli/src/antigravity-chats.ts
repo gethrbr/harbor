@@ -6,7 +6,9 @@
 //   chat: `conversation_id`, `preview` (the first message; `title` stays empty for a CLI
 //   chat), `last_modified_time` and `workspace_uris` (a JSON list of `file://` folders).
 //   It also lists chats of the Antigravity editor, which the CLI cannot open: a chat is
-//   only listed when `conversations/<id>.db`, the CLI's own copy, is there.
+//   only listed when `conversations/<id>.db`, the CLI's own copy, is there. A subagent
+//   the agent started has a row (and a copy) of its own, with no preview and its chat's
+//   id in `parent_conversation_id`: it is part of that chat, not a chat in the list.
 // - `conversations/<id>.db` keeps each step as protobuf, which Harbor does not parse.
 //   The words are read the documented way instead: Antigravity's ACP server (`agy acp`,
 //   Agent Client Protocol) replays a chat on `session/load` as `session/update`
@@ -16,9 +18,9 @@
 // Reads only: the database is opened read-only, and `session/load` changes nothing.
 
 import { spawn } from 'node:child_process';
-import { accessSync, constants as fsConstants, existsSync, statSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { delimiter, isAbsolute, join } from 'node:path';
+import { accessSync, constants as fsConstants, existsSync, realpathSync, statSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { delimiter, isAbsolute, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import type { AgentChatEntry, AgentThread } from './commands/thread-agents.js';
@@ -32,6 +34,30 @@ export interface AntigravityChat {
   readonly preview: string;
   /** ISO. */
   readonly at: string;
+  /**
+   * The end of what the agent last said ({@link lastReplyOf}), when it has answered: what a
+   * Claude Code chat's snapshot keeps as `lastReply`. Left out before the first answer.
+   */
+  readonly reply?: string;
+}
+
+/** About the most characters of a reply a listed chat carries, as a Claude Code snapshot keeps. */
+export const REPLY_MAX = 1500;
+
+/**
+ * The end of the agent's words in a chat's newest search chunk, or null when there are none.
+ * Antigravity's search table (`conversations_fts`) keeps a chat's replies joined in chunks of
+ * steps, with no mark where one reply ends, so the last {@link REPLY_MAX} characters stand
+ * for the last reply, from the start of a line.
+ */
+export function lastReplyOf(agentBody: unknown): string | null {
+  if (typeof agentBody !== 'string') return null;
+  const text = agentBody.trim();
+  if (text === '') return null;
+  if (text.length <= REPLY_MAX) return text;
+  const tail = text.slice(-REPLY_MAX);
+  const line = tail.indexOf('\n');
+  return (line >= 0 && line < tail.length - 1 ? tail.slice(line + 1) : tail).trim();
 }
 
 /** Antigravity CLI's own folder: `~/.gemini/antigravity-cli`. */
@@ -53,7 +79,15 @@ interface Database {
   prepare(sql: string): Statement;
   close(): void;
 }
-type DatabaseCtor = new (path: string, options: { readOnly: boolean }) => Database;
+type DatabaseCtor = new (path: string, options: { readOnly: boolean; timeout: number }) => Database;
+
+/**
+ * How long a read waits while Antigravity writes its summaries table. The table is not in
+ * WAL mode, so a read during agy's write fails at once with "database is locked", and the
+ * list came back empty: every Antigravity chat left Threads, then came back on the next
+ * read (Roei, 2026-12-15). agy's writes are short; this waits them out.
+ */
+export const BUSY_WAIT_MS = 3000;
 
 async function sqlite(): Promise<DatabaseCtor | null> {
   try {
@@ -82,11 +116,23 @@ export function folderOf(workspaceUris: unknown): string | null {
   }
 }
 
-/** `2026-12-15 14:26:28.20526+00:00` (Go's time as SQLite keeps it) as ISO, or null. */
+/**
+ * `2026-12-15 14:26:28.20526+00:00` (Go's time as SQLite keeps it) as ISO, or null. Go's
+ * zero time (`0001-01-01 00:00:00+00:00`) is null too: agy keeps it for a chat with no
+ * message yet (`agy` opened and closed, a subagent just starting).
+ */
 export function summaryTime(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
+  if (typeof value !== 'string' || value.startsWith('0001-01-01')) return null;
   const time = Date.parse(value.replace(' ', 'T'));
   return Number.isFinite(time) ? new Date(time).toISOString() : null;
+}
+
+/** True when a summaries row is a subagent's: it names the chat that started it. */
+export function isSubagentRow(row: unknown): boolean {
+  if (!isRecord(row)) return false;
+  const parent = row['parent_conversation_id'];
+  const depth = row['nesting_depth'];
+  return (typeof parent === 'string' && parent !== '') || (typeof depth === 'number' && depth > 0);
 }
 
 /** One summaries row as a chat, or null when it is not one the CLI can open. */
@@ -104,11 +150,66 @@ export function chatOfRow(row: unknown, hasOwnCopy: (id: string) => boolean): An
 const LIST_MAX = 200;
 
 /**
- * Antigravity's chats on this machine, newest first; `id` alone when given. Empty when
- * Antigravity never ran here, this Node has no `node:sqlite` (22.5 or later), or the table
- * is not one this reader knows. Never throws.
+ * This machine's temp folders. A chat run in one was a throwaway (a script's or a test's
+ * scratch folder), not a project: listed, each made its own heading ("agy-cap.VrHG") in
+ * Threads (Roei, 2026-12-15).
  */
-export async function antigravityChats(home: string, id?: string): Promise<AntigravityChat[]> {
+export function tempRoots(): string[] {
+  const roots = [tmpdir(), '/tmp', '/private/tmp', '/var/folders', '/private/var/folders'];
+  try {
+    // macOS gives `/var/folders/...` and the chat may name `/private/var/folders/...`.
+    roots.push(realpathSync(tmpdir()));
+  } catch {
+    // A temp folder that does not resolve: the roots above still cover it.
+  }
+  return [...new Set(roots)];
+}
+
+/** True when `folder` is one of `roots` or inside one. */
+export function inTempFolder(folder: string, roots: readonly string[] = tempRoots()): boolean {
+  return roots.some((root) => folder === root || folder.startsWith(root.endsWith(sep) ? root : `${root}${sep}`));
+}
+
+/**
+ * Each chat's last reply ({@link lastReplyOf}), by id, from the newest chunk of Antigravity's
+ * search table. Without it, an Antigravity row never had a reply: the app writes a chat's
+ * AI title only once it has one, so a Claude Code chat's title turned into a short name
+ * after its first answer and an Antigravity chat's never did. Empty when this agy keeps no
+ * such table: the chats are still listed, with no reply.
+ */
+function lastReplies(db: Database): Map<string, string> {
+  const replies = new Map<string, string>();
+  try {
+    // Chunk -1 is the chat's own line (its title and folder); the chunks of steps count from 0.
+    const rows = db
+      .prepare(
+        'SELECT f.conversation_id AS id, f.agent_body AS body FROM conversations_fts f JOIN ' +
+          '(SELECT conversation_id, MAX(chunk_index) AS newest FROM conversations_fts WHERE chunk_index >= 0 GROUP BY conversation_id) m ' +
+          'ON f.conversation_id = m.conversation_id AND f.chunk_index = m.newest'
+      )
+      .all();
+    for (const row of rows) {
+      if (!isRecord(row) || typeof row['id'] !== 'string') continue;
+      const reply = lastReplyOf(row['body']);
+      if (reply !== null) replies.set(row['id'], reply);
+    }
+  } catch {
+    // No search table in this agy, or one laid out otherwise: no replies, the list stands.
+  }
+  return replies;
+}
+
+/**
+ * Antigravity's chats on this machine, newest first; `id` alone when given. The list leaves
+ * out chats run in a temp folder (`scratch`, see {@link tempRoots}); one is still found by
+ * its id. Empty when Antigravity never ran here, this Node has no `node:sqlite` (22.5 or
+ * later), or the table is not one this reader knows. Never throws.
+ */
+export async function antigravityChats(
+  home: string,
+  id?: string,
+  scratch: readonly string[] = tempRoots()
+): Promise<AntigravityChat[]> {
   const file = join(home, 'conversation_summaries.db');
   if (!existsSync(file)) return [];
   if (id !== undefined && !CHAT_ID.test(id)) return [];
@@ -116,21 +217,42 @@ export async function antigravityChats(home: string, id?: string): Promise<Antig
   if (Ctor === null) return [];
   let db: Database;
   try {
-    db = new Ctor(file, { readOnly: true });
+    db = new Ctor(file, { readOnly: true, timeout: BUSY_WAIT_MS });
   } catch {
     return [];
   }
   try {
-    const columns = 'conversation_id, preview, last_modified_time, workspace_uris';
+    // A subagent's columns, where this agy has them (1.5.31 does).
+    const known = new Set(
+      db
+        .prepare('PRAGMA table_info(conversation_summaries)')
+        .all()
+        .map((column) => (isRecord(column) ? column['name'] : undefined))
+    );
+    const columns = ['conversation_id', 'preview', 'last_modified_time', 'workspace_uris', 'parent_conversation_id', 'nesting_depth']
+      .filter((column, index) => index < 4 || known.has(column))
+      .join(', ');
+    // Subagents are left out before the limit, so a busy chat's many never crowd chats out.
+    const chatsOnly = known.has('parent_conversation_id') ? " WHERE parent_conversation_id = ''" : '';
     const rows =
       id === undefined
-        ? db.prepare(`SELECT ${columns} FROM conversation_summaries ORDER BY last_modified_time DESC LIMIT ?`).all(LIST_MAX * 2)
+        ? db
+            .prepare(`SELECT ${columns} FROM conversation_summaries${chatsOnly} ORDER BY last_modified_time DESC LIMIT ?`)
+            .all(LIST_MAX * 2)
         : db.prepare(`SELECT ${columns} FROM conversation_summaries WHERE conversation_id = ?`).all(id);
     const hasOwnCopy = (each: string): boolean => existsSync(join(home, 'conversations', `${each}.db`));
-    return rows
+    const chats = rows
+      // Listed, a subagent was a second "Antigravity chat in <folder>" row beside its chat.
+      .filter((row) => id !== undefined || !isSubagentRow(row))
       .map((row) => chatOfRow(row, hasOwnCopy))
       .filter((chat): chat is AntigravityChat => chat !== null)
+      .filter((chat) => id !== undefined || chat.cwd === null || !inTempFolder(chat.cwd, scratch))
       .slice(0, LIST_MAX);
+    const replies = lastReplies(db);
+    return chats.map((chat) => {
+      const reply = replies.get(chat.id);
+      return reply === undefined ? chat : { ...chat, reply };
+    });
   } catch {
     // A layout this reader does not know (a newer Antigravity): said as nothing, not guessed at.
     return [];

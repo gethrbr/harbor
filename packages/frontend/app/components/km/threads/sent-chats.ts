@@ -36,3 +36,57 @@ export function sentChatRow(sent: {
     title: promptTitle(sent.text),
   };
 }
+
+/**
+ * The id a sent chat's row goes by in the list: the one its agent named it
+ * (`listedAs`, or `named` by its draft id while it still answers), else the
+ * draft id it went out under.
+ */
+export function sentChatId(
+  sent: SentChat,
+  named: ReadonlyMap<string, string>,
+): string {
+  return sent.listedAs ?? named.get(sent.thread.id) ?? sent.thread.id;
+}
+
+/**
+ * The draft id each new chat went out under, by the id its agent named it
+ * (Codex, Cursor, OpenCode, Antigravity), with the pairs `kept` from before:
+ * the key that chat's row keeps in the list. A Claude Code chat runs under its
+ * draft id, so its stand-in and the listed chat are one row; keyed by the new
+ * id, an Antigravity chat's stand-in faded out as a second row faded in, and
+ * the rows under them jumped (Roei, 2026-12-15).
+ */
+export function draftsByChat(
+  sent: readonly SentChat[],
+  named: ReadonlyMap<string, string>,
+  kept: ReadonlyMap<string, string> = new Map(),
+): Map<string, string> {
+  const drafts = new Map(kept);
+  for (const [draft, chat] of named)
+    if (chat !== draft) drafts.set(chat, draft);
+  for (const each of sent) {
+    if (each.listedAs && each.listedAs !== each.thread.id) {
+      drafts.set(each.listedAs, each.thread.id);
+    }
+  }
+  return drafts;
+}
+
+/**
+ * The chat a page asked to open `id` shows. A draft id whose agent named the
+ * chat its own (Codex, Cursor, OpenCode, Antigravity) opens that chat once the
+ * list has it: the draft id is the page's alone, so reading it failed with
+ * "No thread <draft id>" while the answer streamed below.
+ */
+export function chatOfDraft(
+  id: string | null,
+  sent: readonly SentChat[],
+  named: ReadonlyMap<string, string>,
+  listed: (id: string) => boolean,
+): string | null {
+  if (!id) return id;
+  const found = sent.find((each) => each.thread.id === id);
+  const own = found ? sentChatId(found, named) : named.get(id);
+  return own && own !== id && listed(own) ? own : id;
+}

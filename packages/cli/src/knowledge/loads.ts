@@ -16,14 +16,17 @@ export const LOADED_BY: Readonly<Record<SourceKind, readonly AgentId[]>> = {
   'claude-md': ['claude', 'cursor'],
   // Codex, Cursor, Copilot and OpenCode read AGENTS.md. Claude Code reads a repo's
   // AGENTS.md only where no CLAUDE.md wins over it: see `claudeReadsAgentsMd`, applied
-  // per folder.
-  'agents-md': ['codex', 'cursor', 'copilot', 'opencode'],
+  // per folder. Antigravity reads AGENTS.md and GEMINI.md by name, in every folder from
+  // where it runs up to the repo's top (agy's `rules.md`): see `ANTIGRAVITY_RULE_NAMES`.
+  'agents-md': ['codex', 'cursor', 'copilot', 'opencode', 'antigravity'],
   'cursor-rule': ['cursor'],
   cursorrules: ['cursor'],
   'copilot-instructions': ['copilot'],
   'copilot-path-instructions': ['copilot'],
-  'gemini-md': ['gemini'],
+  'gemini-md': ['gemini', 'antigravity'],
   'windsurf-rules': [],
+  // `.agents/rules/*.md` in a repo, `~/.gemini/config/rules/*.md` and agy's own global files.
+  'antigravity-rule': ['antigravity'],
   // Global files and memory reach their own agent only.
   'global-claude-md': ['claude'],
   'global-agents-md': ['codex'],
@@ -65,9 +68,11 @@ export function repoFileLoaders(rel: string, kind: SourceKind): readonly AgentId
  * `.opencode/skill(s)` and also Claude's and the shared root (OpenCode 2.4,
  * `core/src/skill`), unless `OPENCODE_DISABLE_CLAUDE_CODE_SKILLS` is set.
  * Gemini CLI reads `.gemini/skills` and the shared root (its `Storage`, 0.40).
+ * Antigravity reads the shared root too, its other spellings (`.agent`, `_agents`,
+ * `_agent`) and `~/.gemini/config/skills` (agy's `skills.md`, `agy-customizations`).
  */
 export function skillLoaders(root: SkillRoot): readonly AgentId[] {
-  if (root === 'agents') return ['codex', 'cursor', 'opencode', 'gemini'];
+  if (root === 'agents') return ['codex', 'cursor', 'opencode', 'gemini', 'antigravity'];
   if (root === 'claude') return ['claude', 'opencode'];
   if (root === 'home-agents') return ['opencode', 'gemini'];
   return [root];
@@ -77,7 +82,28 @@ export function skillLoaders(root: SkillRoot): readonly AgentId[] {
  * The folder a skill root is named after. `home-agents` is the shared user root,
  * `~/.agents/skills`, which Gemini CLI and OpenCode read (a repo's `.agents/skills` is `agents`).
  */
-export type SkillRoot = 'claude' | 'codex' | 'cursor' | 'agents' | 'opencode' | 'gemini' | 'home-agents';
+export type SkillRoot = 'claude' | 'codex' | 'cursor' | 'agents' | 'opencode' | 'gemini' | 'antigravity' | 'home-agents';
+
+/**
+ * The rules files Antigravity reads by name in each folder from where it runs up to the
+ * repo's top, and in `~/.gemini` and `~/.gemini/config` for every project (agy's
+ * `rules.md`). It reads both whatever Gemini CLI's own settings say.
+ */
+export const ANTIGRAVITY_RULE_NAMES: readonly string[] = ['GEMINI.md', 'AGENTS.md'];
+
+/** The folders Antigravity calls a customization root in a repo: each holds its `rules/` and `skills/`. */
+export const ANTIGRAVITY_ROOTS: readonly string[] = ['.agents', '.agent', '_agents', '_agent'];
+
+/**
+ * Whether Antigravity puts a `rules/*.md` file in every prompt: its frontmatter `trigger` is
+ * `always_on`, or it names none. `model_decision`, `glob` and `manual` rules are read only
+ * when the model, a matching file or the person picks them (agy's `agy-customizations`).
+ */
+export function antigravityAlwaysOn(text: string): boolean {
+  const front = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
+  const trigger = front === null ? null : /^trigger:\s*["']?([\w-]+)["']?\s*$/m.exec(front[1] ?? '');
+  return trigger === null || trigger[1] === 'always_on';
+}
 
 /**
  * Whether OpenCode reads a repo's CLAUDE.md: it reads `CLAUDE.md` only in a folder
@@ -100,6 +126,7 @@ export const REPO_RULES_KINDS: readonly SourceKind[] = [
   'copilot-path-instructions',
   'gemini-md',
   'windsurf-rules',
+  'antigravity-rule',
 ];
 
 /** Codex's override of AGENTS.md: in a repo folder and in the Codex folder, it is read in place of AGENTS.md. */

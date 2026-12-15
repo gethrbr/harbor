@@ -457,6 +457,7 @@ const ROOT_NAME: Record<AgentId, string> = {
   copilot: "AGENTS.md",
   gemini: "GEMINI.md",
   opencode: "AGENTS.md",
+  antigravity: "AGENTS.md",
 };
 
 /** Agents with a rules file of their own for every project. */
@@ -465,6 +466,7 @@ const HAS_GLOBAL_FILE: ReadonlySet<AgentId> = new Set([
   "codex",
   "gemini",
   "opencode",
+  "antigravity",
 ]);
 
 /**

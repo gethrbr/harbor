@@ -27,7 +27,10 @@ import type {
 } from "@/components/km/threads/model";
 import {
   MARKS_KEY,
+  pinThread,
+  renameThread,
   resetMarksForTests,
+  updateMarks,
 } from "@/components/km/threads/thread-marks";
 import type {
   LiveRun,
@@ -53,6 +56,10 @@ const hoisted = vi.hoisted(() => ({
   emptyReads: 0,
   /** The effort each chat's run would go with, by chat id, as the page last gave it. */
   efforts: new Map<string, unknown>(),
+  /** The id each draft's agent named its chat, as the real store tells it (`useNewChatIds`). */
+  named: new Map<string, string>(),
+  /** Every id the page asked the app to read as a chat. */
+  reads: [] as string[],
 }));
 
 const api = (): Api => hoisted.api as Api;
@@ -85,6 +92,16 @@ vi.mock("@/components/km/threads/use-thread-run", async (importOriginal) => ({
   >()),
   forgetDraft: (draftId: string) => {
     hoisted.forgotten.push(draftId);
+  },
+  useNewChatIds: () => {
+    useSyncExternalStore(
+      (listener) => {
+        hoisted.listeners.add(listener);
+        return () => hoisted.listeners.delete(listener);
+      },
+      () => hoisted.version,
+    );
+    return hoisted.named;
   },
   useThreadRun: (
     thread: RunTarget | null,
@@ -138,13 +155,22 @@ vi.mock("@/components/km/threads/thread-list", async (importOriginal) => ({
   ThreadList: ({
     threads,
     onOpen,
+    openId,
+    rowKeys,
   }: {
     threads: readonly AgentThread[];
     onOpen: (id: string) => void;
+    openId: string | null;
+    rowKeys?: ReadonlyMap<string, string>;
   }) => (
     <ul>
       {threads.map((thread) => (
-        <li key={thread.id}>
+        <li
+          key={thread.id}
+          data-testid={`row ${thread.id}`}
+          data-row-key={rowKeys?.get(thread.id) ?? thread.id}
+          data-open={thread.id === openId}
+        >
           <button type="button" onClick={() => onOpen(thread.id)}>
             Open {thread.id}
           </button>
@@ -260,6 +286,7 @@ function installBridge(): void {
   const bridge: ThreadsBridge = {
     threads: async () => ({ ok: true, threads: [...listed] }),
     thread: async (id) => {
+      hoisted.reads.push(id);
       // A new chat reads slower than the page holds the last view (HOLD_MS),
       // as a Copilot or Cursor chat can: the case that folded to empty.
       if (id === "chat-new") {
@@ -351,6 +378,8 @@ beforeEach(() => {
   hoisted.drawn = [];
   hoisted.emptyReads = 0;
   hoisted.efforts.clear();
+  hoisted.named = new Map();
+  hoisted.reads = [];
   listed = [
     thread("chat-a", "2026-12-13T09:00:00.000Z"),
     thread("chat-b", "2026-12-13T08:00:00.000Z"),
@@ -444,6 +473,82 @@ describe("A new chat's run ending", () => {
     expect(draws.length).toBeGreaterThan(0);
     expect(draws.filter((draw) => draw.lines === 0)).toEqual([]);
     expect(hoisted.emptyReads).toBe(0);
+  });
+});
+
+describe("A new chat whose agent names its own id (Antigravity, Codex)", () => {
+  it("shows its stand-in without reading the draft id, then opens the chat its agent named", async () => {
+    // The list already read the agent's chat while it answers.
+    listed = [thread("agy-1", "2026-12-13T10:00:00.000Z"), ...listed];
+    renderNewChat();
+    const draftId = await sendFirstMessage();
+
+    fireEvent.click(await screen.findByText(`Open ${draftId}`));
+    await waitFor(() =>
+      expect(screen.getByTestId("shown")).toHaveTextContent(`chat ${draftId}`),
+    );
+    // No "Harbor could not read this chat: No thread <draft id>".
+    expect(hoisted.reads).not.toContain(draftId);
+    expect(
+      hoisted.drawn.filter((draw) => draw.id === draftId && draw.reading),
+    ).toEqual([]);
+
+    // The agent said its own id: one row, and the page on that chat.
+    act(() => {
+      hoisted.named = new Map([[draftId, "agy-1"]]);
+      bump();
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId("search")).toHaveTextContent("thread=agy-1"),
+    );
+    expect(screen.getByTestId("shown")).toHaveTextContent("chat agy-1");
+    expect(screen.queryByText(`Open ${draftId}`)).toBeNull();
+    expect(screen.getAllByText("Open agy-1")).toHaveLength(1);
+  });
+
+  it("keeps its stand-in's row, open, named and pinned, when the list reads it under the named id, as a Claude Code chat's", async () => {
+    listed = [thread("chat-late", "2026-12-13T10:00:00.000Z"), ...listed];
+    renderNewChat();
+    const draftId = await sendFirstMessage();
+    const draftRow = await screen.findByTestId(`row ${draftId}`);
+    expect(draftRow).toHaveAttribute("data-row-key", draftId);
+    expect(draftRow).toHaveAttribute("data-open", "true");
+    // Named and pinned from its row while it still answers.
+    act(() => {
+      updateMarks((marks) =>
+        pinThread(renameThread(marks, draftId, "Cart fix"), draftId, true),
+      );
+    });
+
+    act(() => {
+      hoisted.named = new Map([[draftId, "chat-late"]]);
+      bump();
+    });
+    await waitFor(() =>
+      expect(screen.queryByTestId(`row ${draftId}`)).toBeNull(),
+    );
+    // One row, under the stand-in's key (no fade out and in), and still the open one.
+    const row = screen.getByTestId("row chat-late");
+    expect(row).toHaveAttribute("data-row-key", draftId);
+    expect(row).toHaveAttribute("data-open", "true");
+    expect(screen.getByTestId("search")).toHaveTextContent("new");
+    const marks = JSON.parse(window.localStorage.getItem(MARKS_KEY) ?? "{}");
+    expect(marks.names["chat-late"]).toBe("Cart fix");
+    expect(marks.pinned).toEqual(["chat-late"]);
+
+    // The run ends and the page opens the chat: the row keeps that key still.
+    await act(async () => {
+      hoisted.doneFor.get(draftId)?.("chat-late", draftId);
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId("search")).toHaveTextContent(
+        "thread=chat-late",
+      ),
+    );
+    expect(screen.getByTestId("row chat-late")).toHaveAttribute(
+      "data-row-key",
+      draftId,
+    );
   });
 });
 

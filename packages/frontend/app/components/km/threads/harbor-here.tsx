@@ -15,6 +15,7 @@ import { toast } from "sonner";
 
 import { kmKeys, useSummary } from "@/components/km/api";
 import type { ListedProject } from "@/components/km/connect-project";
+import { isChatOnlyAgent } from "@/components/km/model";
 import { KM_FOCUS } from "@/components/km/parts";
 import { useMainCapabilities } from "@/components/km/project-menu";
 import { AGENT_LABELS } from "@/components/km/setup-checks";
@@ -101,17 +102,43 @@ export function projectForFolder(
   return inside.sort((a, b) => b.path.length - a.path.length)[0] ?? null;
 }
 
-/** Whether an agent is connected to Harbor, by `harbor status`'s line for it. */
+/**
+ * Whether an agent is connected to Harbor, by `harbor status`'s line for it.
+ * `none`: Harbor has no way into this agent yet (a chat-only agent with no
+ * line in `harbor status`), so no fix can connect it.
+ */
 export type AgentLink =
   | { state: "connected" }
   | { state: "off"; detail: string; fix: string | null }
+  | { state: "none" }
   | { state: "unknown" };
+
+/**
+ * What a chat-only agent's chats miss, said plainly wherever Harbor would
+ * otherwise say nothing and so seem to be there.
+ */
+export function notInAgent(agent: string): string {
+  return `Harbor isn't in ${agent} yet: its chats get none of your Harbor rules or guardrails, and Harbor learns nothing from them.`;
+}
+
+/**
+ * `harbor status`'s line for each chat-only agent Harbor can wire: Antigravity
+ * CLI's hooks and MCP entry (`harbor init --antigravity`).
+ */
+const CHAT_AGENT_LABELS: Readonly<Record<string, readonly string[]>> = {
+  antigravity: ["Antigravity"],
+};
 
 export function agentLink(
   checks: readonly FolderCheck[] | null,
   vendor: string,
 ): AgentLink {
-  const labels = AGENT_LABELS.find((agent) => agent.agent === vendor)?.labels;
+  const labels =
+    AGENT_LABELS.find((agent) => agent.agent === vendor)?.labels ??
+    CHAT_AGENT_LABELS[vendor];
+  // A chat agent Harbor cannot wire gets no hook and no tools: saying nothing
+  // would let its chat look like it had your rules.
+  if (!labels && isChatOnlyAgent(vendor)) return { state: "none" };
   const check = labels
     ? checks?.find((line) => labels.includes(line.label))
     : undefined;
@@ -251,7 +278,7 @@ export function useHarborHere(
   const link = agentLink(checks, vendor);
   const fixAgent = async (): Promise<void> => {
     const live = hereBridge();
-    if (!live || busy) return;
+    if (!live || busy || link.state === "none") return;
     const update =
       link.state === "off" && link.fix?.startsWith("harbor update");
     setBusy("agent");
@@ -477,6 +504,13 @@ export function HarborHereRows({
         <Property label="Connection">
           {here.link.state === "connected" ? (
             <span className="truncate">{agent} is connected</span>
+          ) : here.link.state === "none" ? (
+            <span
+              className="min-w-0 flex-1 truncate text-status-warning"
+              title={notInAgent(agent)}
+            >
+              Not available for {agent} yet
+            </span>
           ) : (
             <>
               <span
@@ -520,6 +554,7 @@ export function HarborHereHint({
   const here = useHarborHere(folder, vendor);
   const agent = agentName(vendor);
   const where = <span className="font-mono">{shortFolder(folder)}</span>;
+  if (here.link.state === "none") return <>{notInAgent(agent)}</>;
   if (here.supported && here.link.state === "off") {
     return (
       <span className="inline-flex items-center gap-2">
@@ -551,6 +586,14 @@ export function NewChatFolderOffer({
   vendor: string;
 }): React.ReactElement | null {
   const here = useHarborHere(folder, vendor);
+  // Adding the folder would not help: say what this agent's chats miss instead.
+  if (here.link.state === "none") {
+    return (
+      <p className="mb-4 px-4 text-xs leading-5 text-text-secondary">
+        {notInAgent(agentName(vendor))}
+      </p>
+    );
+  }
   if (!folder || !here.supported || here.connected === true) return null;
   // Wait for the list: a folder is "not added" only once the app has said so.
   if (here.checks === null) return null;

@@ -1170,6 +1170,30 @@ export function useRunStarts(): ReadonlyMap<string, number> {
   }, [seen]);
 }
 
+/**
+ * The chat each new chat became, by the draft id its first message went out
+ * under, from the moment its agent said its own id (Codex, Cursor, OpenCode,
+ * Antigravity), not only once the answer ended. The list reads that chat while
+ * it still answers: its stand-in row and a page open on the draft id go to it,
+ * as `harbor thread` never knows the draft id. Kept until the draft is forgotten.
+ */
+export function useNewChatIds(): ReadonlyMap<string, string> {
+  const seen = useSyncExternalStore(
+    watch,
+    () => version,
+    () => 0,
+  );
+  return useMemo(() => {
+    void seen;
+    const ids = new Map<string, string>();
+    for (const [id, slot] of slots) {
+      if (slot.target.id !== id || !slot.sessionId) continue;
+      if (slot.sessionId !== id) ids.set(id, slot.sessionId);
+    }
+    return ids;
+  }, [seen]);
+}
+
 /** Forget every live answer and queue: for tests. */
 export function resetRuns(): void {
   for (const queue of queues.values()) if (queue.next) clearTimeout(queue.next);

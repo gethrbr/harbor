@@ -25,7 +25,7 @@ describe('per-agent mint provider: CLI ⇄ backend enum', () => {
   it('covers every agent the CLI can install', () => {
     // `Record<AgentId, string>` makes this a compile error too; asserted here
     // so the failure is a named test rather than only a red build.
-    expect(AGENTS.sort()).toEqual(['claude', 'codex', 'copilot', 'cursor', 'gemini', 'opencode']);
+    expect(AGENTS.sort()).toEqual(['antigravity', 'claude', 'codex', 'copilot', 'cursor', 'gemini', 'opencode']);
   });
 
   it.each([
@@ -35,6 +35,7 @@ describe('per-agent mint provider: CLI ⇄ backend enum', () => {
     ['copilot' as const, 'copilot'],
     ['gemini' as const, 'gemini_cli'],
     ['opencode' as const, 'opencode'],
+    ['antigravity' as const, 'antigravity'],
   ])('%s mints as %s', (agent, expected) => {
     expect(MINT_PROVIDER[agent]).toBe(expected);
     expect(values).toContain(MINT_PROVIDER[agent]);

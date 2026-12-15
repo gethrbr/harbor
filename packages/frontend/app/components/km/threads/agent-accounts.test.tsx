@@ -388,11 +388,11 @@ describe("the Limits view", () => {
     render(<LimitsView vendors={["claude", "codex"]} />);
     expect(screen.getByText("Default")).toBeInTheDocument();
     expect(screen.getByText("Work")).toBeInTheDocument();
-    expect(screen.getByText("42% used")).toBeInTheDocument();
-    expect(screen.getByText("81% used")).toBeInTheDocument();
-    expect(screen.getByText("100% used")).toBeInTheDocument();
-    expect(screen.getAllByText(`Resets ${clock(SOON)}`)).toHaveLength(3);
-    expect(screen.getAllByText("5-hour limit")).toHaveLength(2);
+    expect(screen.getByText("42%")).toBeInTheDocument();
+    expect(screen.getByText("81%")).toBeInTheDocument();
+    expect(screen.getByText("100%")).toBeInTheDocument();
+    expect(screen.getAllByText(clock(SOON))).toHaveLength(3);
+    expect(screen.getAllByText("5h")).toHaveLength(2);
     // Codex has one account and no reading.
     expect(screen.getByText("No reading yet")).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "Add account" })).toHaveLength(
@@ -432,7 +432,7 @@ describe("the Limits view", () => {
     expect(screen.getByText("Codex")).toBeInTheDocument();
   });
 
-  it("in the popover, has no Add account and puts every agent with no reading on the foot line", () => {
+  it("in the popover, has no Add account and shows nothing for an agent with no reading", () => {
     bridge(["claude", "codex"]);
     setAccountsForTest([claude("default", "Default")]);
     notePlan({
@@ -441,11 +441,16 @@ describe("the Limits view", () => {
       limits: [window5h(42)],
       at: new Date().toISOString(),
     });
-    render(<LimitsView vendors={["claude", "codex"]} compact />);
-    expect(screen.getByText("42% used")).toBeInTheDocument();
+    render(<LimitsView vendors={["claude", "codex", "cursor"]} compact />);
+    expect(screen.getByText("42%")).toBeInTheDocument();
+    expect(screen.queryByText("Codex")).not.toBeInTheDocument();
+    expect(screen.queryByText(/No usage seen yet/)).not.toBeInTheDocument();
     expect(
-      screen.getByText("No usage seen yet from Codex"),
-    ).toBeInTheDocument();
+      screen.queryByText(
+        /report their limits|reports its limits|report its limits/,
+      ),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("No reading yet")).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Add account" }),
     ).not.toBeInTheDocument();

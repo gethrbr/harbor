@@ -57,6 +57,7 @@ export const LOCAL_PROVIDERS: ReadonlySet<string> = new Set([
   'copilot',
   'gemini_cli',
   'opencode',
+  'antigravity',
   'other',
   'stdio_dev',
 ]);

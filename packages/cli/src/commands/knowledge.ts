@@ -98,6 +98,7 @@ const AGENT_NAME: Record<AgentId, string> = {
   copilot: 'Copilot',
   gemini: 'Gemini CLI',
   opencode: 'OpenCode',
+  antigravity: 'Antigravity',
 };
 
 const KIND_NAME: Record<SourceKind, string> = {
@@ -109,6 +110,7 @@ const KIND_NAME: Record<SourceKind, string> = {
   'copilot-path-instructions': 'Copilot path instructions',
   'gemini-md': 'GEMINI.md',
   'windsurf-rules': '.windsurfrules',
+  'antigravity-rule': 'Antigravity rules',
   'global-claude-md': 'global CLAUDE.md',
   'global-agents-md': 'global AGENTS.md',
   'claude-memory': 'Claude memory',

@@ -121,15 +121,17 @@ describe("Gemini's context file names, in the scan", () => {
   it('reads GEMINI.md for Gemini by default', async () => {
     put(join(repo, 'GEMINI.md'), '- Be brief.\n');
     const { files } = await repoSources({ id: 'r', path: repo }, home);
-    expect(files.find((file) => file.path === join(repo, 'GEMINI.md'))?.loaders).toEqual(['gemini']);
+    // Antigravity reads GEMINI.md by name too.
+    expect(files.find((file) => file.path === join(repo, 'GEMINI.md'))?.loaders).toEqual(['gemini', 'antigravity']);
   });
 
   it('reads the global files under the names the settings give', async () => {
     put(join(home, '.gemini', 'GEMINI.md'), '- global gemini\n');
     put(join(home, '.gemini', 'AGENTS.md'), '- global agents\n');
     const { files } = await machineSources(machine({ geminiNames: ['AGENTS.md'] }), () => null);
-    expect(files.find((file) => file.path === join(home, '.gemini', 'AGENTS.md'))?.loaders).toEqual(['gemini']);
-    expect(files.find((file) => file.path === join(home, '.gemini', 'GEMINI.md'))?.loaders).toEqual([]);
+    // Antigravity reads both by name, whatever Gemini's settings say.
+    expect(files.find((file) => file.path === join(home, '.gemini', 'AGENTS.md'))?.loaders).toEqual(['gemini', 'antigravity']);
+    expect(files.find((file) => file.path === join(home, '.gemini', 'GEMINI.md'))?.loaders).toEqual(['antigravity']);
   });
 });
 
