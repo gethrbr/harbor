@@ -328,8 +328,10 @@ export async function scanKnowledgeReport(options: ScanKnowledgeOptions = {}): P
   const hiddenMemory = [...found.hiddenClaudeProjects].map((project) => join(claudeDir, 'projects', project) + sep);
   const shown = (path: string): boolean => !hiddenMemory.some((dir) => path.startsWith(dir));
   read.push(...machine.files.filter((file) => shown(file.path)));
+  // A file only Antigravity reads is left out when Antigravity is not on this Mac (or not scanned).
+  const forAgents = agents.includes('antigravity') ? read : read.filter((file) => file.kind !== 'antigravity-rule');
   // A file read through another repo's import is that file, listed once (see `settleImports`).
-  const files = settleImports(read);
+  const files = settleImports(forAgents);
   skills.push(...machine.skills);
   skipped.push(...machine.skipped.filter((source) => shown(source.path)));
 
