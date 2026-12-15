@@ -116,10 +116,15 @@ export function accountRelayChoice(input: {
   );
 }
 
+/** `text` matched as written inside a RegExp: every special character escaped. */
+function literal(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 const ACCOUNT_START =
   "Continue where you stopped. This chat moved to your other ";
 const ACCOUNT_WORDS = new RegExp(
-  `^${ACCOUNT_START.replace(/\./g, "\\.")}(.+?) account \\((.+)\\) because (.+) (hit|is close to) its (.+)\\.$`,
+  `^${literal(ACCOUNT_START)}(.+?) account \\((.+)\\) because (.+) (hit|is close to) its (.+)\\.$`,
 );
 
 /**
@@ -183,7 +188,7 @@ function hitWords(label: string | undefined): string {
 
 const RELAY_START = "Continue where you stopped. You were taking over from ";
 const RELAY_WORDS = new RegExp(
-  `^${RELAY_START.replace(/\./g, "\\.")}(.+?), which (hit|is close to) its (.+)\\.$`,
+  `^${literal(RELAY_START)}(.+?), which (hit|is close to) its (.+)\\.$`,
 );
 
 /**

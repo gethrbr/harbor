@@ -120,6 +120,10 @@ function withProviders(node: React.ReactNode): React.ReactElement {
 beforeEach(() => {
   window.localStorage.clear();
   resetPlans();
+  // The fixtures' windows reset at fixed times: the date stays at NOW, or a run
+  // after 15:00 UTC read them as reset already. Only Date: timers stay real.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(NOW);
 });
 
 afterEach(() => {
