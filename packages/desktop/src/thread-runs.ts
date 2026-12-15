@@ -45,6 +45,7 @@ import { accessSync, appendFileSync, constants as fsConstants, mkdirSync, readFi
 import { delimiter, dirname, isAbsolute, join } from 'node:path';
 
 import { type AgentPlans, claudeBillingOf } from './agent-plan.js';
+import { fakeLimitEnd, limitEndOf } from './limit-end.js';
 import { type ApprovalServer, ChatGrants, type OpenGate } from './approvals.js';
 import type {
   AgentPlanUsage,
@@ -956,6 +957,12 @@ export interface ThreadRunsOptions {
    * message names the kept copy, not the message's temp file. Without it, the temp file.
    */
   keptImages?: { keep(path: string): string };
+  /**
+   * A dev build's test hook (`HARBOR_FAKE_LIMIT=<vendor>`): the next run of this agent
+   * ends at once as a usage limit hit, without starting the agent, so the limit relay
+   * can be watched. Never set in a packaged app.
+   */
+  fakeLimit?: string;
 }
 
 /** The file the app keeps the asks Harbor answered in: `auto-answers.jsonl` in the Harbor folder. */
@@ -1035,6 +1042,10 @@ interface Run {
   settle: NodeJS.Timeout | null;
   /** An answer ended while an agent of Claude Code's own still worked: the run went on. */
   held: boolean;
+  /** The newest `rate_limit_info` Claude Code sent in this run, for telling a limit end (limit-end.ts). */
+  rateLimit: unknown;
+  /** Dev only (`HARBOR_FAKE_LIMIT`): the run ends as if its usage ran out. */
+  fakeLimit: boolean;
 }
 
 /** The most events a run keeps for a page that rejoins it; the oldest go first past this. */
@@ -1075,6 +1086,8 @@ export class ThreadRuns {
   private readonly plans: AgentPlans | undefined;
   private readonly usage: RunUsage | undefined;
   private readonly keptImages: ThreadRunsOptions['keptImages'];
+  /** Cleared once used: only the next run of that agent ends on the made-up limit. */
+  private fakeLimit: string | undefined;
   /** Each chat's "Allow for this chat" answers, kept across its runs while the app runs. */
   private readonly grants = new Map<string, ChatGrants>();
   /** How many asks Harbor answered in each chat since the app started. */
@@ -1094,6 +1107,7 @@ export class ThreadRuns {
     this.plans = options.plans;
     this.usage = options.usage;
     this.keptImages = options.keptImages;
+    this.fakeLimit = options.fakeLimit;
   }
 
   /** The person's plan for an agent as its newest run reported it; null when none did. */
@@ -1274,6 +1288,9 @@ export class ThreadRuns {
       return { ok: false, error: `Writing to ${name} from Harbor is not built yet. Open the chat in ${name} to carry on.` };
     }
     if (this.isRunning(id)) return { ok: false, error: stillAnswering(vendor) };
+    // `HARBOR_FAKE_LIMIT`: this run answers as usual, then ends as if its usage ran out.
+    const fakeLimit = this.fakeLimit === vendor;
+    if (fakeLimit) this.fakeLimit = undefined;
     const binary = agent.find(this.env);
     if (binary === null) return { ok: false, error: agentMissing(vendor) };
 
@@ -1373,6 +1390,8 @@ export class ThreadRuns {
       agents: new Set(),
       settle: null,
       held: false,
+      rateLimit: undefined,
+      fakeLimit,
     };
     this.runs.set(id, run);
     // Claude Code, Copilot and Gemini CLI take the page's id as their own for a new
@@ -1398,6 +1417,7 @@ export class ThreadRuns {
         }
         // The plan's sign-in and limits are kept, but never shown as words in the chat.
         if (event.kind === 'account' || event.kind === 'rate-limit') {
+          if (event.kind === 'rate-limit') run.rateLimit = event.info;
           const plan =
             event.kind === 'account'
               ? this.plans?.noteBilling(vendor, claudeBillingOf(event.apiKeySource, this.env))
@@ -1579,8 +1599,12 @@ export class ThreadRuns {
   }
 
   /** The run's one done event. */
-  private finish(run: Run, ok: boolean, error?: string): void {
+  private finish(run: Run, answered: boolean, reason?: string): void {
     if (run.finished) return;
+    // `HARBOR_FAKE_LIMIT`: whatever happened, the run ends as if its usage ran out.
+    const fake = run.fakeLimit && reason !== STOPPED ? fakeLimitEnd(run.vendor) : null;
+    const ok = fake === null && answered;
+    const error = fake?.error ?? reason;
     run.finished = true;
     if (run.settle !== null) clearTimeout(run.settle);
     // Nothing more goes to an agent that reads lines while it answers: closing its stdin lets it exit.
@@ -1590,6 +1614,15 @@ export class ThreadRuns {
     }
     // Cards still waiting are a no, and the run's config file goes.
     run.gate?.close();
-    this.emitTo(run, { runId: run.runId, threadId: run.threadId, kind: 'done', ok, ...(ok || error === undefined ? {} : { error }) });
+    // A run you stopped did not run out, whatever Claude Code said before.
+    const limit = fake?.limit ?? (ok || error === STOPPED ? null : limitEndOf(run.vendor, error, run.rateLimit, this.plans?.get(run.vendor)));
+    this.emitTo(run, {
+      runId: run.runId,
+      threadId: run.threadId,
+      kind: 'done',
+      ok,
+      ...(ok || error === undefined ? {} : { error }),
+      ...(limit === null ? {} : { limit }),
+    });
   }
 }

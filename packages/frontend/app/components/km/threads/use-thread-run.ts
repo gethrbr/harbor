@@ -34,6 +34,7 @@ import {
   type HarborSaveResult,
   LIVE_STEER_AGENTS,
   type RunEffort,
+  type RunLimit,
   type RunMode,
   threadsBridge,
   type ThreadRunEvent,
@@ -105,6 +106,8 @@ export interface LiveRun {
   heardAt?: number;
   /** Claude Code is compacting the chat, until it next prints something the run reads. */
   compacting?: boolean;
+  /** It ended because the agent's usage ran out: the chat can move to the next agent (`limit-relay.ts`). */
+  limit?: RunLimit;
 }
 
 /** Whether a part is the growing words named by one of `keys`. */
@@ -898,7 +901,13 @@ function onEvent(event: ThreadRunEvent): void {
   }
   slot.run = event.ok
     ? { ...slot.run, running: false, error: null }
-    : failedRun(slot.run, event.error ?? "The agent stopped without a reply.");
+    : {
+        ...failedRun(
+          slot.run,
+          event.error ?? "The agent stopped without a reply.",
+        ),
+        ...(event.limit ? { limit: event.limit } : {}),
+      };
   endedRuns.add(endedKey(event));
   // A page open on a new chat under the agent's own id (Codex, Cursor,
   // OpenCode) hears the run there too: that copy of the end is this end, and
@@ -1370,6 +1379,11 @@ export interface SendOptions {
   leftOff?: boolean;
   /** The chats that card left out (the one open beside the new chat), by session ids. */
   leftOffExclude?: readonly string[];
+  /**
+   * Send to this chat, on this model and effort, instead of the box's: a switch
+   * made in code (the limit relay) sends before the page has drawn the new target.
+   */
+  to?: { target: RunTarget; model: string | null; effort: RunEffort | null };
 }
 
 export function useThreadRun(
@@ -1430,26 +1444,38 @@ export function useThreadRun(
       images: readonly DraftImage[] = [],
       options: SendOptions = {},
     ): Promise<boolean> => {
-      if (!thread || !thread.cwd || !threadsBridge()?.sendToThread) {
+      const where = options.to?.target ?? thread;
+      if (!where || !where.cwd || !threadsBridge()?.sendToThread) {
         return false;
       }
-      const target = chatOf(thread);
+      const target = chatOf(where);
+      const runModel = options.to ? options.to.model : model;
+      const runEffort = options.to ? options.to.effort : effort;
       const runMode = options.mode ?? mode;
       const waiting = queues.get(target.id);
       const busy =
         slots.get(target.id)?.run.running === true ||
         (waiting?.next ?? null) !== null;
       if (!busy) {
-        return startRun(target, text, images, runMode, model, onDone, effort, {
-          ...(options.preface
-            ? { agentText: `${options.preface}\n\n${text}` }
-            : {}),
-          ...(options.cwd ? { cwd: options.cwd } : {}),
-          ...(options.leftOff === false ? { leftOff: false } : {}),
-          ...(options.leftOffExclude?.length
-            ? { leftOffExclude: options.leftOffExclude }
-            : {}),
-        });
+        return startRun(
+          target,
+          text,
+          images,
+          runMode,
+          runModel,
+          onDone,
+          runEffort,
+          {
+            ...(options.preface
+              ? { agentText: `${options.preface}\n\n${text}` }
+              : {}),
+            ...(options.cwd ? { cwd: options.cwd } : {}),
+            ...(options.leftOff === false ? { leftOff: false } : {}),
+            ...(options.leftOffExclude?.length
+              ? { leftOffExclude: options.leftOffExclude }
+              : {}),
+          },
+        );
       }
       nextQueued += 1;
       const queue: Queue = waiting ?? {
@@ -1466,8 +1492,8 @@ export function useThreadRun(
           text,
           images: [...images],
           mode: runMode,
-          model,
-          effort,
+          model: runModel,
+          effort: runEffort,
         },
       ];
       queues.set(target.id, queue);

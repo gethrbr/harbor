@@ -17,6 +17,7 @@ import { join } from 'node:path';
 
 import { ownWords } from './_carried.mjs';
 import { handoffForPrompt } from './_handoff.mjs';
+import { keptAfterCompactBlock, readKeptWork } from './_kept-work.mjs';
 import {
   continuesEarlier,
   leftOffBlock,
@@ -1193,10 +1194,18 @@ async function main() {
   const deferredCapture = prompt !== '' ? takeDeferredCaptureAsk(sessionId) : null;
   // A picked or listed handoff already says where the work is; the brief would repeat it.
   const leftOffContext = handoff?.context ? null : leftOffBlock(leftOff, learned);
+  // After a compaction, what it dropped and the rules above do not carry: the agent's plan,
+  // the files it changed and the person's asks, read off the end of this chat's transcript
+  // (`_kept-work.mjs`). Beside the rules sent again, on the same first prompt after it.
+  const keptContext =
+    contextCompacted && prompt !== '' && !isHostCommand(prompt)
+      ? keptAfterCompactBlock(readKeptWork(transcriptPath), { cwd })
+      : null;
   const parts = [
     handoff?.context ?? null,
     replacedRulesBlock(replaced),
     knowledge,
+    keptContext,
     newRulesBlock(newRules, originUrl),
     liveNowBlock(others, Date.now(), originUrl),
     leftOffContext,

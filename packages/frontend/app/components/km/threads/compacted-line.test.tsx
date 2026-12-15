@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import { keptRows } from "./compaction-kept-card";
 import {
   type AgentThread,
   chatLines,
@@ -90,5 +91,68 @@ describe("a compaction kept in the chat", () => {
     // The agent compacting on its own: the words, no command.
     expect(own).toHaveTextContent(/^Compacted the chat$/);
     expect(own?.querySelector("code")).toBeNull();
+  });
+
+  it("carries the card of what Harbor kept, when the chat held any of it", () => {
+    const kept: ThreadEvent = {
+      ...COMPACTED,
+      kept: {
+        plan: [
+          { text: "Sign the build", done: true },
+          { text: "Notarize it", done: false },
+        ],
+        files: 14,
+        asks: 38,
+      },
+    };
+    const empty: ThreadEvent = {
+      ...COMPACTED,
+      at: at(3),
+      kept: { plan: null, files: 0, asks: 0 },
+    };
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ThreadView
+          thread={THREAD}
+          title="Cart"
+          lines={chatLines(MESSAGES, [kept, empty])}
+          note={null}
+          live={null}
+          composer={{ disabledReason: null, hint: null, send: vi.fn() }}
+        />
+      </QueryClientProvider>,
+    );
+    const cards = screen.getAllByRole("region", { name: "What Harbor kept" });
+    // The compaction with nothing kept stays the quiet line alone.
+    expect(cards).toHaveLength(1);
+    expect(cards[0]).toHaveTextContent("Harbor kept what compaction drops");
+    expect(cards[0]).toHaveTextContent(
+      "Sent back to Claude Code with the next message.",
+    );
+    expect(cards[0]).toHaveTextContent(
+      "The plan1 of 2 done; next: Notarize it",
+    );
+    expect(cards[0]).toHaveTextContent("Files14 changed");
+    expect(cards[0]).toHaveTextContent(
+      "Your asksthe last 10 of 38, word for word",
+    );
+    expect(screen.getAllByText("Compacted the chat")).toHaveLength(2);
+  });
+});
+
+describe("keptRows", () => {
+  it("says each thing kept in plain words, and nothing for what was not", () => {
+    expect(keptRows(undefined)).toEqual([]);
+    expect(keptRows({ plan: null, files: 0, asks: 0 })).toEqual([]);
+    expect(
+      keptRows({ plan: [{ text: "Ship", done: true }], files: 1, asks: 3 }),
+    ).toEqual([
+      { label: "The plan", value: "all 1 done" },
+      { label: "Files", value: "1 changed" },
+      { label: "Your asks", value: "all 3, word for word" },
+    ]);
+    expect(keptRows({ plan: null, files: 0, asks: 1 })).toEqual([
+      { label: "Your asks", value: "1, word for word" },
+    ]);
   });
 });

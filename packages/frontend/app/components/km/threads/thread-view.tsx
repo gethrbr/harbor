@@ -55,6 +55,7 @@ import {
   ChatTyping,
 } from "./chat-parts";
 import { ChatReadError, ChatSkeleton } from "./chat-skeleton";
+import { CompactionKeptCard } from "./compaction-kept-card";
 import { ReplyBox } from "./composer";
 import type { ToolbarItem } from "./composer-toolbar";
 import { ContextMeter } from "./context-meter";
@@ -72,6 +73,7 @@ import {
 import { HarborAllowedLines } from "./harbor-allowed";
 import { ChatHowToSaved } from "./howto-line";
 import { SentImages } from "./image-tray";
+import { relayFrom } from "./limit-relay";
 import { ChatLearned, ChatStopped } from "./memory-lines";
 import { MemoryRail } from "./memory-rail";
 import {
@@ -375,13 +377,19 @@ function ChatRowView({
     line.kind === "date" ? (
       <ChatDate at={line.at}>{line.label}</ChatDate>
     ) : line.kind === "event" && line.event.kind === "compacted" ? (
-      <QuietCommandLine
-        quiet={COMPACTED}
-        typed={line.event.command ?? ""}
-        running={false}
-        failed={false}
-        said={line.event.said ?? ""}
-      />
+      <>
+        <QuietCommandLine
+          quiet={COMPACTED}
+          typed={line.event.command ?? ""}
+          running={false}
+          failed={false}
+          said={line.event.said ?? ""}
+        />
+        <CompactionKeptCard
+          kept={line.event.kept}
+          agent={agentName(chatVendor)}
+        />
+      </>
     ) : line.kind === "event" ? (
       <SentRulesLine
         at={line.event.at ?? null}
@@ -413,10 +421,12 @@ function ChatRowView({
           <SwitchCard
             text={line.message.text}
             agent={agentName(line.message.vendor ?? chatVendor)}
+            vendor={line.message.vendor ?? chatVendor}
+            at={line.message.at}
           />
         )}
         {(!switched ||
-          switched.rest.trim() !== "" ||
+          (switched.rest.trim() !== "" && !relayFrom(switched.rest)) ||
           (line.message.images?.length ?? 0) > 0) && (
           <ChatBubble
             text={
@@ -675,6 +685,8 @@ export function ThreadView({
   onCopyUnsent,
   banner,
   context,
+  limitMeter,
+  limitCard,
   handoffs,
   actions,
   afterReply,
@@ -737,6 +749,10 @@ export function ThreadView({
   banner?: React.ReactNode;
   /** How full the chat's context was at its last model call; the box shows it when known. */
   context?: ThreadContext | null;
+  /** How much of its plan the box's agent has used, beside the context meter (`limit-meter.tsx`). */
+  limitMeter?: React.ReactNode;
+  /** A limit relay card at the chat's foot: the 90% warning, or what to do when the agent ran out. */
+  limitCard?: React.ReactNode;
 }): React.ReactElement {
   const agent = agentName(thread.vendor);
   const agentId = agentIdOf(thread.vendor);
@@ -1161,6 +1177,7 @@ export function ThreadView({
                       />
                     )}
                     <PlanCard threadId={thread.id} />
+                    {limitCard}
                   </div>
                 )}
               </div>
@@ -1189,7 +1206,12 @@ export function ThreadView({
               busy={live?.running ?? false}
               disabled={composer.disabledReason !== null}
               controls={composer.controls}
-              meter={<ContextMeter context={context} />}
+              meter={
+                <>
+                  {limitMeter}
+                  <ContextMeter context={context} />
+                </>
+              }
               onSubmit={composer.send}
               onSteer={composer.steer}
               steersLive={steersLive(composer.vendor ?? thread.vendor)}
@@ -1404,14 +1426,22 @@ export function LiveAnswer({
           <>
             {/* A switch's first message: what Harbor carried, as the chat will keep it. */}
             {run.sentText !== undefined && (
-              <SwitchCard text={run.sentText} agent={agent} />
+              <SwitchCard
+                text={run.sentText}
+                agent={agent}
+                vendor={agentId ?? null}
+                at={run.sentAt}
+              />
             )}
             <SentImages urls={run.images ?? []} />
-            <ChatBubble
-              text={run.prompt}
-              at={run.sentAt}
-              sending={!started && run.running}
-            />
+            {/* A relay's own words show as its card, not as a message of yours. */}
+            {(run.sentText === undefined || !relayFrom(run.prompt)) && (
+              <ChatBubble
+                text={run.prompt}
+                at={run.sentAt}
+                sending={!started && run.running}
+              />
+            )}
           </>
         )}
         {run.steer && (
@@ -1556,7 +1586,8 @@ export function LiveAnswer({
           waitingOnYou={waiting}
         />
       )}
-      {run.error && (
+      {/* A limit end is told by the relay's card (relay-cards.tsx), not as an error. */}
+      {run.error && !run.limit && (
         <motion.div
           className="mt-4"
           initial={reduced ? { opacity: 0 } : { opacity: 0, y: 4 }}

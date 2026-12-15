@@ -44,6 +44,10 @@ export const AGENT_CONTEXT_TAGS = [
   // first prompt (`cli/src/hooks/_left-off.mjs`). Their own words and the
   // agents' replies, so forged inside a block it would end the brief early.
   'left_off',
+  // What a compaction dropped, sent with the first prompt after it: the
+  // agent's plan, the files changed and the person's asks, word for word
+  // (`cli/src/hooks/_kept-work.mjs`).
+  'kept_after_compact',
   // The hosts' own framing. Forged inside a block, these read as the person's
   // turn (Cursor, Codex) or as the harness speaking (Claude Code).
   'user_query',

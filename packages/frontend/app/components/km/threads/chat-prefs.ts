@@ -32,6 +32,36 @@ export const NOTIFY_WHEN: readonly NotifyWhen[] = ["hidden", "away", "always"];
 function isNotifyWhen(value: unknown): value is NotifyWhen {
   return (NOTIFY_WHEN as readonly unknown[]).includes(value);
 }
+/**
+ * When an agent runs out of its plan's usage mid-chat: `ask` offers the move
+ * to the next agent as one click, `auto` moves the chat by itself.
+ */
+export type RelayMode = "ask" | "auto";
+
+export const RELAY_MODES: readonly RelayMode[] = ["ask", "auto"];
+
+function isRelayMode(value: unknown): value is RelayMode {
+  return (RELAY_MODES as readonly unknown[]).includes(value);
+}
+
+/**
+ * The relay order as kept: every agent Harbor can write to once, in the
+ * order kept, with any missing one added at the end in the app's order.
+ */
+export function relayOrderOf(value: unknown): string[] {
+  const kept = Array.isArray(value)
+    ? value.filter(
+        (each): each is string =>
+          typeof each === "string" && isWritableAgent(each),
+      )
+    : [];
+  const order = [...new Set(kept)];
+  for (const agent of WRITABLE_AGENTS) {
+    if (!order.includes(agent)) order.push(agent);
+  }
+  return order;
+}
+
 /** Sent on this window when a pref changes; other windows hear `storage`. */
 const CHANGE_EVENT = "harbor:chat-prefs";
 
@@ -60,6 +90,10 @@ export interface ChatPrefs {
   aiTitles: boolean;
   /** The language dictation last listened in (`he-IL`); null until one is picked. */
   dictationLanguage: string | null;
+  /** The agents a chat moves to when its agent runs out, first choice first. */
+  relayOrder: readonly string[];
+  /** Ask before moving the chat, or move it by itself; see `RelayMode`. */
+  relayMode: RelayMode;
 }
 
 export const DEFAULT_CHAT_PREFS: Readonly<ChatPrefs> = {
@@ -75,6 +109,8 @@ export const DEFAULT_CHAT_PREFS: Readonly<ChatPrefs> = {
   worktreeByDefault: false,
   aiTitles: true,
   dictationLanguage: null,
+  relayOrder: relayOrderOf([]),
+  relayMode: "ask",
 };
 
 const MODES: readonly RunMode[] = ["ask", "plan", "edits", "full"];
@@ -149,6 +185,8 @@ export function readChatPrefs(): ChatPrefs {
     worktreeByDefault: pick(stored, "worktreeByDefault", isBool),
     aiTitles: pick(stored, "aiTitles", isBool),
     dictationLanguage: pick(stored, "dictationLanguage", isLocaleOrNull),
+    relayOrder: relayOrderOf(stored.relayOrder),
+    relayMode: pick(stored, "relayMode", isRelayMode),
   };
 }
 

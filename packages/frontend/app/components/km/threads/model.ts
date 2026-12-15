@@ -113,6 +113,24 @@ export interface ThreadEvent {
   readonly command?: string | null;
   /** `compacted` only: what the agent said back; empty when nothing. */
   readonly said?: string;
+  /**
+   * `compacted` only: what the chat held then, the things a compaction drops and
+   * Harbor sends back. Absent from an older CLI.
+   */
+  readonly kept?: CompactionKept;
+}
+
+/** One step of the agent's own plan (its to-do list). */
+export interface ThreadPlanItem {
+  readonly text: string;
+  readonly done: boolean;
+}
+
+/** What a chat held when it was compacted: its plan then, how many files it changed and asks it had. */
+export interface CompactionKept {
+  readonly plan: readonly ThreadPlanItem[] | null;
+  readonly files: number;
+  readonly asks: number;
 }
 
 /** The whole chat of one thread, with Harbor's events at their times. */
@@ -147,6 +165,11 @@ export interface ThreadDetail {
    * absent from an older CLI.
    */
   readonly edited?: readonly string[] | null;
+  /**
+   * The agent's own plan, its last to-do list (Claude Code's TodoWrite, Codex's
+   * update_plan). Null when it kept none; absent from an older CLI.
+   */
+  readonly plan?: readonly ThreadPlanItem[] | null;
   /**
    * The tokens this chat used, with a cost estimate where the model's price is
    * known. Null when no transcript was read or it says nothing; absent from an
@@ -363,6 +386,17 @@ export interface PlanLimit {
   readonly windowMinutes: number | null;
   /** When the window resets, ISO; null when the agent does not say. */
   readonly resetsAt: string | null;
+}
+
+/**
+ * A run that ended because its agent ran out of its plan's usage: the agent,
+ * when the limit resets, and the window that ran out ("5-hour limit"), each
+ * when known. The chat can then move to the next agent (`limit-relay.ts`).
+ */
+export interface RunLimit {
+  readonly vendor: string;
+  readonly resetsAt?: string;
+  readonly label?: string;
 }
 
 /** Past this percent of a plan limit, its row turns to the warning colour. */
@@ -586,9 +620,6 @@ export interface ThreadPeerMessage {
   readonly messageIndex: number | null;
 }
 
-/** One earlier chat| null;
-}
-
 /** One earlier chat in the folder's repo, for a new chat's "Where you left off" card. */
 export interface LeftOffChat {
   readonly vendor: string;
@@ -601,6 +632,12 @@ export interface LeftOffChat {
   readonly summary: string;
   /** "asks" for a chat whose agent hands Harbor no reply (Codex run by the app). */
   readonly summaryFrom: "reply" | "asks";
+  /** The agent's own plan, its last to-do list; null when none. Absent from an older app. */
+  readonly plan?: readonly ThreadPlanItem[] | null;
+  /** The names of the files it changed, at most six. Absent from an older app. */
+  readonly files?: readonly string[];
+  /** How many plan steps are not done. Absent from an older app. */
+  readonly open?: number;
 }
 
 /** A how-to the agent saved in a chat with Harbor's tool. */
@@ -992,6 +1029,8 @@ export type ThreadRunEvent =
       kind: "done";
       ok: boolean;
       error?: string;
+      /** It ended because the agent's usage ran out (the desktop app's `limit-end.ts`). */
+      limit?: RunLimit;
     }
   /** The agent's own id for this chat, once known (a new Codex chat gets its id from Codex). */
   | { runId: string; threadId: string; kind: "session"; sessionId: string }

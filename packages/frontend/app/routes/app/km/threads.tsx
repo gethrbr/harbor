@@ -174,6 +174,7 @@ import {
   clearPlan,
 } from "@/components/km/threads/plans";
 import { readFocus, writeFocus } from "@/components/km/threads/project-looks";
+import { RelayBackContext } from "@/components/km/threads/relay-cards";
 import {
   useClearEndOnLeave,
   useRunEnds,
@@ -233,6 +234,7 @@ import {
 } from "@/components/km/threads/thread-view";
 import { useAgentSwitch } from "@/components/km/threads/use-agent-switch";
 import { useHandoffFlow } from "@/components/km/threads/use-handoff";
+import { useLimitRelay } from "@/components/km/threads/use-limit-relay";
 import { useSideDocked } from "@/components/km/threads/use-side-docked";
 import {
   focusReplyBox,
@@ -1384,6 +1386,53 @@ export default function ThreadsPage(): React.ReactElement {
     ),
   );
   draftSent.current = startingNew && run !== null;
+  // The limit relay: when the agent runs out, the chat moves to the next one
+  // in Settings, Chats, carrying the chat (use-limit-relay.tsx).
+  const relayChat = useCallback(
+    (vendor: string, text: string): Promise<boolean> =>
+      agentSwitch.relayTo({
+        send,
+        vendor,
+        model: null,
+        effort: effortOf(null, vendor, null),
+        mode: runModeFor(mode, vendor),
+        text,
+      }),
+    // effortOf reads the catalog; it is rebuilt every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- see above
+    [agentSwitch.relayTo, send, mode, catalog],
+  );
+  const limitRelay = useLimitRelay({
+    chatId: startingNew ? null : (target?.id ?? null),
+    vendor: startingNew ? null : (agentSwitch.vendor ?? null),
+    usage:
+      open && agentSwitch.vendor === open.vendor
+        ? (detail?.usage ?? null)
+        : null,
+    run: startingNew ? null : run,
+    stop,
+    relay: relayChat,
+  });
+  // A new chat's first answer ran out: it opens as a chat, where the relay
+  // above moves it on (the New chat page has no chat to carry yet).
+  const newRanOut =
+    startingNew && run !== null && !run.running && run.limit !== undefined;
+  useEffect(() => {
+    if (newRanOut) openThread(newId);
+    // openThread is rebuilt every render; only the run ending matters here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- see above
+  }, [newRanOut, newId]);
+  const switchVendor = agentSwitch.vendor;
+  const switchPick = agentSwitch.pick;
+  const relayBack = useMemo(
+    () => ({
+      current: switchVendor,
+      back: (vendor: string) => {
+        if (switchPick(vendor, null)) focusReplyBox();
+      },
+    }),
+    [switchVendor, switchPick],
+  );
   // "Build this" on a plan card: Edit here, and the agent goes ahead.
   const buildRef = useRef<(threadId: string) => void>(() => undefined);
   buildRef.current = (threadId: string): void => {
@@ -1922,54 +1971,60 @@ export default function ThreadsPage(): React.ReactElement {
             value={(path) => setViewed({ id: open.id, path })}
           >
             <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-              <ThreadView
-                key={open.id}
-                thread={open}
-                reading={
-                  chatReading?.state === "reading"
-                    ? { ...chatReading, waited }
-                    : chatReading
-                }
-                title={titleOf(open, marks)}
-                lines={lines}
-                note={chatNote}
-                live={run}
-                composer={composer}
-                onSaveRule={saveRule}
-                onUndoLearning={detail?.learned ? undoLearning : undefined}
-                denialActions={denialActions}
-                afterReply={secondOpinion.afterReply}
-                opinionFor={secondOpinion.opinionFor}
-                onFork={composer.disabledReason === null ? forkFrom : undefined}
-                onCopyUnsent={
-                  canSend && target?.vendor === "claude"
-                    ? copyUnsent
-                    : undefined
-                }
-                banner={threadBanner}
-                workingIn={workingIn}
-                background={detail?.background ?? []}
-                context={detail?.usage?.context ?? null}
-                handoffs={openHandoffs}
-                actions={
-                  <>
-                    <HandOffButton
-                      disabledReason={handOffReason}
-                      busy={handoff.handingOff?.fromId === target?.id}
-                      onHandOff={handoff.handOff}
-                    />
-                    <TerminalButton
-                      threadId={open.id}
-                      cwd={here?.cwd ?? open.cwd}
-                    />
-                  </>
-                }
-                tally={chatTally(
-                  open.delivery,
-                  detail?.learned,
-                  detail?.blocked,
-                )}
-              />
+              <RelayBackContext.Provider value={relayBack}>
+                <ThreadView
+                  key={open.id}
+                  thread={open}
+                  reading={
+                    chatReading?.state === "reading"
+                      ? { ...chatReading, waited }
+                      : chatReading
+                  }
+                  title={titleOf(open, marks)}
+                  lines={lines}
+                  note={chatNote}
+                  live={run}
+                  composer={composer}
+                  onSaveRule={saveRule}
+                  onUndoLearning={detail?.learned ? undoLearning : undefined}
+                  denialActions={denialActions}
+                  afterReply={secondOpinion.afterReply}
+                  opinionFor={secondOpinion.opinionFor}
+                  onFork={
+                    composer.disabledReason === null ? forkFrom : undefined
+                  }
+                  onCopyUnsent={
+                    canSend && target?.vendor === "claude"
+                      ? copyUnsent
+                      : undefined
+                  }
+                  banner={threadBanner}
+                  workingIn={workingIn}
+                  background={detail?.background ?? []}
+                  context={detail?.usage?.context ?? null}
+                  limitMeter={limitRelay.meter}
+                  limitCard={limitRelay.card}
+                  handoffs={openHandoffs}
+                  actions={
+                    <>
+                      <HandOffButton
+                        disabledReason={handOffReason}
+                        busy={handoff.handingOff?.fromId === target?.id}
+                        onHandOff={handoff.handOff}
+                      />
+                      <TerminalButton
+                        threadId={open.id}
+                        cwd={here?.cwd ?? open.cwd}
+                      />
+                    </>
+                  }
+                  tally={chatTally(
+                    open.delivery,
+                    detail?.learned,
+                    detail?.blocked,
+                  )}
+                />
+              </RelayBackContext.Provider>
               <TerminalDrawer threadId={open.id} cwd={here?.cwd ?? open.cwd} />
             </div>
           </FileViewContext.Provider>

@@ -388,6 +388,8 @@ describe('one thread', () => {
       sentBack: [],
       peers: [],
       edited: null,
+      // Nor what its plan was.
+      plan: null,
       // Nor how many tokens it used.
       usage: null,
       // Nor which how-tos it saved.

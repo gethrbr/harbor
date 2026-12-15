@@ -5,7 +5,7 @@
  * a run says a new one as it comes (`agent-plan` events, `notePlan`), so the
  * Thread panel's limit rows move while the agent works.
  */
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
 
 import { type AgentPlanUsage, threadsBridge } from "./model";
 
@@ -42,6 +42,20 @@ function watch(watcher: () => void): () => void {
   };
 }
 
+/** Ask the app once for the reading it kept for `vendor`. */
+function askKept(vendor: string): void {
+  if (asked.has(vendor)) return;
+  const read = threadsBridge()?.agentPlan;
+  if (!read) return;
+  asked.add(vendor);
+  read(vendor)
+    .then((plan) => {
+      if (plan) notePlan(plan);
+    })
+    // An app that cannot say leaves the chat's own reading as it is.
+    .catch(() => asked.delete(vendor));
+}
+
 /** The newest reading of an agent's plan, or null while none is known. */
 export function useLivePlan(vendor: string): AgentPlanUsage | null {
   useSyncExternalStore(
@@ -49,17 +63,34 @@ export function useLivePlan(vendor: string): AgentPlanUsage | null {
     () => version,
     () => 0,
   );
-  useEffect(() => {
-    if (asked.has(vendor)) return;
-    const read = threadsBridge()?.agentPlan;
-    if (!read) return;
-    asked.add(vendor);
-    read(vendor)
-      .then((plan) => {
-        if (plan) notePlan(plan);
-      })
-      // An app that cannot say leaves the chat's own reading as it is.
-      .catch(() => asked.delete(vendor));
-  }, [vendor]);
+  useEffect(() => askKept(vendor), [vendor]);
   return plans.get(vendor) ?? null;
+}
+
+/** The readings kept for the comma-joined `key`, as of version `at`. */
+function readingsOf(key: string, at: number): Map<string, AgentPlanUsage> {
+  const found = new Map<string, AgentPlanUsage>();
+  if (at < 0) return found;
+  for (const vendor of key.split(",")) {
+    const plan = plans.get(vendor);
+    if (plan) found.set(vendor, plan);
+  }
+  return found;
+}
+
+/** The newest reading of each of `vendors` that has one, by vendor. */
+export function useLivePlans(
+  vendors: readonly string[],
+): ReadonlyMap<string, AgentPlanUsage> {
+  // Read on every change of any reading: a new map each time one changes.
+  const seen = useSyncExternalStore(
+    watch,
+    () => version,
+    () => 0,
+  );
+  const key = vendors.join(",");
+  useEffect(() => {
+    for (const vendor of key.split(",")) if (vendor) askKept(vendor);
+  }, [key]);
+  return useMemo(() => readingsOf(key, seen), [key, seen]);
 }

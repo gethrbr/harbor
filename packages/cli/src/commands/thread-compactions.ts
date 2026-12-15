@@ -11,6 +11,27 @@
 // The command lines may also come before the boundary, so either order is read; a `/compact`
 // that never reached a boundary (nothing to compact) is no compaction and is left out.
 
+// @ts-expect-error - a plain `.mjs` hook module with no types, typed by `KeptWorkModule` below.
+// prettier-ignore
+import * as untypedKeptWork from '../../hooks/_kept-work.mjs';
+
+/** One step of the agent's own plan (its to-do list), as `hooks/_kept-work.mjs` reads it. */
+export interface ThreadPlanItem {
+  readonly text: string;
+  readonly done: boolean;
+}
+
+/**
+ * What the chat held when it was compacted, the things a compaction drops and the prompt hook
+ * sends back (`<kept_after_compact>`): the agent's plan then, how many files it had changed,
+ * and how many asks the person had made.
+ */
+export interface CompactionKept {
+  readonly plan: readonly ThreadPlanItem[] | null;
+  readonly files: number;
+  readonly asks: number;
+}
+
 /** One compaction, as `harbor thread` places it among the chat's events. */
 export interface ThreadCompaction {
   readonly kind: 'compacted';
@@ -19,7 +40,18 @@ export interface ThreadCompaction {
   readonly command: string | null;
   /** What the agent said back, in one plain line or more; empty when it said nothing. */
   readonly said: string;
+  /** What the chat held then. */
+  readonly kept: CompactionKept;
 }
+
+interface KeptWorkModule {
+  workTally(): {
+    line(line: string): void;
+    done(): { plan: ThreadPlanItem[] | null; files: string[]; asks: string[]; askCount: number };
+  };
+}
+
+const keptWork = untypedKeptWork as KeptWorkModule;
 
 const COMMAND_NAME = /<command-name>\/?([^<\s]+)<\/command-name>/;
 const COMMAND_ARGS = /<command-args>([\s\S]*?)<\/command-args>/;
@@ -66,6 +98,7 @@ interface Draft {
   at: string;
   command: string | null;
   said: string;
+  kept: CompactionKept;
   /** The command line was read for it (not only the boundary's `manual`). */
   typed: boolean;
 }
@@ -82,7 +115,10 @@ export async function compactionsFromLines(source: AsyncIterable<string> | Itera
   let early: { command: string; said: string } | null = null;
   // Where a command's output goes: the compaction or early command it belongs to.
   let saidGoesTo: { said: string } | null = null;
+  // The plan, files and asks so far, so each compaction says what it dropped.
+  const work = keptWork.workTally();
   for await (const line of source) {
+    work.line(line);
     if (!line.includes('compact') && !line.includes('"user"') && !line.includes('"assistant"')) continue;
     let row: unknown;
     try {
@@ -95,7 +131,9 @@ export async function compactionsFromLines(source: AsyncIterable<string> | Itera
       const at = isoOrNull(row['timestamp']);
       if (at === null) continue;
       const manual = trigger(row) === 'manual';
+      const sofar = work.done();
       const draft: Draft = {
+        kept: { plan: sofar.plan, files: sofar.files.length, asks: sofar.askCount },
         at,
         command: early?.command ?? (manual ? '/compact' : null),
         said: early?.said ?? '',
@@ -147,5 +185,5 @@ export async function compactionsFromLines(source: AsyncIterable<string> | Itera
     early = null;
     saidGoesTo = null;
   }
-  return found.map(({ at, command, said }) => ({ kind: 'compacted', at, command, said }));
+  return found.map(({ at, command, said, kept }) => ({ kind: 'compacted', at, command, said, kept }));
 }

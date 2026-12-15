@@ -341,6 +341,15 @@ export interface ThreadEvent {
   command?: string | null;
   /** `compacted` only: what the agent said back; empty when nothing. */
   said?: string;
+  /** `compacted` only: what the chat held then (its plan, how many files changed, how many asks). Absent from an older CLI. */
+  kept?: CompactionKept;
+}
+
+/** What a chat held when it was compacted: what the compaction dropped and Harbor sent back. */
+export interface CompactionKept {
+  plan: ThreadPlanItem[] | null;
+  files: number;
+  asks: number;
 }
 
 /**
@@ -374,6 +383,8 @@ export interface ThreadDetail {
    * transcript was read. Absent from an older CLI.
    */
   edited?: string[] | null;
+  /** The agent's own plan, its last to-do list; null when it kept none or no transcript was read. Absent from an older CLI. */
+  plan?: ThreadPlanItem[] | null;
   /**
    * The tokens the chat used and a cost estimate; null when no transcript was read or it
    * carries no usage. Absent from an older CLI.
@@ -681,6 +692,18 @@ export interface LeftOffChat {
   summary: string;
   /** `asks` for a chat whose agent hands Harbor no reply (`codex exec`). */
   summaryFrom: 'reply' | 'asks';
+  /** The agent's own plan, its last to-do list (at most 12 steps); null when it kept none. Absent from an older CLI. */
+  plan?: ThreadPlanItem[] | null;
+  /** The names of the files it changed, at most six. Absent from an older CLI. */
+  files?: string[];
+  /** How many plan steps are not done. Absent from an older CLI. */
+  open?: number;
+}
+
+/** One step of a chat's plan (the agent's own to-do list). */
+export interface ThreadPlanItem {
+  text: string;
+  done: boolean;
 }
 
 /**
@@ -771,6 +794,18 @@ export interface AgentPlanUsage {
 }
 
 /**
+ * A run that ended because its agent ran out of its plan's usage (limit-end.ts): the
+ * page moves the chat to the next agent in the person's order.
+ */
+export interface RunLimit {
+  vendor: string;
+  /** When the limit resets (ISO), when it is known. */
+  resetsAt?: string;
+  /** The window that ran out ("5-hour limit"), when it is known. */
+  label?: string;
+}
+
+/**
  * What a run streams back, in order: the agent's reply text in chunks, each tool it
  * used (`detail` is one short line, at most 200 characters: the command, file or
  * address), and one `done` at the end. `session` carries the agent's own id for the
@@ -792,7 +827,8 @@ export type ThreadRunEvent =
   | ({ runId: string; threadId: string; kind: 'harbor-saved'; call: string } & HarborSaveResult)
   /** A plan the agent proposed in plan mode through a tool of its own (Claude Code's ExitPlanMode). */
   | { runId: string; threadId: string; kind: 'plan'; text: string }
-  | { runId: string; threadId: string; kind: 'done'; ok: boolean; error?: string }
+  /** The run's end. `limit` when it ended because the agent's usage ran out (limit-end.ts). */
+  | { runId: string; threadId: string; kind: 'done'; ok: boolean; error?: string; limit?: RunLimit }
   /** The agent wants to do something that needs the person's OK: show the card. */
   | { runId: string; threadId: string; kind: 'approval'; approval: ApprovalAsk }
   /** A card was answered, by the person, by "Allow for this chat", or by the 10-minute clock. */

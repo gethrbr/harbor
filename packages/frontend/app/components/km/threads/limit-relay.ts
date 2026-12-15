@@ -1,0 +1,238 @@
+/**
+ * The limit relay, the parts with no React: when an agent runs out of its
+ * plan's usage mid-chat, the chat moves to the next agent in the person's
+ * order (Settings, Chats), carrying the chat the way a switch does, and the
+ * new agent is told to carry on from the same step.
+ *
+ * Also the meter's figures (the open agent's fullest window) and the warning
+ * that shows once per chat when that window passes 90%.
+ */
+import { AGENTS } from "../model";
+import { agentName, type PlanLimit, type RunLimit } from "./model";
+import type { CarriedSummary, SwitchedMessage } from "./switches";
+
+/** From this percent of a window the chat warns, once. */
+export const LIMIT_ALERT_PERCENT = 90;
+
+/** The window that is fullest now, or null with none. */
+export function fullestLimit(limits: readonly PlanLimit[]): PlanLimit | null {
+  let fullest: PlanLimit | null = null;
+  for (const limit of limits) {
+    if (!fullest || limit.usedPercent > fullest.usedPercent) fullest = limit;
+  }
+  return fullest;
+}
+
+/** "5-hour limit" as the meter says it: "5h limit". Other names stay as they are. */
+export function meterLabel(label: string): string {
+  return label.replace(/^(\d+)-hour limit$/, "$1h limit");
+}
+
+/** A whole percent, never past 100 or under 0. */
+export function percentOf(limit: PlanLimit): number {
+  return Math.min(100, Math.max(0, Math.round(limit.usedPercent)));
+}
+
+/** "4:40 PM" within a day, "Thu" further out. */
+export function clockOf(iso: string, now: number = Date.now()): string {
+  const at = new Date(iso);
+  if (at.getTime() - now < 24 * 60 * 60 * 1000) {
+    return at.toLocaleTimeString("en-US", {
+      hour: "numeric",
+      minute: "2-digit",
+    });
+  }
+  return at.toLocaleDateString("en-US", { weekday: "short" });
+}
+
+/** True when a window of these is used up and has not reset yet. */
+export function isOut(
+  limits: readonly PlanLimit[] | undefined,
+  now: number = Date.now(),
+): boolean {
+  return (limits ?? []).some(
+    (limit) =>
+      limit.usedPercent >= 100 &&
+      (limit.resetsAt === null || Date.parse(limit.resetsAt) > now),
+  );
+}
+
+/**
+ * The agent a chat moves to when `limited` ran out: the first in `order`
+ * that is installed, is not the one that ran out, and is not known to be
+ * out itself. Null when none is.
+ */
+export function relayChoice(input: {
+  limited: string;
+  order: readonly string[];
+  installed: readonly string[];
+  /** The newest windows known per agent. */
+  readings: ReadonlyMap<string, readonly PlanLimit[]>;
+  now?: number;
+}): string | null {
+  const now = input.now ?? Date.now();
+  return (
+    input.order.find(
+      (vendor) =>
+        vendor !== input.limited &&
+        input.installed.includes(vendor) &&
+        !isOut(input.readings.get(vendor), now),
+    ) ?? null
+  );
+}
+
+/** "hit its 5-hour limit", or "hit its usage limit" when the window is not known. */
+function hitWords(label: string | undefined): string {
+  return `hit its ${(label ?? "usage limit").replace(/^Weekly/, "weekly")}`;
+}
+
+const RELAY_START = "Continue where you stopped. You were taking over from ";
+const RELAY_WORDS = new RegExp(
+  `^${RELAY_START.replace(/\./g, "\\.")}(.+?), which (hit|is close to) its (.+)\\.$`,
+);
+
+/**
+ * The message the next agent gets after the carried chat. `early`: moved
+ * before the agent ran out ("Move it now" at 90%).
+ */
+export function relayWords(limit: RunLimit, early = false): string {
+  const name = agentName(limit.vendor);
+  if (!early) return `${RELAY_START}${name}, which ${hitWords(limit.label)}.`;
+  const window = hitWords(limit.label).replace(/^hit its /, "");
+  return `${RELAY_START}${name}, which is close to its ${window}.`;
+}
+
+/** What a relay's message says: the agent that ran out, and its window. */
+export interface RelayFrom {
+  readonly vendor: string;
+  /** "5-hour limit", "weekly limit", "usage limit". */
+  readonly window: string;
+  /** Moved before it ran out. */
+  readonly early: boolean;
+}
+
+/** A relay's message read back, or null for any other words. */
+export function relayFrom(words: string): RelayFrom | null {
+  const match = RELAY_WORDS.exec(words.trim());
+  if (!match?.[1] || !match[2] || !match[3]) return null;
+  const name = match[1];
+  const agent = Object.values(AGENTS).find((each) => each.name === name);
+  return {
+    vendor: agent ? agent.id : name,
+    window: match[3],
+    early: match[2] !== "hit",
+  };
+}
+
+/** "3:02 PM · Claude Code hit its 5-hour limit", over the relay card. */
+export function limitHitLine(from: RelayFrom, at: string | null): string {
+  const verb = from.early ? "was close to" : "hit";
+  const what = `${agentName(from.vendor)} ${verb} its ${from.window}`;
+  if (!at || Number.isNaN(Date.parse(at))) return what;
+  const clock = new Date(at).toLocaleTimeString("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  return `${clock} · ${what}`;
+}
+
+const WARNED_KEY = "harbor.threads.limit-warned";
+/** Chats remembered; the oldest go first past this. */
+const WARNED_MAX = 200;
+
+function readWarned(): Record<string, string> {
+  try {
+    const parsed: unknown = JSON.parse(
+      window.localStorage.getItem(WARNED_KEY) ?? "{}",
+    );
+    if (typeof parsed !== "object" || parsed === null) return {};
+    return Object.fromEntries(
+      Object.entries(parsed).filter(
+        (entry): entry is [string, string] => typeof entry[1] === "string",
+      ),
+    );
+  } catch {
+    return {};
+  }
+}
+
+/** The window a warning was for: its reset, so a new window may warn again. */
+function windowKey(limit: PlanLimit): string {
+  return `${limit.label}|${limit.resetsAt ?? ""}`;
+}
+
+/** True when this chat should warn about `limit` now: 90% or more, and not warned for this window. */
+export function shouldWarn(threadId: string, limit: PlanLimit | null): boolean {
+  if (!limit) return false;
+  const used = limit.usedPercent;
+  if (used < LIMIT_ALERT_PERCENT || used >= 100) return false;
+  return readWarned()[threadId] !== windowKey(limit);
+}
+
+/** The chat warned about this window: it says nothing more until a new one. */
+export function markWarned(threadId: string, limit: PlanLimit): void {
+  const warned = readWarned();
+  delete warned[threadId];
+  warned[threadId] = windowKey(limit);
+  const kept = Object.entries(warned).slice(-WARNED_MAX);
+  try {
+    window.localStorage.setItem(
+      WARNED_KEY,
+      JSON.stringify(Object.fromEntries(kept)),
+    );
+  } catch {
+    // Storage full or off: the warning may show once more after a reload.
+  }
+}
+
+/** One row of what a relay carried: "The chat", "all 23 messages". */
+export interface CarriedRow {
+  readonly label: string;
+  readonly value: string;
+}
+
+function plural(n: number, one: string): string {
+  return `${n.toLocaleString("en-US")} ${one}${n === 1 ? "" : "s"}`;
+}
+
+/** The chat part of what was carried, in words. */
+function chatWords(switched: SwitchedMessage, summary: CarriedSummary): string {
+  if (switched.kind === "back") {
+    return summary.messages === 0
+      ? "nothing new was said"
+      : `${plural(summary.messages, "message")} since it left`;
+  }
+  if (summary.messages === 0) return "nothing was said yet";
+  if (switched.leftOut > 0) {
+    return `your first message and the last ${plural(summary.messages - 1, "message")}`;
+  }
+  return summary.messages === 1
+    ? "the 1 message"
+    : `all ${plural(summary.messages, "message")}`;
+}
+
+/** The files named, the first three by name. */
+function filesWords(files: readonly string[]): string {
+  // Two paths to one file name read as one: "receipt.tsx" once.
+  const names = [
+    ...new Set(files.map((path) => path.split("/").pop() ?? path)),
+  ];
+  const shown = names.slice(0, 3).join(", ");
+  return names.length > 3 ? `${shown} and ${names.length - 3} more` : shown;
+}
+
+/** What a relay carried, row by row, read from the message it sent. */
+export function carriedRows(
+  switched: SwitchedMessage,
+  summary: CarriedSummary,
+): CarriedRow[] {
+  return [
+    { label: "The chat", value: chatWords(switched, summary) },
+    ...(switched.rules > 0
+      ? [{ label: "Your rules", value: String(switched.rules) }]
+      : []),
+    ...(summary.files.length > 0
+      ? [{ label: "Files named", value: filesWords(summary.files) }]
+      : []),
+  ];
+}

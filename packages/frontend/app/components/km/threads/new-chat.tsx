@@ -256,6 +256,13 @@ export function NewChatView({
   // A fork carries its own chat, so the card is for a plain new chat only.
   const leftOff = useLeftOff(fork || started ? null : choice.folder, beside);
   const [carry, setCarry] = useState(true);
+  // Words the card puts in the box ("Continue: <step>"); a new object each time.
+  const [fill, setFill] = useState<{ text: string } | null>(null);
+  const continueStep = (text: string): void => {
+    // The step needs the chat it came from: the card is switched back on.
+    setCarry(true);
+    setFill({ text });
+  };
 
   // Follow the answer as it streams in.
   useLayoutEffect(() => {
@@ -453,6 +460,7 @@ export function NewChatView({
             disabled={disabledReason !== null}
             controls={controls}
             focusOnOpen
+            draft={fill}
             onSubmit={(text, images) =>
               send(
                 text,
@@ -481,6 +489,9 @@ export function NewChatView({
                   leftOff={leftOff}
                   carry={carry}
                   onCarry={setCarry}
+                  onContinue={
+                    disabledReason === null ? continueStep : undefined
+                  }
                 />
               )}
               {waiting && (

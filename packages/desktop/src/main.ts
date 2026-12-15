@@ -256,6 +256,19 @@ function devFrontendOrigin(): string | null {
   }
 }
 
+/**
+ * `HARBOR_DESKTOP_DEV_CLI` (a path to a checkout's built `cli/dist/index.js`)
+ * runs that CLI under node instead of the installed `harbor`, so a dev window
+ * can show what a branch's CLI reads. A packaged app never reads it.
+ */
+function devCliInvocation(
+  invocation: ReturnType<typeof cliInvocation>
+): ReturnType<typeof cliInvocation> {
+  const entry = process.env['HARBOR_DESKTOP_DEV_CLI'];
+  if (app.isPackaged || !entry) return invocation;
+  return { ...invocation, command: 'node', prefix: [entry] };
+}
+
 function main(): void {
   // `electron .` is named "Electron" in the app menu and About; the packaged app is
   // already "Harbor" (productName). The settings folder is pinned first: it is
@@ -287,7 +300,7 @@ function main(): void {
     if (name !== 'PATH') process.env[name] = value;
   }
 
-  const invocation = cliInvocation(launch, process.env);
+  const invocation = devCliInvocation(cliInvocation(launch, process.env));
   const state: State = {
     origin: null,
     apiUrl: null,
@@ -329,6 +342,9 @@ function main(): void {
     plans: new AgentPlans(join(app.getPath('userData'), 'agent-plans.json')),
     usage: runUsage,
     keptImages,
+    // A dev build only: `HARBOR_FAKE_LIMIT=claude` ends Claude Code's next run on a
+    // made-up usage limit, to watch the chat move to the next agent.
+    fakeLimit: app.isPackaged ? undefined : invocation.env['HARBOR_FAKE_LIMIT']?.trim() || undefined,
   });
   // The agents the Threads page can run, read on the same PATH, with their models.
   const agentCatalog = new AgentCatalogReader({ env: invocation.env });

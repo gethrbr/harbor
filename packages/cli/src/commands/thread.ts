@@ -34,7 +34,7 @@ import {
   type ThreadImage,
   type ThreadImageData,
 } from './thread-images.js';
-import { compactionsFromLines, type ThreadCompaction } from './thread-compactions.js';
+import { compactionsFromLines, type ThreadCompaction, type ThreadPlanItem } from './thread-compactions.js';
 import { prTracker, type PrTracker, type ThreadPr } from './thread-prs.js';
 import { workTracker, type WorkingIn, type WorkTracker } from './thread-working.js';
 import { backgroundTally, liveClaudeSessions, type ThreadBackgroundTask } from './thread-background.js';
@@ -61,10 +61,27 @@ import { resolveOpenCodePaths } from '../providers/opencode-paths.js';
 // @ts-expect-error: a plain `.mjs` with no types, typed by `CarriedSplit` below.
 // prettier-ignore
 import { splitCarried as untypedSplitCarried } from '../../hooks/_carried.mjs';
+// @ts-expect-error - a plain `.mjs` hook module with no types, typed where it is used below.
+// prettier-ignore
+import { planFromLine as untypedPlanFromLine } from '../../hooks/_kept-work.mjs';
 
 /** A message split by `hooks/_carried.mjs`: what Harbor carried in (null for none), and the person's words. */
 type CarriedSplit = (text: string) => { carried: string | null; rest: string };
 const splitCarried = untypedSplitCarried as CarriedSplit;
+const planFromLine = untypedPlanFromLine as (line: string) => ThreadPlanItem[] | null;
+
+/**
+ * The agent's own plan in a transcript's lines: its last to-do list, any agent's spelling
+ * (`hooks/_kept-work.mjs`). Null when it wrote none, or cleared the last one.
+ */
+export async function planFromLines(source: AsyncIterable<string> | Iterable<string>): Promise<ThreadPlanItem[] | null> {
+  let plan: ThreadPlanItem[] | null = null;
+  for await (const line of source) {
+    const items = planFromLine(line);
+    if (items !== null) plan = items.length > 0 ? items : null;
+  }
+  return plan;
+}
 
 export type { ThreadContext, ThreadUsage, ThreadUsageTurn, UsageTokens } from './thread-usage.js';
 export type { PlanLimit, ThreadBilling } from '../agent-billing.js';
@@ -127,7 +144,7 @@ export interface MemoryEvent {
   readonly at: string;
 }
 
-export type { ThreadCompaction } from './thread-compactions.js';
+export type { CompactionKept, ThreadCompaction, ThreadPlanItem } from './thread-compactions.js';
 
 /** Something that happened in the chat between messages: Harbor's memory reaching it, or the agent compacting it. */
 export type ThreadEvent = MemoryEvent | ThreadCompaction;
@@ -225,6 +242,12 @@ export interface ThreadDetail {
    * was read, so nobody can say.
    */
   readonly edited: readonly string[] | null;
+  /**
+   * The agent's own plan, its last to-do list (Claude Code's `TodoWrite`, Codex's
+   * `update_plan`, Gemini CLI's `write_todos`), at most 12 steps. Null when the chat has
+   * none, or no transcript was read. Absent from an older CLI.
+   */
+  readonly plan?: readonly ThreadPlanItem[] | null;
   /**
    * The tokens the chat used, per turn and in all, with a cost estimate where the model's
    * price is known. Null when no transcript was read or it carries no usage (Cursor,
@@ -1681,6 +1704,7 @@ export async function runThread(id: string, options: ThreadOptions = {}): Promis
   let chat: { source: ThreadDetail['source']; messages: ThreadMessage[]; truncated: boolean } | null = null;
   let peerNotes: ThreadPeerMessage[] = [];
   let edited: string[] | null = null;
+  let plan: ThreadPlanItem[] | null = null;
   let usage: ThreadUsage | null = null;
   let savedHowTos: FoundHowTo[] | null = null;
   let foundAgents: FoundSubagent[] | null = null;
@@ -1723,6 +1747,8 @@ export async function runThread(id: string, options: ThreadOptions = {}): Promis
       // A fourth for the how-tos it saved with Harbor's tool: those are tool traffic too.
       const howTos = vendor === 'codex' ? howTosFromCodexLines(lines(transcript)) : howTosFromLines(lines(transcript));
       savedHowTos = await howTos.catch(() => null);
+      // And the agent's own plan, its last to-do list: tool traffic as well.
+      plan = await planFromLines(lines(transcript)).catch(() => null);
       // A fifth for the compactions (`/compact`): the chat reader leaves those lines out too.
       if (vendor !== 'codex') {
         const compactions = await compactionsFromLines(lines(transcript)).catch(() => []);
@@ -1746,6 +1772,8 @@ export async function runThread(id: string, options: ThreadOptions = {}): Promis
         chat = { source: 'transcript', messages: read.messages, truncated: read.truncated };
         usage = read.usage;
       }
+      // Gemini CLI's and Copilot's records are lines too; OpenCode's database is not read for it.
+      if (record.vendor !== 'opencode') plan = await planFromLines(lines(record.path)).catch(() => null);
     } catch {
       // Unreadable now (moved, or no permission): the snapshot still says something.
       if (snapshot === null) {
@@ -1764,7 +1792,7 @@ export async function runThread(id: string, options: ThreadOptions = {}): Promis
   const howTos = savedHowTos === null ? null : savedHowTos.map((howTo) => ({ ...howTo, messageIndex: turnAt(chat.messages, howTo.at) }));
   const subagents =
     foundAgents === null ? null : foundAgents.map((agent) => ({ ...agent, messageIndex: agent.startedAt === null ? null : turnAt(chat.messages, agent.startedAt) }));
-  return { ok: true, thread: { id, vendor, ...chat, events, learned: placed.learned, ...(answer.late ? { learnedLate: true as const } : {}), blocked: placed.blocked, sentBack, peers: peerNotes, edited, usage, howTos, subagents, workingIn, prs, ...(background.length > 0 ? { background } : {}) } };
+  return { ok: true, thread: { id, vendor, ...chat, events, learned: placed.learned, ...(answer.late ? { learnedLate: true as const } : {}), blocked: placed.blocked, sentBack, peers: peerNotes, edited, plan, usage, howTos, subagents, workingIn, prs, ...(background.length > 0 ? { background } : {}) } };
 }
 
 const EVENT_WORDS: Readonly<Record<ThreadEvent['kind'], string>> = {
