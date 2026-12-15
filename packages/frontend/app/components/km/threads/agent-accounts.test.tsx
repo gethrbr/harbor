@@ -432,7 +432,7 @@ describe("the Limits view", () => {
     expect(screen.getByText("Codex")).toBeInTheDocument();
   });
 
-  it("in the popover, has no Add account and puts every agent with no reading on the foot line", () => {
+  it("in the popover, has no Add account and shows nothing for an agent with no reading", () => {
     bridge(["claude", "codex"]);
     setAccountsForTest([claude("default", "Default")]);
     notePlan({
@@ -441,11 +441,16 @@ describe("the Limits view", () => {
       limits: [window5h(42)],
       at: new Date().toISOString(),
     });
-    render(<LimitsView vendors={["claude", "codex"]} compact />);
+    render(<LimitsView vendors={["claude", "codex", "cursor"]} compact />);
     expect(screen.getByText("42% used")).toBeInTheDocument();
+    expect(screen.queryByText("Codex")).not.toBeInTheDocument();
+    expect(screen.queryByText(/No usage seen yet/)).not.toBeInTheDocument();
     expect(
-      screen.getByText("No usage seen yet from Codex"),
-    ).toBeInTheDocument();
+      screen.queryByText(
+        /report their limits|reports its limits|report its limits/,
+      ),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("No reading yet")).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Add account" }),
     ).not.toBeInTheDocument();

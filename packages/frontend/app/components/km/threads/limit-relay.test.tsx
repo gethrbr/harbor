@@ -483,14 +483,9 @@ describe("the meter", () => {
     expect(screen.getByText("Resets Fri")).toBeInTheDocument();
     expect(screen.getByText("4% used")).toBeInTheDocument();
     expect(screen.getAllByText(`Resets ${clock(IN_2H)}`)).toHaveLength(2);
-    expect(
-      screen.getByText("No usage seen yet from Codex"),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        "If Claude Code runs out, Harbor asks, then moves the chat to Codex (then Gemini CLI).",
-      ),
-    ).toBeInTheDocument();
+    // Only readings: no line for an agent without one, and no relay sentence.
+    expect(screen.queryByText(/No usage seen yet/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/runs out/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Accounts and order" }));
     expect(onChangeOrder).toHaveBeenCalledOnce();
   });

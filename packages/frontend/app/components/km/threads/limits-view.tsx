@@ -375,13 +375,17 @@ export function LimitsView({
   );
   const shown = vendors.filter((vendor) => !quiet.includes(vendor));
   // "No usage seen yet" only where a reading can come; the rest never report one.
+  // The popover says neither: it shows readings and nothing else.
   const waiting = quiet.filter((vendor) => REPORTS_LIMITS.includes(vendor));
   const silent = quiet.filter((vendor) => !REPORTS_LIMITS.includes(vendor));
   return (
     <ul aria-label="Usage limits" className="flex flex-col gap-5">
       {shown.map((vendor) => {
         const id = logoIdOf(vendor);
-        const accounts = accountsOf(vendor, all);
+        // The popover shows only what has a reading: an account with none is left out.
+        const accounts = accountsOf(vendor, all).filter(
+          (account) => !compact || limitsOf(vendor, account.id).length > 0,
+        );
         const several = accounts.length > 1;
         return (
           <li key={vendor} className="flex flex-col gap-2.5">
@@ -408,12 +412,12 @@ export function LimitsView({
           </li>
         );
       })}
-      {waiting.length > 0 && (
+      {!compact && waiting.length > 0 && (
         <li className="text-xs text-text-tertiary">
           No usage seen yet from {namesList(waiting)}
         </li>
       )}
-      {silent.length > 0 && (
+      {!compact && silent.length > 0 && (
         <li className="text-xs text-text-tertiary">
           {namesList(silent)} {silent.length === 1 ? "doesn't" : "don't"} report{" "}
           {silent.length === 1 ? "its" : "their"} limits

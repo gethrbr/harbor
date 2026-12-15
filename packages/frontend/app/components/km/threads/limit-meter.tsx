@@ -1,9 +1,9 @@
 /**
  * How much of its plan the open agent has used, by the box: its fullest
  * window as a thin bar and a percent ("5h limit, 82%"). A click opens the
- * Limits view (`limits-view.tsx`): every installed agent and account, each
- * window as each last said on this computer, and the order Harbor moves a
- * chat in when one runs out. Nothing shows while the open agent has no reading.
+ * Limits view (`limits-view.tsx`): each installed agent and account that has a
+ * reading, each window as it last said on this computer, and the button to
+ * accounts and order. Nothing shows while the open agent has no reading.
  */
 import { useState } from "react";
 
@@ -14,34 +14,12 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 import { agentAccountLabel, DEFAULT_ACCOUNT } from "./agent-accounts";
-import { type RelayMode, useChatPrefs } from "./chat-prefs";
 import { PopoverSurface } from "./composer-motion";
 import { fullestLimit, meterLabel, percentOf } from "./limit-relay";
 import { LimitBar, LimitsView } from "./limits-view";
-import { agentName, type PlanLimit } from "./model";
+import { type PlanLimit } from "./model";
 
 export { LimitBar } from "./limits-view";
-
-/**
- * What happens when the open agent runs out, in one sentence: "If Claude Code
- * runs out, Harbor asks, then moves the chat to Codex (then Cursor, Gemini CLI)."
- */
-export function relaySentence(
-  agent: string,
-  order: readonly string[],
-  mode: RelayMode,
-): string {
-  if (order.length === 0) {
-    return `If ${agent} runs out, there is no other agent to move the chat to.`;
-  }
-  const how =
-    mode === "auto"
-      ? "Harbor moves the chat"
-      : "Harbor asks, then moves the chat";
-  const [next, ...rest] = order;
-  const then = rest.length > 0 ? ` (then ${rest.join(", ")})` : "";
-  return `If ${agent} runs out, ${how} to ${next}${then}.`;
-}
 
 export function LimitMeter({
   vendor,
@@ -65,14 +43,10 @@ export function LimitMeter({
   onChangeOrder: () => void;
 }): React.ReactElement | null {
   const [open, setOpen] = useState(false);
-  const { prefs } = useChatPrefs();
   const fullest = fullestLimit(limits);
   if (!fullest) return null;
   const percent = percentOf(fullest);
   const label = meterLabel(fullest.label);
-  const order = prefs.relayOrder.filter(
-    (each) => each !== vendor && installed.includes(each),
-  );
   return (
     <PopoverPrimitive.Root open={open} onOpenChange={setOpen}>
       <PopoverPrimitive.Trigger
@@ -106,14 +80,7 @@ export function LimitMeter({
             first={{ vendor, account, limits }}
           />
         </div>
-        <div className="flex flex-col gap-3 border-t border-border bg-text-primary/[0.02] px-4 py-3">
-          <p className="text-xs leading-relaxed text-text-secondary">
-            {relaySentence(
-              agentName(vendor),
-              order.map(agentName),
-              prefs.relayMode,
-            )}
-          </p>
+        <div className="flex border-t border-border bg-text-primary/[0.02] px-4 py-3">
           <Button
             type="button"
             variant="outline"
