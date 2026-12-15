@@ -4,9 +4,9 @@
  * shaped like a real agy 1.5.31 row or notification, written in a scratch folder: no test
  * reads the real `~/.gemini`.
  */
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -25,7 +25,8 @@ import {
   type AcpReplay,
 } from '../antigravity-chats.js';
 import { runThread } from '../commands/thread.js';
-import { runThreads, threadFromAntigravity } from '../commands/threads.js';
+import { followedOriginOf, runThreads, threadFromAntigravity } from '../commands/threads.js';
+import { OUTSIDE_REPOS_ORIGIN, normalizeOriginUrl } from '../origin.js';
 
 const CHAT = '1f72599d-16ed-4eac-8c7f-771e14baae4d';
 const EDITOR_CHAT = '3fe71bf8-cf0c-4f00-a5c5-a8b4d1cf2223';
@@ -34,6 +35,8 @@ const SCRATCH_CHAT = '9b3c1d2e-5f60-4a7b-8c9d-0e1f2a3b4c5d';
 const SUB_A = '2d13020d-3b94-4ec3-8e99-88876d7813d6';
 const SUB_B = '00d7caa6-88ab-421a-9acb-adf2ff6a44d2';
 const EMPTY_CHAT = '4496837c-9b68-42e0-a294-4a551ec9cc39';
+const SHOP_CHAT = '7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
+const HOME_CHAT = '6c5d4e3f-2a1b-4c0d-9e8f-7a6b5c4d3e2f';
 /** A project folder outside every temp folder; only its path is read, never the folder. */
 const PROJECT = resolve('/work/shop');
 
@@ -80,6 +83,14 @@ async function writeSummaries(rows: readonly { id: string; preview: string; at: 
 /** The CLI's own copy of a chat: only its being there is read. */
 function ownCopy(id: string): void {
   writeFileSync(join(home, 'conversations', `${id}.db`), '');
+}
+
+/** A git repo in `folder` whose origin is `remote`, as a project Harbor follows has; its origin key. */
+function gitRepo(folder: string, remote: string): string {
+  mkdirSync(folder, { recursive: true });
+  execFileSync('git', ['init', '--quiet'], { cwd: folder });
+  execFileSync('git', ['remote', 'add', 'origin', remote], { cwd: folder });
+  return normalizeOriginUrl(remote);
 }
 
 /** A replay as agy's ACP server sends it for the chat "היי". */
@@ -192,15 +203,43 @@ describe('finding agy', () => {
 
 describe('an Antigravity chat as a thread', () => {
   it('is titled by its first message, under its folder', () => {
-    const thread = threadFromAntigravity({ id: CHAT, cwd: root, preview: 'Fix the login page', at: '2026-12-15T14:26:28.205Z' }, new Map());
+    const thread = threadFromAntigravity({ id: CHAT, cwd: root, preview: 'Fix the login page', at: '2026-12-15T14:26:28.205Z' }, null);
     expect(thread).toMatchObject({ id: CHAT, vendor: 'antigravity', cwd: root, title: 'Fix the login page', asks: ['Fix the login page'], reply: null });
     expect(thread.prompts).toEqual([{ at: '2026-12-15T14:26:28.205Z', text: 'Fix the login page' }]);
   });
 
   it('is named by its agent and folder when it has no first message', () => {
-    const thread = threadFromAntigravity({ id: CHAT, cwd: join(root, 'shop'), preview: '', at: '2026-12-15T14:26:28.205Z' }, new Map());
+    const thread = threadFromAntigravity({ id: CHAT, cwd: join(root, 'shop'), preview: '', at: '2026-12-15T14:26:28.205Z' }, null);
     expect(thread.title).toBe('Antigravity chat in shop');
     expect(thread.asks).toEqual([]);
+  });
+
+  it("is under its repo's name, as a Claude Code chat in that folder is", () => {
+    const thread = threadFromAntigravity(
+      { id: CHAT, cwd: join(root, 'shop-checkout'), preview: 'hi', at: '2026-12-15T14:26:28.205Z' },
+      'https://github.com/acme/shop'
+    );
+    expect(thread).toMatchObject({ originUrl: 'https://github.com/acme/shop', repo: 'shop' });
+  });
+});
+
+describe('where an Antigravity chat is listed', () => {
+  it('only in a folder this machine follows, as the hooks keep a Claude Code chat only there', () => {
+    const shop = gitRepo(join(root, 'shop'), 'https://github.com/acme/shop.git');
+    const off = gitRepo(join(root, 'off'), 'https://github.com/acme/off.git');
+    const cache = new Map<string, string>();
+    // A followed repo, and a folder inside it, are keyed on its origin.
+    expect(followedOriginOf(join(root, 'shop'), [shop], cache)).toBe(shop);
+    mkdirSync(join(root, 'shop', 'web'));
+    expect(followedOriginOf(join(root, 'shop', 'web'), [shop], cache)).toBe(shop);
+    // A repo Harbor is off in, a scratch folder (gone since), the home folder, or no folder: none.
+    expect(followedOriginOf(join(root, 'off'), [shop], cache)).toBeNull();
+    expect(followedOriginOf(join(root, 'off'), [shop, off], new Map())).toBe(off);
+    expect(followedOriginOf(join(root, 'agy-cap-scratch', 'proof'), [shop], cache)).toBeNull();
+    expect(followedOriginOf(homedir(), [shop, OUTSIDE_REPOS_ORIGIN], cache)).toBeNull();
+    expect(followedOriginOf(null, [shop], cache)).toBeNull();
+    // With work outside a repo on, a plain folder is listed under that key, as the hooks key it.
+    expect(followedOriginOf(join(root, 'notes'), [shop, OUTSIDE_REPOS_ORIGIN], new Map())).toBe(OUTSIDE_REPOS_ORIGIN);
   });
 });
 
@@ -272,14 +311,32 @@ describe.skipIf(!hasSqlite)('the list and the chat, from the summaries table', (
     expect((await antigravityChats(home, SUB_A)).map((chat) => chat.id)).toEqual([SUB_A]);
   });
 
-  it('puts them in harbor threads only when asked to', async () => {
-    const options = { dir: join(root, 'handoffs'), recallLog: join(root, 'recall.jsonl'), claudeProjects: join(root, 'claude', 'projects') };
+  it('puts them in harbor threads only when asked to, and only those in a folder this machine follows', async () => {
+    // This test's folders are in the temp folder, which the list otherwise leaves out.
+    const options = { dir: join(root, 'handoffs'), recallLog: join(root, 'recall.jsonl'), claudeProjects: join(root, 'claude', 'projects'), tempRoots: [] };
+    const shopFolder = join(root, 'shop');
+    const shop = gitRepo(shopFolder, 'https://github.com/acme/shop.git');
+    await writeSummaries(
+      [
+        { id: SHOP_CHAT, preview: 'Fix the cart', at: '2026-12-15 15:10:00+00:00', folders: JSON.stringify([pathToFileURL(shopFolder).href]) },
+        { id: HOME_CHAT, preview: 'hello', at: '2026-12-15 15:20:00+00:00', folders: JSON.stringify([pathToFileURL(homedir()).href]) },
+      ],
+      false
+    );
+    ownCopy(SHOP_CHAT);
+    ownCopy(HOME_CHAT);
     expect((await runThreads(options)).threads).toEqual([]);
-    const { threads } = await runThreads({ ...options, antigravityHome: home });
-    expect(threads.map((thread) => [thread.id, thread.vendor, thread.title])).toEqual([
-      [CHAT, 'antigravity', 'היי'],
-      [OLDER, 'antigravity', 'Read notes.txt'],
-    ]);
+    // CHAT ran in a folder no repo holds, OLDER names none, HOME_CHAT ran in the home folder.
+    const { threads } = await runThreads({ ...options, antigravityHome: home, origins: [shop] });
+    expect(threads.map((thread) => [thread.id, thread.vendor, thread.repo, thread.originUrl])).toEqual([[SHOP_CHAT, 'antigravity', 'shop', shop]]);
+    // Not given, the synced allowlist is read, and its last good copy when it is damaged.
+    const synced = join(root, 'harbor');
+    mkdirSync(synced, { recursive: true });
+    writeFileSync(join(synced, 'synced-origins.json'), JSON.stringify({ apiBase: 'http://localhost:3001/v1', origins: [shop] }));
+    expect((await runThreads({ ...options, antigravityHome: home })).threads.map((thread) => thread.id)).toEqual([SHOP_CHAT]);
+    writeFileSync(join(synced, 'synced-origins.json'), '');
+    writeFileSync(join(synced, 'synced-origins.last-good.json'), JSON.stringify({ apiBase: 'http://localhost:3001/v1', origins: [shop] }));
+    expect((await runThreads({ ...options, antigravityHome: home })).threads.map((thread) => thread.id)).toEqual([SHOP_CHAT]);
   });
 
   it('opens one with harbor thread, which says where it could not read it', async () => {

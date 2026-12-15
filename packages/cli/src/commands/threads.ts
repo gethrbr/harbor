@@ -25,8 +25,9 @@ import * as untypedTitle from '../../hooks/_title.mjs';
 
 import { antigravityChats, type AntigravityChat } from '../antigravity-chats.js';
 import { age, oneLine, plural } from '../console-format.js';
-import { OUTSIDE_REPOS_ORIGIN, isLocalRepoKey, repoOrigin } from '../origin.js';
-import { handoffDir, recallOutcomesFile } from '../paths.js';
+import { OUTSIDE_REPOS_ORIGIN, effectiveOrigin, isLocalRepoKey, normalizeOriginUrl } from '../origin.js';
+import { handoffDir, harborDir, recallOutcomesFile } from '../paths.js';
+import { readSyncedConfig } from '../state.js';
 import { transcriptRoots } from '../transcripts.js';
 import { liveBackground } from './thread-background.js';
 
@@ -162,6 +163,13 @@ export interface ThreadsOptions {
    * no hooks there to snapshot them. Left out, they are not (a test never reads the real one).
    */
   readonly antigravityHome?: string;
+  /**
+   * The origins this machine follows, which an Antigravity chat's folder must be keyed on to
+   * be listed ({@link followedOriginOf}). Defaults to {@link followedOrigins}, read at call time.
+   */
+  readonly origins?: readonly string[];
+  /** Test seam: the temp folders whose Antigravity chats are left out. Defaults to `tempRoots()`. */
+  readonly tempRoots?: readonly string[];
   /** Test seam: the time a watch's timeout is judged against. Defaults to `Date.now`. */
   readonly now?: () => number;
 }
@@ -292,15 +300,47 @@ export function threadFromSnapshot(snapshot: unknown, logs: ReadonlyMap<string, 
 const AGENT_TITLE_MAX = 80;
 
 /**
- * One Antigravity chat as a thread: its first message is its prompt and its title, and its
- * repo is its folder's (asked of git once per folder through `origins`).
+ * The origins this machine follows: the synced allowlist the hooks gate on, else the last
+ * copy of it read whole, as the hooks fall back to it (`readSyncedConfig` in
+ * `hooks/_credentials.mjs`). Empty when Harbor is not set up here.
  */
-export function threadFromAntigravity(chat: AntigravityChat, origins: Map<string, string>): AgentThread {
-  let originUrl: string | null = null;
-  if (chat.cwd !== null) {
-    if (!origins.has(chat.cwd)) origins.set(chat.cwd, repoOrigin(chat.cwd));
-    originUrl = origins.get(chat.cwd) || null;
+export async function followedOrigins(): Promise<string[]> {
+  const config = await readSyncedConfig();
+  if (config !== null) return config.origins.map((origin) => normalizeOriginUrl(origin)).filter(Boolean);
+  const lastGood = await readText(join(harborDir(), 'synced-origins.last-good.json'));
+  if (lastGood === null) return [];
+  try {
+    const parsed: unknown = JSON.parse(lastGood);
+    const origins = isRecord(parsed) ? parsed['origins'] : null;
+    return Array.isArray(origins) ? origins.map((origin) => normalizeOriginUrl(String(origin))).filter(Boolean) : [];
+  } catch {
+    return [];
   }
+}
+
+/**
+ * The origin a chat run in `cwd` is keyed on when this machine follows it, else null: the
+ * hooks' own rule (`sessionOrigin`), so an Antigravity chat is listed exactly where a Claude
+ * Code chat is. A Claude Code chat is listed only once Harbor's prompt hook kept a snapshot
+ * of it, which it does only in a folder this machine follows, never in the home folder.
+ * Listed from agy's own table without that rule, every folder agy ever ran in became a
+ * project in Threads and in "New chat in": the home folder, a repo Harbor is off in, and a
+ * scratch folder a script made and deleted ("agy-cap-scratch", "proof"; Roei, 2026-12-15).
+ * Asked of git once per folder through `cache`.
+ */
+export function followedOriginOf(cwd: string | null, followed: readonly string[], cache: Map<string, string>): string | null {
+  if (cwd === null) return null;
+  if (!cache.has(cwd)) cache.set(cwd, effectiveOrigin(cwd, followed));
+  const origin = cache.get(cwd) ?? '';
+  return origin !== '' && followed.includes(origin) ? origin : null;
+}
+
+/**
+ * One Antigravity chat as a thread: its first message is its prompt and its title, and its
+ * repo is named from `originUrl`, the origin its folder is followed under
+ * ({@link followedOriginOf}), as a Claude Code chat's snapshot names it.
+ */
+export function threadFromAntigravity(chat: AntigravityChat, originUrl: string | null): AgentThread {
   const ask = titles.plainAsk(chat.preview);
   const title = ask.length > AGENT_TITLE_MAX ? `${ask.slice(0, AGENT_TITLE_MAX - 1).trimEnd()}…` : ask;
   return {
@@ -319,11 +359,14 @@ export function threadFromAntigravity(chat: AntigravityChat, origins: Map<string
   };
 }
 
-/** Antigravity's chats in `home` as threads. Never throws. */
-async function antigravityThreads(home: string): Promise<AgentThread[]> {
-  const origins = new Map<string, string>();
-  const chats = await antigravityChats(home).catch(() => []);
-  return chats.map((chat) => threadFromAntigravity(chat, origins));
+/** Antigravity's chats in `home` as threads, those in a folder `followed` covers only. Never throws. */
+async function antigravityThreads(home: string, followed: readonly string[], scratch?: readonly string[]): Promise<AgentThread[]> {
+  const cache = new Map<string, string>();
+  const chats = await antigravityChats(home, undefined, scratch).catch(() => []);
+  return chats.flatMap((chat) => {
+    const originUrl = followedOriginOf(chat.cwd, followed, cache);
+    return originUrl === null ? [] : [threadFromAntigravity(chat, originUrl)];
+  });
 }
 
 async function readText(path: string): Promise<string | null> {
@@ -374,7 +417,8 @@ export async function runThreads(options: ThreadsOptions = {}): Promise<ThreadsR
 
   // Antigravity's chats, from its own list: no hook snapshots them yet.
   if (options.antigravityHome !== undefined) {
-    for (const thread of await antigravityThreads(options.antigravityHome)) {
+    const followed = options.origins ?? (await followedOrigins());
+    for (const thread of await antigravityThreads(options.antigravityHome, followed, options.tempRoots)) {
       if (!byId.has(thread.id)) byId.set(thread.id, thread);
     }
   }
