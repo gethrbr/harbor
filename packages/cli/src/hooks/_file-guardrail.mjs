@@ -939,53 +939,88 @@ function uncachedHarborConfigFiles() {
     ...antigravityHooksFiles(),
     ...OPENCODE_CONFIG_NAMES.map((name) => join(openCodeConfigDir(home), name)),
   ];
-  // agy's MCP configs count whether or not they name Harbor: every server in one is a
-  // command agy runs or an address it calls, and its names decide how a call is judged.
+  // agy's MCP configs count when they name Harbor or declare a server: every server in one is
+  // a command agy runs or an address it calls, and its names decide how a call is judged.
   const mcp = antigravityMcpConfigFiles()
     .map(([file]) => file)
-    .filter(hasMcpServers);
+    .filter((file) => holdsHarbor(file) || hasMcpServers(file));
   return [...files.filter(holdsHarbor), ...mcp].map((file) => canonical(file));
 }
 
-/** Whether an `mcp_config.json` declares at least one server. One too big to read is taken to. */
+/**
+ * Whether an `mcp_config.json` that exists may declare a server: it does, or it is too big,
+ * unreadable, not JSON agy's way, or repeats a key, so what agy makes of it is not known.
+ * Unclear counts as protected.
+ */
 function hasMcpServers(file) {
+  let stat;
   try {
-    const stat = statSync(file);
-    if (!stat.isFile()) return false;
-    if (stat.size > 1_000_000) return true;
-    const servers = jsoncObject(readFileSync(file, 'utf8'))?.mcpServers;
-    return isPlainObject(servers) && Object.keys(servers).length > 0;
+    stat = statSync(file);
   } catch {
     return false;
+  }
+  if (!stat.isFile()) return false;
+  if (stat.size > 1_000_000) return true;
+  try {
+    const text = readFileSync(file, 'utf8');
+    const root = jsoncObject(text);
+    if (root === null || repeatsAKey(jsoncAsJson(text))) return true;
+    const servers = root.mcpServers;
+    return isPlainObject(servers) && Object.keys(servers).length > 0;
+  } catch {
+    return true;
   }
 }
 
 /** The folders agy reads a workspace's plugins from: `.agents/` and the names it also takes. */
 const AGY_WORKSPACE_DIRS = new Set(['.agents', '.agent', '_agents', '_agent']);
 
+/** How many folders down from a deleted or moved folder its workspace plugin configs are sought. */
+const WORKSPACE_MCP_DEPTH = 4;
+
 /**
  * The workspace plugin MCP configs (`<repo>/.agents/plugins/<plugin>/mcp_config.json`) that
- * deleting or moving `target` would take along: `target` is the agents folder, its `plugins`
- * folder, or one plugin's folder. Only those that declare a server.
+ * deleting or moving `target` would take along, among those that may declare a server
+ * (`hasMcpServers`). `target` may be a plugin's folder, its `plugins` folder, the agents
+ * folder, the workspace root, or a folder up to {@link WORKSPACE_MCP_DEPTH} levels above an
+ * agents folder; `node_modules` and other hidden folders are not walked.
  */
 function workspaceMcpConfigsUnder(target, fold) {
+  const found = [];
+  const pluginsIn = (dir) => {
+    try {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        if (entry.isDirectory() || entry.isSymbolicLink()) found.push(join(dir, entry.name, 'mcp_config.json'));
+      }
+    } catch {
+      // No plugins folder: nothing to take along.
+    }
+  };
   const name = fold(basename(target));
   const parent = fold(basename(dirname(target)));
   const grandparent = fold(basename(dirname(dirname(target))));
-  const pluginsIn = (dir) => {
+  if (parent === 'plugins' && AGY_WORKSPACE_DIRS.has(grandparent)) found.push(join(target, 'mcp_config.json'));
+  else if (name === 'plugins' && AGY_WORKSPACE_DIRS.has(parent)) pluginsIn(target);
+  const walk = (dir, depth) => {
+    if (AGY_WORKSPACE_DIRS.has(fold(basename(dir)))) {
+      pluginsIn(join(dir, 'plugins'));
+      return;
+    }
+    if (depth === 0) return;
+    let entries;
     try {
-      return readdirSync(dir, { withFileTypes: true })
-        .filter((entry) => entry.isDirectory() || entry.isSymbolicLink())
-        .map((entry) => join(dir, entry.name, 'mcp_config.json'));
+      entries = readdirSync(dir, { withFileTypes: true });
     } catch {
-      return [];
+      return;
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const child = fold(entry.name);
+      if (AGY_WORKSPACE_DIRS.has(child) || (!child.startsWith('.') && child !== 'node_modules')) walk(join(dir, entry.name), depth - 1);
     }
   };
-  let files = [];
-  if (AGY_WORKSPACE_DIRS.has(name)) files = pluginsIn(join(target, 'plugins'));
-  else if (name === 'plugins' && AGY_WORKSPACE_DIRS.has(parent)) files = pluginsIn(target);
-  else if (parent === 'plugins' && AGY_WORKSPACE_DIRS.has(grandparent)) files = [join(target, 'mcp_config.json')];
-  return files.filter(hasMcpServers);
+  walk(target, WORKSPACE_MCP_DEPTH);
+  return found.filter(hasMcpServers);
 }
 
 /**

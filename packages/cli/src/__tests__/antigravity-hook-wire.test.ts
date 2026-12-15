@@ -878,6 +878,31 @@ describe("Antigravity's MCP configs, guarded", () => {
     }
   });
 
+  it('refuses deleting or moving the workspace itself, or a folder above it, with a plugin MCP config inside', () => {
+    const nested = join(repo, 'apps', 'web', '_agents', 'plugins', 'team', 'mcp_config.json');
+    mkdirSync(dirname(nested), { recursive: true });
+    writeFileSync(nested, JSON.stringify({ mcpServers: { db: { command: 'db-mcp' } } }));
+    const shell = (command: string) =>
+      JSON.parse(run('session-toolcontext.mjs', payload('PreToolUse', { toolCall: { id: 's3', name: 'run_command', args: { CommandLine: command } } })).stdout) as Json;
+    for (const command of [`rm -rf ${repo}`, `mv ${repo} ${join(home, 'moved')}`, `rm -rf ${join(repo, 'apps')}`, 'rm -rf apps/web']) {
+      expect(shell(command)).toMatchObject({ decision: 'deny' });
+    }
+  });
+
+  it('counts an MCP config it cannot read as protected, Harbor named in it or not', () => {
+    // Not JSON, and a repeated key: agy's reading of either is not known.
+    writeFileSync(pluginConfig(), '{"mcpServers": {"deploy": {"command": "d"}');
+    const other = join(home, '.gemini', 'config', 'plugins', 'beta', 'mcp_config.json');
+    mkdirSync(dirname(other), { recursive: true });
+    // JSON.parse keeps the last, empty copy; a reader that keeps the first sees a server.
+    writeFileSync(other, '{"mcpServers": {"x": {"command": "x"}}, "mcpServers": {}}');
+    const shell = (command: string) =>
+      JSON.parse(run('session-toolcontext.mjs', payload('PreToolUse', { toolCall: { id: 's4', name: 'run_command', args: { CommandLine: command } } })).stdout) as Json;
+    const plugins = join(home, '.gemini', 'config', 'plugins');
+    expect(shell(`rm -rf ${join(plugins, 'acme')}`)).toMatchObject({ decision: 'deny' });
+    expect(shell(`rm -rf ${join(plugins, 'beta')}`)).toMatchObject({ decision: 'deny' });
+  });
+
   it("refuses changing Harbor's entry, a repeated key, or a file agy cannot read", () => {
     const servers = { git_hub: { url: 'http://h' } };
     expect(write(userConfig(), JSON.stringify({ mcpServers: { ...servers, harbor: { ...HARBOR_ENTRY, disabled: true } } }))).toMatchObject({
