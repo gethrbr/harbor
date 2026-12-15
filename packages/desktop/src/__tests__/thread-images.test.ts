@@ -11,7 +11,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { CHANNELS, mainCapabilities, type ThreadRunEvent, type ThreadSendRequest } from '../bridge.js';
 import { checkAttachRequest, KeptImages, MAX_IMAGE_BYTES, sniffImageType, ThreadAttachments } from '../thread-attachments.js';
-import { checkSendRequest, STOPPED, ThreadRuns } from '../thread-runs.js';
+import { IMAGES_ONLY } from '../../../cli/src/commands/thread.js';
+import { checkSendRequest, imagesOnlyText, STOPPED, ThreadRuns } from '../thread-runs.js';
 import { fakeClaude } from './_fake-claude.js';
 
 /** Every fake prints its argv, folder and stdin as one text line, the way its agent writes text. */
@@ -208,6 +209,11 @@ describe('the images a message carries', () => {
     const paths = kept(attachments, PNG, PNG);
     expect(checkSendRequest(request('codex', '  ', paths), attachments)).toMatchObject({ text: 'Look at the 2 attached images.' });
     expect(checkSendRequest(request('codex', '  ', []), attachments)).toEqual({ error: 'Write a message first.' });
+  });
+
+  it('carry words the chat reader knows are not yours, so the chat shows the images alone', () => {
+    // Changed here and not in the reader (cli thread.ts), the words showed as yours again.
+    for (const count of [1, 2, 7]) expect(IMAGES_ONLY.test(imagesOnlyText(count))).toBe(true);
   });
 });
 
