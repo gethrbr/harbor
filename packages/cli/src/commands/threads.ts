@@ -296,9 +296,6 @@ export function threadFromSnapshot(snapshot: unknown, logs: ReadonlyMap<string, 
   };
 }
 
-/** How long a title from a chat's first message may be, as `_title.mjs` holds an ask to. */
-const AGENT_TITLE_MAX = 80;
-
 /**
  * The origins this machine follows: the synced allowlist the hooks gate on, else the last
  * copy of it read whole, as the hooks fall back to it (`readSyncedConfig` in
@@ -341,21 +338,26 @@ export function followedOriginOf(cwd: string | null, followed: readonly string[]
  * ({@link followedOriginOf}), as a Claude Code chat's snapshot names it.
  */
 export function threadFromAntigravity(chat: AntigravityChat, originUrl: string | null): AgentThread {
-  const ask = titles.plainAsk(chat.preview);
-  const title = ask.length > AGENT_TITLE_MAX ? `${ask.slice(0, AGENT_TITLE_MAX - 1).trimEnd()}…` : ask;
+  const repo = repoName(originUrl, chat.cwd);
+  // Titled by a Claude Code chat's own rule: its first substantive ask cleaned ("hi" and a
+  // slash command are skipped), else "<agent> chat in <repo>". Its first message as it was,
+  // up to 80 characters, was a second rule: the row read "fix the login page pls and also
+  // check the..." where a Claude Code chat's read "Fix the login page", and a "היי" chat was
+  // titled "היי" and sent to the AI title writer with nothing to title.
+  const session: TitledSession = { id: chat.id, at: Date.parse(chat.at), asks: chat.preview === '' ? [] : [chat.preview] };
   return {
     id: chat.id,
     vendor: 'antigravity',
     originUrl,
-    repo: repoName(originUrl, chat.cwd),
+    repo,
     branch: null,
     cwd: chat.cwd,
     at: chat.at,
     prompts: chat.preview === '' ? [] : [{ at: chat.at, text: chat.preview }],
     reply: null,
     delivery: { start: 0, updates: 0, afterCompact: 0, nothingNew: 0 },
-    title: title === '' ? `${vendorName('antigravity')} chat${chat.cwd === null ? '' : ` in ${basename(chat.cwd)}`}` : title,
-    asks: ask === '' ? [] : [ask],
+    title: titles.titleOfSessions([session], { agent: vendorName('antigravity'), repo: repo ?? '' }),
+    asks: titleAsks([session]),
   };
 }
 

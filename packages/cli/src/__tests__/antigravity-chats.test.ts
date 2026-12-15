@@ -214,6 +214,26 @@ describe('an Antigravity chat as a thread', () => {
     expect(thread.asks).toEqual([]);
   });
 
+  it("is titled and asked by a Claude Code chat's own rule, not its first message as typed", () => {
+    const at = '2026-12-15T14:26:28.205Z';
+    const cwd = join(root, 'shop');
+    const long = threadFromAntigravity(
+      { id: CHAT, cwd, preview: 'please fix the login page so the reset link works again and also check every other auth page', at },
+      null
+    );
+    // As titleOfSessions gives a Claude Code chat with that first ask.
+    expect(long.title).toBe('Fix the login page so the reset link works again');
+    expect(long.asks).toEqual(['please fix the login page so the reset link works again and also check every other auth page']);
+    // A greeting or a slash command names nothing: the chat is named by its agent and repo, and
+    // has no ask to write an AI title from, as a Claude Code chat's would not.
+    for (const preview of ['היי', 'ok', '/plan']) {
+      const thread = threadFromAntigravity({ id: CHAT, cwd, preview, at }, null);
+      expect(thread.title).toBe('Antigravity chat in shop');
+      expect(thread.asks).toEqual([]);
+      expect(thread.prompts).toEqual([{ at, text: preview }]);
+    }
+  });
+
   it("is under its repo's name, as a Claude Code chat in that folder is", () => {
     const thread = threadFromAntigravity(
       { id: CHAT, cwd: join(root, 'shop-checkout'), preview: 'hi', at: '2026-12-15T14:26:28.205Z' },
