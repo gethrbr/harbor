@@ -950,6 +950,12 @@ export interface AgentModel {
   id: string;
   label: string;
   note?: string;
+  /**
+   * False: the agent's own catalog has it, but the account it is signed in to
+   * cannot use it (Codex lists every model it ships with, and separately the
+   * ones the account's plan allows). Absent when Harbor cannot tell or it can.
+   */
+  onAccount?: false;
 }
 
 /** One agent on this machine: whether it is installed, its version, and its models. */
@@ -963,8 +969,14 @@ export interface AgentCatalogEntry {
   version: string | null;
   /** What the model picker offers; empty means the agent's default only. */
   models: AgentModel[];
-  /** The default model the person set in the agent's own config, when Harbor can read it. */
+  /**
+   * The model the agent runs on when none is picked: the one the person set in
+   * its own config, when Harbor can read it. When that one is not on the
+   * account (`settingNotOnAccount`), the first model the account can use.
+   */
   defaultModel: string | null;
+  /** The model the person's config names, when the account cannot use it; `defaultModel` is then another. */
+  settingNotOnAccount?: string;
   /** How hard it thinks by its own config, when Harbor can read it. */
   effort: AgentEffortSetting;
 }

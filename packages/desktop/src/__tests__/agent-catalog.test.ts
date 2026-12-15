@@ -20,6 +20,7 @@ import {
   readGeminiModels,
   readOpenCodeModels,
   readVersion,
+  usableDefault,
 } from '../agent-catalog.js';
 
 const ESC = '\u001b';
@@ -152,8 +153,9 @@ describe('the agent catalog', () => {
           version: 'codex-cli 0.172.0',
           models: [
             { id: 'gpt-a', label: 'GPT-A', note: 'First.' },
-            { id: 'gpt-b', label: 'GPT-B', note: 'Second.' },
             { id: 'gpt-new', label: 'GPT-New', note: 'Third.' },
+            // Only in the catalog Codex ships with: the account's plan cannot use it.
+            { id: 'gpt-b', label: 'GPT-B', note: 'Second.', onAccount: false },
           ],
           defaultModel: 'gpt-6.2-sol',
           effort: { level: 'medium', byModel: {} },
@@ -312,9 +314,18 @@ describe('reading what the agents print', () => {
   });
 
   it('reads Codex models in its own order, without hidden ones or ids Harbor cannot pass on', () => {
-    expect(readCodexModels(CODEX_BUNDLED, CODEX_FETCHED).map((each) => each.id)).toEqual(['gpt-a', 'gpt-b', 'gpt-new']);
-    // Either catalog alone still lists what it has.
-    expect(readCodexModels(CODEX_BUNDLED, null).map((each) => each.id)).toEqual(['gpt-a', 'gpt-b', 'gpt-old']);
+    // The account's models first; one only the bundled catalog has goes last, marked.
+    expect(readCodexModels(CODEX_BUNDLED, CODEX_FETCHED).map((each) => [each.id, each.onAccount])).toEqual([
+      ['gpt-a', undefined],
+      ['gpt-new', undefined],
+      ['gpt-b', false],
+    ]);
+    // Either catalog alone still lists what it has, none marked: with no account list, Harbor cannot tell.
+    expect(readCodexModels(CODEX_BUNDLED, null).map((each) => [each.id, each.onAccount])).toEqual([
+      ['gpt-a', undefined],
+      ['gpt-b', undefined],
+      ['gpt-old', undefined],
+    ]);
     expect(readCodexModels('not json', CODEX_FETCHED).map((each) => each.id)).toEqual(['gpt-a', 'gpt-new']);
     expect(readCodexModels(null, '{"models":"x"}')).toEqual([]);
   });
@@ -333,6 +344,31 @@ describe('reading what the agents print', () => {
     expect(readGeminiModels(GEMINI_LIST).map((each) => each.id)).toEqual(['auto', 'gemini-3.8-flash']);
     expect(readGeminiModels('{}')).toEqual([]);
     expect(readOpenCodeModels('a/b\n/x\ny/\nno-slash\na/b\n')).toEqual([{ id: 'a/b', label: 'b', note: 'a' }]);
+  });
+
+  it('starts on the first model the account lists when the setting is not on the account, and says so', () => {
+    const models = readCodexModels(CODEX_BUNDLED, CODEX_FETCHED);
+    expect(usableDefault('gpt-b', models)).toEqual({ defaultModel: 'gpt-a', settingNotOnAccount: 'gpt-b' });
+    // On the account, unknown to the list, or none set: the setting stands.
+    expect(usableDefault('gpt-new', models)).toEqual({ defaultModel: 'gpt-new' });
+    expect(usableDefault('gpt-6.2-sol', models)).toEqual({ defaultModel: 'gpt-6.2-sol' });
+    expect(usableDefault(null, models)).toEqual({ defaultModel: null });
+    // No account list: nothing is marked, so nothing changes.
+    expect(usableDefault('gpt-b', readCodexModels(CODEX_BUNDLED, null))).toEqual({ defaultModel: 'gpt-b' });
+    // Every listed model off the account: no better one to start on.
+    expect(usableDefault('x', [{ id: 'x', label: 'X', onAccount: false }])).toEqual({ defaultModel: 'x' });
+  });
+
+  it("gives Codex's default as the account's first model when its config names one the plan cannot use", async () => {
+    const own = join(root, 'home-off-plan');
+    mkdirSync(join(own, '.codex'), { recursive: true });
+    writeFileSync(join(own, '.codex', 'config.toml'), 'model = "gpt-b"\n');
+    const catalog = await new AgentCatalogReader({ env: { ...env(), HOME: own } }).read();
+    const codex = catalog.agents.find((agent) => agent.vendor === 'codex');
+    expect(codex?.defaultModel).toBe('gpt-a');
+    expect(codex?.settingNotOnAccount).toBe('gpt-b');
+    // The others keep theirs as set, with nothing said.
+    expect(catalog.agents.every((agent) => agent.vendor === 'codex' || agent.settingNotOnAccount === undefined)).toBe(true);
   });
 
   it("reads Codex's own top-level model, not a profile's", () => {

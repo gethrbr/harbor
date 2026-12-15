@@ -139,22 +139,46 @@ function codexCatalog(output: string | null): Array<Record<string, unknown>> {
 /**
  * `codex debug models --bundled` (the catalog this Codex ships with) and `codex debug
  * models` (the one it fetched for the account), each `{ models: [{ slug, display_name,
- * description, visibility, priority }] }`. The fetched one may list only some models
- * (on the first Mac it ran on, it left out the model the person's config names), so it
- * is laid over the bundled one by slug rather than replacing it. The ones Codex shows
- * in its own picker (`visibility: "list"`), in its order.
+ * description, visibility, priority }] }`. The fetched one lists only what the account's
+ * plan can use (on the first Mac it ran on, it left out the model the person's config
+ * names, and a run on that model failed: "not supported when using Codex with a ChatGPT
+ * account"). So it is laid over the bundled one by slug, and when it lists anything, a
+ * model only the bundled one has is marked `onAccount: false` and goes after the rest.
+ * The ones Codex shows in its own picker (`visibility: "list"`), in its order.
  */
 export function readCodexModels(bundled: string | null, fetched: string | null): AgentModel[] {
+  const account = codexCatalog(fetched);
+  const onAccount = new Set(account.map((each) => text(each['slug'])));
   const bySlug = new Map<string, Record<string, unknown>>();
-  for (const each of [...codexCatalog(bundled), ...codexCatalog(fetched)]) bySlug.set(text(each['slug']), each);
+  for (const each of [...codexCatalog(bundled), ...account]) bySlug.set(text(each['slug']), each);
   const shown = [...bySlug.values()].filter((each) => each['visibility'] === undefined || each['visibility'] === 'list');
+  const offAccount = (each: Record<string, unknown>): boolean => account.length > 0 && !onAccount.has(text(each['slug']));
   const rank = (each: Record<string, unknown>): number =>
     typeof each['priority'] === 'number' ? each['priority'] : Number.MAX_SAFE_INTEGER;
   return keep(
     shown
-      .sort((a, b) => rank(a) - rank(b))
-      .map((each) => model(text(each['slug']), text(each['display_name']), text(each['description'])))
+      .sort((a, b) => Number(offAccount(a)) - Number(offAccount(b)) || rank(a) - rank(b))
+      .map((each) => {
+        const found = model(text(each['slug']), text(each['display_name']), text(each['description']));
+        return found !== null && offAccount(each) ? { ...found, onAccount: false } : found;
+      })
   );
+}
+
+/**
+ * The default an agent runs on: the person's setting, unless the agent's list marks
+ * it as not on the account; then the first model the account can use, with the
+ * setting kept to say so. Unchanged when the list does not know the setting.
+ */
+export function usableDefault(
+  setting: string | null,
+  models: readonly AgentModel[]
+): { defaultModel: string | null; settingNotOnAccount?: string } {
+  if (setting === null) return { defaultModel: null };
+  const listed = models.find((each) => each.id === setting);
+  const first = models.find((each) => each.onAccount !== false);
+  if (listed?.onAccount !== false || first === undefined) return { defaultModel: setting };
+  return { defaultModel: first.id, settingNotOnAccount: setting };
 }
 
 /**
@@ -423,7 +447,7 @@ export class AgentCatalogReader {
     const base = { vendor: spec.vendor, name: spec.name, defaultModel, effort };
     if (binary === null) return { ...base, installed: false, version: null, models: [] };
     const { version, models } = await this.listed(spec, binary);
-    return { ...base, installed: true, version, models };
+    return { ...base, ...usableDefault(defaultModel, models), installed: true, version, models };
   }
 
   /** The version and models one binary gives, from the cache when it is fresh. */

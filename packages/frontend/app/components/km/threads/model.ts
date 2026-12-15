@@ -876,6 +876,8 @@ export interface AgentModel {
   id: string;
   label: string;
   note?: string;
+  /** False: in the agent's catalog, but the signed-in account's plan cannot use it. */
+  onAccount?: false;
 }
 
 /** One agent on this computer: installed or not, and the models it offers. */
@@ -886,8 +888,14 @@ export interface AgentCatalogEntry {
   version: string | null;
   /** What the model picker offers; empty means the agent's default only. */
   models: AgentModel[];
-  /** The person's own default in the agent's settings, when readable. */
+  /**
+   * The model it runs on when none is picked: the person's own default in the
+   * agent's settings, when readable; the first one the account can use when
+   * that one is not on the account (`settingNotOnAccount`).
+   */
   defaultModel: string | null;
+  /** The model the person's settings name, when the account cannot use it. */
+  settingNotOnAccount?: string;
   /** How hard it thinks by its own config; absent from an older app. */
   effort?: AgentEffortSetting;
 }

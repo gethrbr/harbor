@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AgentCatalog, ThreadUsage } from "./model";
 import {
@@ -231,6 +231,67 @@ describe("pickRows", () => {
   it("lists another agent's recent picks under that agent only", () => {
     const rows = pickRows(claude, "", [{ vendor: "codex", model: "gpt-5" }]);
     expect(rows.recent).toEqual([]);
+  });
+
+  it("puts models the account cannot use last, says so, and never among the recent ones", () => {
+    const codex = {
+      vendor: "codex",
+      name: "Codex",
+      installed: true,
+      version: "0.172.0",
+      models: [
+        { id: "gpt-6.2-sol", label: "GPT-6.2 Sol", onAccount: false as const },
+        { id: "gpt-6-luna", label: "GPT-6 Luna" },
+        { id: "gpt-5.6-luna", label: "GPT-5.6 Luna" },
+      ],
+      defaultModel: "gpt-6-luna",
+      settingNotOnAccount: "gpt-6.2-sol",
+    };
+    const rows = pickRows(codex, "", [
+      { vendor: "codex", model: "gpt-6.2-sol" },
+      { vendor: "codex", model: "gpt-5.6-luna" },
+    ]);
+    expect(rows.recent.map((r) => r.model)).toEqual(["gpt-5.6-luna"]);
+    expect(rows.rest.map((r) => [r.model, r.note])).toEqual([
+      [null, "your setting, gpt-6.2-sol, is not on this account"],
+      ["gpt-6-luna", "gpt-6-luna"],
+      ["gpt-6.2-sol", "Not on your plan"],
+    ]);
+  });
+});
+
+describe("a model the account cannot use, in the picker", () => {
+  const codexAsListed = catalog.agents[1]!;
+  afterEach(() => {
+    catalog.agents[1] = codexAsListed;
+  });
+  beforeEach(() => {
+    catalog.agents[1] = {
+      ...catalog.agents[1]!,
+      models: [
+        { id: "gpt-6-luna", label: "GPT-6 Luna" },
+        { id: "gpt-6.2-sol", label: "GPT-6.2 Sol", onAccount: false },
+      ],
+      defaultModel: "gpt-6-luna",
+      settingNotOnAccount: "gpt-6.2-sol",
+    };
+  });
+
+  it("shows it dimmed with Not on your plan, and the box names the usable default", async () => {
+    renderPicker({ vendor: "codex", lockedTo: "codex" });
+    const box = await screen.findByRole("button", { name: /Codex, GPT-6 Luna/ });
+    fireEvent.click(box);
+    const off = await screen.findByRole("option", { name: /GPT-6\.2 Sol/ });
+    expect(off.textContent).toContain("Not on your plan");
+    expect(off.querySelector(".text-text-tertiary")?.textContent).toBe(
+      "GPT-6.2 Sol",
+    );
+    const usable = screen.getByRole("option", { name: /GPT-6 Luna/ });
+    expect(usable.querySelector(".text-text-primary")?.textContent).toBe(
+      "GPT-6 Luna",
+    );
+    const options = screen.getAllByRole("option");
+    expect(options[options.length - 1]).toBe(off);
   });
 });
 
