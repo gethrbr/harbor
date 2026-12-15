@@ -63,6 +63,15 @@ const reply = (words) => say({ type: 'assistant', message: { role: 'assistant', 
   const init = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'fake', version: '0' } });
   const tools = await rpc('tools/list', {});
   reply('tools: ' + tools.result.tools.map((tool) => tool.name).join(',') + ' protocol: ' + init.result.protocolVersion);
+  if (text.startsWith('later: ')) {
+    // Ends its answer, then asks in a turn of its own (a background command it started finished).
+    say({ type: 'result', subtype: 'success', is_error: false, result: 'Waiting.' });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const answer = await rpc('tools/call', { name: 'approve', arguments: { tool_name: 'Bash', input: { command: text.slice('later: '.length), description: 'Merge it' }, tool_use_id: 'tu' } });
+    reply(answer.result.content[0].text);
+    say({ type: 'result', subtype: 'success', is_error: false, result: 'ok' });
+    process.exit(0);
+  }
   for (const command of text.replace(/^ask: /, '').split(' | ')) {
     const answer = await rpc('tools/call', { name: 'approve', arguments: { tool_name: 'Bash', input: { command, description: 'Publish it' }, tool_use_id: 'tu' } });
     reply(answer.result.content[0].text);
@@ -374,8 +383,9 @@ describe('a Claude Code run that asks', () => {
       const allowed = seen.argv.indexOf('--allowedTools');
       expect(seen.argv[allowed + 1]?.split(',')).toEqual([...HARBOR_OWN_TOOLS]);
       expect(seen.config).toMatchObject({ mcpServers: { harbor_approvals: { type: 'http', url: server.url } } });
-      // The config file is gone once the run ends.
-      expect(existsSync(seen.argv[2] ?? '')).toBe(false);
+      // The config file goes with the agent: kept while it runs, so a turn it takes by
+      // itself after the answer can still ask, and gone once it exits.
+      await expect.poll(() => existsSync(seen.argv[2] ?? '')).toBe(false);
     }
     server.close();
   });
@@ -544,6 +554,27 @@ describe('a Claude Code run that asks', () => {
     const events = await send(runs, 'ask: git push', 'ask');
     expect(JSON.parse(texts(events)[1] ?? '')).toEqual({ behavior: 'deny', message: DENIED_TIMEOUT });
     expect(events.find((event) => event.kind === 'approval-done')).toMatchObject({ decision: 'deny' });
+    server.close();
+  });
+
+  it('shows the card of a turn the agent takes by itself after its answer ended, and carries on with the yes', async () => {
+    const server = new ApprovalServer();
+    await server.listen();
+    let n = 0;
+    const runs = new ThreadRuns({ env: env(), approvals: server, newRunId: () => `run-${++n}` });
+    const events: ThreadRunEvent[] = [];
+    const reply = runs.send({ id: 's1', vendor: 'claude', cwd, text: 'later: gh pr merge 300', mode: 'ask', newChat: false, model: null }, (event) => {
+      events.push(event);
+      if (event.kind === 'approval') runs.answerApproval({ runId: event.runId, approvalId: event.approval.approvalId, decision: 'allow' });
+    });
+    if (!reply.ok) throw new Error(reply.error);
+    // Before the fix the gate closed with the answer: the ask was refused and no card showed.
+    await expect.poll(() => events.filter((event) => event.kind === 'done')).toHaveLength(2);
+    expect(asks(events)).toEqual([expect.objectContaining({ tool: 'Bash', detail: 'gh pr merge 300' })]);
+    const card = events.find((event) => event.kind === 'approval');
+    expect(card?.runId).toBe('run-2');
+    expect(JSON.parse(texts(events).at(-1) ?? '')).toMatchObject({ behavior: 'allow' });
+    expect(events.filter((event) => event.kind === 'done').map((event) => event.runId)).toEqual(['run-1', 'run-2']);
     server.close();
   });
 

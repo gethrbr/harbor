@@ -1321,10 +1321,12 @@ export class ThreadRuns {
         ? (this.approvals?.open({
             cwd,
             onAsk: (approval) => {
-              if (!run.finished) this.say(run, { runId, threadId: id, kind: 'approval', approval });
+              // An ask after the answer ended starts a turn the agent took by itself.
+              if (run.finished && !this.reopen(run, 'tool')) return;
+              this.say(run, { runId: run.runId, threadId: id, kind: 'approval', approval });
             },
             onSettled: (approvalId, decision) => {
-              if (!run.finished) this.say(run, { runId, threadId: id, kind: 'approval-done', approvalId, decision });
+              if (!run.finished) this.say(run, { runId: run.runId, threadId: id, kind: 'approval-done', approvalId, decision });
             },
             // A Harbor guardrail in Hold may be why it asks: the hook wrote the stop down
             // under this chat's session id (the thread id Claude Code runs as).
@@ -1335,7 +1337,7 @@ export class ThreadRuns {
             liftedFor: (request) => liftedGrant(guardStopFiles(this.env), id, cwd, request, { used: usedStops }),
             onAuto: (auto) => {
               const counted = this.noteAuto(id, auto);
-              if (!run.finished) this.say(run, { runId, threadId: id, kind: 'approval-auto', auto: counted });
+              if (!run.finished) this.say(run, { runId: run.runId, threadId: id, kind: 'approval-auto', auto: counted });
             },
           }) ?? null)
         : null;
@@ -1422,7 +1424,7 @@ export class ThreadRuns {
         // Claude Code may take a turn of its own after the answer ended: a background command
         // it started (CI it watches, a dev server) finished. Dropped, the agent worked on, even
         // merged, while the chat showed it idle. The run opens again under a new id instead.
-        if (run.finished && !this.reopen(run, event)) return;
+        if (run.finished && !this.reopen(run, event.kind)) return;
         if (event.kind === 'task') {
           if (event.open) run.agents.add(event.id);
           else if (run.agents.delete(event.id) && run.agents.size === 0 && run.held) this.settleLater(run);
@@ -1491,6 +1493,7 @@ export class ThreadRuns {
       stderr = (stderr + chunk).slice(-4 * STDERR_TAIL);
     });
     child.on('error', (err) => {
+      run.gate?.close();
       clearTimeout(run.timer);
       if (run.killTimer !== null) clearTimeout(run.killTimer);
       if (this.runs.get(id) === run) this.runs.delete(id);
@@ -1500,6 +1503,8 @@ export class ThreadRuns {
     child.on('close', (code: number | null) => {
       if (pending !== '') readLine(pending);
       pending = '';
+      // The agent is gone: its gate and the run's config file go with it.
+      run.gate?.close();
       clearTimeout(run.timer);
       if (run.killTimer !== null) clearTimeout(run.killTimer);
       if (this.runs.get(id) === run) this.runs.delete(id);
@@ -1553,8 +1558,8 @@ export class ThreadRuns {
    * it out of the list), and only for what a turn shows. The new id keeps the page from
    * taking it for the answer that ended; the page asks for it (`rejoin`) and shows it.
    */
-  private reopen(run: Run, event: LineEvent): boolean {
-    if (!OWN_TURN_KINDS.has(event.kind)) return false;
+  private reopen(run: Run, kind: LineEvent['kind']): boolean {
+    if (!OWN_TURN_KINDS.has(kind)) return false;
     if (this.runs.get(run.threadId) !== run || run.killTimer !== null) return false;
     if (run.child.exitCode !== null || run.child.signalCode !== null) return false;
     run.finished = false;
@@ -1617,8 +1622,9 @@ export class ThreadRuns {
       run.live.open = false;
       if (run.child.stdin !== null && !run.child.stdin.destroyed) run.child.stdin.end();
     }
-    // Cards still waiting are a no, and the run's config file goes.
-    run.gate?.close();
+    // Cards still waiting are a no. The gate itself stays until the agent exits: a turn it
+    // takes by itself later (`reopen`) may still ask.
+    run.gate?.gate.endAnswer();
     this.emitTo(run, { runId: run.runId, threadId: run.threadId, kind: 'done', ok, ...(ok || error === undefined ? {} : { error }) });
   }
 }
