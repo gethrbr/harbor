@@ -25,7 +25,7 @@ import {
   signInCommand,
   useAgentAccounts,
 } from "./agent-accounts";
-import { clockOf, meterLabel, percentOf } from "./limit-relay";
+import { clockOf, percentOf } from "./limit-relay";
 import { useLivePlans } from "./live-plan";
 import {
   type AgentAccount,
@@ -74,19 +74,26 @@ export function windowWords(limit: PlanLimit): string {
     : percent;
 }
 
+/** "Resets Wed" or "Resets 4:40 PM"; null with no reset known. */
+export function resetWords(limit: PlanLimit): string | null {
+  return limit.resetsAt ? `Resets ${clockOf(limit.resetsAt)}` : null;
+}
+
+/** One window: its name and percent on a line, a full width bar, and when it resets. */
 function WindowRow({ limit }: { limit: PlanLimit }): React.ReactElement {
+  const percent = percentOf(limit);
+  const reset = resetWords(limit);
   return (
-    <li className="flex items-center gap-2.5 text-2xs">
-      <span className="w-[4.5rem] flex-none text-text-tertiary">
-        {meterLabel(limit.label)}
-      </span>
-      <LimitBar percent={percentOf(limit)} className="w-14" />
-      <span
-        title={`${limit.label}: ${percentOf(limit)}% used`}
-        className="min-w-0 flex-1 truncate text-right tabular-nums text-text-secondary"
-      >
-        {windowWords(limit)}
-      </span>
+    <li
+      className="flex flex-col gap-1.5"
+      title={`${limit.label}: ${percent}% used`}
+    >
+      <div className="flex items-baseline justify-between gap-3 text-xs">
+        <span className="text-text-secondary">{limit.label}</span>
+        <span className="tabular-nums text-text-primary">{percent}% used</span>
+      </div>
+      <LimitBar percent={percent} className="h-1.5 w-full" />
+      {reset && <span className="text-2xs text-text-tertiary">{reset}</span>}
     </li>
   );
 }
@@ -98,10 +105,10 @@ function Windows({
   limits: readonly PlanLimit[];
 }): React.ReactElement {
   if (limits.length === 0) {
-    return <p className="text-2xs text-text-tertiary">No reading yet</p>;
+    return <p className="text-xs text-text-tertiary">No reading yet</p>;
   }
   return (
-    <ul className="flex flex-col gap-1">
+    <ul className="flex flex-col gap-3">
       {limits.map((limit) => (
         <WindowRow key={limit.label} limit={limit} />
       ))}
@@ -213,7 +220,7 @@ function AddAccount({
           disabled={busy || name.trim() === ""}
           className={cn(
             BUTTON,
-            "h-7 bg-text-primary px-2.5 text-background hover:bg-text-primary/90 hover:text-background",
+            "h-7 flex-none whitespace-nowrap bg-text-primary px-2.5 text-background hover:bg-text-primary/90 hover:text-background",
           )}
         >
           {chatId ? "Add and sign in" : "Add"}
@@ -224,14 +231,13 @@ function AddAccount({
             setOpen(false);
             setError(null);
           }}
-          className={cn(BUTTON, "h-7")}
+          className={cn(BUTTON, "h-7 flex-none")}
         >
           Cancel
         </button>
       </div>
       <p className="text-2xs text-text-tertiary">
-        Harbor keeps it in its own folder. Your chats, settings and rules stay
-        shared; only the sign-in and its limits are its own.
+        A separate sign-in with its own limits. Chats and rules stay shared.
       </p>
       {error && (
         <p role="alert" className="text-2xs text-destructive">
@@ -307,6 +313,7 @@ export function LimitsView({
   vendors,
   chatId = null,
   manage = false,
+  compact = false,
   first,
 }: {
   /** The agents shown, in the app's order (the installed ones). */
@@ -315,6 +322,8 @@ export function LimitsView({
   chatId?: string | null;
   /** Show Remove on added accounts (Settings). */
   manage?: boolean;
+  /** Only the readings, no Add account (the meter's popover; accounts are added in Settings). */
+  compact?: boolean;
   /** The open agent's own windows, when the chat knows newer ones than the kept reading. */
   first?: { vendor: string; account: string; limits: readonly PlanLimit[] };
 }): React.ReactElement {
@@ -340,25 +349,25 @@ export function LimitsView({
   // so four "No reading yet" rows do not bury the ones with a reading.
   const quiet = vendors.filter(
     (vendor) =>
-      !ACCOUNT_VENDORS.includes(vendor) &&
+      (compact || !ACCOUNT_VENDORS.includes(vendor)) &&
       accountsOf(vendor, all).every(
         (account) => limitsOf(vendor, account.id).length === 0,
       ),
   );
   const shown = vendors.filter((vendor) => !quiet.includes(vendor));
   return (
-    <ul aria-label="Usage limits" className="flex flex-col gap-3">
+    <ul aria-label="Usage limits" className="flex flex-col gap-5">
       {shown.map((vendor) => {
         const id = agentIdOf(vendor);
         const accounts = accountsOf(vendor, all);
         const several = accounts.length > 1;
         return (
-          <li key={vendor} className="flex flex-col gap-1.5">
-            <span className="flex items-center gap-2 text-xs text-text-primary">
-              {id && <AgentLogo id={id} size={14} />}
+          <li key={vendor} className="flex flex-col gap-2.5">
+            <span className="flex items-center gap-2 text-sm font-medium text-text-primary">
+              {id && <AgentLogo id={id} size={16} />}
               <span className="truncate">{agentName(vendor)}</span>
             </span>
-            <div className={cn("flex flex-col gap-2", several && "pl-[22px]")}>
+            <div className="flex flex-col gap-3">
               {accounts.map((account) => (
                 <AccountBlock
                   key={account.id}
@@ -371,15 +380,15 @@ export function LimitsView({
                 />
               ))}
             </div>
-            {ACCOUNT_VENDORS.includes(vendor) && (
+            {!compact && ACCOUNT_VENDORS.includes(vendor) && (
               <AddAccount vendor={vendor} chatId={chatId} />
             )}
           </li>
         );
       })}
       {quiet.length > 0 && (
-        <li className="text-2xs text-text-tertiary">
-          No reading yet: {quiet.map(agentName).join(", ")}
+        <li className="text-xs text-text-tertiary">
+          No usage seen yet from {quiet.map(agentName).join(", ")}
         </li>
       )}
     </ul>

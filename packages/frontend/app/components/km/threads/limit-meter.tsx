@@ -10,16 +10,38 @@ import { useState } from "react";
 import * as PopoverPrimitive from "@radix-ui/react-popover";
 
 import { KM_FOCUS } from "@/components/km/parts";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 import { agentAccountLabel, DEFAULT_ACCOUNT } from "./agent-accounts";
-import { useChatPrefs } from "./chat-prefs";
+import { type RelayMode, useChatPrefs } from "./chat-prefs";
 import { PopoverSurface } from "./composer-motion";
 import { fullestLimit, meterLabel, percentOf } from "./limit-relay";
 import { LimitBar, LimitsView } from "./limits-view";
 import { agentName, type PlanLimit } from "./model";
 
 export { LimitBar } from "./limits-view";
+
+/**
+ * What happens when the open agent runs out, in one sentence: "If Claude Code
+ * runs out, Harbor asks, then moves the chat to Codex (then Cursor, Gemini CLI)."
+ */
+export function relaySentence(
+  agent: string,
+  order: readonly string[],
+  mode: RelayMode,
+): string {
+  if (order.length === 0) {
+    return `If ${agent} runs out, there is no other agent to move the chat to.`;
+  }
+  const how =
+    mode === "auto"
+      ? "Harbor moves the chat"
+      : "Harbor asks, then moves the chat";
+  const [next, ...rest] = order;
+  const then = rest.length > 0 ? ` (then ${rest.join(", ")})` : "";
+  return `If ${agent} runs out, ${how} to ${next}${then}.`;
+}
 
 export function LimitMeter({
   vendor,
@@ -71,41 +93,39 @@ export function LimitMeter({
         onOpenAutoFocus={(event) => event.preventDefault()}
         side="top"
         align="end"
-        className="quiet-scrollbar max-h-[70vh] w-[22rem] overflow-y-auto px-4 py-3"
+        className="quiet-scrollbar max-h-[70vh] w-[20rem] overflow-y-auto p-0"
       >
-        <h3 className="mb-2 text-xs font-medium text-text-primary">
-          What your agents have left
-        </h3>
-        <LimitsView
-          vendors={installed}
-          chatId={chatId}
-          first={{ vendor, account, limits }}
-        />
-        <div className="mt-2 border-t border-border pt-2.5 text-xs text-text-secondary">
-          <p>When one runs out, move the chat to</p>
-          <p className="mt-1 text-text-primary">
-            {order.length > 0
-              ? order.map(agentName).join(" › ")
-              : "No other agent is installed"}
+        <div className="px-4 pb-4 pt-3.5">
+          <h3 className="mb-3.5 text-2xs font-medium uppercase tracking-wide text-text-tertiary">
+            Usage
+          </h3>
+          <LimitsView
+            vendors={installed}
+            chatId={chatId}
+            compact
+            first={{ vendor, account, limits }}
+          />
+        </div>
+        <div className="flex flex-col gap-3 border-t border-border bg-text-primary/[0.02] px-4 py-3">
+          <p className="text-xs leading-relaxed text-text-secondary">
+            {relaySentence(
+              agentName(vendor),
+              order.map(agentName),
+              prefs.relayMode,
+            )}
           </p>
-          <p className="mt-1 text-2xs text-text-tertiary">
-            {prefs.relayMode === "auto"
-              ? "Harbor moves it by itself."
-              : "Harbor asks you first."}
-          </p>
-          <button
+          <Button
             type="button"
+            variant="outline"
+            size="sm"
+            className="self-start"
             onClick={() => {
               setOpen(false);
               onChangeOrder();
             }}
-            className={cn(
-              "-ml-2.5 mt-2.5 inline-flex h-7 items-center rounded-lg px-2.5 text-xs font-medium text-text-secondary outline-none transition-colors duration-press hover:bg-text-primary/[0.06] hover:text-text-primary",
-              KM_FOCUS,
-            )}
           >
-            Change order
-          </button>
+            Accounts and order
+          </Button>
         </div>
       </PopoverSurface>
     </PopoverPrimitive.Root>

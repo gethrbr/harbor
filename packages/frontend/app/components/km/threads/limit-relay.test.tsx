@@ -470,19 +470,22 @@ describe("the meter", () => {
     });
     expect(button).toHaveTextContent("5h limit82%");
     fireEvent.click(button);
-    expect(
-      await screen.findByText("What your agents have left"),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("Usage")).toBeInTheDocument();
     // Every window of the open agent, and each other agent's, with its reset.
+    expect(screen.getByText("82% used")).toBeInTheDocument();
+    expect(screen.getByText("41% used")).toBeInTheDocument();
+    expect(screen.getByText("Resets Fri")).toBeInTheDocument();
+    expect(screen.getByText("4% used")).toBeInTheDocument();
+    expect(screen.getAllByText(`Resets ${clock(IN_2H)}`)).toHaveLength(2);
     expect(
-      screen.getByText(`82% · resets ${clock(IN_2H)}`),
+      screen.getByText("No usage seen yet from Codex"),
     ).toBeInTheDocument();
-    expect(screen.getByText("41% · resets Fri")).toBeInTheDocument();
-    expect(screen.getByText(`4% · resets ${clock(IN_2H)}`)).toBeInTheDocument();
-    expect(screen.getByText("No reading yet")).toBeInTheDocument();
-    expect(screen.getByText("Codex › Gemini CLI")).toBeInTheDocument();
-    expect(screen.getByText("Harbor asks you first.")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Change order" }));
+    expect(
+      screen.getByText(
+        "If Claude Code runs out, Harbor asks, then moves the chat to Codex (then Gemini CLI).",
+      ),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Accounts and order" }));
     expect(onChangeOrder).toHaveBeenCalledOnce();
   });
 });

@@ -388,12 +388,11 @@ describe("the Limits view", () => {
     render(<LimitsView vendors={["claude", "codex"]} />);
     expect(screen.getByText("Default")).toBeInTheDocument();
     expect(screen.getByText("Work")).toBeInTheDocument();
-    expect(screen.getByText(`42% · resets ${clock(SOON)}`)).toBeInTheDocument();
-    expect(screen.getByText(`81% · resets ${clock(SOON)}`)).toBeInTheDocument();
-    expect(
-      screen.getByText(`100% · resets ${clock(SOON)}`),
-    ).toBeInTheDocument();
-    expect(screen.getAllByText("5h limit")).toHaveLength(2);
+    expect(screen.getByText("42% used")).toBeInTheDocument();
+    expect(screen.getByText("81% used")).toBeInTheDocument();
+    expect(screen.getByText("100% used")).toBeInTheDocument();
+    expect(screen.getAllByText(`Resets ${clock(SOON)}`)).toHaveLength(3);
+    expect(screen.getAllByText("5-hour limit")).toHaveLength(2);
     // Codex has one account and no reading.
     expect(screen.getByText("No reading yet")).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "Add account" })).toHaveLength(
@@ -413,10 +412,31 @@ describe("the Limits view", () => {
     render(<LimitsView vendors={["claude", "codex", "gemini", "opencode"]} />);
     // Gemini has a reading, so it keeps its own row; OpenCode has none.
     expect(screen.getByText("Gemini CLI")).toBeInTheDocument();
-    expect(screen.getByText("No reading yet: OpenCode")).toBeInTheDocument();
+    expect(
+      screen.getByText("No usage seen yet from OpenCode"),
+    ).toBeInTheDocument();
     expect(screen.queryByText("OpenCode")).not.toBeInTheDocument();
     // Codex can take another account, so it keeps its row and its Add account.
     expect(screen.getByText("Codex")).toBeInTheDocument();
+  });
+
+  it("in the popover, has no Add account and puts every agent with no reading on the foot line", () => {
+    bridge(["claude", "codex"]);
+    setAccountsForTest([claude("default", "Default")]);
+    notePlan({
+      vendor: "claude",
+      billing: "subscription",
+      limits: [window5h(42)],
+      at: new Date().toISOString(),
+    });
+    render(<LimitsView vendors={["claude", "codex"]} compact />);
+    expect(screen.getByText("42% used")).toBeInTheDocument();
+    expect(
+      screen.getByText("No usage seen yet from Codex"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Add account" }),
+    ).not.toBeInTheDocument();
   });
 
   it("adds an account and, outside a chat, shows the command that signs in", async () => {
