@@ -274,3 +274,37 @@ describe("a new chat's folder", () => {
     expect(screen.queryByText(/isn't a Harbor project yet/)).toBeNull();
   });
 });
+
+describe("an agent Harbor has no way into yet (Antigravity)", () => {
+  const SAID =
+    "Harbor isn't in Antigravity yet: its chats get none of your Harbor rules or guardrails, and Harbor learns nothing from them.";
+
+  it("is never connected, whatever the folder's checks say", () => {
+    expect(agentLink(HEALTHY, "antigravity")).toEqual({ state: "none" });
+    expect(agentLink(null, "antigravity")).toEqual({ state: "none" });
+  });
+
+  it("says so under the box of a chat in a project Harbor is on in, with no Fix", async () => {
+    const fake = install([{ ok: true, checks: HEALTHY, guardOn: true }]);
+    draw(<HarborHereHint folder={FOLDER} vendor="antigravity" />);
+    expect(await screen.findByText(SAID)).toBeTruthy();
+    await waitFor(() => expect(fake.folderSetup).toHaveBeenCalled());
+    expect(screen.queryByRole("button", { name: "Fix" })).toBeNull();
+  });
+
+  it("says so in the Thread section and on a new chat, never offering to add the folder", async () => {
+    install([{ ok: true, checks: HEALTHY, guardOn: true }], []);
+    draw(
+      <>
+        <HarborHereRows folder={FOLDER} repo="shop" vendor="antigravity" />
+        <NewChatFolderOffer folder="/tmp/loose" vendor="antigravity" />
+      </>,
+    );
+    expect(
+      await screen.findByText("Not available for Antigravity yet"),
+    ).toBeTruthy();
+    expect(screen.queryByText("Antigravity is connected")).toBeNull();
+    expect(screen.getByText(SAID)).toBeTruthy();
+    expect(screen.queryByText(/isn't a Harbor project yet/)).toBeNull();
+  });
+});
