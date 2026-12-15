@@ -158,6 +158,33 @@ describe('harbor uninstall, OpenCode', () => {
   });
 });
 
+describe('harbor uninstall, Antigravity CLI', () => {
+  it("takes Harbor's named hook and MCP entry out, and leaves the person's own hooks and servers", async () => {
+    const antigravity = await import('../providers/antigravity.js');
+    const agy = antigravity.resolveAntigravityPaths(home);
+    await mkdir(agy.configDir, { recursive: true });
+    const lint = { PostToolUse: [{ matcher: 'run_command', hooks: [{ type: 'command', command: './lint.sh' }] }] };
+    await writeFile(agy.hooksFile, JSON.stringify({ 'lint-checker': lint }));
+    await writeFile(agy.mcpFile, JSON.stringify({ mcpServers: { github: { serverUrl: 'https://gh/mcp' } } }));
+    const bin = join(home, '.harbor', 'bin');
+    await antigravity.installHooks({
+      contextHookPath: join(bin, 'session-context.mjs'),
+      reportHookPath: join(bin, 'session-report.mjs'),
+      captureHookPath: join(bin, 'session-capture.mjs'),
+      toolContextHookPath: join(bin, 'session-toolcontext.mjs'),
+      compactHookPath: join(bin, 'session-compact.mjs'),
+    });
+    await antigravity.installMcpServer({ mcpUrl: 'https://mcp/', token: 'agy-jwt' });
+
+    const { runUninstall } = await import('../commands/uninstall.js');
+    const result = await runUninstall();
+
+    expect(result.agents.find((agent) => agent.agent === 'antigravity')).toMatchObject({ hooks: 'removed', mcp: 'removed', error: null });
+    expect(JSON.parse(await readFile(agy.hooksFile, 'utf8'))).toEqual({ 'lint-checker': lint });
+    expect(JSON.parse(await readFile(agy.mcpFile, 'utf8'))).toEqual({ mcpServers: { github: { serverUrl: 'https://gh/mcp' } } });
+  });
+});
+
 describe('harbor uninstall', () => {
   it('takes every hook, every bearer and ~/.harbor off', async () => {
     await wireEverything();

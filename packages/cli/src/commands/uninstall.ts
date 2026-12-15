@@ -25,6 +25,7 @@ import * as claude from '../providers/claude.js';
 import * as codex from '../providers/codex.js';
 import * as copilot from '../providers/copilot.js';
 import * as cursor from '../providers/cursor.js';
+import * as antigravity from '../providers/antigravity.js';
 import * as gemini from '../providers/gemini.js';
 import { resolveGeminiPaths } from '../providers/gemini-paths.js';
 import * as opencode from '../providers/opencode.js';
@@ -369,6 +370,33 @@ async function tearDownOpenCode(home?: string): Promise<AgentTeardown> {
 }
 
 /**
+ * Antigravity CLI: the `harbor` key of `~/.gemini/config/hooks.json` (every other named
+ * hook stays) and the `harbor` entry of `mcp_config.json`. A file it cannot rewrite is refused
+ * before either half is touched.
+ */
+async function tearDownAntigravity(home?: string): Promise<AgentTeardown> {
+  const paths = antigravity.resolveAntigravityPaths(home);
+  const row = { agent: 'antigravity' as const, hooksPath: paths.hooksFile, mcpPath: paths.mcpFile };
+  try {
+    const hadHooks = antigravity.hasHooks(await antigravity.readHooksFile(home));
+    const hadMcp = antigravity.hasMcpServer(await antigravity.readMcpFile(home));
+    if (!hadHooks && !hadMcp) return { ...row, hooks: 'absent', mcp: 'absent', error: null };
+    const faults = faultsByPath(await antigravity.configFaults(home));
+    if (faults.size > 0) return unreadable(row, faults);
+    if (hadHooks) await antigravity.uninstallHooks(home);
+    if (hadMcp) await antigravity.uninstallMcpServer(home);
+    return {
+      ...row,
+      hooks: hadHooks ? 'removed' : 'absent',
+      mcp: hadMcp ? 'removed' : 'absent',
+      error: null,
+    };
+  } catch (err) {
+    return { ...row, hooks: 'failed', mcp: 'failed', error: messageOf(err) };
+  }
+}
+
+/**
  * The row for an agent whose config we could not read.
  *
  * Both halves are marked failed even when only one file is at fault: they
@@ -436,6 +464,7 @@ export async function runUninstall(opts: UninstallOptions = {}): Promise<Uninsta
     await tearDownCopilot(opts.home),
     await tearDownGemini(opts.home),
     await tearDownOpenCode(opts.home),
+    await tearDownAntigravity(opts.home),
   ];
 
   // After the teardown's own writes, which land each file at 0600 again, and
