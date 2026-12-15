@@ -3,10 +3,10 @@
  * mode, and how hard it thinks. Mirrors desktop `thread-runs.ts` and
  * `runners/`, where each flag is named from the agent's own `--help`.
  *
- * Plan: Claude Code, Cursor, Gemini CLI and OpenCode have a plan mode of their
- * own; Codex and Copilot run read-only with a line asking for a plan.
+ * Plan: Claude Code, Cursor, Gemini CLI, OpenCode and Antigravity have a plan
+ * mode of their own; Codex and Copilot run read-only with a line asking for a plan.
  * Effort: Claude Code (`--effort`), Codex (`model_reasoning_effort`) and
- * Copilot (`--reasoning-effort`). The other three take no level.
+ * Copilot (`--reasoning-effort`). The others take no level.
  */
 import type { AgentCatalogEntry, RunEffort, RunMode } from "./model";
 
@@ -17,6 +17,7 @@ const PLANNERS: ReadonlySet<string> = new Set([
   "copilot",
   "gemini",
   "opencode",
+  "antigravity",
 ]);
 
 export const EFFORTS: readonly RunEffort[] = [
@@ -34,7 +35,8 @@ export const EFFORTS: readonly RunEffort[] = [
  * - Copilot: `--reasoning-effort` says "supported levels depend on the model"
  *   and lists none per model, so it gets the three every model takes.
  * - Cursor sets effort only inside some model names (`model[effort=high]`);
- *   Gemini CLI has no level; OpenCode only per-model variants. None here.
+ *   Gemini CLI has no level; OpenCode only per-model variants; Antigravity's
+ *   models carry the level in their id (`gemini-4-neon-high`). None here.
  */
 const LEVELS: Readonly<Record<string, readonly RunEffort[]>> = {
   claude: EFFORTS,

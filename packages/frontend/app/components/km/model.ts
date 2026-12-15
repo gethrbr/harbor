@@ -31,6 +31,25 @@ export const AGENTS: Record<AgentId, AgentMeta> = {
   opencode: { id: "opencode", name: "OpenCode" },
 };
 
+/**
+ * Agents the Threads page runs that Harbor's knowledge does not read yet: no rules
+ * file, no hooks. Each is a chat agent with a logo and a name, and nothing more.
+ */
+export const CHAT_ONLY_AGENTS = {
+  antigravity: { id: "antigravity", name: "Antigravity" },
+} as const;
+export type ChatOnlyAgentId = keyof typeof CHAT_ONLY_AGENTS;
+
+/** Any agent with a logo: one Harbor's knowledge reads, or a chat-only one. */
+export type LogoId = AgentId | ChatOnlyAgentId;
+
+export const isChatOnlyAgent = (id: string): id is ChatOnlyAgentId =>
+  Object.hasOwn(CHAT_ONLY_AGENTS, id);
+
+/** An agent's name, for any agent with a logo. */
+export const logoName = (id: LogoId): string =>
+  isChatOnlyAgent(id) ? CHAT_ONLY_AGENTS[id].name : AGENTS[id].name;
+
 /** Where a rule is written, in the words the screens use. */
 export const SOURCE_LABELS: Record<SourceKind, string> = {
   "claude-md": "CLAUDE.md",

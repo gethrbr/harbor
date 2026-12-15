@@ -1,25 +1,25 @@
 /**
  * An agent's real logo, the one mark that stands for Claude Code, Codex,
- * Cursor, Copilot, Gemini CLI or OpenCode across the knowledge manager. The
+ * Cursor, Copilot, Gemini CLI, OpenCode or Antigravity across the app. The
  * brand colour stays inside the logo; the ink logos use the text tokens, so
  * they read on the light theme and on Night's #121312 alike.
  */
+import { AntigravityIcon } from "@/assets/agents/AntigravityIcon";
 import { ClaudeIcon } from "@/assets/agents/ClaudeIcon";
 import { CodexIcon } from "@/assets/agents/CodexIcon";
 import { CopilotIcon } from "@/assets/agents/CopilotIcon";
 import { CursorIcon } from "@/assets/agents/CursorIcon";
 import { GeminiIcon } from "@/assets/agents/GeminiIcon";
 import { OpenCodeIcon } from "@/assets/agents/OpenCodeIcon";
-import type { AgentId } from "@/lib/api/knowledge-contract";
 import { cn } from "@/lib/utils";
 
-import { AGENTS } from "./model";
+import { type LogoId, logoName } from "./model";
 
 /** 14 in dense row meta, 16 beside a name, 20 where the logo is the node itself. */
 export type AgentLogoSize = 14 | 16 | 20;
 
 const ICONS: Record<
-  AgentId,
+  LogoId,
   (props: { className?: string; size?: number }) => React.ReactElement
 > = {
   claude: ClaudeIcon,
@@ -28,6 +28,7 @@ const ICONS: Record<
   copilot: CopilotIcon,
   gemini: GeminiIcon,
   opencode: OpenCodeIcon,
+  antigravity: AntigravityIcon,
 };
 
 const SIZE_CLASS: Record<AgentLogoSize, string> = {
@@ -37,7 +38,7 @@ const SIZE_CLASS: Record<AgentLogoSize, string> = {
 };
 
 export interface AgentLogoProps {
-  id: AgentId;
+  id: LogoId;
   size?: AgentLogoSize;
   /**
    * True when no visible name sits beside the logo: it then carries the
@@ -62,7 +63,7 @@ export function AgentLogo({
     />
   );
   if (!alone) return logo;
-  const name = AGENTS[id].name;
+  const name = logoName(id);
   return (
     <span
       role="img"

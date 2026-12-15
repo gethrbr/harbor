@@ -34,7 +34,7 @@ import {
 import { listMove } from "@/components/km/threads/list-keys";
 import {
   type AgentCatalogEntry,
-  agentIdOf,
+  logoIdOf,
   agentName,
   isWritableAgent,
   threadsBridge,
@@ -305,7 +305,7 @@ export function AgentModelPicker({
       >
         {trigger?.children ?? (
           <>
-            <AgentLogo id={agentIdOf(vendor) ?? "claude"} size={14} />
+            <AgentLogo id={logoIdOf(vendor) ?? "claude"} size={14} />
             <span className="truncate">{modelLabel(current, running)}</span>
             <ControlCaret />
           </>
@@ -380,7 +380,7 @@ export function AgentModelPicker({
                     className="absolute inset-0 rounded-lg bg-text-primary/[0.05] opacity-0 transition-opacity duration-press group-hover/agent:opacity-100 group-aria-selected/agent:hidden"
                   />
                   <AgentLogo
-                    id={agentIdOf(entry.vendor) ?? "claude"}
+                    id={logoIdOf(entry.vendor) ?? "claude"}
                     size={16}
                     className={cn(
                       "relative transition-opacity duration-fast",

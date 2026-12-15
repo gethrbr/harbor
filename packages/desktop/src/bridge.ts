@@ -894,7 +894,7 @@ export interface ThreadApprovalAnswer {
 }
 
 /** The agents Harbor knows, by the vendor id a thread carries. */
-export type AgentVendor = 'claude' | 'codex' | 'cursor' | 'copilot' | 'gemini' | 'opencode';
+export type AgentVendor = 'claude' | 'codex' | 'cursor' | 'copilot' | 'gemini' | 'opencode' | 'antigravity';
 
 /** One model the model picker offers: `id` is what goes to the agent's model flag. */
 export interface AgentModel {

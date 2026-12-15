@@ -82,6 +82,9 @@ const GEMINI_LIST = JSON.stringify([
   { modelId: 'gemini-3.8-flash', id: 'gemini-3.8-flash', displayName: 'gemini-3.8-flash', description: '' },
 ]);
 
+/** `agy models` (1.5.31): `<id>\t<name>` per line; its spinner goes to stderr. */
+const AGY_LIST = 'gemini-4-neon-medium\tGemini 4 Neon (Medium)\ngemini-4-neon-high\tGemini 4 Neon (High)\nclaude-opus-5-5-high\tClaude Opus 5.5 (High)\nnot-a-line\n';
+
 let root = '';
 let bin = '';
 let home = '';
@@ -93,7 +96,7 @@ beforeAll(() => {
   home = join(root, 'home');
   log = join(root, 'calls.log');
   mkdirSync(bin);
-  for (const dir of ['.claude', '.codex', '.cursor', '.copilot', '.gemini', join('.config', 'opencode')]) {
+  for (const dir of ['.claude', '.codex', '.cursor', '.copilot', '.gemini', join('.gemini', 'antigravity-cli'), join('.config', 'opencode')]) {
     mkdirSync(join(home, dir), { recursive: true });
   }
   const agents: Array<[string, string]> = [
@@ -103,6 +106,7 @@ beforeAll(() => {
     ['copilot', fake("GitHub Copilot CLI 1.0.107.\nRun 'copilot update' to check for updates.\n", { 'help config': COPILOT_HELP })],
     ['gemini', fake(`\n  ${'9'.repeat(80)}\n`, { 'models -o json': GEMINI_LIST })],
     ['opencode', fake('1.2.3\n', { models: 'anthropic/claude-sonnet-5\nopenai/gpt-6.2-sol\nnot a model line\n' })],
+    ['agy', fake('1.5.31\n', { models: AGY_LIST })],
   ];
   for (const [name, source] of agents) {
     const script = join(bin, name);
@@ -115,6 +119,7 @@ beforeAll(() => {
   writeFileSync(join(home, '.copilot', 'settings.json'), '// User settings.\n{\n  "model": "gpt-6.1-sol"\n}\n');
   writeFileSync(join(home, '.gemini', 'settings.json'), JSON.stringify({ model: { name: 'gemini-3.8-flash' } }));
   writeFileSync(join(home, '.config', 'opencode', 'opencode.json'), JSON.stringify({ model: 'rm -rf /' }));
+  writeFileSync(join(home, '.gemini', 'antigravity-cli', 'settings.json'), JSON.stringify({ model: 'Gemini 4 Neon (Medium)', trustedWorkspaces: [] }));
 });
 
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -131,7 +136,7 @@ const calls = (): string[] => {
 };
 
 describe('the agent catalog', () => {
-  it('lists the six agents with their versions, the models their CLIs list and the defaults in their configs', async () => {
+  it('lists the seven agents with their versions, the models their CLIs list and the defaults in their configs', async () => {
     writeFileSync(log, '');
     const catalog = await new AgentCatalogReader({ env: env() }).read();
     expect(catalog).toEqual({
@@ -197,6 +202,20 @@ describe('the agent catalog', () => {
           effort: { level: null, byModel: {} },
         },
         {
+          vendor: 'antigravity',
+          name: 'Antigravity',
+          installed: true,
+          version: '1.5.31',
+          models: [
+            { id: 'gemini-4-neon-medium', label: 'Gemini 4 Neon (Medium)' },
+            { id: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)' },
+            { id: 'claude-opus-5-5-high', label: 'Claude Opus 5.5 (High)' },
+          ],
+          // Its settings.json keeps the model's name; the page gets its id.
+          defaultModel: 'gemini-4-neon-medium',
+          effort: { level: null, byModel: {} },
+        },
+        {
           vendor: 'opencode',
           name: 'OpenCode',
           installed: true,
@@ -225,6 +244,8 @@ describe('the agent catalog', () => {
         'cursor-agent models',
         'gemini --version',
         'gemini models -o json',
+        'agy --version',
+        'agy models',
         'opencode --version',
         'opencode models',
       ].sort()
@@ -241,6 +262,7 @@ describe('the agent catalog', () => {
       ['cursor', false, null, []],
       ['copilot', false, null, []],
       ['gemini', false, null, []],
+      ['antigravity', false, null, []],
       ['opencode', false, null, []],
     ]);
     // The configs still say the person's default.
@@ -254,13 +276,13 @@ describe('the agent catalog', () => {
     const reader = new AgentCatalogReader({ env: env(), now: () => now });
     const first = await Promise.all([reader.read(), reader.read()]);
     expect(first[0]).toEqual(first[1]);
-    expect(calls()).toHaveLength(12);
+    expect(calls()).toHaveLength(14);
     now += 10 * 60_000 - 1;
     await reader.read();
-    expect(calls()).toHaveLength(12);
+    expect(calls()).toHaveLength(14);
     now += 1;
     await reader.read();
-    expect(calls()).toHaveLength(24);
+    expect(calls()).toHaveLength(28);
   });
 
   it('reads the default fresh each time, even while the list is kept', async () => {

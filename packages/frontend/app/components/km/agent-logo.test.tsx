@@ -17,6 +17,13 @@ describe("AgentLogo", () => {
     },
   );
 
+  it("draws Antigravity, an agent the Threads page runs, with its own name", () => {
+    render(<AgentLogo id="antigravity" alone />);
+    const logo = screen.getByRole("img", { name: "Antigravity" });
+    expect(logo).toHaveAttribute("title", "Antigravity");
+    expect(logo.querySelector("svg path")).not.toBeNull();
+  });
+
   it("beside a visible name it is hidden, so the name is not read twice", () => {
     const { container } = render(<AgentLogo id="codex" />);
     expect(screen.queryByRole("img")).toBeNull();

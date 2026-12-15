@@ -99,6 +99,7 @@ const AGENT_NAME: Readonly<Record<string, string>> = {
   copilot: 'GitHub Copilot',
   gemini: 'Gemini CLI',
   opencode: 'OpenCode',
+  antigravity: 'Antigravity',
 };
 
 /** The modes the page may ask for. */

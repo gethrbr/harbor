@@ -1,6 +1,6 @@
 // The agents the Threads page can run, and the models each can run on.
 //
-// For each of the six agents: whether its binary is on the PATH the app runs agents
+// For each of the seven agents: whether its binary is on the PATH the app runs agents
 // with, its version, the models its own CLI lists, and the default model the person
 // set in its config. Every command here only lists (no prompt is ever sent), runs
 // with no shell and a short timeout, and its answer is kept for 10 minutes. Config
@@ -208,6 +208,31 @@ export function readOpenCodeModels(output: string): AgentModel[] {
   return keep(found);
 }
 
+/**
+ * `agy models` (1.5.31): one `<id>\t<name>` line per model the account may use
+ * (`gemini-4-neon-medium\tGemini 4 Neon (Medium)`), the effort in the id. Signed out,
+ * it lists none and says "Please sign in" on stderr.
+ */
+export function readAntigravityModels(output: string): AgentModel[] {
+  const found: Array<AgentModel | null> = [];
+  for (const line of plainLines(output)) {
+    const match = /^(\S+)\s+(.+)$/.exec(line);
+    if (match === null) continue;
+    found.push(model(match[1] ?? '', match[2] ?? ''));
+  }
+  return keep(found);
+}
+
+/**
+ * The default model by an id Harbor can pass on. An agent that keeps the model's name
+ * instead (Antigravity's settings.json: `"model": "Gemini 4 Neon (Medium)"`) has it
+ * looked up among the models it lists. Null when it names none Harbor can pass on.
+ */
+export function defaultModelId(chosen: string | null, models: readonly AgentModel[]): string | null {
+  if (chosen === null) return null;
+  return passable(chosen) ?? models.find((each) => each.label === chosen.trim())?.id ?? null;
+}
+
 /** A file's text, or null when it cannot be read. */
 function readText(file: string): string | null {
   try {
@@ -271,6 +296,11 @@ const DEFAULT_MODEL: Readonly<Record<AgentVendor, (home: string, env: NodeJS.Pro
   opencode: (home, env) => {
     const dir = join(envDir(env, 'XDG_CONFIG_HOME', join(home, '.config')), 'opencode');
     return passable((readJsonFile(join(dir, 'opencode.json')) ?? readJsonFile(join(dir, 'opencode.jsonc')))?.['model']);
+  },
+  // ~/.gemini/antigravity-cli/settings.json `"model": "<name>"`: its name, made an id by `defaultModelId`.
+  antigravity: (home) => {
+    const chosen = readJsonFile(join(home, '.gemini', 'antigravity-cli', 'settings.json'))?.['model'];
+    return typeof chosen === 'string' && chosen.trim() !== '' ? chosen.trim() : null;
   },
 };
 
@@ -339,7 +369,7 @@ interface AgentSpec {
   list: ModelSource;
 }
 
-/** The six agents, in the order the page shows them. */
+/** The seven agents, in the order the page shows them. */
 export const AGENTS: readonly AgentSpec[] = [
   { vendor: 'claude', name: 'Claude Code', binary: 'claude', list: { fixed: CLAUDE_MODELS } },
   {
@@ -354,6 +384,7 @@ export const AGENTS: readonly AgentSpec[] = [
   { vendor: 'cursor', name: 'Cursor', binary: 'cursor-agent', list: listedBy(['models'], readCursorModels) },
   { vendor: 'copilot', name: 'Copilot', binary: 'copilot', list: listedBy(['help', 'config'], readCopilotModels) },
   { vendor: 'gemini', name: 'Gemini CLI', binary: 'gemini', list: listedBy(['models', '-o', 'json'], readGeminiModels) },
+  { vendor: 'antigravity', name: 'Antigravity', binary: 'agy', list: listedBy(['models'], readAntigravityModels) },
   { vendor: 'opencode', name: 'OpenCode', binary: 'opencode', list: listedBy(['models'], readOpenCodeModels) },
 ];
 
@@ -420,10 +451,10 @@ export class AgentCatalogReader {
     } catch {
       effort = NO_EFFORT;
     }
-    const base = { vendor: spec.vendor, name: spec.name, defaultModel, effort };
-    if (binary === null) return { ...base, installed: false, version: null, models: [] };
+    const base = { vendor: spec.vendor, name: spec.name, effort };
+    if (binary === null) return { ...base, defaultModel: defaultModelId(defaultModel, []), installed: false, version: null, models: [] };
     const { version, models } = await this.listed(spec, binary);
-    return { ...base, installed: true, version, models };
+    return { ...base, defaultModel: defaultModelId(defaultModel, models), installed: true, version, models };
   }
 
   /** The version and models one binary gives, from the cache when it is fresh. */
