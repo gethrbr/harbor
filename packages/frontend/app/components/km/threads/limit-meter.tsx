@@ -9,7 +9,6 @@ import { useState } from "react";
 
 import * as PopoverPrimitive from "@radix-ui/react-popover";
 
-import { KM_FOCUS } from "@/components/km/parts";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -66,7 +65,8 @@ export function LimitMeter({
         className={cn(
           "inline-flex h-[26px] flex-none select-none items-center gap-1.5 rounded-md px-1.5 text-2xs tabular-nums text-text-tertiary outline-none",
           "hover:bg-text-primary/[0.06] hover:text-text-secondary data-[state=open]:bg-text-primary/[0.08]",
-          KM_FOCUS,
+          // Focus is a fill, never a white outline (founder, 12-15).
+          "focus-visible:bg-text-primary/[0.06]",
         )}
       >
         {windows.map((window, index) => (

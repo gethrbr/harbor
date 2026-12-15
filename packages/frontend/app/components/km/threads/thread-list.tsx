@@ -1587,7 +1587,8 @@ const ThreadRow = memo(function ThreadRow({
     !open && "hover:bg-secondary",
     // Moving by key: no hover light under a resting pointer.
     !open && "[[data-key-nav]_&]:hover:bg-transparent",
-    KM_FOCUS,
+    // Focus shows as the row's fill, never a white outline around it (founder, 12-15).
+    "outline-none focus-visible:bg-secondary",
   );
   // The open row's fill appears in place, as in Linear: a click lands on a row
   // the hover already lit, so nothing moves. A shared fill sliding between rows
