@@ -587,7 +587,6 @@ function jsoncObject(text) {
 function antigravityMcpHarm(before, after) {
   const was = jsoncObject(before);
   const wasServers = isPlainObject(was?.mcpServers) ? was.mcpServers : {};
-  if (Object.keys(wasServers).length === 0) return null;
   const now = jsoncObject(after);
   if (now === null || repeatsAKey(jsoncAsJson(after))) {
     return "leave Antigravity's MCP config in a shape it may read differently or not at all";
@@ -597,8 +596,22 @@ function antigravityMcpHarm(before, after) {
   if (gone !== undefined) {
     return `remove or rename the MCP server \`${gone}\`, which changes which server Harbor's rules judge a call as`;
   }
-  if (Object.hasOwn(wasServers, 'harbor') && stable(nowServers.harbor) !== stable(wasServers.harbor)) {
-    return "change Harbor's MCP entry (`harbor init` rewrites it)";
+  // An entry's command, arguments, environment, address or headers are what agy runs or
+  // calls next session: an agent that rewrites one runs its own code there.
+  const changed = Object.keys(wasServers).find((server) => stable(nowServers[server]) !== stable(wasServers[server]));
+  if (changed !== undefined) {
+    return changed === 'harbor'
+      ? "change Harbor's MCP entry (`harbor init` rewrites it)"
+      : `change the MCP server \`${changed}\`, whose command or address agy runs next session`;
+  }
+  // Adding a server that runs a command or reaches an address is the person's to do.
+  const added = Object.keys(nowServers).find(
+    (server) =>
+      !Object.hasOwn(wasServers, server) &&
+      (!isPlainObject(nowServers[server]) || ['command', 'url', 'serverUrl', 'httpUrl'].some((key) => key in nowServers[server]))
+  );
+  if (added !== undefined) {
+    return `add the MCP server \`${added}\`, which agy would run or call next session; add it yourself with agy mcp add`;
   }
   return null;
 }
