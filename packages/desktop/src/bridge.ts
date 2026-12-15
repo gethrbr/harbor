@@ -758,6 +758,14 @@ export type ThreadSendReply = { ok: true; runId: string } | { ok: false; error: 
  * renderer that crashed): what was sent, how, and the events it streamed so far, in
  * order. The page that asks gets the run's further events (`threadRunning`).
  */
+/** A chat the app runs an answer in, as the list asks for them (`threadsRunning`). */
+export interface RunningThread {
+  /** The chat's id: a new chat's own id once its agent said one. */
+  threadId: string;
+  vendor: string;
+  cwd: string;
+}
+
 export interface ThreadRunning {
   runId: string;
   vendor: string;
@@ -769,6 +777,11 @@ export interface ThreadRunning {
   model: string | null;
   effort: RunEffort | null;
   /** What it streamed so far that the chat shows: words, tools, saves and approval cards. */
+  /**
+   * A turn the agent took by itself after its answer ended (a background command it
+   * started finished): no message of yours started it, and `text` is empty.
+   */
+  own?: boolean;
   events: ThreadRunEvent[];
 }
 
@@ -1105,6 +1118,8 @@ export interface HarborBridge {
    * its further events come to this page on `onThreadEvent`. Null when none runs.
    */
   threadRunning(threadId: string): Promise<ThreadRunning | null>;
+  /** Every chat the app runs an answer in, so a page that lost them lists them as running. */
+  threadsRunning(): Promise<RunningThread[]>;
   /**
    * "Send now" while Claude Code answers: the words go to the running agent, which
    * reads them after its current step. Other agents answer `live: false`.
@@ -1365,6 +1380,7 @@ export const CHANNELS = {
   threadSend: 'harbor:thread-send',
   threadStop: 'harbor:thread-stop',
   threadRunning: 'harbor:thread-running',
+  threadsRunning: 'harbor:threads-running',
   threadSteer: 'harbor:thread-steer',
   agentPlan: 'harbor:agent-plan',
   agentAccounts: 'harbor:agent-accounts',

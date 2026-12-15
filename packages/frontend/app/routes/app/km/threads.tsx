@@ -1417,6 +1417,7 @@ export default function ThreadsPage(): React.ReactElement {
       runVendor,
       runModel,
     ),
+    chat.dataUpdatedAt,
   );
   draftSent.current = startingNew && run !== null;
   // The limit relay: when the agent runs out, the chat moves to the next one

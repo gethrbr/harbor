@@ -445,6 +445,14 @@ export function steeredRow(row: Record<string, unknown>): Record<string, unknown
   return { type: 'user', timestamp: row['timestamp'] ?? attachment['timestamp'], message: { role: 'user', content: prompt } };
 }
 
+/**
+ * The words Harbor's desktop app sends with images and no words of yours (its
+ * `imagesOnlyText`): an agent needs some words beside an image. They are not
+ * yours, so the message shows its images alone. Shown, they read as words you
+ * wrote, and the page, which sent none, drew the message a second time.
+ */
+export const IMAGES_ONLY = /^Look at the (?:attached image|\d+ attached images)\.$/;
+
 /** The images the person put on one Claude Code user line; none on a tool result, a note or an echo. */
 function userImages(row: Record<string, unknown>): ImageSource[] {
   if (row['isMeta'] === true || row['isCompactSummary'] === true || row['isVisibleInTranscriptOnly'] === true) return [];
@@ -608,7 +616,8 @@ function chatBuilder(): ChatBuilder {
     truncated = true;
   };
   return {
-    add(role, text, at, images = [], steered = false) {
+    add(role, said, at, images = [], steered = false) {
+      const text = role === 'user' && images.length > 0 && IMAGES_ONLY.test(said.trim()) ? '' : said;
       const last = messages[messages.length - 1];
       const joins = role === 'agent' && last?.role === 'agent' && !turnBroken;
       turnBroken = false;

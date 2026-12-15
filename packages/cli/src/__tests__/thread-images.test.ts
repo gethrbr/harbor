@@ -159,6 +159,26 @@ describe('images in a Claude Code transcript', () => {
     await expect(runThreadImage('s1', huge?.ref ?? '')).rejects.toThrow('over 10 MB');
   });
 
+  it("shows a message Harbor's app sent with images and no words as the images alone", async () => {
+    // The app gives the agent words beside an image you sent alone (desktop `imagesOnlyText`).
+    // Shown, they read as yours, and the page, which sent none, drew the message twice.
+    const { messages } = await chatFromLines([
+      user([imageBlock(SHOT), { type: 'text', text: 'Look at the attached image.' }], 0),
+      // Claude Code's note of where the image is: not the person's either.
+      user([{ type: 'text', text: '[Image: source: /tmp/images/1.png]' }], 0, { isMeta: true }),
+      assistant('I see the limits panel.', 1),
+      user([imageBlock(SHOT), imageBlock(SHOT), { type: 'text', text: 'Look at the 2 attached images.' }], 2),
+      // The same words typed by you, with no image, stay yours.
+      user('Look at the attached image.', 3),
+    ]);
+    expect(messages.map((message) => [message.role, message.text, message.images?.length ?? 0])).toEqual([
+      ['user', '', 1],
+      ['agent', 'I see the limits panel.', 0],
+      ['user', '', 2],
+      ['user', 'Look at the attached image.', 0],
+    ]);
+  });
+
   it('says how many images a message carried in the terminal', async () => {
     writeTranscript('s1', rows);
     expect(renderThread(await runThread('s1')).split('\n')).toContain('You    (1 image) [Image #1] why is this red');

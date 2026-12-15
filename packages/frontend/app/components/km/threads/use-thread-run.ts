@@ -39,6 +39,7 @@ import {
   type RunMode,
   threadsBridge,
   type ThreadRunEvent,
+  type RunningThread,
   type ThreadRunning,
   type ThreadSteerReply,
 } from "./model";
@@ -111,6 +112,11 @@ export interface LiveRun {
   limit?: RunLimit;
   /** The model it was sent with; null for the agent's own default. */
   model?: string | null;
+  /**
+   * A turn the agent took by itself after its answer ended (a background command
+   * it started finished): no message of yours above it, one line saying so.
+   */
+  own?: boolean;
 }
 
 /** Whether a part is the growing words named by one of `keys`. */
@@ -696,6 +702,37 @@ export function rejoinRun(
   return rejoined;
 }
 
+/**
+ * Ask the app for every chat it runs an answer in, and show each one the page
+ * does not (`rejoinRun`): the list then marks it running, and the chat shows it.
+ */
+export async function rejoinAllRuns(): Promise<void> {
+  const list = threadsBridge()?.threadsRunning;
+  if (!list) return;
+  let running: readonly RunningThread[];
+  try {
+    running = await list();
+  } catch {
+    // An app from before it could list them: each chat still asks when opened.
+    return;
+  }
+  await Promise.all(
+    running
+      .filter((each) => !slots.get(each.threadId)?.run.running)
+      .map((each) =>
+        rejoinRun(
+          {
+            id: each.threadId,
+            vendor: each.vendor,
+            cwd: each.cwd,
+            newChat: false,
+          },
+          () => undefined,
+        ),
+      ),
+  );
+}
+
 async function showRunning(
   target: RunTarget,
   onDone: RunDone,
@@ -724,6 +761,7 @@ async function showRunning(
       heardAt: Date.now(),
       model: found.model,
       ...(quiet ? { quiet } : {}),
+      ...(found.own ? { own: true } : {}),
     },
     runId: found.runId,
     sessionId: threadId,
@@ -866,6 +904,13 @@ function onEvent(event: ThreadRunEvent): void {
   if (endedRuns.has(endedKey(event))) return;
   const slot = slots.get(event.threadId);
   if (!slot) return;
+  // A run the page did not start, in a chat whose answer ended: the agent took a
+  // turn by itself (a background command it started finished). Taken as the ended
+  // answer's, it was lost; the page asks for it and shows it as it runs.
+  if (!slot.run.running) {
+    if (event.kind !== "done") void rejoinRun(slot.target, slot.onDone);
+    return;
+  }
   if (slot.runId !== null && event.runId !== slot.runId) return;
   // Anything from the agent says it is not stuck; only what shows redraws.
   slot.run = { ...slot.run, heardAt: Date.now() };
@@ -1069,6 +1114,23 @@ export function useRunningThreads(): ReadonlySet<string> {
     () => version,
     () => 0,
   );
+  // Chats the app runs an answer in that the page lost (a reload, the window
+  // opened again) are listed as running too: asked now and whenever you come back.
+  useEffect(() => {
+    const ask = (): void => {
+      void rejoinAllRuns();
+    };
+    const onVisible = (): void => {
+      if (document.visibilityState === "visible") ask();
+    };
+    ask();
+    window.addEventListener("focus", ask);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener("focus", ask);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, []);
   return useMemo(() => {
     void seen;
     const running = new Set<string>();
@@ -1428,6 +1490,8 @@ export function useThreadRun(
   onDone: RunDone,
   /** How hard the agent thinks; null keeps its own default. */
   effort: RunEffort | null = null,
+  /** When the chat was last read from disk: each new read asks the app what runs there. */
+  readAt = 0,
 ): {
   run: LiveRun | null;
   /**
@@ -1463,15 +1527,33 @@ export function useThreadRun(
     if (threadId) doneFor.set(threadId, onDone);
   }, [threadId, onDone]);
 
-  // An answer the app runs in this chat that the page lost (a reload) shows again.
+  // An answer the app runs in this chat that the page does not show (a reload, or
+  // a send the app took only after the page last asked) shows again. Asked when
+  // the chat opens, each time it is read again, and when you come back to the
+  // window: asked only on open, a send that waited for the answer before it to
+  // exit met "nothing runs", and the chat looked stuck while its agent worked.
+  // A chat whose answer the page already shows is not asked (`rejoinRun`).
   const rejoinable = thread !== null && !thread.newChat;
   const latest = useRef({ thread, onDone });
   latest.current = { thread, onDone };
   useEffect(() => {
-    const { thread: open, onDone: done } = latest.current;
-    if (!rejoinable || !open || open.id !== threadId) return;
-    void rejoinRun(open, done);
-  }, [threadId, rejoinable]);
+    if (!rejoinable) return;
+    const ask = (): void => {
+      const { thread: open, onDone: done } = latest.current;
+      if (!open || open.id !== threadId) return;
+      void rejoinRun(open, done);
+    };
+    const onVisible = (): void => {
+      if (document.visibilityState === "visible") ask();
+    };
+    ask();
+    window.addEventListener("focus", ask);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener("focus", ask);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [threadId, rejoinable, readAt]);
 
   const send = useCallback(
     async (
