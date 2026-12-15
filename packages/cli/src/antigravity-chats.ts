@@ -16,9 +16,9 @@
 // Reads only: the database is opened read-only, and `session/load` changes nothing.
 
 import { spawn } from 'node:child_process';
-import { accessSync, constants as fsConstants, existsSync, statSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { delimiter, isAbsolute, join } from 'node:path';
+import { accessSync, constants as fsConstants, existsSync, realpathSync, statSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { delimiter, isAbsolute, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import type { AgentChatEntry, AgentThread } from './commands/thread-agents.js';
@@ -104,11 +104,37 @@ export function chatOfRow(row: unknown, hasOwnCopy: (id: string) => boolean): An
 const LIST_MAX = 200;
 
 /**
- * Antigravity's chats on this machine, newest first; `id` alone when given. Empty when
- * Antigravity never ran here, this Node has no `node:sqlite` (22.5 or later), or the table
- * is not one this reader knows. Never throws.
+ * This machine's temp folders. A chat run in one was a throwaway (a script's or a test's
+ * scratch folder), not a project: listed, each made its own heading ("agy-cap.VrHG") in
+ * Threads (Roei, 2026-12-15).
  */
-export async function antigravityChats(home: string, id?: string): Promise<AntigravityChat[]> {
+export function tempRoots(): string[] {
+  const roots = [tmpdir(), '/tmp', '/private/tmp', '/var/folders', '/private/var/folders'];
+  try {
+    // macOS gives `/var/folders/...` and the chat may name `/private/var/folders/...`.
+    roots.push(realpathSync(tmpdir()));
+  } catch {
+    // A temp folder that does not resolve: the roots above still cover it.
+  }
+  return [...new Set(roots)];
+}
+
+/** True when `folder` is one of `roots` or inside one. */
+export function inTempFolder(folder: string, roots: readonly string[] = tempRoots()): boolean {
+  return roots.some((root) => folder === root || folder.startsWith(root.endsWith(sep) ? root : `${root}${sep}`));
+}
+
+/**
+ * Antigravity's chats on this machine, newest first; `id` alone when given. The list leaves
+ * out chats run in a temp folder (`scratch`, see {@link tempRoots}); one is still found by
+ * its id. Empty when Antigravity never ran here, this Node has no `node:sqlite` (22.5 or
+ * later), or the table is not one this reader knows. Never throws.
+ */
+export async function antigravityChats(
+  home: string,
+  id?: string,
+  scratch: readonly string[] = tempRoots()
+): Promise<AntigravityChat[]> {
   const file = join(home, 'conversation_summaries.db');
   if (!existsSync(file)) return [];
   if (id !== undefined && !CHAT_ID.test(id)) return [];
@@ -130,6 +156,7 @@ export async function antigravityChats(home: string, id?: string): Promise<Antig
     return rows
       .map((row) => chatOfRow(row, hasOwnCopy))
       .filter((chat): chat is AntigravityChat => chat !== null)
+      .filter((chat) => id !== undefined || chat.cwd === null || !inTempFolder(chat.cwd, scratch))
       .slice(0, LIST_MAX);
   } catch {
     // A layout this reader does not know (a newer Antigravity): said as nothing, not guessed at.

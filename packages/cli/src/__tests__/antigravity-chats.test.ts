@@ -6,7 +6,7 @@
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { delimiter, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -17,6 +17,7 @@ import {
   chatFromUpdates,
   chatOfRow,
   folderOf,
+  inTempFolder,
   readAntigravityChat,
   summaryTime,
   type AcpReplay,
@@ -27,6 +28,9 @@ import { runThreads, threadFromAntigravity } from '../commands/threads.js';
 const CHAT = '1f72599d-16ed-4eac-8c7f-771e14baae4d';
 const EDITOR_CHAT = '3fe71bf8-cf0c-4f00-a5c5-a8b4d1cf2223';
 const OLDER = '44419c6b-ee81-4d82-9546-057c31225d8a';
+const SCRATCH_CHAT = '9b3c1d2e-5f60-4a7b-8c9d-0e1f2a3b4c5d';
+/** A project folder outside every temp folder; only its path is read, never the folder. */
+const PROJECT = resolve('/work/shop');
 
 let root: string;
 let home: string;
@@ -56,11 +60,11 @@ const hasSqlite = await import('node:sqlite').then(
   () => false
 );
 
-/** The summaries table as agy 1.5.31 creates it (the columns read here, and a few more). */
-async function writeSummaries(rows: readonly { id: string; preview: string; at: string; folders: string }[]): Promise<void> {
+/** The summaries table as agy 1.5.31 creates it (the columns read here, and a few more); `create` false adds rows to it. */
+async function writeSummaries(rows: readonly { id: string; preview: string; at: string; folders: string }[], create = true): Promise<void> {
   const { DatabaseSync } = (await import('node:sqlite')) as unknown as { DatabaseSync: new (path: string) => SyncDb };
   const db = new DatabaseSync(join(home, 'conversation_summaries.db'));
-  db.exec(
+  if (create) db.exec(
     'CREATE TABLE `conversation_summaries` (`conversation_id` text,`title` text NOT NULL DEFAULT "",`preview` text NOT NULL DEFAULT "",`step_count` integer NOT NULL DEFAULT 0,`last_modified_time` datetime NOT NULL,`workspace_uris` text NOT NULL,`status` text NOT NULL DEFAULT "",PRIMARY KEY (`conversation_id`));'
   );
   const insert = db.prepare('INSERT INTO conversation_summaries (conversation_id, preview, last_modified_time, workspace_uris) VALUES (?, ?, ?, ?)');
@@ -105,6 +109,16 @@ describe('reading a summaries row', () => {
     expect(chatOfRow(row, () => false)).toBeNull();
     expect(chatOfRow({ ...row, conversation_id: '../../etc' }, () => true)).toBeNull();
     expect(chatOfRow({ ...row, last_modified_time: '' }, () => true)).toBeNull();
+  });
+});
+
+describe('a temp folder', () => {
+  it('is a root or anything inside one, never a folder that only starts with its name', () => {
+    const tmp = join(root, 'tmp');
+    expect(inTempFolder(tmp, [tmp])).toBe(true);
+    expect(inTempFolder(join(tmp, 'agy-cap-scratch'), [tmp])).toBe(true);
+    expect(inTempFolder(`${tmp}-not`, [tmp])).toBe(false);
+    expect(inTempFolder(PROJECT, [tmp])).toBe(false);
   });
 });
 
@@ -178,7 +192,7 @@ describe('an Antigravity chat as a thread', () => {
 describe.skipIf(!hasSqlite)('the list and the chat, from the summaries table', () => {
   beforeEach(async () => {
     await writeSummaries([
-      { id: CHAT, preview: 'היי', at: '2026-12-15 14:26:28.20526+00:00', folders: JSON.stringify([pathToFileURL(root).href]) },
+      { id: CHAT, preview: 'היי', at: '2026-12-15 14:26:28.20526+00:00', folders: JSON.stringify([pathToFileURL(PROJECT).href]) },
       { id: OLDER, preview: 'Read notes.txt', at: '2026-12-15 14:08:46+00:00', folders: '[]' },
       // A chat of the Antigravity editor: the CLI has no copy of it, and cannot open it.
       { id: EDITOR_CHAT, preview: 'Implementing Milestone', at: '2026-12-16 05:05:12+00:00', folders: '["file:///m"]' },
@@ -192,6 +206,15 @@ describe.skipIf(!hasSqlite)('the list and the chat, from the summaries table', (
     expect(await antigravityChats(home, OLDER)).toEqual([{ id: OLDER, cwd: null, preview: 'Read notes.txt', at: '2026-12-15T14:08:46.000Z' }]);
     expect(await antigravityChats(home, EDITOR_CHAT)).toEqual([]);
     expect(await antigravityChats(join(root, 'none'))).toEqual([]);
+  });
+
+  it('leaves out a chat run in a temp folder, which still opens by its id', async () => {
+    const folder = join(root, 'agy-cap.VrHG');
+    await writeSummaries([{ id: SCRATCH_CHAT, preview: 'say hi', at: '2026-12-15 15:00:00+00:00', folders: JSON.stringify([pathToFileURL(folder).href]) }], false);
+    ownCopy(SCRATCH_CHAT);
+    expect((await antigravityChats(home, undefined, [root])).map((chat) => chat.id)).toEqual([CHAT, OLDER]);
+    expect((await antigravityChats(home, undefined, [])).map((chat) => chat.id)).toEqual([SCRATCH_CHAT, CHAT, OLDER]);
+    expect(await antigravityChats(home, SCRATCH_CHAT, [root])).toEqual([{ id: SCRATCH_CHAT, cwd: folder, preview: 'say hi', at: '2026-12-15T15:00:00.000Z' }]);
   });
 
   it('puts them in harbor threads only when asked to', async () => {
