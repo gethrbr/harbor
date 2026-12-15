@@ -1400,6 +1400,11 @@ export function LiveAnswer({
               .join("\n\n")
               .trim()}
           />
+        ) : run.own ? (
+          // A turn the agent took by itself: no message of yours started it.
+          <p className="pe-1 text-right text-xs text-text-tertiary">
+            {`${agent} went on by itself: something it started in the background finished.`}
+          </p>
         ) : (
           <>
             {/* A switch's first message: what Harbor carried, as the chat will keep it. */}

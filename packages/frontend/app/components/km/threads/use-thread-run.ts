@@ -37,6 +37,7 @@ import {
   type RunMode,
   threadsBridge,
   type ThreadRunEvent,
+  type RunningThread,
   type ThreadRunning,
   type ThreadSteerReply,
 } from "./model";
@@ -105,6 +106,11 @@ export interface LiveRun {
   heardAt?: number;
   /** Claude Code is compacting the chat, until it next prints something the run reads. */
   compacting?: boolean;
+  /**
+   * A turn the agent took by itself after its answer ended (a background command
+   * it started finished): no message of yours above it, one line saying so.
+   */
+  own?: boolean;
 }
 
 /** Whether a part is the growing words named by one of `keys`. */
@@ -687,6 +693,37 @@ export function rejoinRun(
   return rejoined;
 }
 
+/**
+ * Ask the app for every chat it runs an answer in, and show each one the page
+ * does not (`rejoinRun`): the list then marks it running, and the chat shows it.
+ */
+export async function rejoinAllRuns(): Promise<void> {
+  const list = threadsBridge()?.threadsRunning;
+  if (!list) return;
+  let running: readonly RunningThread[];
+  try {
+    running = await list();
+  } catch {
+    // An app from before it could list them: each chat still asks when opened.
+    return;
+  }
+  await Promise.all(
+    running
+      .filter((each) => !slots.get(each.threadId)?.run.running)
+      .map((each) =>
+        rejoinRun(
+          {
+            id: each.threadId,
+            vendor: each.vendor,
+            cwd: each.cwd,
+            newChat: false,
+          },
+          () => undefined,
+        ),
+      ),
+  );
+}
+
 async function showRunning(
   target: RunTarget,
   onDone: RunDone,
@@ -714,6 +751,7 @@ async function showRunning(
       error: null,
       heardAt: Date.now(),
       ...(quiet ? { quiet } : {}),
+      ...(found.own ? { own: true } : {}),
     },
     runId: found.runId,
     sessionId: threadId,
@@ -856,6 +894,13 @@ function onEvent(event: ThreadRunEvent): void {
   if (endedRuns.has(endedKey(event))) return;
   const slot = slots.get(event.threadId);
   if (!slot) return;
+  // A run the page did not start, in a chat whose answer ended: the agent took a
+  // turn by itself (a background command it started finished). Taken as the ended
+  // answer's, it was lost; the page asks for it and shows it as it runs.
+  if (!slot.run.running) {
+    if (event.kind !== "done") void rejoinRun(slot.target, slot.onDone);
+    return;
+  }
   if (slot.runId !== null && event.runId !== slot.runId) return;
   // Anything from the agent says it is not stuck; only what shows redraws.
   slot.run = { ...slot.run, heardAt: Date.now() };
@@ -1053,6 +1098,23 @@ export function useRunningThreads(): ReadonlySet<string> {
     () => version,
     () => 0,
   );
+  // Chats the app runs an answer in that the page lost (a reload, the window
+  // opened again) are listed as running too: asked now and whenever you come back.
+  useEffect(() => {
+    const ask = (): void => {
+      void rejoinAllRuns();
+    };
+    const onVisible = (): void => {
+      if (document.visibilityState === "visible") ask();
+    };
+    ask();
+    window.addEventListener("focus", ask);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener("focus", ask);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, []);
   return useMemo(() => {
     void seen;
     const running = new Set<string>();

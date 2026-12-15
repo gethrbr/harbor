@@ -646,6 +646,11 @@ export interface ThreadsBridge {
    */
   threadRunning?(threadId: string): Promise<ThreadRunning | null>;
   /**
+   * Every chat the app runs an answer in, so a page that lost them (a reload, a
+   * window opened again) lists them as running. Absent in an app from before it.
+   */
+  threadsRunning?(): Promise<RunningThread[]>;
+  /**
    * "Send now" while Claude Code answers: the words go to the running agent,
    * which reads them after its current step, with no stop. `live: false` when
    * this agent or run cannot take them. Absent in an app from before it.
@@ -901,6 +906,14 @@ export type ThreadSendReply =
   | { ok: false; error: string };
 
 /** The answer running in a chat, as the app gives it back to a page that lost it. */
+/** A chat the app runs an answer in, as the list asks for them (`threadsRunning`). */
+export interface RunningThread {
+  /** The chat's id: a new chat's own id once its agent said one. */
+  threadId: string;
+  vendor: string;
+  cwd: string;
+}
+
 export interface ThreadRunning {
   runId: string;
   vendor: string;
@@ -912,6 +925,11 @@ export interface ThreadRunning {
   model: string | null;
   effort: RunEffort | null;
   /** What it streamed so far that the chat shows, in order. */
+  /**
+   * A turn the agent took by itself after its answer ended (a background command it
+   * started finished): no message of yours started it, and `text` is empty.
+   */
+  own?: boolean;
   events: ThreadRunEvent[];
 }
 

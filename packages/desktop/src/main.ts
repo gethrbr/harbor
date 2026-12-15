@@ -58,6 +58,7 @@ import {
   type ThreadAttachReply,
   type ThreadImageReply,
   type ThreadReply,
+  type RunningThread,
   type ThreadRunning,
   type ThreadSendReply,
   type ThreadSteerReply,
@@ -1060,30 +1061,31 @@ pre{margin:0;padding:16px;font:12px/1.5 ui-monospace,Menlo,monospace;white-space
             error: "Only the Harbor page can show a thread's images.",
           })
   );
-  // The page each live run streams to, by run id: a page that reloads asks for its
-  // run again (`threadRunning`) and becomes the one it streams to.
+  // The page each live run streams to, by run id: a page that reloads, or the window
+  // opened again after you closed it, asks for its run again (`threadRunning`) and
+  // becomes the one it streams to. A page that is gone does not stop its run: closing
+  // the window on a Mac killed the agent mid-work, and the chat showed it stopped.
   interface RunPage {
     sender: WebContents;
     /** The turn's checkpoints: it sees every event, whichever page hears it. */
     turn: TurnRecorder | null;
-    /** A page that is gone cannot read the reply: its run stops. */
-    onGone: () => void;
   }
   const runPages = new Map<string, RunPage>();
   const sinkTo =
     (page: RunPage): ThreadEventSink =>
     (runEvent) => {
       const deliver = (): void => {
-        if (runEvent.kind === 'done') {
-          page.sender.removeListener('destroyed', page.onGone);
-          runPages.delete(runEvent.runId);
-        }
+        if (runEvent.kind === 'done') runPages.delete(runEvent.runId);
         if (!page.sender.isDestroyed()) page.sender.send(CHANNELS.threadEvent, runEvent);
       };
       page.turn?.see(runEvent);
       // The tree after the turn is kept before the page hears it ended, so it can list the turn.
-      if (runEvent.kind === 'done' && page.turn !== null) void page.turn.finish().finally(deliver);
-      else deliver();
+      // A turn is kept once: a turn the agent takes by itself after this end is not one of yours.
+      const turn = runEvent.kind === 'done' ? page.turn : null;
+      if (turn !== null) {
+        page.turn = null;
+        void turn.finish().finally(deliver);
+      } else deliver();
     };
   // The box under a thread: send the words to the thread's agent, carrying on that chat,
   // and stream its reply to the page that asked, and to no other.
@@ -1098,12 +1100,10 @@ pre{margin:0;padding:16px;font:12px/1.5 ui-monospace,Menlo,monospace;white-space
     // The tree before the turn, unless a run is going in this chat (that send is turned away).
     const sendId = typeof request === 'object' && request !== null ? (request as { id?: unknown }).id : undefined;
     const turn = typeof sendId === 'string' && threadRuns.isRunning(sendId) ? null : await threadCheckpoints.begin(request);
-    const page: RunPage = { sender: event.sender, turn, onGone: () => undefined };
+    const page: RunPage = { sender: event.sender, turn };
     const reply = threadRuns.send(request, sinkTo(page));
     if (reply.ok) {
-      page.onGone = () => threadRuns.stopRun(reply.runId);
       runPages.set(reply.runId, page);
-      page.sender.once('destroyed', page.onGone);
     } else {
       void turn?.discard();
     }
@@ -1113,19 +1113,20 @@ pre{margin:0;padding:16px;font:12px/1.5 ui-monospace,Menlo,monospace;white-space
   // gets the run so far, and the run's further events go to it from now on.
   ipcMain.handle(CHANNELS.threadRunning, (event, threadId: unknown): ThreadRunning | null => {
     if (!trusted(event)) return null;
-    const page: RunPage = { sender: event.sender, turn: null, onGone: () => undefined };
+    const page: RunPage = { sender: event.sender, turn: null };
     const running = threadRuns.rejoin(threadId, sinkTo(page));
     if (running === null) return null;
     const before = runPages.get(running.runId);
     if (before !== undefined) {
-      before.sender.removeListener('destroyed', before.onGone);
+      // The turn goes with the run to its new page, and is kept there once.
       page.turn = before.turn;
+      before.turn = null;
     }
-    page.onGone = () => threadRuns.stopRun(running.runId);
     runPages.set(running.runId, page);
-    page.sender.once('destroyed', page.onGone);
     return running;
   });
+  // Every chat with an answer running, for a page that lost them: it asks for each (`threadRunning`).
+  ipcMain.handle(CHANNELS.threadsRunning, (event): RunningThread[] => (trusted(event) ? threadRuns.running() : []));
   // Checkpoints of the turns Harbor ran: list them, a turn's diff, and revert with undo.
   const chatIdOf = (request: unknown): unknown =>
     typeof request === 'object' && request !== null ? (request as { threadId?: unknown }).threadId : undefined;
