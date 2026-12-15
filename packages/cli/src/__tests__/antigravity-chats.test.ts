@@ -7,6 +7,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -82,8 +83,11 @@ const REPLAY: unknown[] = [
 
 describe('reading a summaries row', () => {
   it('takes the first file folder of workspace_uris as a path', () => {
-    expect(folderOf('["file:///Users/me/gtm-cockpit"]')).toBe('/Users/me/gtm-cockpit');
-    expect(folderOf('["https://example.com","file:///tmp/a%20b"]')).toBe('/tmp/a b');
+    // Built from this machine's paths: a file URL is `file:///C:/...` on Windows.
+    const shop = join(root, 'gtm-cockpit');
+    const spaced = join(root, 'a b');
+    expect(folderOf(JSON.stringify([pathToFileURL(shop).href]))).toBe(shop);
+    expect(folderOf(JSON.stringify(['https://example.com', pathToFileURL(spaced).href]))).toBe(spaced);
     expect(folderOf('[]')).toBeNull();
     expect(folderOf('not json')).toBeNull();
   });
@@ -94,8 +98,9 @@ describe('reading a summaries row', () => {
   });
 
   it('keeps only chats the CLI has its own copy of, with a real id', () => {
-    const row = { conversation_id: CHAT, preview: ' היי ', last_modified_time: '2026-12-15 14:26:28+00:00', workspace_uris: '["file:///w"]' };
-    expect(chatOfRow(row, () => true)).toEqual({ id: CHAT, cwd: '/w', preview: 'היי', at: '2026-12-15T14:26:28.000Z' });
+    const folder = join(root, 'w');
+    const row = { conversation_id: CHAT, preview: ' היי ', last_modified_time: '2026-12-15 14:26:28+00:00', workspace_uris: JSON.stringify([pathToFileURL(folder).href]) };
+    expect(chatOfRow(row, () => true)).toEqual({ id: CHAT, cwd: folder, preview: 'היי', at: '2026-12-15T14:26:28.000Z' });
     expect(chatOfRow(row, () => false)).toBeNull();
     expect(chatOfRow({ ...row, conversation_id: '../../etc' }, () => true)).toBeNull();
     expect(chatOfRow({ ...row, last_modified_time: '' }, () => true)).toBeNull();
@@ -155,7 +160,7 @@ describe('an Antigravity chat as a thread', () => {
 describe.skipIf(!hasSqlite)('the list and the chat, from the summaries table', () => {
   beforeEach(async () => {
     await writeSummaries([
-      { id: CHAT, preview: 'היי', at: '2026-12-15 14:26:28.20526+00:00', folders: JSON.stringify([`file://${root}`]) },
+      { id: CHAT, preview: 'היי', at: '2026-12-15 14:26:28.20526+00:00', folders: JSON.stringify([pathToFileURL(root).href]) },
       { id: OLDER, preview: 'Read notes.txt', at: '2026-12-15 14:08:46+00:00', folders: '[]' },
       // A chat of the Antigravity editor: the CLI has no copy of it, and cannot open it.
       { id: EDITOR_CHAT, preview: 'Implementing Milestone', at: '2026-12-16 05:05:12+00:00', folders: '["file:///m"]' },
