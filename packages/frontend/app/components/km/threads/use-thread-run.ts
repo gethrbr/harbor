@@ -1379,6 +1379,8 @@ export function useThreadRun(
   onDone: RunDone,
   /** How hard the agent thinks; null keeps its own default. */
   effort: RunEffort | null = null,
+  /** When the chat was last read from disk: each new read asks the app what runs there. */
+  readAt = 0,
 ): {
   run: LiveRun | null;
   /**
@@ -1414,15 +1416,33 @@ export function useThreadRun(
     if (threadId) doneFor.set(threadId, onDone);
   }, [threadId, onDone]);
 
-  // An answer the app runs in this chat that the page lost (a reload) shows again.
+  // An answer the app runs in this chat that the page does not show (a reload, or
+  // a send the app took only after the page last asked) shows again. Asked when
+  // the chat opens, each time it is read again, and when you come back to the
+  // window: asked only on open, a send that waited for the answer before it to
+  // exit met "nothing runs", and the chat looked stuck while its agent worked.
+  // A chat whose answer the page already shows is not asked (`rejoinRun`).
   const rejoinable = thread !== null && !thread.newChat;
   const latest = useRef({ thread, onDone });
   latest.current = { thread, onDone };
   useEffect(() => {
-    const { thread: open, onDone: done } = latest.current;
-    if (!rejoinable || !open || open.id !== threadId) return;
-    void rejoinRun(open, done);
-  }, [threadId, rejoinable]);
+    if (!rejoinable) return;
+    const ask = (): void => {
+      const { thread: open, onDone: done } = latest.current;
+      if (!open || open.id !== threadId) return;
+      void rejoinRun(open, done);
+    };
+    const onVisible = (): void => {
+      if (document.visibilityState === "visible") ask();
+    };
+    ask();
+    window.addEventListener("focus", ask);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener("focus", ask);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [threadId, rejoinable, readAt]);
 
   const send = useCallback(
     async (

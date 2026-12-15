@@ -423,3 +423,68 @@ describe("a new chat's first answer, open under the agent's own id", () => {
     }
   });
 });
+
+describe("an answer the app took after the page last asked", () => {
+  // The send waited for the answer before it to exit (a background command kept
+  // that agent alive), so the chat asked while nothing ran yet and then showed
+  // no answer while its agent worked.
+  it("shows when you come back to the window, with the reply so far", async () => {
+    const { result } = renderHook(() =>
+      useThreadRun(chat, "ask", null, () => undefined),
+    );
+    await waitFor(() => expect(bridge.asked).toEqual(["a"]));
+    expect(result.current.run).toBeNull();
+    bridge.running = live();
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await waitFor(() => expect(result.current.run?.running).toBe(true));
+    expect(result.current.run?.parts).toEqual([
+      { kind: "text", text: "Looking at the cart." },
+      { kind: "tool", name: "Read", detail: "src/cart.ts" },
+    ]);
+    // Its end reaches the page too.
+    emit({ runId: "r9", threadId: "a", kind: "done", ok: true });
+    expect(result.current.run?.running).toBe(false);
+  });
+
+  it("shows when the window is visible again", async () => {
+    const { result } = renderHook(() =>
+      useThreadRun(chat, "ask", null, () => undefined),
+    );
+    await waitFor(() => expect(bridge.asked).toEqual(["a"]));
+    bridge.running = live();
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await waitFor(() => expect(result.current.run?.running).toBe(true));
+    expect(result.current.run?.prompt).toBe("fix the cart");
+  });
+
+  it("shows when the chat is read again", async () => {
+    const { result, rerender } = renderHook(
+      ({ readAt }: { readAt: number }) =>
+        useThreadRun(chat, "ask", null, () => undefined, null, readAt),
+      { initialProps: { readAt: 1 } },
+    );
+    await waitFor(() => expect(bridge.asked).toEqual(["a"]));
+    bridge.running = live();
+    rerender({ readAt: 2 });
+    await waitFor(() => expect(result.current.run?.running).toBe(true));
+  });
+
+  it("asks nothing more while the page shows the answer", async () => {
+    bridge.running = live();
+    const { result, rerender } = renderHook(
+      ({ readAt }: { readAt: number }) =>
+        useThreadRun(chat, "ask", null, () => undefined, null, readAt),
+      { initialProps: { readAt: 1 } },
+    );
+    await waitFor(() => expect(result.current.run?.running).toBe(true));
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    rerender({ readAt: 2 });
+    expect(bridge.asked).toEqual(["a"]);
+  });
+});

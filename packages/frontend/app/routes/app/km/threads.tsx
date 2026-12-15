@@ -1382,6 +1382,7 @@ export default function ThreadsPage(): React.ReactElement {
       runVendor,
       startingNew ? newChoice.model : (agentSwitch.pending?.model ?? openModel),
     ),
+    chat.dataUpdatedAt,
   );
   draftSent.current = startingNew && run !== null;
   // "Build this" on a plan card: Edit here, and the agent goes ahead.
