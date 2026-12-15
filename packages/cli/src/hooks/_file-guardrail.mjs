@@ -552,9 +552,10 @@ function isPlainObject(value) {
 }
 
 /**
- * `text` as a plain JSON object (no comments), or `null` when it is not one or names a
- * top-level key twice: a reader that keeps the first copy would see another `harbor`
- * than `JSON.parse`, which keeps the last.
+ * `text` as a plain JSON object (no comments), or `null` when it is not one or any object in
+ * it names a key twice: JSON readers disagree on which copy wins (`JSON.parse` keeps the last,
+ * others the first or refuse the file), so a repeated key could show Harbor one `harbor` hook
+ * and agy another.
  */
 function strictJsonObject(text) {
   let root;
@@ -563,34 +564,50 @@ function strictJsonObject(text) {
   } catch {
     return null;
   }
-  if (!isPlainObject(root)) return null;
-  const keys = topLevelKeys(text);
-  return new Set(keys).size === keys.length ? root : null;
+  return isPlainObject(root) && !repeatsAKey(text) ? root : null;
 }
 
-/** The top-level keys of a JSON object's text, in order and with repeats, escapes decoded. */
-function topLevelKeys(text) {
-  const keys = [];
-  let depth = 0;
-  let expectKey = false;
+/** A JSON string's value, or the raw text when it is no valid string. */
+function decodedKey(raw) {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return raw;
+  }
+}
+
+/**
+ * Whether any object in a JSON text (one `JSON.parse` accepts) names a key twice, at any
+ * depth. Each object keeps its own set of keys, escapes decoded, so `"a"` and `"\u0061"`
+ * are the same key.
+ */
+function repeatsAKey(text) {
+  /** One open object or array: an object's keys so far, and whether its next string is a key. */
+  const scopes = [];
   for (let at = 0; at < text.length; at += 1) {
     const char = text[at];
+    const scope = scopes[scopes.length - 1];
     if (char === '"') {
       let end = at + 1;
       while (end < text.length && text[end] !== '"') end += text[end] === '\\' ? 2 : 1;
-      if (depth === 1 && expectKey) keys.push(JSON.parse(text.slice(at, end + 1)));
-      expectKey = false;
+      if (scope?.keys !== undefined && scope.expectKey) {
+        const key = decodedKey(text.slice(at, end + 1));
+        if (scope.keys.has(key)) return true;
+        scope.keys.add(key);
+        scope.expectKey = false;
+      }
       at = end;
-    } else if (char === '{' || char === '[') {
-      depth += 1;
-      expectKey = depth === 1;
+    } else if (char === '{') {
+      scopes.push({ keys: new Set(), expectKey: true });
+    } else if (char === '[') {
+      scopes.push({ keys: undefined, expectKey: false });
     } else if (char === '}' || char === ']') {
-      depth -= 1;
-    } else if (char === ',' && depth === 1) {
-      expectKey = true;
+      scopes.pop();
+    } else if (char === ',' && scope?.keys !== undefined) {
+      scope.expectKey = true;
     }
   }
-  return keys;
+  return false;
 }
 
 function parseJsonc(text) {
@@ -694,6 +711,11 @@ function switchOffHarm(kind, before, after) {
   }
   const was = parseJsonc(before);
   const now = parseJsonc(after);
+  // Readers differ on a repeated key (the last wins in Node, Rust's serde may refuse the file),
+  // so a new repeat could show Harbor one value and the agent another.
+  if (repeatsAKey(stripJsonComments(after)) && !repeatsAKey(stripJsonComments(before))) {
+    return 'name a key twice, which agents read differently and can switch Harbor off';
+  }
   const ours = harborHookEntries(was?.hooks);
   if (!isSubset(ours, harborHookEntries(now?.hooks))) {
     return "remove or change Harbor's hook entries";

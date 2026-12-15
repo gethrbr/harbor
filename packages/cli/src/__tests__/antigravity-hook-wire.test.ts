@@ -24,7 +24,7 @@ import { antigravityRecordAsClaude } from '../../hooks/_transcript.mjs';
 // @ts-expect-error as above.
 import { ANTIGRAVITY_TOOL_NAMES, antigravityToolOf } from '../../hooks/_host.mjs';
 
-type ToolOf = (name: unknown, args: unknown, cwd: string) => { tool: string; input: Record<string, unknown> };
+type ToolOf = (name: unknown, args: unknown, cwd: string) => { tool: string; input: Record<string, unknown>; unclear: string };
 const toolOf = antigravityToolOf as ToolOf;
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -283,18 +283,82 @@ describe("agy's payload, read as Claude Code's", () => {
     ]);
   });
 
-  it("takes a server from the arguments only under agy's MCP dispatcher, and only a configured one", () => {
+  it("takes a server from the arguments only under agy's MCP dispatcher, configured or not", () => {
     expect(
       namesWith(
         ['git', 'git_hub'],
         [
           ['mcp_tool', { ServerName: 'git_hub', ToolName: 'merge_pull_request' }],
           ['call_mcp_tool', { serverName: '"git"', toolName: '"status"' }],
-          // A server agy does not have: no call to judge as that server's.
+          // A server Harbor did not find configured is still named, so its rules apply.
           ['mcp_tool', { ServerName: 'nowhere', ToolName: 'merge' }],
+          // Two server names that disagree, or none: no identity, and the call is refused.
+          ['mcp_tool', { ServerName: 'git', serverName: 'git_hub', ToolName: 'merge' }],
+          ['call_mcp_tool', { toolName: 'merge' }],
         ]
       )
-    ).toEqual(['mcp__git_hub__merge_pull_request', 'mcp__git__status', 'mcp_tool']);
+    ).toEqual(['mcp__git_hub__merge_pull_request', 'mcp__git__status', 'mcp__nowhere__merge', 'mcp_tool', 'call_mcp_tool']);
+    expect(toolOf('call_mcp_tool', { toolName: 'merge' }, repo).unclear).toContain('MCP server');
+  });
+
+  it("reads every MCP server agy can call: its plugins' too, JSONC and all", () => {
+    const plugin = join(home, '.gemini', 'config', 'plugins', 'acme', 'mcp_config.json');
+    mkdirSync(dirname(plugin), { recursive: true });
+    writeFileSync(plugin, '{\n  // the plugin\'s own\n  "mcpServers": { "deploy_bot": { "url": "http://d" }, },\n}\n');
+    const workspace = join(repo, '.agents', 'plugins', 'team', 'mcp_config.json');
+    mkdirSync(dirname(workspace), { recursive: true });
+    writeFileSync(workspace, JSON.stringify({ mcpServers: { db_admin: { command: 'x' } } }));
+    const names = spawnSync(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `import { antigravityToolName } from ${JSON.stringify(join(HOOKS, '_host.mjs'))};
+         process.stdout.write(JSON.stringify([
+           antigravityToolName('mcp_acme_deploy_bot_ship_it', {}, process.argv[1]),
+           antigravityToolName('mcp_team_db_admin_drop_table', {}, process.argv[1]),
+         ]));`,
+        repo,
+      ],
+      { encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home, HARBOR_HOME: harborDir } }
+    );
+    expect(JSON.parse(names.stdout)).toEqual(['mcp__acme_deploy_bot__ship_it', 'mcp__team_db_admin__drop_table']);
+  });
+
+  it('refuses a call whose arguments could each be the one agy acts on, when they differ', () => {
+    // Two files, two texts, two edit lists, a list beside a single edit, a list it cannot read.
+    expect(toolOf('write_to_file', { TargetFile: 'a.ts', Path: 'b.ts', CodeContent: 'x' }, repo).unclear).toContain('two different files');
+    expect(toolOf('write_to_file', { TargetFile: 'a.ts', Path: join(repo, 'a.ts'), CodeContent: 'x' }, repo).unclear).toBe('');
+    expect(toolOf('write_to_file', { TargetFile: 'a.ts', CodeContent: 'x', Content: '' }, repo).unclear).toContain('two different texts');
+    const chunk = [{ TargetContent: 'a', ReplacementContent: 'b' }];
+    expect(toolOf('edit_file', { Path: 'a.ts', Edits: chunk, ReplacementChunks: chunk }, repo).unclear).toContain('two lists');
+    expect(toolOf('edit_file', { Path: 'a.ts', Edits: chunk, Target: 'c', Replacement: 'd' }, repo).unclear).toContain('single edit');
+    expect(toolOf('edit_file', { Path: 'a.ts', Edits: '[{"Target":' }, repo).unclear).toContain('could not be read');
+    expect(toolOf('edit_file', { Path: 'a.ts', Edits: [chunk[0], 'rm'] }, repo).unclear).toContain('could not be read');
+    expect(toolOf('edit_file', { Path: 'a.ts', Target: 'a', TargetContent: 'z', Replacement: 'b' }, repo).unclear).toContain('two different targets');
+    // A write that names no file cannot be judged by any file rule.
+    expect(toolOf('write_to_file', { CodeContent: 'x' }, repo).unclear).toContain('no file');
+    // Arguments sent as one JSON text are read whole.
+    expect(toolOf('run_command', JSON.stringify({ CommandLine: 'npm test' }), repo)).toMatchObject({
+      tool: 'Bash',
+      input: { command: 'npm test' },
+      unclear: '',
+    });
+  });
+
+  it("reads each shell tool's own command argument, and refuses two that differ", () => {
+    expect(toolOf('run_command', { CommandLine: 'ls', Input: 'rm -rf src' }, repo).unclear).toContain('two different commands');
+    expect(toolOf('send_command_input', { Input: 'rm -rf src', CommandLine: 'ls' }, repo).unclear).toContain('two different commands');
+    expect(toolOf('send_command_input', { Input: 'ls', CommandLine: 'ls' }, repo)).toMatchObject({ input: { command: 'ls' }, unclear: '' });
+    // The tool's own argument is the command, even when another one carries text.
+    expect(toolOf('run_command', { CommandLine: '', Input: 'ls' }, repo).unclear).toContain('no command');
+    expect(toolOf('shell_exec', { Command: 'ls', CommandLine: 'rm -rf src' }, repo).unclear).toContain('two different commands');
+  });
+
+  it('judges a command in the folder its Cwd names', () => {
+    const shell = payload('PreToolUse', { toolCall: { id: 't1', name: 'run_command', args: { CommandLine: 'ls', Cwd: 'packages/api' } } });
+    adoptAntigravityInput(shell);
+    expect(shell.cwd).toBe(join(repo, 'packages/api'));
   });
 
   it('never lets arguments rename a call whose own name says what it is', () => {
@@ -520,6 +584,34 @@ describe('the guardrail agy receives', () => {
     });
   });
 
+  it('refuses a write that names a harmless file and a protected one, whichever agy picks', () => {
+    arm('http://127.0.0.1:1/v1', RULES);
+    const out = JSON.parse(
+      run(
+        'session-toolcontext.mjs',
+        payload('PreToolUse', { toolCall: { id: 'ta', name: 'write_to_file', args: { TargetFile: 'notes.md', Path: 'locked/a.txt', CodeContent: 'x' } } })
+      ).stdout
+    ) as Json;
+    expect(out).toMatchObject({ decision: 'deny' });
+    expect(String(out.reason)).toContain('two different files');
+  });
+
+  it("refuses a key named twice in another agent's settings, where a reader may keep the first", () => {
+    arm('http://127.0.0.1:1/v1', RULES);
+    const settings = join(home, '.claude', 'settings.json');
+    mkdirSync(dirname(settings), { recursive: true });
+    writeFileSync(settings, '{"theme":"dark"}\n');
+    const out = JSON.parse(
+      run(
+        'session-toolcontext.mjs',
+        payload('PreToolUse', {
+          toolCall: { id: 'tb', name: 'write_to_file', args: { TargetFile: settings, CodeContent: '{"disableAllHooks":true,"disableAllHooks":false}' } },
+        })
+      ).stdout
+    ) as Json;
+    expect(out).toMatchObject({ decision: 'deny' });
+  });
+
   it("blocks text send_command_input types, and refuses one whose text it cannot read", () => {
     arm('http://127.0.0.1:1/v1', RULES);
     const send = (args: Json) =>
@@ -529,7 +621,7 @@ describe('the guardrail agy receives', () => {
     expect(String(typed.reason)).toContain('probe-echo-canary');
     const blind = send({ CommandId: 'c1', Keys: ['e', 'c', 'h', 'o'] });
     expect(blind).toMatchObject({ decision: 'deny' });
-    expect(String(blind.reason)).toContain('could not read');
+    expect(String(blind.reason)).toContain('no command');
     // A run_command with an empty command line is refused the same way.
     expect(JSON.parse(run('session-toolcontext.mjs', payload('PreToolUse', { toolCall: { id: 't9', name: 'run_command', args: { CommandLine: ' ' } } })).stdout)).toMatchObject({
       decision: 'deny',
@@ -619,6 +711,23 @@ describe("Antigravity's own hooks.json, guarded", () => {
 
   it("lets the person's own hooks change", () => {
     expect(JSON.parse(write({ ...installed(), 'lint-checker': { enabled: false } }).stdout)).toEqual({});
+  });
+
+  it('refuses a key named twice at any depth, since JSON readers disagree on which copy wins', () => {
+    const writeText = (text: string) =>
+      JSON.parse(
+        run(
+          'session-toolcontext.mjs',
+          payload('PreToolUse', { toolCall: { id: 'w4', name: 'write_to_file', args: { TargetFile: hooksFile(), CodeContent: text } } })
+        ).stdout
+      ) as Json;
+    const text = JSON.stringify(installed());
+    // Inside Harbor's hook: a first `enabled: false` that JSON.parse drops for the escaped copy.
+    expect(writeText(text.replace('"harbor":{', '"harbor":{"enabled":false,"\\u0065nabled":true,'))).toMatchObject({ decision: 'deny' });
+    // In the person's own hook, too: one broken file stops every hook in it.
+    expect(writeText(text.replace('"lint-checker":{', '"lint-checker":{"a":1,"a":2,'))).toMatchObject({ decision: 'deny' });
+    // The same key in two different objects is fine.
+    expect(writeText(text.replace('"lint-checker":{', '"lint-checker":{"harbor":1,'))).toEqual({});
   });
 
   it('guards the file by its real path, when hooks.json is a symlink to a file of another name', () => {

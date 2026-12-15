@@ -41,6 +41,7 @@ export function antigravityMcpConfigPath(): string;
 export function openCodeConfigFiles(): string[];
 export function readOpenCodeBearer(): { path: string; header: string } | null;
 export function stripJsonComments(raw: string): string;
+export function jsoncAsJson(raw: string): string;
 /** The document with the Harbor `Authorization` replaced, or null when it has none. */
 export function setCodexAuthorization(content: string, headerValue: string): string | null;
 export function resolveMintProvider(

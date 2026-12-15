@@ -248,7 +248,7 @@ export function openCodeConfigFiles() {
 }
 
 /** JSONC as JSON: comments stripped, then trailing commas, strings left alone. */
-function jsoncAsJson(raw) {
+export function jsoncAsJson(raw) {
   const text = stripJsonComments(raw);
   let out = '';
   for (let i = 0; i < text.length; i += 1) {

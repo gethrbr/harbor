@@ -2,9 +2,11 @@
 // Cursor, Copilot and Devin payloads, tool names and file paths.
 // Node built-ins only, like every hook module, and nothing here may throw to the hook.
 
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, renameSync, statSync, unlinkSync, writeSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, statSync, unlinkSync, writeSync } from 'node:fs';
 import { basename, isAbsolute, join, resolve } from 'node:path';
+import { jsoncAsJson } from './_credentials.mjs';
 import { HARBOR_DIR, HARBOR_HOME_IS_OWN, HOME, readJsonFile } from './_home.mjs';
+import { homeNow } from './_os-path.mjs';
 import { resolve as resolveCommand } from './_resolve-command.mjs';
 import { isSecretFile } from './_session-read.mjs';
 import { COPILOT_TOOL_NAMES } from './_transcript.mjs';
@@ -554,10 +556,21 @@ export const ANTIGRAVITY_TOOL_NAMES = {
   invoke_subagent: 'Agent',
 };
 
-/** The argument names agy gives a file, in the order they are read. */
+/**
+ * The argument names agy gives a file. A call that names two different files by two of them
+ * is refused (`antigravityToolOf`): the rules would judge one and agy could write the other.
+ */
 const ANTIGRAVITY_PATH_KEYS = ['Path', 'AbsolutePath', 'TargetFile', 'FilePath', 'File', 'DirectoryPath'];
-/** The argument names that carry a whole file's new text. */
+/** The argument names that carry a whole file's new text, refused the same way when they differ. */
 const ANTIGRAVITY_CONTENT_KEYS = ['Content', 'CodeContent'];
+
+/**
+ * The one argument each of agy's shell tools runs: `run_command` its `CommandLine`,
+ * `send_command_input` the `Input` it types into a running command. A tool not listed here
+ * (`shell_exec`, an unnamed one) runs whichever command argument it carries, so all of them
+ * must say the same.
+ */
+const ANTIGRAVITY_COMMAND_FIELD = { run_command: 'CommandLine', send_command_input: 'Input' };
 
 function isRecord(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -590,25 +603,69 @@ const ANTIGRAVITY_COMMAND_KEYS = ['CommandLine', 'Command', 'Input', 'Text', 'In
  */
 const ANTIGRAVITY_MCP_DISPATCHERS = new Set(['mcp_tool', 'call_mcp_tool']);
 
-/** agy's MCP servers, by name, from the file `providers/antigravity.ts` writes. Read at call time. */
-function antigravityMcpServers() {
+/** The server names one agy `mcp_config.json` declares (JSONC, as agy reads it), or none. */
+function mcpServersIn(file) {
   try {
-    const servers = JSON.parse(readFileSync(join(HOME, '.gemini', 'config', 'mcp_config.json'), 'utf8'))?.mcpServers;
+    const servers = JSON.parse(jsoncAsJson(readFileSync(file, 'utf8')))?.mcpServers;
     return isRecord(servers) ? Object.keys(servers) : [];
   } catch {
     return [];
   }
 }
 
+/** The plugin folders under `dir`, each `[name, folder]`, or none. */
+function pluginFolders(dir) {
+  try {
+    return readdirSync(dir, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() || entry.isSymbolicLink())
+      .map((entry) => [entry.name, join(dir, entry.name)]);
+  } catch {
+    return [];
+  }
+}
+
 /**
- * The MCP call a dispatcher makes, `mcp__<server>__<tool>`, or `''`. The server must be one
- * agy has configured: a name nothing serves is no call to judge as that server's.
+ * Every MCP server name agy can call, read at call time under the current HOME, from every
+ * place agy reads them: the user's `config/mcp_config.json`, the file it used before it moved
+ * that one (`antigravity-cli/`), and each plugin's own `mcp_config.json` (installed under
+ * `config/plugins/`, or in the workspace's `.agents/plugins/` or `_agents/plugins/`). A
+ * plugin's server is named `<plugin>_<server>` (agy's namespacing); the bare name is kept too.
  */
-function antigravityDispatchedMcp(args, servers) {
+function antigravityMcpServers(cwd) {
+  const home = homeNow() || HOME;
+  const gemini = join(home, '.gemini');
+  const names = [...mcpServersIn(join(gemini, 'config', 'mcp_config.json')), ...mcpServersIn(join(gemini, 'antigravity-cli', 'mcp_config.json'))];
+  const pluginRoots = [join(gemini, 'config', 'plugins')];
+  if (typeof cwd === 'string' && cwd !== '') pluginRoots.push(join(cwd, '.agents', 'plugins'), join(cwd, '_agents', 'plugins'));
+  for (const root of pluginRoots) {
+    for (const [plugin, folder] of pluginFolders(root)) {
+      for (const server of mcpServersIn(join(folder, 'mcp_config.json'))) names.push(`${plugin}_${server}`, server);
+    }
+  }
+  return [...new Set(names)];
+}
+
+/**
+ * The MCP call a dispatcher makes, `mcp__<server>__<tool>`, configured or not, so a rule
+ * about that server's tools judges it either way; `''` when the call does not say both.
+ */
+function antigravityDispatchedMcp(args) {
   const record = isRecord(args) ? args : {};
-  const server = stringField(antigravityArg(record.serverName ?? record.ServerName ?? record.server_name));
-  const tool = stringField(antigravityArg(record.toolName ?? record.ToolName ?? record.tool_name));
-  return server !== '' && tool !== '' && servers.includes(server) ? `mcp__${server}__${tool}` : '';
+  const server = agreedText(record, ['serverName', 'ServerName', 'server_name']);
+  const tool = agreedText(record, ['toolName', 'ToolName', 'tool_name']);
+  if (server.clash || tool.clash) return '';
+  return server.value !== '' && tool.value !== '' ? `mcp__${server.value}__${tool.value}` : '';
+}
+
+/**
+ * The one text `keys` carry in `record` (each decoded as `antigravityArg` does), compared
+ * after `same`: `clash` when two of them say different things, since the gate would judge
+ * one while the tool may act on the other. Empty values say nothing.
+ */
+function agreedText(record, keys, same = (value) => value) {
+  const said = keys.map((key) => stringField(antigravityArg(record[key]))).filter((value) => value.trim() !== '');
+  const distinct = new Set(said.map(same));
+  return { value: said[0] ?? '', clash: distinct.size > 1 };
 }
 
 /**
@@ -628,19 +685,21 @@ function antigravityNamedMcp(name, servers) {
 
 /**
  * One agy tool call's name in Claude's spelling, in this order: a name agy uses (the table),
- * an MCP dispatcher with a configured server in its arguments, a name that starts with a
- * configured MCP server, then the arguments' shape, so a command or a file always reaches the
- * shell or file rules. Last, an `mcp_<a>_<b>` no configured server owns is split at its first
- * `_` (it can match no configured server's rule either way), and anything else keeps its name.
+ * an MCP dispatcher's server and tool from its arguments, a name that starts with a configured
+ * MCP server, then the arguments' shape, so a command or a file always reaches the shell or
+ * file rules. Last, an `mcp_<a>_<b>` no configured server owns is split at its first `_` (it
+ * can match no configured server's rule either way), and anything else keeps its name. A
+ * dispatcher whose arguments do not say one server and one tool keeps its own name, and
+ * `antigravityToolOf` refuses it.
  */
-export function antigravityToolName(raw, args) {
+export function antigravityToolName(raw, args, cwd = '') {
   const name = stringField(raw);
   if (Object.hasOwn(ANTIGRAVITY_TOOL_NAMES, name)) return ANTIGRAVITY_TOOL_NAMES[name];
-  const servers = antigravityMcpServers();
   if (ANTIGRAVITY_MCP_DISPATCHERS.has(name)) {
-    const dispatched = antigravityDispatchedMcp(args, servers);
+    const dispatched = antigravityDispatchedMcp(args);
     return dispatched !== '' ? dispatched : name;
   }
+  const servers = antigravityMcpServers(cwd);
   const named = antigravityNamedMcp(name, servers);
   if (named !== '') return named;
   const shaped = antigravityToolByShape(args);
@@ -686,32 +745,50 @@ function placed(source) {
   return { ...(start === undefined ? {} : { start_line: start }), ...(end === undefined ? {} : { end_line: end }) };
 }
 
-/** One edit row: its target, its replacement, `replace_all`, and its lines when agy gave them. */
-function antigravityEdit(source) {
-  return {
-    old_string: stringField(antigravityArg(source.Target ?? source.TargetContent)),
-    new_string: stringField(antigravityArg(source.Replacement ?? source.ReplacementContent)),
-    ...replaceAll(source),
-    ...placed(source),
-  };
+/**
+ * One edit row: its target, its replacement, `replace_all`, and its lines when agy gave them.
+ * `Target`/`TargetContent` (and the two replacement names) that say different things are
+ * noted in `unclear`.
+ */
+function antigravityEdit(source, unclear) {
+  const target = agreedText(source, ['Target', 'TargetContent']);
+  const replacement = agreedText(source, ['Replacement', 'ReplacementContent']);
+  if (target.clash || replacement.clash) unclear.push('an edit names two different targets or replacements');
+  return { old_string: target.value, new_string: replacement.value, ...replaceAll(source), ...placed(source) };
 }
 
 /**
  * A list of edits (`Edits` of `edit_file`, `ReplacementChunks` of `multi_replace_file_content`),
  * a list or the list JSON-encoded, as Claude's `{old_string, new_string, replace_all}` rows,
- * each with its `start_line`/`end_line` when agy placed it.
+ * each with its `start_line`/`end_line` when agy placed it. `null` when there is no list; a list
+ * Harbor cannot read whole (not JSON, not a list, a row that is not an object) is noted in
+ * `unclear`, since agy might apply what Harbor skipped.
  */
-function antigravityEdits(value) {
+function antigravityEdits(value, unclear) {
+  if (value === undefined || value === null || value === '') return null;
   let list = value;
   if (typeof list === 'string') {
     try {
       list = JSON.parse(list);
     } catch {
-      return [];
+      list = null;
     }
   }
-  if (!Array.isArray(list)) return [];
-  return list.filter(isRecord).map(antigravityEdit);
+  if (!Array.isArray(list) || !list.every(isRecord)) {
+    unclear.push('its list of edits could not be read');
+    return [];
+  }
+  return list.map((row) => antigravityEdit(row, unclear));
+}
+
+/** The shell text a call runs: its tool's own argument, or the one all its command arguments agree on. */
+function antigravityCommand(rawName, args, unclear) {
+  const own = ANTIGRAVITY_COMMAND_FIELD[rawName];
+  const all = agreedText(args, ANTIGRAVITY_COMMAND_KEYS);
+  if (all.clash) unclear.push('it carries two different commands');
+  const command = own === undefined ? all.value : stringField(args[own]);
+  if (command.trim() === '') unclear.push('it carries no command Harbor can read');
+  return command;
 }
 
 /**
@@ -720,34 +797,47 @@ function antigravityEdits(value) {
  * `TypeName`) as Claude's, so the guardrails and the file rules read one vocabulary. Anything
  * not named here is kept as it came.
  *
+ * The gate must read what agy acts on, so wherever two arguments could each be the one agy
+ * uses (two file names, two texts, two commands, an edit list beside a single edit) and they
+ * differ, or the one that matters cannot be read, the reason goes into `unclear` and
+ * `antigravityToolOf`'s caller refuses the call.
+ *
  * Every edit call keeps each of its edits whole in `edits`, with its own target, replacement
  * and lines, and says `against_original`: agy places every chunk in the file as it was before
  * the call, so the file guardrail checks them that way, not one after another
  * (`contentAfter` in `_file-guardrail.mjs`). `new_string` holds every replacement for the
  * readers that rank on the change; one edit also keeps Claude's `old_string`.
- * `antigravityToolOf` names a call with several edits `MultiEdit`.
- *
- * A shell call's text is its `command`, from whichever argument carries it
- * (`ANTIGRAVITY_COMMAND_KEYS`); `antigravityAnswer` refuses one that carries none.
  */
-export function antigravityToolInputAsClaude(tool, raw, cwd) {
-  if (!isRecord(raw)) return raw;
-  const args = Object.fromEntries(Object.entries(raw).map(([key, value]) => [key, antigravityArg(value)]));
-  const path = ANTIGRAVITY_PATH_KEYS.map((key) => stringField(args[key])).find((value) => value !== '') ?? '';
-  const file = path === '' ? {} : { file_path: againstCwd(path, cwd) };
-  if (tool === 'Bash') {
-    const command = ANTIGRAVITY_COMMAND_KEYS.map((key) => stringField(args[key])).find((value) => value.trim() !== '') ?? '';
-    return { ...args, command };
+export function antigravityToolInputAsClaude(tool, raw, cwd, rawName = '', unclear = []) {
+  if (!isRecord(raw)) {
+    if (tool === 'Bash' || tool === 'Write' || tool === 'Edit') unclear.push('its arguments could not be read');
+    return raw;
   }
+  const args = Object.fromEntries(Object.entries(raw).map(([key, value]) => [key, antigravityArg(value)]));
+  const named = agreedText(args, ANTIGRAVITY_PATH_KEYS, (value) => againstCwd(value, cwd));
+  if (named.clash) unclear.push('it names two different files');
+  const path = named.value;
+  const file = path === '' ? {} : { file_path: againstCwd(path, cwd) };
+  if (tool === 'Bash') return { ...args, command: antigravityCommand(rawName, args, unclear) };
   if (tool === 'Read') return { ...args, ...file };
   if (tool === 'LS') return path === '' ? args : { ...args, ...file, path: againstCwd(path, cwd) };
-  if (tool === 'Write') {
-    const content = ANTIGRAVITY_CONTENT_KEYS.map((key) => args[key]).find((value) => typeof value === 'string');
-    return { ...args, ...file, content: content ?? '' };
+  if (tool === 'Write' || tool === 'Edit') {
+    if (path === '') unclear.push('it names no file Harbor can read');
   }
-  if (tool === 'Edit' || tool === 'MultiEdit') {
-    const listed = antigravityEdits(args.Edits ?? args.ReplacementChunks);
-    const edits = listed.length > 0 ? listed : [antigravityEdit(args)];
+  if (tool === 'Write') {
+    // An empty text counts here: writing nothing is a change too.
+    const texts = ANTIGRAVITY_CONTENT_KEYS.map((key) => args[key]).filter((value) => typeof value === 'string');
+    if (new Set(texts).size > 1) unclear.push('it carries two different texts for the file');
+    return { ...args, ...file, content: texts[0] ?? '' };
+  }
+  if (tool === 'Edit') {
+    const fromEdits = antigravityEdits(args.Edits, unclear);
+    const fromChunks = antigravityEdits(args.ReplacementChunks, unclear);
+    if (fromEdits !== null && fromChunks !== null) unclear.push('it carries two lists of edits');
+    const listed = fromEdits ?? fromChunks;
+    const single = ['Target', 'TargetContent', 'Replacement', 'ReplacementContent'].some((key) => key in args);
+    if (listed !== null && single) unclear.push('it carries a list of edits and a single edit beside it');
+    const edits = listed !== null && listed.length > 0 ? listed : [antigravityEdit(args, unclear)];
     const together = { edits, against_original: true, new_string: edits.map((edit) => edit.new_string).join('\n') };
     return edits.length > 1 ? { ...args, ...file, ...together } : { ...args, ...file, ...together, old_string: edits[0].old_string };
   }
@@ -761,13 +851,30 @@ export function antigravityToolInputAsClaude(tool, raw, cwd) {
 
 /**
  * One agy call as Claude's tool name and input: `MultiEdit` when one edit call carries
- * several edits, so every edit is judged.
+ * several edits, so every edit is judged. `unclear` says why Harbor cannot be sure what the
+ * call does (`''` when it can): an MCP dispatcher that does not say one server and one tool,
+ * or arguments that disagree with each other (`antigravityToolInputAsClaude`). A hook refuses
+ * such a call (`antigravityAnswer`).
  */
-export function antigravityToolOf(rawName, rawArgs, cwd) {
-  const named = antigravityToolName(rawName, rawArgs);
-  const input = antigravityToolInputAsClaude(named, rawArgs, cwd);
+export function antigravityToolOf(rawName, givenArgs, cwd) {
+  const name = stringField(rawName);
+  const rawArgs = argumentsOf(givenArgs);
+  const named = antigravityToolName(name, rawArgs, cwd);
+  const reasons = [];
+  if (ANTIGRAVITY_MCP_DISPATCHERS.has(named)) reasons.push('it does not say which one MCP server and tool it calls');
+  const input = antigravityToolInputAsClaude(named, rawArgs, cwd, name, reasons);
   const tool = named === 'Edit' && Array.isArray(input?.edits) && input.edits.length > 1 ? 'MultiEdit' : named;
-  return { tool, input };
+  return { tool, input, unclear: reasons[0] ?? '' };
+}
+
+/** A call's arguments: an object, or one JSON-encoded as a whole. */
+function argumentsOf(args) {
+  if (typeof args !== 'string') return args;
+  try {
+    return JSON.parse(args);
+  } catch {
+    return args;
+  }
 }
 
 /** The person's words in agy's `<USER_REQUEST>` frame (its transcript), or the text as it came. */
@@ -782,12 +889,15 @@ let antigravityEvent = '';
 let antigravitySession = '';
 
 /**
- * A shell call whose text Harbor cannot find (`ANTIGRAVITY_COMMAND_KEYS` all empty): the rules
- * would judge `""` and let anything through, so it is refused instead.
+ * Why Harbor cannot be sure what this process's tool call does (`antigravityToolOf`), or
+ * `''`. The rules would judge one thing while agy did another, so the call is refused.
  */
-let antigravityBlindShell = false;
-const ANTIGRAVITY_BLIND_SHELL =
-  'Harbor could not read the text this shell call sends, so its guardrails cannot judge it. Run the command with run_command instead.';
+let antigravityUnclear = '';
+
+/** The refusal for an unclear call, naming why. */
+function antigravityUnclearReason(why) {
+  return `Harbor refused this call because ${why}, so its guardrails cannot tell what it would do. Call the tool again with one plain value for each argument.`;
+}
 
 /**
  * agy's payload in Claude Code's shape, in place. A `PreInvocation` past the turn's first
@@ -813,11 +923,14 @@ export function adoptAntigravityInput(input) {
   }
   const call = input.toolCall;
   if (call !== null && typeof call === 'object' && !Array.isArray(call)) {
-    const { tool, input: toolInput } = antigravityToolOf(call.name, call.args, stringField(input.cwd));
+    const { tool, input: toolInput, unclear } = antigravityToolOf(call.name, call.args, stringField(input.cwd));
     input.tool_name = tool;
     input.tool_input = toolInput;
     if (typeof call.id === 'string') input.tool_use_id = call.id;
-    antigravityBlindShell = tool === 'Bash' && stringField(toolInput?.command).trim() === '';
+    antigravityUnclear = unclear;
+    // A command runs where its `Cwd` says, so the rules for that folder (and its repo) judge it.
+    const runsIn = tool === 'Bash' && isRecord(toolInput) ? stringField(toolInput.Cwd).trim() : '';
+    if (runsIn !== '') input.cwd = againstCwd(runsIn, stringField(input.cwd));
   }
   if (event === 'Stop') input.stop_hook_active = input.continuationActive === true;
 }
@@ -926,8 +1039,8 @@ export function takeAntigravityNotes(sessionId) {
 /** This process's answer to agy: tool context kept for later, waiting notes taken now. */
 function antigravityAnswer(out) {
   const event = antigravityEvent;
-  if (event === 'PreToolUse' && antigravityBlindShell) {
-    return { decision: 'deny', reason: ANTIGRAVITY_BLIND_SHELL };
+  if (event === 'PreToolUse' && antigravityUnclear !== '') {
+    return { decision: 'deny', reason: antigravityUnclearReason(antigravityUnclear) };
   }
   if (event === 'PreToolUse' || event === 'PostToolUse') {
     const context = contextOf(out);
