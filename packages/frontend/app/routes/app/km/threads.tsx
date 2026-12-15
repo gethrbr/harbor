@@ -45,6 +45,7 @@ import { undoHistory } from "@/components/km/session-store";
 import { undoAll } from "@/components/km/skill-sheet";
 import { AccountPicker } from "@/components/km/threads/account-picker";
 import {
+  DEFAULT_ACCOUNT,
   moveChatAccount,
   setChatAccount,
   useChatAccount,
@@ -1239,6 +1240,10 @@ export default function ThreadsPage(): React.ReactElement {
     folder: null,
     worktree: worktreeByDefault(),
   }));
+  // The account New chat runs each agent on, as last picked there: it goes
+  // with the draft's first message (agent-accounts.ts), and the chat keeps it.
+  const [newAccounts, setNewAccounts] = useState<Record<string, string>>({});
+  const newAccount = newAccounts[newChoice.vendor] ?? DEFAULT_ACCOUNT;
   // The folders a new chat can start in: chats' folders, then the projects
   // the Projects page lists, and the one just picked if it is in neither.
   const folders = useMemo(
@@ -1835,6 +1840,9 @@ export default function ThreadsPage(): React.ReactElement {
           }
         : null,
     });
+    // The first message reads the draft's account as it goes (accountForSend);
+    // when the run ends, the chat it became keeps it (moveChatAccount).
+    setChatAccount(draftId, newChoice.vendor, newAccount);
     const taken = await send(text, images, {
       ...(cwd ? { cwd } : {}),
       ...(fork ? { preface: fork.preface } : {}),
@@ -2093,6 +2101,10 @@ export default function ThreadsPage(): React.ReactElement {
               setEffort(choice.vendor, effort);
             }
           }}
+          account={newAccount}
+          onAccount={(account) =>
+            setNewAccounts((all) => ({ ...all, [newChoice.vendor]: account }))
+          }
           folders={folders}
           live={run}
           handingTo={run ? null : (handoff.picking?.vendor ?? null)}

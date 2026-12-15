@@ -249,6 +249,83 @@ describe("commenting in a diff", () => {
     expect(stray).toHaveTextContent("line three");
   });
 
+  it("keeps an open box and its words under its line when lines are added above it", () => {
+    const target = { chatId: CHAT, path: "src/app.ts", strays: true };
+    const { rerender } = render(
+      <DiffView patch={PATCH} cut={false} comments={target} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Comment on line 3" }));
+    fireEvent.change(screen.getByRole("textbox"), {
+      target: { value: "Half typed" },
+    });
+    // The agent adds two lines at the top while the person types.
+    const shifted = [
+      "@@ -1,4 +1,7 @@",
+      "+new a",
+      "+new b",
+      " line 1",
+      " line 2",
+      "-line 3",
+      "+line three",
+      "+line 3b",
+      " line 4",
+      "",
+    ].join("\n");
+    rerender(<DiffView patch={shifted} cut={false} comments={target} />);
+    const box = screen.getByRole("textbox", { name: "Comment on line 5" });
+    expect(box).toHaveValue("Half typed");
+    expect(box).toHaveFocus();
+    const boxRoot = box.closest("[data-comment-box]");
+    // Still right under the line it was opened on, not under "line 2" now on row 3.
+    expect(boxRoot?.previousElementSibling).toHaveTextContent("line three");
+    expect(boxRoot).not.toHaveTextContent("changed");
+    // Saved on the line as it is now.
+    fireEvent.keyDown(box, { key: "Enter", metaKey: true });
+    expect(readComments(CHAT)[0]).toMatchObject({
+      start: 5,
+      end: 5,
+      code: ["line three"],
+      text: "Half typed",
+    });
+  });
+
+  it("keeps an open box at the top, saying Line changed, when its line is gone", () => {
+    const target = { chatId: CHAT, path: "src/app.ts", strays: true };
+    const { rerender } = render(
+      <DiffView patch={PATCH} cut={false} comments={target} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Comment on line 3" }));
+    fireEvent.change(screen.getByRole("textbox"), {
+      target: { value: "Still mine" },
+    });
+    rerender(
+      <DiffView
+        patch={"@@ -3 +3 @@\n-line three\n+line 3 rewritten\n"}
+        cut={false}
+        comments={target}
+      />,
+    );
+    const box = screen.getByRole("textbox", { name: "Comment on line 3" });
+    expect(box).toHaveValue("Still mine");
+    const boxRoot = box.closest("[data-comment-box]");
+    expect(boxRoot).toHaveTextContent("Line 3 · Line changed");
+    // The code as it was, so the person sees what they were writing about.
+    expect(boxRoot).toHaveTextContent("line three");
+    // At the top of the file's diff, before any row.
+    expect(boxRoot?.previousElementSibling).toBeNull();
+    // Saved as written, so it shows as a changed comment.
+    fireEvent.click(screen.getByRole("button", { name: "Comment" }));
+    expect(readComments(CHAT)[0]).toMatchObject({
+      start: 3,
+      end: 3,
+      code: ["line three"],
+      text: "Still mine",
+    });
+    expect(
+      screen.getByText("Still mine").closest("[data-comment]"),
+    ).toHaveTextContent("Line 3 changed");
+  });
+
   it("leaves a comment out of a turn's diff that does not show its code", () => {
     seed("About line three.");
     render(

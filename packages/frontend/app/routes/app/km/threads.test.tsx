@@ -14,6 +14,11 @@ import { useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { fakeApi, renderAt } from "@/components/km/test-kit";
+import {
+  chatAccount,
+  resetAccounts,
+  setAccountsForTest,
+} from "@/components/km/threads/agent-accounts";
 import { HOLD_MS } from "@/components/km/threads/held-view";
 import type {
   AgentThread,
@@ -189,12 +194,20 @@ vi.mock("@/components/km/threads/new-chat", async (importOriginal) => ({
   NewChatView: ({
     threadId,
     send,
+    account,
+    onAccount,
   }: {
     threadId: string;
     send: (text: string) => Promise<boolean>;
+    account?: string;
+    onAccount?: (account: string) => void;
   }) => (
     <div>
       <p data-testid="shown">draft {threadId}</p>
+      <p data-testid="new-account">{account}</p>
+      <button type="button" onClick={() => onAccount?.("work")}>
+        Run on Work
+      </button>
       <button type="button" onClick={() => void send("Fix the login page")}>
         Send the first message
       </button>
@@ -348,6 +361,7 @@ beforeEach(() => {
 afterEach(() => {
   window.harbor = undefined;
   window.localStorage.clear();
+  resetAccounts();
 });
 
 describe("New chat while a new chat draft is open", () => {
@@ -430,6 +444,28 @@ describe("A new chat's run ending", () => {
     expect(draws.length).toBeGreaterThan(0);
     expect(draws.filter((draw) => draw.lines === 0)).toEqual([]);
     expect(hoisted.emptyReads).toBe(0);
+  });
+});
+
+describe("A new chat's account", () => {
+  it("runs the first message on the account picked on New chat, and the chat keeps it", async () => {
+    setAccountsForTest([
+      { vendor: "claude", id: "default", name: "Default", isDefault: true },
+      { vendor: "claude", id: "work", name: "Work", isDefault: false },
+    ]);
+    renderNewChat();
+    await screen.findByText("Send the first message");
+    expect(screen.getByTestId("new-account")).toHaveTextContent("default");
+    fireEvent.click(screen.getByText("Run on Work"));
+    await waitFor(() =>
+      expect(screen.getByTestId("new-account")).toHaveTextContent("work"),
+    );
+    const draftId = await sendFirstMessage();
+    // What the first message's send reads (accountForSend in use-thread-run.ts).
+    expect(chatAccount(draftId, "claude")).toBe("work");
+
+    await finishRun(draftId, "chat-new");
+    expect(chatAccount("chat-new", "claude")).toBe("work");
   });
 });
 

@@ -37,6 +37,7 @@ import {
 import { LimitsView } from "./limits-view";
 import { notePlan, resetPlans } from "./live-plan";
 import type { AgentAccount, PlanLimit } from "./model";
+import { NewChatView } from "./new-chat";
 import { AccountMoveEvent, AccountOfferCard } from "./relay-cards";
 import { resetTerminalState, takeTypedCommand } from "./terminal-model";
 import {
@@ -171,6 +172,15 @@ describe("a chat's account", () => {
     expect(chatAccount("s-9", "claude")).toBe("default");
     expect(accountForSend("s-9", "claude")).toEqual({});
   });
+  it("sends the chat's pick as it is before the app has said which accounts it keeps", () => {
+    // Just after a reload: the list is not read yet, and the chat is on Work.
+    setChatAccount("c1", "claude", "work");
+    expect(accountForSend("c1", "claude")).toEqual({ account: "work" });
+    expect(accountForSend("c1", "codex")).toEqual({});
+    // Once read, a pick that is gone falls back to the default.
+    setAccountsForTest([claude("default", "Default")]);
+    expect(accountForSend("c1", "claude")).toEqual({});
+  });
 });
 
 describe("the relay's other account", () => {
@@ -296,6 +306,57 @@ describe("the account picker", () => {
         "CLAUDE_CONFIG_DIR='/tmp/x/work' claude auth login",
       ),
     );
+  });
+});
+
+describe("the account picker on New chat", () => {
+  function renderNew(onAccount = vi.fn(), account = "default") {
+    render(
+      <NewChatView
+        choice={{
+          vendor: "claude",
+          model: null,
+          folder: null,
+          mode: "edits",
+        }}
+        onChoice={() => undefined}
+        folders={[]}
+        live={null}
+        threadId="draft-1"
+        disabledReason={null}
+        send={() => Promise.resolve(true)}
+        stop={() => undefined}
+        account={account}
+        onAccount={onAccount}
+      />,
+      { wrapper },
+    );
+    return onAccount;
+  }
+
+  it("shows nothing while the agent has one account", async () => {
+    bridge(["claude"], [claude("default", "Default")]);
+    setAccountsForTest([claude("default", "Default")]);
+    renderNew();
+    await screen.findByRole("article", { name: "New chat" });
+    expect(
+      screen.queryByRole("button", { name: /^Claude Code account/ }),
+    ).toBeNull();
+  });
+
+  it("picks the account the first message runs on, with two or more", async () => {
+    bridge(["claude"]);
+    setAccountsForTest(TWO);
+    const onAccount = renderNew();
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Claude Code account: Default",
+      }),
+    );
+    fireEvent.click(await screen.findByRole("radio", { name: "Work" }));
+    expect(onAccount).toHaveBeenCalledWith("work");
+    // No chat yet, so no terminal to sign in through.
+    expect(screen.queryByRole("button", { name: /^Sign in to/ })).toBeNull();
   });
 });
 

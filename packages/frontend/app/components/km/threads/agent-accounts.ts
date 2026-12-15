@@ -23,6 +23,8 @@ const CHOSEN_KEY = "harbor.threads.chat-accounts";
 const CHOSEN_MAX = 500;
 
 let accounts: readonly AgentAccount[] = [];
+/** The app has answered with its accounts at least once. */
+let known = false;
 let loading: Promise<void> | null = null;
 let version = 0;
 const watchers = new Set<() => void>();
@@ -105,6 +107,7 @@ export function reloadAccounts(): Promise<void> {
   loading = read()
     .then((reply) => {
       accounts = reply.accounts;
+      known = true;
       changed();
     })
     // An app that cannot say leaves every agent on its default account.
@@ -133,6 +136,7 @@ export function useAgentAccounts(): readonly AgentAccount[] {
 /** For tests: the accounts as the app would answer, and no chat choices. */
 export function setAccountsForTest(next: readonly AgentAccount[]): void {
   accounts = next;
+  known = true;
   loading = Promise.resolve();
   changed();
 }
@@ -140,6 +144,7 @@ export function setAccountsForTest(next: readonly AgentAccount[]): void {
 /** For tests: forget the accounts and every chat's choice. */
 export function resetAccounts(): void {
   accounts = [];
+  known = false;
   loading = null;
   try {
     window.localStorage.removeItem(CHOSEN_KEY);
@@ -230,12 +235,22 @@ export function moveChatAccount(from: string, to: string): void {
   changed();
 }
 
-/** The account field of a send: the chat's added account, or nothing for the default. */
+/**
+ * The account field of a send: the chat's added account, or nothing for the
+ * default. Before the app has said which accounts it keeps (just after a
+ * reload, or when it could not say), the chat's pick is sent as it is: the app
+ * checks it, and says so when the account is gone, rather than the chat
+ * running on the default account without a word.
+ */
 export function accountForSend(
   threadId: string,
   vendor: string,
 ): { account: string } | Record<string, never> {
-  const account = chatAccount(threadId, vendor);
+  let account = chatAccount(threadId, vendor);
+  if (!known) {
+    const chosen = readChosen()[threadId];
+    if (chosen?.vendor === vendor) account = chosen.account;
+  }
   return account === DEFAULT_ACCOUNT ? {} : { account };
 }
 

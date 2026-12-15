@@ -8,9 +8,11 @@
  *
  * Given a chat (`comments`), a line on the new side shows a "+" on hover: a
  * click opens a box under it for a comment, a drag picks a range of lines in
- * one hunk. Saved comments sit under their last line (`diff-comments.ts`).
+ * one hunk. Saved comments sit under their last line (`diff-comments.ts`),
+ * and so does the open box: it follows its code when lines move above it, and
+ * goes to the top of the diff, saying so, when its code is gone.
  */
-import { Fragment, memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 
 import { Plus, ShieldAlert } from "lucide-react";
 
@@ -220,6 +222,22 @@ function newNoOf(line: DiffLine | undefined): number | null {
 }
 
 /**
+ * The open box, tied to the same thing a saved comment is: the new-side lines
+ * it was opened on and their code. The diff is read again every few seconds
+ * while an agent runs, so the box is placed again each time like a comment.
+ */
+interface BoxAnchor {
+  start: number;
+  end: number;
+  code: readonly string[];
+}
+
+/** Where the open box is drawn: under a row, or at the top when its lines changed. */
+type BoxSpot =
+  | { at: number; start: number; end: number; changed: false }
+  | { at: null; start: number; end: number; changed: boolean };
+
+/**
  * Commenting on one diff: the lines being picked with the "+" (a click picks
  * one, a drag picks a range within one hunk), the box open under them, the
  * comment being edited, and where each saved comment goes.
@@ -227,12 +245,13 @@ function newNoOf(line: DiffLine | undefined): number | null {
 function useLineComments(
   lines: readonly DiffLine[],
   target: DiffCommentTarget | undefined,
+  shownRows: number,
 ): {
   rowComment: (at: number) => RowComment | undefined;
   under: ReadonlyMap<number, readonly DiffComment[]>;
   strays: readonly DiffComment[];
-  box: { from: number; to: number } | null;
-  boxLabel: string;
+  box: BoxSpot | null;
+  boxCode: readonly string[];
   saveBox: (text: string) => void;
   closeBox: () => void;
   editing: string | null;
@@ -244,7 +263,7 @@ function useLineComments(
   const saved = useDiffComments(chatId);
   const [pick, setPick] = useState<LinePick | null>(null);
   const pickRef = useRef<LinePick | null>(null);
-  const [box, setBox] = useState<{ from: number; to: number } | null>(null);
+  const [anchor, setAnchor] = useState<BoxAnchor | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const stopDrag = useRef<(() => void) | null>(null);
   useEffect(() => () => stopDrag.current?.(), []);
@@ -259,11 +278,22 @@ function useLineComments(
     return out;
   }, [lines]);
 
+  const newSide = useMemo(() => newSideOf(lines), [lines]);
+
+  /** The row each new-side line number is drawn on. */
+  const rowOfNewNo = useMemo(() => {
+    const out = new Map<number, number>();
+    lines.forEach((line, at) => {
+      const newNo = newNoOf(line);
+      if (newNo !== null) out.set(newNo, at);
+    });
+    return out;
+  }, [lines]);
+
   const { under, strays } = useMemo(() => {
     const byLine = new Map<number, DiffComment[]>();
     const lost: DiffComment[] = [];
     if (path === null) return { under: byLine, strays: lost };
-    const newSide = newSideOf(lines);
     for (const comment of saved) {
       if (comment.path !== path) continue;
       const placed = placeComment(comment, newSide);
@@ -275,12 +305,23 @@ function useLineComments(
       }
     }
     return { under: byLine, strays: lost };
-  }, [saved, path, lines, showStrays]);
+  }, [saved, path, newSide, showStrays]);
 
-  const rangeOf = (
-    from: number,
-    to: number,
-  ): { start: number; end: number; code: string[] } | null => {
+  const box = useMemo((): BoxSpot | null => {
+    if (!anchor) return null;
+    const placed = placeComment(anchor, newSide);
+    if (placed.kind !== "here") {
+      return { at: null, start: anchor.start, end: anchor.end, changed: true };
+    }
+    const at = rowOfNewNo.get(placed.end);
+    // Its lines are past the rows drawn so far: kept open at the top, not lost.
+    if (at === undefined || at >= shownRows) {
+      return { at: null, start: placed.start, end: placed.end, changed: false };
+    }
+    return { at, start: placed.start, end: placed.end, changed: false };
+  }, [anchor, newSide, rowOfNewNo, shownRows]);
+
+  const rangeOf = (from: number, to: number): BoxAnchor | null => {
     const code: string[] = [];
     let start: number | null = null;
     let end: number | null = null;
@@ -295,12 +336,21 @@ function useLineComments(
     return start === null || end === null ? null : { start, end, code };
   };
 
+  const openBox = (from: number, to: number): void => {
+    setEditing(null);
+    setAnchor(rangeOf(from, to));
+  };
+
+  const boxRows =
+    box && !box.changed && box.at !== null
+      ? { from: rowOfNewNo.get(box.start) ?? box.at, to: box.at }
+      : null;
   const picked = pick
     ? {
         from: Math.min(pick.anchor, pick.head),
         to: Math.max(pick.anchor, pick.head),
       }
-    : box;
+    : boxRows;
 
   const rowComment = (at: number): RowComment | undefined => {
     if (chatId === null || newNoOf(lines[at]) === null) return undefined;
@@ -319,11 +369,10 @@ function useLineComments(
           pickRef.current = null;
           setPick(null);
           if (!done) return;
-          setEditing(null);
-          setBox({
-            from: Math.min(done.anchor, done.head),
-            to: Math.max(done.anchor, done.head),
-          });
+          openBox(
+            Math.min(done.anchor, done.head),
+            Math.max(done.anchor, done.head),
+          );
         };
         window.addEventListener("mouseup", up, { once: true });
         stopDrag.current = () => window.removeEventListener("mouseup", up);
@@ -331,8 +380,7 @@ function useLineComments(
       onPlusClick: (event) => {
         // A mouse press opened the box already; a keyboard click (detail 0) opens it here.
         if (event.detail !== 0) return;
-        setEditing(null);
-        setBox({ from: at, to: at });
+        openBox(at, at);
       },
       onEnter: () => {
         const now = pickRef.current;
@@ -346,20 +394,26 @@ function useLineComments(
     };
   };
 
-  const range = box ? rangeOf(box.from, box.to) : null;
   return {
     rowComment,
     under,
     strays,
     box,
-    boxLabel: range ? lineWords(range.start, range.end) : "",
+    boxCode: anchor?.code ?? [],
     saveBox: (text) => {
-      if (chatId !== null && path !== null && range) {
-        addComment(chatId, { path, ...range, text });
+      if (chatId !== null && path !== null && anchor && box) {
+        // On its lines as they are now, or as written when they changed.
+        addComment(chatId, {
+          path,
+          start: box.start,
+          end: box.end,
+          code: anchor.code,
+          text,
+        });
       }
-      setBox(null);
+      setAnchor(null);
     },
-    closeBox: () => setBox(null),
+    closeBox: () => setAnchor(null),
     editing,
     setEditing,
   };
@@ -436,8 +490,8 @@ export const DiffView = memo(function DiffView({
   comments,
 }: DiffViewProps): React.ReactElement {
   const lines = useMemo(() => parsePatch(patch), [patch]);
-  const talk = useLineComments(lines, comments);
   const [shown, setShown] = useState(DIFF_PAGE);
+  const talk = useLineComments(lines, comments, shown);
   const widest = useMemo(() => {
     let most = 0;
     for (const line of lines) {
@@ -448,6 +502,56 @@ export const DiffView = memo(function DiffView({
   }, [lines]);
   const visible = lines.length > shown ? lines.slice(0, shown) : lines;
   const hidden = lines.length - visible.length;
+  // One flat, keyed list, so the open box (and a comment being edited) is
+  // moved, not drawn anew, when its line moves: the words typed stay.
+  const items: React.ReactElement[] = [];
+  const boxItem = talk.box && (
+    <CommentBox
+      key="box"
+      label={lineWords(talk.box.start, talk.box.end)}
+      changed={talk.box.changed}
+      code={talk.boxCode}
+      onSave={talk.saveBox}
+      onCancel={talk.closeBox}
+    />
+  );
+  const savedItem = (
+    chatId: string,
+    comment: DiffComment,
+    changed: boolean,
+  ): React.ReactElement => (
+    <SavedComment
+      key={`comment-${comment.id}`}
+      chatId={chatId}
+      comment={comment}
+      changed={changed}
+      editing={talk.editing === comment.id}
+      onEditing={talk.setEditing}
+    />
+  );
+  if (boxItem && talk.box?.at === null) items.push(boxItem);
+  if (comments) {
+    for (const comment of talk.strays) {
+      items.push(savedItem(comments.chatId, comment, true));
+    }
+  }
+  visible.forEach((line, at) => {
+    items.push(
+      <DiffRowWithRules
+        key={`row-${at}`}
+        line={line}
+        rules={at === 0 && line.kind === "hunk" ? rules : undefined}
+        comment={talk.rowComment(at)}
+      />,
+    );
+    const newNo = newNoOf(line);
+    if (comments && newNo !== null) {
+      for (const comment of talk.under.get(newNo) ?? []) {
+        items.push(savedItem(comments.chatId, comment, false));
+      }
+    }
+    if (boxItem && talk.box?.at === at) items.push(boxItem);
+  });
   return (
     <div
       role="region"
@@ -463,50 +567,7 @@ export const DiffView = memo(function DiffView({
       {(rules?.length ?? 0) > 0 && visible[0]?.kind !== "hunk" && (
         <RuleLines rules={rules} />
       )}
-      {comments &&
-        talk.strays.map((comment) => (
-          <SavedComment
-            key={comment.id}
-            chatId={comments.chatId}
-            comment={comment}
-            changed
-            editing={talk.editing === comment.id}
-            onEditing={talk.setEditing}
-          />
-        ))}
-      {visible.map((line, at) => {
-        const newNo = newNoOf(line);
-        return (
-          <Fragment key={at}>
-            <DiffRowWithRules
-              line={line}
-              rules={at === 0 && line.kind === "hunk" ? rules : undefined}
-              comment={talk.rowComment(at)}
-            />
-            {comments &&
-              newNo !== null &&
-              talk.under
-                .get(newNo)
-                ?.map((comment) => (
-                  <SavedComment
-                    key={comment.id}
-                    chatId={comments.chatId}
-                    comment={comment}
-                    changed={false}
-                    editing={talk.editing === comment.id}
-                    onEditing={talk.setEditing}
-                  />
-                ))}
-            {talk.box?.to === at && (
-              <CommentBox
-                label={talk.boxLabel}
-                onSave={talk.saveBox}
-                onCancel={talk.closeBox}
-              />
-            )}
-          </Fragment>
-        );
-      })}
+      {items}
       {hidden > 0 && (
         <button
           type="button"

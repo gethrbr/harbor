@@ -33,6 +33,10 @@ export interface CommentBoxProps {
   label: string;
   /** The words already there, when editing. */
   initial?: string;
+  /** Its code is no longer on its lines: the box says so and shows the code as it was. */
+  changed?: boolean;
+  /** The code the box is on, shown when `changed`. */
+  code?: readonly string[];
   onSave: (text: string) => void;
   onCancel: () => void;
 }
@@ -44,6 +48,8 @@ export interface CommentBoxProps {
 export function CommentBox({
   label,
   initial = "",
+  changed = false,
+  code = [],
   onSave,
   onCancel,
 }: CommentBoxProps): React.ReactElement {
@@ -59,7 +65,15 @@ export function CommentBox({
   };
   return (
     <div data-comment-box="" className={cn(IN_DIFF, "flex flex-col gap-2")}>
-      <span className="text-xs text-text-tertiary">{label}</span>
+      <span className="text-xs text-text-tertiary">
+        {label}
+        {changed && (code.length > 1 ? " · Lines changed" : " · Line changed")}
+      </span>
+      {changed && code.length > 0 && (
+        <pre className="whitespace-pre-wrap font-mono text-2xs text-text-tertiary [overflow-wrap:anywhere]">
+          {code.join("\n")}
+        </pre>
+      )}
       <Textarea
         ref={field}
         aria-label={`Comment on ${label.toLowerCase()}`}
