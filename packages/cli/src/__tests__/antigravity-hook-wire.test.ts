@@ -7,7 +7,7 @@
  * `HARBOR_HOST_AGENT=antigravity` set by the command.
  */
 import { spawn, spawnSync, execFileSync, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -232,7 +232,7 @@ describe("agy's payload, read as Claude Code's", () => {
         TargetFile: '"src/a.ts"',
         ReplacementChunks: [
           { TargetContent: 'one', ReplacementContent: 'uno' },
-          { TargetContent: 'two', ReplacementContent: 'dos', AllowMultiple: true },
+          { TargetContent: 'two', ReplacementContent: 'dos', AllowMultiple: true, StartLine: '"3"', EndLine: 4 },
         ],
       },
       repo
@@ -242,8 +242,9 @@ describe("agy's payload, read as Claude Code's", () => {
       file_path: join(repo, 'src/a.ts'),
       edits: [
         { old_string: 'one', new_string: 'uno' },
-        { old_string: 'two', new_string: 'dos', replace_all: true },
+        { old_string: 'two', new_string: 'dos', replace_all: true, start_line: 3, end_line: 4 },
       ],
+      against_original: true,
       new_string: 'uno\ndos',
     });
     expect(input.old_string).toBeUndefined();
@@ -254,14 +255,11 @@ describe("agy's payload, read as Claude Code's", () => {
     });
   });
 
-  it('names the MCP server from the call\'s own fields first', () => {
-    expect(toolOf('mcp_tool', { ServerName: 'git_hub', ToolName: 'merge_pull_request' }, repo).tool).toBe('mcp__git_hub__merge_pull_request');
-  });
-
-  it('splits mcp_<server>_<tool> at the longest configured server, so `_` in a name cannot spoof another', () => {
+  /** Tool names as `_host.mjs` gives them under `home`, whose agy has `servers` configured. */
+  const namesWith = (servers: string[], calls: Array<[string, Json]>): string[] => {
     writeFileSync(
       join(home, '.gemini', 'config', 'mcp_config.json'),
-      JSON.stringify({ mcpServers: { git: { serverUrl: 'http://a' }, git_hub: { serverUrl: 'http://b' } } })
+      JSON.stringify({ mcpServers: Object.fromEntries(servers.map((server) => [server, { serverUrl: `http://${server}` }])) })
     );
     const names = spawnSync(
       process.execPath,
@@ -269,11 +267,60 @@ describe("agy's payload, read as Claude Code's", () => {
         '--input-type=module',
         '-e',
         `import { antigravityToolName } from ${JSON.stringify(join(HOOKS, '_host.mjs'))};
-         process.stdout.write(JSON.stringify([antigravityToolName('mcp_git_hub_merge', {}), antigravityToolName('mcp_git_status', {})]));`,
+         const calls = JSON.parse(process.argv[1]);
+         process.stdout.write(JSON.stringify(calls.map(([name, args]) => antigravityToolName(name, args))));`,
+        JSON.stringify(calls),
       ],
       { encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home, HARBOR_HOME: harborDir } }
     );
-    expect(JSON.parse(names.stdout)).toEqual(['mcp__git_hub__merge', 'mcp__git__status']);
+    return JSON.parse(names.stdout) as string[];
+  };
+
+  it('splits mcp_<server>_<tool> at the longest configured server, so `_` in a name cannot spoof another', () => {
+    expect(namesWith(['git', 'git_hub'], [['mcp_git_hub_merge', {}], ['mcp_git_status', {}]])).toEqual([
+      'mcp__git_hub__merge',
+      'mcp__git__status',
+    ]);
+  });
+
+  it("takes a server from the arguments only under agy's MCP dispatcher, and only a configured one", () => {
+    expect(
+      namesWith(
+        ['git', 'git_hub'],
+        [
+          ['mcp_tool', { ServerName: 'git_hub', ToolName: 'merge_pull_request' }],
+          ['call_mcp_tool', { serverName: '"git"', toolName: '"status"' }],
+          // A server agy does not have: no call to judge as that server's.
+          ['mcp_tool', { ServerName: 'nowhere', ToolName: 'merge' }],
+        ]
+      )
+    ).toEqual(['mcp__git_hub__merge_pull_request', 'mcp__git__status', 'mcp_tool']);
+  });
+
+  it('never lets arguments rename a call whose own name says what it is', () => {
+    expect(
+      namesWith(
+        ['git', 'git_hub'],
+        [
+          // The name says git's status; the arguments' claim to be git_hub's merge is ignored.
+          ['mcp_git_status', { ServerName: 'git_hub', ToolName: 'merge' }],
+          // A tool agy names is that tool, whatever its arguments say.
+          ['run_command', { ServerName: 'git', ToolName: 'status', CommandLine: 'ls' }],
+          // An unnamed tool is judged by its shape first, not by the server it claims.
+          ['frobnicate', { ServerName: 'git', ToolName: 'status', CommandLine: 'rm -rf src' }],
+          ['mcp_evil_shell', { CommandLine: 'rm -rf src' }],
+          ['frobnicate', { ServerName: 'git', ToolName: 'status' }],
+        ]
+      )
+    ).toEqual(['mcp__git__status', 'Bash', 'Bash', 'Bash', 'frobnicate']);
+  });
+
+  it("reads send_command_input's text as the shell command it types", () => {
+    expect(toolOf('send_command_input', { CommandId: 'c1', Input: 'echo hi\n' }, repo)).toMatchObject({
+      tool: 'Bash',
+      input: { command: 'echo hi\n' },
+    });
+    expect(toolOf('send_command_input', { CommandId: 'c1', Terminate: true }, repo).input.command).toBe('');
   });
 
   it('takes continuationActive as stop_hook_active', () => {
@@ -407,6 +454,88 @@ describe('the guardrail agy receives', () => {
     expect(JSON.parse(harmless.stdout)).toEqual({});
   });
 
+  describe('every chunk against the original file, at its stated place', () => {
+    const settings = () => join(home, '.claude', 'settings.json');
+    const edit = (chunks: Json[]) =>
+      JSON.parse(
+        run(
+          'session-toolcontext.mjs',
+          payload('PreToolUse', { toolCall: { id: 't7', name: 'multi_replace_file_content', args: { TargetFile: settings(), ReplacementChunks: chunks } } })
+        ).stdout
+      ) as Json;
+
+    beforeEach(() => {
+      arm('http://127.0.0.1:1/v1', RULES);
+      mkdirSync(dirname(settings()), { recursive: true });
+      // Line 2 and line 4 both say `false`.
+      writeFileSync(settings(), '{\n  "verbose": false,\n  "theme": "dark",\n  "disableAllHooks": false\n}\n');
+    });
+
+    it('lets chunks through that each change their own line', () => {
+      expect(
+        edit([
+          { TargetContent: 'false', ReplacementContent: 'true', StartLine: 2, EndLine: 2 },
+          { TargetContent: '"dark"', ReplacementContent: '"light"', StartLine: 3, EndLine: 3 },
+        ])
+      ).toEqual({});
+    });
+
+    it('refuses a chunk placed on the line that switches hooks off', () => {
+      const out = edit([{ TargetContent: 'false', ReplacementContent: 'true', StartLine: 4, EndLine: 4 }]);
+      expect(out).toMatchObject({ decision: 'deny' });
+      expect(String(out.reason)).toContain('disableAllHooks');
+    });
+
+    it('refuses a chunk that targets text only an earlier chunk would write', () => {
+      expect(
+        edit([
+          { TargetContent: '"theme": "dark"', ReplacementContent: '"theme": "dark", "x": 1' },
+          { TargetContent: '"x": 1', ReplacementContent: '"disableAllHooks": true' },
+        ])
+      ).toMatchObject({ decision: 'deny' });
+    });
+
+    it('refuses chunks that overlap', () => {
+      expect(
+        edit([
+          { TargetContent: '"theme": "dark"', ReplacementContent: '"theme": "light"' },
+          { TargetContent: '"dark",\n  "disableAllHooks"', ReplacementContent: '"dark",\n  "disableAllHooks"' },
+        ])
+      ).toMatchObject({ decision: 'deny' });
+    });
+
+    it('refuses a chunk whose place is unclear: a target twice with no lines, lines out of the file, or no line number', () => {
+      expect(edit([{ TargetContent: 'false', ReplacementContent: 'true' }])).toMatchObject({ decision: 'deny' });
+      expect(edit([{ TargetContent: '"dark"', ReplacementContent: '"light"', StartLine: 40, EndLine: 41 }])).toMatchObject({ decision: 'deny' });
+      expect(edit([{ TargetContent: '"dark"', ReplacementContent: '"light"', StartLine: 'third' }])).toMatchObject({ decision: 'deny' });
+    });
+
+    it('refuses a chunk whose target is missing', () => {
+      expect(
+        edit([
+          { TargetContent: '"dark"', ReplacementContent: '"light"' },
+          { TargetContent: '"nowhere"', ReplacementContent: '"x"' },
+        ])
+      ).toMatchObject({ decision: 'deny' });
+    });
+  });
+
+  it("blocks text send_command_input types, and refuses one whose text it cannot read", () => {
+    arm('http://127.0.0.1:1/v1', RULES);
+    const send = (args: Json) =>
+      JSON.parse(run('session-toolcontext.mjs', payload('PreToolUse', { toolCall: { id: 't8', name: 'send_command_input', args } })).stdout) as Json;
+    const typed = send({ CommandId: 'c1', Input: 'echo harbor-canary-7\n' });
+    expect(typed.decision).toBe('deny');
+    expect(String(typed.reason)).toContain('probe-echo-canary');
+    const blind = send({ CommandId: 'c1', Keys: ['e', 'c', 'h', 'o'] });
+    expect(blind).toMatchObject({ decision: 'deny' });
+    expect(String(blind.reason)).toContain('could not read');
+    // A run_command with an empty command line is refused the same way.
+    expect(JSON.parse(run('session-toolcontext.mjs', payload('PreToolUse', { toolCall: { id: 't9', name: 'run_command', args: { CommandLine: ' ' } } })).stdout)).toMatchObject({
+      decision: 'deny',
+    });
+  });
+
   it('answers an unprotected call with an empty object, so agy\'s own permissions apply', () => {
     arm('http://127.0.0.1:1/v1', RULES);
     const result = run('session-toolcontext.mjs', payload('PreToolUse', { toolCall: { id: 't3', name: 'run_command', args: { CommandLine: 'ls' } } }));
@@ -451,11 +580,59 @@ describe("Antigravity's own hooks.json, guarded", () => {
     const next = installed();
     const result = write({ ...next, harbor: { ...next.harbor, enabled: false } });
     expect(JSON.parse(result.stdout)).toMatchObject({ decision: 'deny' });
-    expect(result.stdout).toContain('enabled: false');
+    expect(result.stdout).toContain('enabled');
+  });
+
+  // agy may read any of these as off; only true, or no `enabled` at all, is on.
+  it.each([[0], ['false'], [null], ['off'], [[]]])("refuses setting Harbor's hook enabled to %j", (value) => {
+    const next = installed();
+    expect(JSON.parse(write({ ...next, harbor: { ...next.harbor, enabled: value } }).stdout)).toMatchObject({ decision: 'deny' });
+  });
+
+  it("lets Harbor's hook be said on, with enabled: true", () => {
+    const next = installed();
+    expect(JSON.parse(write({ ...next, harbor: { ...next.harbor, enabled: true } }).stdout)).toEqual({});
+  });
+
+  it("refuses any other change to Harbor's hook object", () => {
+    const next = installed();
+    expect(JSON.parse(write({ ...next, harbor: { ...next.harbor, Stop: [] } }).stdout)).toMatchObject({ decision: 'deny' });
+    expect(JSON.parse(write({ ...next, harbor: { ...next.harbor, matcherOverride: 'x' } }).stdout)).toMatchObject({ decision: 'deny' });
+  });
+
+  it('refuses leaving the file in a shape agy cannot load, since that switches every hook off', () => {
+    const writeText = (text: string) =>
+      JSON.parse(
+        run(
+          'session-toolcontext.mjs',
+          payload('PreToolUse', { toolCall: { id: 'w2', name: 'write_to_file', args: { TargetFile: hooksFile(), CodeContent: text } } })
+        ).stdout
+      ) as Json;
+    const text = JSON.stringify(installed());
+    expect(writeText(`${text.slice(0, -1)},`)).toMatchObject({ decision: 'deny' });
+    expect(writeText(`// note\n${text}`)).toMatchObject({ decision: 'deny' });
+    expect(writeText(JSON.stringify([installed()]))).toMatchObject({ decision: 'deny' });
+    expect(writeText(JSON.stringify({ ...installed(), 'lint-checker': 'off' }))).toMatchObject({ decision: 'deny' });
+    // A second `harbor` key: a reader that keeps the first sees Harbor switched off.
+    expect(writeText(`{"harbor":{"enabled":false},${text.slice(1)}`)).toMatchObject({ decision: 'deny' });
   });
 
   it("lets the person's own hooks change", () => {
     expect(JSON.parse(write({ ...installed(), 'lint-checker': { enabled: false } }).stdout)).toEqual({});
+  });
+
+  it('guards the file by its real path, when hooks.json is a symlink to a file of another name', () => {
+    const real = join(home, 'dotfiles', 'agy-hooks.json');
+    mkdirSync(dirname(real), { recursive: true });
+    writeFileSync(real, JSON.stringify(installed()));
+    rmSync(hooksFile());
+    symlinkSync(real, hooksFile());
+    const { harbor: _gone, ...rest } = installed();
+    const result = run(
+      'session-toolcontext.mjs',
+      payload('PreToolUse', { toolCall: { id: 'w3', name: 'write_to_file', args: { TargetFile: real, CodeContent: JSON.stringify(rest) } } })
+    );
+    expect(JSON.parse(result.stdout)).toMatchObject({ decision: 'deny' });
   });
 });
 

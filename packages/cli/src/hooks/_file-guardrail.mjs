@@ -297,7 +297,9 @@ function agentConfigKind(target) {
   if (parent === '.copilot' && name === 'settings.json') return 'json';
   // Antigravity CLI's hooks file: each top-level key is one named hook, Harbor's is `harbor`
   // (`providers/antigravity.ts`). `config/` is where agy reads it; `antigravity-cli/` is
-  // where agy kept it before it moved the file.
+  // where agy kept it before it moved the file. By real path first, so a hooks.json that is
+  // a symlink to a file of another name is still this one.
+  if (antigravityHooksFiles().some((file) => samePath(target, canonical(file)))) return 'antigravity';
   if (name === 'hooks.json' && (parent === 'config' || parent === 'antigravity-cli') && grandparent === '.gemini') {
     return 'antigravity';
   }
@@ -320,6 +322,13 @@ function agentConfigKind(target) {
     return 'vscode';
   }
   return null;
+}
+
+/** Antigravity CLI's hooks files under the current HOME: where agy reads it, and where it was. */
+function antigravityHooksFiles() {
+  const home = homeNow() || HOME;
+  if (home === '') return [];
+  return [join(home, '.gemini', 'config', 'hooks.json'), join(home, '.gemini', 'antigravity-cli', 'hooks.json')];
 }
 
 /**
@@ -435,6 +444,7 @@ function contentAfter(toolName, toolInput, before) {
   if (toolName === 'Write') {
     return typeof toolInput?.content === 'string' ? toolInput.content : null;
   }
+  if (toolInput?.against_original === true) return chunksAfter(toolInput.edits, before);
   const edits =
     toolName === 'Edit' ? [toolInput] : toolName === 'MultiEdit' ? toolInput?.edits : null;
   if (!Array.isArray(edits)) return null;
@@ -447,6 +457,55 @@ function contentAfter(toolName, toolInput, before) {
     text = edit.replace_all === true ? text.split(from).join(to) : text.replace(from, () => to);
   }
   return text;
+}
+
+/** Every index `needle` starts at in `text`, from `from` up to (not past) `to`. */
+function occurrences(text, needle, from, to) {
+  const found = [];
+  for (let at = text.indexOf(needle, from); at !== -1 && at + needle.length <= to; at = text.indexOf(needle, at + needle.length)) {
+    found.push(at);
+  }
+  return found;
+}
+
+/**
+ * Antigravity's edits, applied as agy applies them: every chunk against the file as it was
+ * before the call, in the lines it names (`start_line`/`end_line`, 1-based) or, with none,
+ * the whole file. `null`, so the call is refused on a file Harbor guards, when Harbor cannot
+ * be sure what agy would write: a chunk whose place is unclear (lines out of the file, or a
+ * target that is not once in its place, unless `replace_all`), a target that is missing, or
+ * two chunks that overlap.
+ */
+function chunksAfter(edits, before) {
+  if (!Array.isArray(edits) || edits.length === 0) return null;
+  const starts = [0];
+  for (let at = before.indexOf('\n'); at !== -1; at = before.indexOf('\n', at + 1)) starts.push(at + 1);
+  const ranges = [];
+  for (const edit of edits) {
+    const from = edit?.old_string;
+    const to = edit?.new_string;
+    if (typeof from !== 'string' || typeof to !== 'string' || from === '') return null;
+    const first = edit.start_line ?? 1;
+    const last = edit.end_line ?? starts.length;
+    if (!Number.isInteger(first) || !Number.isInteger(last) || first < 1 || last < first || last > starts.length) return null;
+    const regionStart = starts[first - 1];
+    const regionEnd = last < starts.length ? starts[last] : before.length;
+    const hits = occurrences(before, from, regionStart, regionEnd);
+    if (hits.length === 0) return null;
+    if (hits.length > 1 && edit.replace_all !== true) return null;
+    for (const at of hits) ranges.push({ at, end: at + from.length, to });
+  }
+  ranges.sort((a, b) => a.at - b.at);
+  for (let i = 1; i < ranges.length; i += 1) {
+    if (ranges[i].at < ranges[i - 1].end) return null;
+  }
+  let text = '';
+  let cursor = 0;
+  for (const range of ranges) {
+    text += before.slice(cursor, range.at) + range.to;
+    cursor = range.end;
+  }
+  return text + before.slice(cursor);
 }
 
 /** A Harbor hook: one of its scripts, the repo launcher, or anything under a Harbor path. */
@@ -486,6 +545,52 @@ function harborHookEntries(hooks) {
     for (const [event, groups] of Object.entries(hooks)) visit(groups, event, '');
   }
   return found;
+}
+
+function isPlainObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/**
+ * `text` as a plain JSON object (no comments), or `null` when it is not one or names a
+ * top-level key twice: a reader that keeps the first copy would see another `harbor`
+ * than `JSON.parse`, which keeps the last.
+ */
+function strictJsonObject(text) {
+  let root;
+  try {
+    root = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!isPlainObject(root)) return null;
+  const keys = topLevelKeys(text);
+  return new Set(keys).size === keys.length ? root : null;
+}
+
+/** The top-level keys of a JSON object's text, in order and with repeats, escapes decoded. */
+function topLevelKeys(text) {
+  const keys = [];
+  let depth = 0;
+  let expectKey = false;
+  for (let at = 0; at < text.length; at += 1) {
+    const char = text[at];
+    if (char === '"') {
+      let end = at + 1;
+      while (end < text.length && text[end] !== '"') end += text[end] === '\\' ? 2 : 1;
+      if (depth === 1 && expectKey) keys.push(JSON.parse(text.slice(at, end + 1)));
+      expectKey = false;
+      at = end;
+    } else if (char === '{' || char === '[') {
+      depth += 1;
+      expectKey = depth === 1;
+    } else if (char === '}' || char === ']') {
+      depth -= 1;
+    } else if (char === ',' && depth === 1) {
+      expectKey = true;
+    }
+  }
+  return keys;
 }
 
 function parseJsonc(text) {
@@ -565,9 +670,18 @@ function switchOffHarm(kind, before, after) {
     // Only Harbor's named hook counts; every other key is the person's to change.
     const was = parseJsonc(before)?.harbor;
     if (was === undefined || was === null || typeof was !== 'object') return null;
-    const now = parseJsonc(after)?.harbor;
-    if (now === undefined || now === null || typeof now !== 'object') return "remove Harbor's hook from Antigravity's hooks.json";
-    if (now.enabled === false && was.enabled !== false) return 'set `enabled: false` on Harbor\'s hook, which switches it off';
+    // agy reads the file as plain JSON, an object whose every value is one hook's object; a
+    // file it cannot load runs no hook at all, Harbor's included.
+    const root = strictJsonObject(after);
+    if (root === null || !Object.values(root).every(isPlainObject)) {
+      return "leave Antigravity's hooks.json in a shape it cannot load, which switches off every hook in it";
+    }
+    const now = root.harbor;
+    if (now === undefined) return "remove Harbor's hook from Antigravity's hooks.json";
+    // Only `true` or no `enabled` at all is on: agy may read 0, "false" or null as off too.
+    if ('enabled' in now && now.enabled !== true && stable(now.enabled) !== stable(was.enabled)) {
+      return "change `enabled` on Harbor's hook to something other than true, which can switch it off";
+    }
     const { enabled: _wasOn, ...wasHooks } = was;
     const { enabled: _nowOn, ...nowHooks } = now;
     return stable(wasHooks) === stable(nowHooks) ? null : "remove or change Harbor's hook entries";
@@ -723,7 +837,7 @@ function uncachedHarborConfigFiles() {
     join(home, '.copilot', 'settings.json'),
     join(home, '.copilot', 'hooks', 'harbor.json'),
     join(geminiDir(), 'settings.json'),
-    join(home, '.gemini', 'config', 'hooks.json'),
+    ...antigravityHooksFiles(),
     ...OPENCODE_CONFIG_NAMES.map((name) => join(openCodeConfigDir(home), name)),
   ];
   return files.filter(holdsHarbor).map((file) => canonical(file));
