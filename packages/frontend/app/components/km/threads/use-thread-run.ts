@@ -27,7 +27,7 @@ import {
   BUSY_ELSEWHERE_PAUSE,
   busyElsewhere,
 } from "./busy-elsewhere";
-import { notePlan } from "./live-plan";
+import { notePlan, refreshPlan } from "./live-plan";
 import {
   type AgentThread,
   agentName,
@@ -972,6 +972,8 @@ function onEvent(event: ThreadRunEvent): void {
   const knownAs = slot.newChat
     ? (slot.sessionId ?? event.threadId)
     : event.threadId;
+  // Antigravity's runs carry no limits: the app reads them again once one ended.
+  if (slot.vendor === "antigravity") refreshPlan(slot.vendor);
   noticeRunEnd(knownAs, {
     vendor: slot.vendor,
     prompt: slot.run.prompt,

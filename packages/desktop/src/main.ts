@@ -151,6 +151,7 @@ import {
 import { trayIconFile } from './platform.js';
 import { opensInBrowser, pageMenu } from './page-menu.js';
 import { AgentCatalogReader } from './agent-catalog.js';
+import { AntigravityUsage } from './antigravity-usage.js';
 import { KeptImages, ThreadAttachments } from './thread-attachments.js';
 import { RunUsage, withRunUsage } from './run-usage.js';
 import { readThreadImage, ThreadImageRefs } from './thread-image-view.js';
@@ -367,6 +368,7 @@ function main(): void {
   });
   // The agents the Threads page can run, read on the same PATH, with their models.
   const agentCatalog = new AgentCatalogReader({ env: invocation.env });
+  const antigravityUsage = new AntigravityUsage({ env: invocation.env, cwd: homedir() });
   // A checkpoint of the chat's working tree before and after each turn Harbor runs, under
   // refs/harbor/ (thread-checkpoints.ts): a turn's diff, and Revert to before it.
   const threadCheckpoints = new ThreadCheckpoints({ env: invocation.env });
@@ -1470,9 +1472,11 @@ pre{margin:0;padding:16px;font:12px/1.5 ui-monospace,Menlo,monospace;white-space
   // The person's plan (sign-in, 5-hour and weekly limits) as the newest run reported it.
   // Codex: its own rollouts also carry its limits, so a Codex used only in a terminal has a
   // reading too. Only with no added Codex account: the accounts share one sessions folder,
-  // and a rollout does not say which account wrote it.
-  ipcMain.handle(CHANNELS.agentPlan, (event, vendor: unknown, account?: unknown): AgentPlanUsage | null => {
+  // and a rollout does not say which account wrote it. Antigravity's runs carry no limits:
+  // `agy usage` says them (antigravity-usage.ts).
+  ipcMain.handle(CHANNELS.agentPlan, async (event, vendor: unknown, account?: unknown): Promise<AgentPlanUsage | null> => {
     if (!trusted(event)) return null;
+    if (vendor === 'antigravity') return antigravityUsage.read();
     const kept = threadRuns.agentPlan(vendor, account);
     const onDefault = account === undefined || account === null || account === DEFAULT_ACCOUNT;
     if (vendor !== 'codex' || !onDefault) return kept;

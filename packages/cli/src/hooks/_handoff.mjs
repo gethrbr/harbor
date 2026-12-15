@@ -43,6 +43,7 @@ const VENDOR_NAMES = {
   copilot: 'Copilot',
   gemini: 'Gemini CLI',
   opencode: 'OpenCode',
+  antigravity: 'Antigravity',
 };
 
 /** `Claude Code` for `claude`; an unknown label as it came. */

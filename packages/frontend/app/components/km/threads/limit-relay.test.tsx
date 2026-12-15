@@ -266,6 +266,7 @@ describe("the relay prefs", () => {
       "copilot",
       "gemini",
       "opencode",
+      "antigravity",
     ]);
     expect(DEFAULT_CHAT_PREFS.relayMode).toBe("ask");
   });
@@ -278,6 +279,7 @@ describe("the relay prefs", () => {
       "cursor",
       "copilot",
       "opencode",
+      "antigravity",
     ]);
     writeChatPrefs({ relayOrder: ["codex", "claude"], relayMode: "auto" });
     expect(readChatPrefs().relayOrder.slice(0, 2)).toEqual(["codex", "claude"]);

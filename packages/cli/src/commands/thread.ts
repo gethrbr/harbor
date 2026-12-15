@@ -46,6 +46,7 @@ import {
   findAgentRecord,
   personImages,
   readAgentRecord,
+  recordPlace,
   splitAttachedImages,
   type AgentRecord,
   type AgentStores,
@@ -54,6 +55,7 @@ import {
 } from './thread-agents.js';
 import { resolveGeminiPaths } from '../providers/gemini-paths.js';
 import { resolveOpenCodePaths } from '../providers/opencode-paths.js';
+import { antigravityHome } from '../antigravity-chats.js';
 // The hooks' split of a message into the chat Harbor carried in and the person's own words, so
 // the terminal shows a carried chat the way capture reads it. `../../hooks/` is the package-root
 // build output, from both `src/commands/` and `dist/commands/`, as `doctor.ts` imports it; kept on
@@ -333,13 +335,14 @@ export interface ThreadOptions {
   readonly claudeSessions?: string;
 }
 
-/** Where Copilot, Gemini CLI and OpenCode keep their chats, honouring the overrides the agents do. */
+/** Where Copilot, Gemini CLI, OpenCode and Antigravity keep their chats, honouring the overrides the agents do. */
 export function agentStores(env: NodeJS.ProcessEnv = process.env): AgentStores {
   const home = homedir();
   return {
     copilotSessions: copilotSessionsDir(env, home),
     geminiTmp: resolveGeminiPaths(home, env).tmpDir,
     opencodeDb: resolveOpenCodePaths(home, env).dbFile,
+    antigravityHome: antigravityHome(home),
   };
 }
 
@@ -1646,7 +1649,7 @@ export async function runThreadImage(id: string, ref: string, options: ThreadOpt
     try {
       read = await readAgentRecord(record, id);
     } catch {
-      throw new ConsoleUsageError(`Thread ${id}'s chat could not be read: ${record.vendor === 'opencode' ? record.db : record.path}`);
+      throw new ConsoleUsageError(`Thread ${id}'s chat could not be read: ${recordPlace(record)}`);
     }
     found = (read === null ? [] : personImages(read)).find((each) => imageRef(each) === ref) ?? null;
   } else if (snapshot !== null) {
@@ -1781,13 +1784,13 @@ export async function runThread(id: string, options: ThreadOptions = {}): Promis
         chat = { source: 'transcript', messages: read.messages, truncated: read.truncated };
         usage = read.usage;
       }
-      // Gemini CLI's and Copilot's records are lines too; OpenCode's database is not read for it.
-      if (record.vendor !== 'opencode') plan = await planFromLines(lines(record.path)).catch(() => null);
+      // Gemini CLI's and Copilot's records are lines too; OpenCode's and Antigravity's databases are not read for it.
+      if (record.vendor === 'copilot' || record.vendor === 'gemini') plan = await planFromLines(lines(record.path)).catch(() => null);
     } catch {
       // Unreadable now (moved, or no permission): the snapshot still says something.
       if (snapshot === null) {
         await learning;
-        throw new ConsoleUsageError(`Thread ${id}'s chat could not be read: ${record.vendor === 'opencode' ? record.db : record.path}`);
+        throw new ConsoleUsageError(`Thread ${id}'s chat could not be read: ${recordPlace(record)}`);
       }
     }
   }

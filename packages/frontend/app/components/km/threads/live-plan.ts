@@ -87,6 +87,16 @@ function askKept(key: string): void {
     .catch(() => asked.delete(key));
 }
 
+/**
+ * Ask the app again for one agent's reading: for an agent whose runs do not say
+ * their limits (Antigravity: the app asks `agy usage`), once an answer ended.
+ */
+export function refreshPlan(vendor: string, account?: string): void {
+  const key = planKey(vendor, account);
+  asked.delete(key);
+  askKept(key);
+}
+
 /** The newest reading of an agent's plan (an account's when given), or null while none is known. */
 export function useLivePlan(
   vendor: string,

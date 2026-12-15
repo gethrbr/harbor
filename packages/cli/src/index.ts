@@ -70,6 +70,7 @@ import { HOWTOS_ACTIONS, HOWTOS_USAGE, renderHowTos, runHowTos, type HowTosActio
 import { GUARDRAILS_ACTIONS, GUARDRAILS_USAGE, renderGuardrails, runGuardrails, type GuardrailsAction } from './commands/guardrails.js';
 import { HANDOFFS_ACTIONS, HANDOFFS_USAGE, renderHandoffs, runHandoffs, type HandoffsAction } from './commands/handoffs.js';
 import { renderThreads, runThreads } from './commands/threads.js';
+import { antigravityHome } from './antigravity-chats.js';
 import { renderThread, runThread, runThreadImage } from './commands/thread.js';
 import { HOME_WINDOWS, renderHome, runHome, type HomeWindow } from './commands/home.js';
 import { SETTINGS_USAGE, renderSettings, runSettings } from './commands/settings.js';
@@ -992,7 +993,7 @@ export async function main(argv: readonly string[]): Promise<number> {
         output(json, leftOff, renderLeftOff(leftOff));
         return 0;
       }
-      const result = await runThreads();
+      const result = await runThreads({ antigravityHome: antigravityHome() });
       output(json, result, renderThreads(result));
       return 0;
     }

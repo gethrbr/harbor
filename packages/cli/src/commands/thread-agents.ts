@@ -35,15 +35,16 @@ import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 
 import type { PlanLimit, ThreadBilling } from '../agent-billing.js';
+import { antigravityChats, readAntigravityChat } from '../antigravity-chats.js';
 import { geminiContextWindow } from '../model-context.js';
 import { geminiChat, lines } from '../transcripts.js';
 import { imageTypeOfPath, THREAD_IMAGES_PER_MESSAGE_MAX, type ImageSource } from './thread-images.js';
 import { tokenCount, usageTally, type ThreadUsage } from './thread-usage.js';
 
 /** The vendors whose own chat record this file reads. */
-export type AgentStoreVendor = 'copilot' | 'gemini' | 'opencode';
+export type AgentStoreVendor = 'copilot' | 'gemini' | 'opencode' | 'antigravity';
 
-export const AGENT_STORE_VENDORS: readonly AgentStoreVendor[] = ['copilot', 'gemini', 'opencode'];
+export const AGENT_STORE_VENDORS: readonly AgentStoreVendor[] = ['copilot', 'gemini', 'opencode', 'antigravity'];
 
 /** One piece of a chat, before `harbor thread` holds it to its limits. */
 export interface AgentChatEntry {
@@ -71,6 +72,11 @@ export interface AgentStores {
   readonly geminiTmp: string;
   /** OpenCode's database file. */
   readonly opencodeDb: string;
+  /**
+   * Antigravity CLI's folder (`antigravity-chats.ts`). Left out, Antigravity's chats are not
+   * looked for: a test that names the other stores never reads the real one.
+   */
+  readonly antigravityHome?: string;
 }
 
 /** The most turns of per-turn usage kept, as for Claude Code and Codex. */
@@ -621,7 +627,17 @@ export async function readOpenCodeThread(dbFile: string, id: string): Promise<Ag
 // ─── Any of the three ───────────────────────────────────────────────────────
 
 /** The agent's own record of a chat, when it is on this machine. */
-export type AgentRecord = { readonly vendor: 'copilot' | 'gemini'; readonly path: string } | { readonly vendor: 'opencode'; readonly db: string };
+export type AgentRecord =
+  | { readonly vendor: 'copilot' | 'gemini'; readonly path: string }
+  | { readonly vendor: 'opencode'; readonly db: string }
+  | { readonly vendor: 'antigravity'; readonly home: string; readonly cwd: string };
+
+/** Where a record is, in words, for a chat that could not be read. */
+export function recordPlace(record: AgentRecord): string {
+  if (record.vendor === 'opencode') return record.db;
+  if (record.vendor === 'antigravity') return `Antigravity CLI (agy acp) did not replay it from ${record.home}`;
+  return record.path;
+}
 
 /** Where `vendor`'s record of session `id` is, or null. `kept` is the path the hook kept. */
 export async function findAgentRecord(vendor: AgentStoreVendor, id: string, kept: string | null, stores: AgentStores): Promise<AgentRecord | null> {
@@ -633,12 +649,24 @@ export async function findAgentRecord(vendor: AgentStoreVendor, id: string, kept
     const path = await findGeminiChat(stores.geminiTmp, id, kept);
     return path === null ? null : { vendor, path };
   }
+  if (vendor === 'antigravity') {
+    if (stores.antigravityHome === undefined) return null;
+    const [chat] = await antigravityChats(stores.antigravityHome, id);
+    // ACP replays a chat for a folder: its own, else the home folder.
+    return chat === undefined ? null : { vendor, home: stores.antigravityHome, cwd: chat.cwd ?? homedir() };
+  }
   return (await opencodeHasSession(stores.opencodeDb, id)) ? { vendor, db: stores.opencodeDb } : null;
 }
 
 /** The chat in one agent record. Throws when its file cannot be read. */
 export async function readAgentRecord(record: AgentRecord, id: string): Promise<AgentThread | null> {
   if (record.vendor === 'opencode') return readOpenCodeThread(record.db, id);
+  if (record.vendor === 'antigravity') {
+    // Listed but not replayed (agy gone, signed out, too slow): said, never an empty chat.
+    const read = await readAntigravityChat(id, record.cwd);
+    if (read === null) throw new Error(recordPlace(record));
+    return read;
+  }
   return record.vendor === 'copilot' ? copilotThread(lines(record.path)) : readGeminiThread(record.path, id);
 }
 
