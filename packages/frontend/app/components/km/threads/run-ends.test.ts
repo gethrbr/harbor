@@ -92,6 +92,23 @@ describe("onRunEndEvent", () => {
     });
   });
 
+  it("keeps that a run stopped on the agent's usage limit", () => {
+    onRunEndEvent(
+      {
+        runId: "r1",
+        threadId: "a",
+        kind: "done",
+        ok: false,
+        error: "5-hour limit reached",
+        limit: { vendor: "claude", label: "5-hour limit" },
+      },
+      NOW,
+    );
+    expect(kept()).toEqual({
+      a: { at: NOW.toISOString(), ok: false, limit: true },
+    });
+  });
+
   it("says nothing about a run you stopped yourself", () => {
     onRunEndEvent(
       {

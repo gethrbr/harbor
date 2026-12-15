@@ -62,6 +62,12 @@ describe("needsYouReason", () => {
     expect(needsYouReason("quiet", base)).toBeNull();
   });
 
+  it("says a run that stopped on the agent's usage limit ran out, not failed", () => {
+    const base = { waiting: NONE, running: NONE };
+    const out: RunEnds = { out: { at: AT, ok: false, limit: true } };
+    expect(needsYouReason("out", { ...base, ends: out })).toBe("ranOut");
+  });
+
   it("leaves out a chat answering again, unless it waits on an approval", () => {
     const running = new Set(["good", "bad"]);
     expect(needsYouReason("good", { waiting: NONE, ends, running })).toBeNull();

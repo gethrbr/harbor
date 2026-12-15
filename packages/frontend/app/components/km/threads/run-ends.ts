@@ -21,6 +21,8 @@ export const ENDS_LIMIT = 200;
 export interface RunEnd {
   readonly at: string;
   readonly ok: boolean;
+  /** It stopped on the agent's usage limit: not a failure, the chat waits to move on. */
+  readonly limit?: boolean;
 }
 
 /** Thread id to its last unseen run end. */
@@ -49,7 +51,11 @@ export function parseEnds(raw: string | null): RunEnds {
       continue;
     }
     if (typeof end.ok !== "boolean") continue;
-    kept[id] = { at: end.at, ok: end.ok };
+    kept[id] = {
+      at: end.at,
+      ok: end.ok,
+      ...(end.limit === true ? { limit: true } : {}),
+    };
   }
   return kept;
 }
@@ -60,9 +66,12 @@ export function noteEnd(
   ids: readonly string[],
   ok: boolean,
   now: Date,
+  limit = false,
 ): RunEnds {
   const next: Record<string, RunEnd> = { ...ends };
-  for (const id of ids) next[id] = { at: now.toISOString(), ok };
+  for (const id of ids) {
+    next[id] = { at: now.toISOString(), ok, ...(limit ? { limit: true } : {}) };
+  }
   const all = Object.keys(next);
   if (all.length > ENDS_LIMIT) {
     all
@@ -125,7 +134,8 @@ export function onRunEndEvent(event: ThreadRunEvent, now = new Date()): void {
   sessions.delete(event.runId);
   if (!event.ok && event.error === "Stopped.") return;
   const ids = sessionId ? [event.threadId, sessionId] : [event.threadId];
-  update((ends) => noteEnd(ends, ids, event.ok, now));
+  const ranOut = !event.ok && event.limit !== undefined;
+  update((ends) => noteEnd(ends, ids, event.ok, now, ranOut));
 }
 
 function subscribe(listener: () => void): () => void {

@@ -329,7 +329,7 @@ export function carriedRows(
   return [
     { label: "The chat", value: chatWords(switched, summary) },
     ...(switched.rules > 0
-      ? [{ label: "Your rules", value: String(switched.rules) }]
+      ? [{ label: "Rules carried", value: String(switched.rules) }]
       : []),
     ...(summary.files.length > 0
       ? [{ label: "Files named", value: filesWords(summary.files) }]

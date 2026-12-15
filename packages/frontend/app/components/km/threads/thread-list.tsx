@@ -604,11 +604,14 @@ export function ThreadList({
           thread.id !== openId &&
           !isRunning &&
           reason !== "failed" &&
+          reason !== "ranOut" &&
           (reason === "finished" ||
             markedUnread.has(thread.id) ||
             hasNewActivity(thread, seen))
         }
-        failed={reason === "failed"}
+        // The open chat shows how its run ended in the chat itself.
+        failed={reason === "failed" && thread.id !== openId}
+        ranOut={reason === "ranOut" && thread.id !== openId}
         ago={agoLabel(thread.at, now)}
         onOpen={openRow}
         name={names[thread.id] ?? null}
@@ -1498,6 +1501,7 @@ const ThreadRow = memo(function ThreadRow({
   since = null,
   unread,
   failed = false,
+  ranOut = false,
   ago,
   onOpen,
   name = null,
@@ -1519,6 +1523,8 @@ const ThreadRow = memo(function ThreadRow({
   unread: boolean;
   /** Its last run failed since you last looked. */
   failed?: boolean;
+  /** Its last run stopped on the agent's usage limit since you last looked. */
+  ranOut?: boolean;
   ago: string;
   onOpen: (id: string) => void;
   /** The name you gave it; null shows its first words. */
@@ -1688,7 +1694,7 @@ const ThreadRow = memo(function ThreadRow({
               // words from it, and a long Hebrew title was cut to a bare "...".
               "relative min-w-0 flex-1 truncate text-left text-sm leading-5",
               running && !waiting && "shimmer-title",
-              open || unread || failed || waiting
+              open || unread || failed || ranOut || waiting
                 ? "font-medium text-text-primary"
                 : "text-text-secondary",
             )}
@@ -1750,6 +1756,8 @@ const ThreadRow = memo(function ThreadRow({
                 </>
               ) : failed ? (
                 <span className="font-medium text-destructive">Failed</span>
+              ) : ranOut ? (
+                <span className="font-medium">Out of usage</span>
               ) : (
                 <>
                   <AnimatePresence initial={false}>

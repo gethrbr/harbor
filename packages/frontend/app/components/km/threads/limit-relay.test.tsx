@@ -597,7 +597,7 @@ describe("the cards", () => {
     if (!switched || !summary) throw new Error("not a switch");
     expect(carriedRows(switched, summary)).toEqual([
       { label: "The chat", value: "all 2 messages" },
-      { label: "Your rules", value: "1" },
+      { label: "Rules carried", value: "1" },
       { label: "Files named", value: "receipt.tsx, receipt.test.tsx" },
     ]);
     const back = vi.fn();

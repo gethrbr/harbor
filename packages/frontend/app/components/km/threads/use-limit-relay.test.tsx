@@ -177,4 +177,28 @@ describe("the meter and the warning", () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(again.result.current.card).toBeNull();
   });
+
+  it("drops Claude Code's warning once the chat has moved to Codex", async () => {
+    bridge(["claude", "codex"]);
+    writeChatPrefs({ relayOrder: ["codex", "claude"] });
+    const { result, rerender, input } = setup({ usage: { limits: [close] } });
+    await waitFor(() => expect(result.current.card).not.toBeNull());
+    rerender({ ...input, vendor: "codex", usage: null });
+    expect(result.current.card).toBeNull();
+  });
+
+  it("a run that ran out replaces the warning with the offer", async () => {
+    bridge(["claude", "codex"]);
+    writeChatPrefs({ relayOrder: ["codex", "claude"] });
+    const { result, rerender, input } = setup({ usage: { limits: [close] } });
+    await waitFor(() => expect(result.current.card).not.toBeNull());
+    rerender({ ...input, usage: { limits: [close] }, run: ended() });
+    await waitFor(() => {
+      render(<>{result.current.card}</>);
+      expect(
+        screen.getByRole("button", { name: /^Continue in/ }),
+      ).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/has about 9% left/)).toBeNull();
+  });
 });
