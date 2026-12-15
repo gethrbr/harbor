@@ -295,6 +295,12 @@ function agentConfigKind(target) {
   if (name.endsWith('.json') && parent === 'hooks' && grandparent === '.copilot') return 'copilot-hooks';
   if (samePath(target, canonical(join(copilotDir(), 'settings.json')))) return 'json';
   if (parent === '.copilot' && name === 'settings.json') return 'json';
+  // Antigravity CLI's hooks file: each top-level key is one named hook, Harbor's is `harbor`
+  // (`providers/antigravity.ts`). `config/` is where agy reads it; `antigravity-cli/` is
+  // where agy kept it before it moved the file.
+  if (name === 'hooks.json' && (parent === 'config' || parent === 'antigravity-cli') && grandparent === '.gemini') {
+    return 'antigravity';
+  }
   // Gemini CLI's settings hold its hooks and its own switches for them (`switchOffHarm`).
   if (samePath(target, canonical(join(geminiDir(), 'settings.json')))) return 'json';
   if (parent === '.gemini' && name === 'settings.json') return 'json';
@@ -555,6 +561,17 @@ function switchOffHarm(kind, before, after) {
     }
     return null;
   }
+  if (kind === 'antigravity') {
+    // Only Harbor's named hook counts; every other key is the person's to change.
+    const was = parseJsonc(before)?.harbor;
+    if (was === undefined || was === null || typeof was !== 'object') return null;
+    const now = parseJsonc(after)?.harbor;
+    if (now === undefined || now === null || typeof now !== 'object') return "remove Harbor's hook from Antigravity's hooks.json";
+    if (now.enabled === false && was.enabled !== false) return 'set `enabled: false` on Harbor\'s hook, which switches it off';
+    const { enabled: _wasOn, ...wasHooks } = was;
+    const { enabled: _nowOn, ...nowHooks } = now;
+    return stable(wasHooks) === stable(nowHooks) ? null : "remove or change Harbor's hook entries";
+  }
   if (kind === 'vscode') {
     const was = stripJsonComments(before);
     const now = stripJsonComments(after);
@@ -706,6 +723,7 @@ function uncachedHarborConfigFiles() {
     join(home, '.copilot', 'settings.json'),
     join(home, '.copilot', 'hooks', 'harbor.json'),
     join(geminiDir(), 'settings.json'),
+    join(home, '.gemini', 'config', 'hooks.json'),
     ...OPENCODE_CONFIG_NAMES.map((name) => join(openCodeConfigDir(home), name)),
   ];
   return files.filter(holdsHarbor).map((file) => canonical(file));

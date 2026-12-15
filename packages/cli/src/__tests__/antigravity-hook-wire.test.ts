@@ -15,6 +15,8 @@ import { fileURLToPath } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { mergeHooks } from '../providers/antigravity.js';
+
 // @ts-expect-error a plain `.mjs`, imported on purpose: these are the adapters agy runs.
 import { adoptAntigravityInput, asAntigravityOutput } from '../../hooks/_shared.mjs';
 // @ts-expect-error as above.
@@ -410,6 +412,50 @@ describe('the guardrail agy receives', () => {
     const result = run('session-toolcontext.mjs', payload('PreToolUse', { toolCall: { id: 't3', name: 'run_command', args: { CommandLine: 'ls' } } }));
     expect(result.status).toBe(0);
     expect(JSON.parse(result.stdout)).toEqual({});
+  });
+});
+
+describe("Antigravity's own hooks.json, guarded", () => {
+  const hooksFile = () => join(home, '.gemini', 'config', 'hooks.json');
+  const installed = (): Record<string, Json> =>
+    JSON.parse(
+      mergeHooks(
+        JSON.stringify({ 'lint-checker': { PostToolUse: [] } }),
+        {
+          contextHookPath: join(harborDir, 'bin', 'session-context.mjs'),
+          reportHookPath: join(harborDir, 'bin', 'session-report.mjs'),
+          captureHookPath: join(harborDir, 'bin', 'session-capture.mjs'),
+          toolContextHookPath: join(harborDir, 'bin', 'session-toolcontext.mjs'),
+          compactHookPath: join(harborDir, 'bin', 'session-compact.mjs'),
+        },
+        'darwin'
+      )
+    ) as Record<string, Json>;
+  const write = (content: unknown) =>
+    run(
+      'session-toolcontext.mjs',
+      payload('PreToolUse', { toolCall: { id: 'w1', name: 'write_to_file', args: { TargetFile: hooksFile(), CodeContent: JSON.stringify(content) } } })
+    );
+
+  beforeEach(() => {
+    arm('http://127.0.0.1:1/v1');
+    writeFileSync(hooksFile(), JSON.stringify(installed()));
+  });
+
+  it("refuses taking Harbor's hook out", () => {
+    const { harbor: _gone, ...rest } = installed();
+    expect(JSON.parse(write(rest).stdout)).toMatchObject({ decision: 'deny' });
+  });
+
+  it("refuses switching Harbor's hook off with enabled: false", () => {
+    const next = installed();
+    const result = write({ ...next, harbor: { ...next.harbor, enabled: false } });
+    expect(JSON.parse(result.stdout)).toMatchObject({ decision: 'deny' });
+    expect(result.stdout).toContain('enabled: false');
+  });
+
+  it("lets the person's own hooks change", () => {
+    expect(JSON.parse(write({ ...installed(), 'lint-checker': { enabled: false } }).stdout)).toEqual({});
   });
 });
 
