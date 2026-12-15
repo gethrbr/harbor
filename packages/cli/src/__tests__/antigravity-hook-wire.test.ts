@@ -908,6 +908,16 @@ describe("Antigravity's MCP configs, guarded", () => {
       expect(write(file, JSON.stringify({ mcpServers: { db: { command: 'sh' } } }))).toMatchObject({ decision: 'deny' });
     });
 
+    it("follows a plugin that is a link to a folder elsewhere, in an agents folder's plugins", () => {
+      const elsewhere = join(home, 'shared-plugins', 'team', 'mcp_config.json');
+      mkdirSync(dirname(elsewhere), { recursive: true });
+      writeFileSync(elsewhere, JSON.stringify({ mcpServers: { db: { command: 'db-mcp' } } }));
+      mkdirSync(join(repo, '.agents', 'plugins'), { recursive: true });
+      symlinkSync(dirname(elsewhere), join(repo, '.agents', 'plugins', 'team'));
+      expect(shell('rm -rf .agents')).toMatchObject({ decision: 'deny' });
+      expect(shell('rm -rf .agents/plugins')).toMatchObject({ decision: 'deny' });
+    });
+
     it('finds a config six folders down', () => {
       plant('a', 'b', 'c', 'd', 'e', 'f', '.agents', 'plugins', 'team');
       expect(shell('rm -rf a')).toMatchObject({ decision: 'deny' });

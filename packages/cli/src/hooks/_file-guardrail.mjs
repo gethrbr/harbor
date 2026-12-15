@@ -1009,11 +1009,21 @@ function isWorkspaceMcpPlace(path) {
   );
 }
 
+/** Whether a link leads to a folder. */
+function isLinkedFolder(path) {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Whether deleting or moving `target` would take along a workspace plugin MCP config that may
  * declare a server (`hasMcpServers`). The whole tree under `target` is walked, hidden folders
  * included and names folded as the disk folds them, but not `node_modules` or `.git`
- * (`UNWALKED`), nor a link to a folder. A walk past its budget answers true: refused.
+ * (`UNWALKED`). A link to a folder is followed only as a plugin in an agents `plugins` folder,
+ * one step, so the walk cannot loop. A walk past its budget answers true: refused.
  */
 function holdsWorkspaceMcpConfig(target) {
   if (UNWALKED.has(foldName(basename(target)))) return false;
@@ -1031,8 +1041,12 @@ function holdsWorkspaceMcpConfig(target) {
     }
     budget -= listed.length;
     if (budget < 0) return true;
+    // An agents folder's `plugins`: a plugin there may be a link to a folder elsewhere. Only
+    // here is a link followed, one step, so the walk cannot loop.
+    const inPlugins = foldName(basename(dir)) === 'plugins' && AGY_WORKSPACE_DIRS.has(foldName(basename(dirname(dir))));
     for (const entry of listed) {
       const path = join(dir, entry.name);
+      if (inPlugins && entry.isSymbolicLink() && isLinkedFolder(path) && hasMcpServers(join(path, 'mcp_config.json'))) return true;
       if (entry.isDirectory()) {
         if (!UNWALKED.has(foldName(entry.name))) pending.push(path);
       } else if (isWorkspaceMcpPlace(path) && hasMcpServers(path)) {
