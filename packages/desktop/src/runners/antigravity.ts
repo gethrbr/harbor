@@ -116,6 +116,9 @@ const ANTIGRAVITY_TOOL_NAME: Readonly<Record<string, string | null>> = {
   grep_search: 'Grep',
   search_web: 'WebSearch',
   read_url_content: 'WebFetch',
+  // A subagent it starts (`invoke_subagent`, with its `Role`): "Ran 4 agents", as Claude Code's
+  // Agent calls read. The subagents block shows what each did once the chat is read.
+  invoke_subagent: 'Agent',
   // Its own bookkeeping, not work the person needs to see.
   manage_task: null,
   finish: null,
@@ -124,7 +127,7 @@ const ANTIGRAVITY_TOOL_NAME: Readonly<Record<string, string | null>> = {
   command_status: null,
 };
 
-const ANTIGRAVITY_DETAIL_KEYS = ['CommandLine', 'Path', 'AbsolutePath', 'DirectoryPath', 'Pattern', 'Query', 'SearchPath', 'Url'];
+const ANTIGRAVITY_DETAIL_KEYS = ['CommandLine', 'Path', 'AbsolutePath', 'DirectoryPath', 'Pattern', 'Query', 'SearchPath', 'Url', 'Role'];
 
 const count = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.round(value) : 0);
 

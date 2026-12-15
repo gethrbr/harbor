@@ -587,6 +587,19 @@ describe('Antigravity', () => {
     );
   });
 
+  it('shows a subagent it starts as an agent, named by its role', () => {
+    const state = newAntigravityLineState();
+    const parameters = { Prompt: 'Audit the SEO mechanisms.', Role: 'SEO Mechanisms Auditor', TypeName: 'research' };
+    const line = (stepState: string): string =>
+      JSON.stringify({
+        event: 'step_update',
+        step_update: { conversation_id: 'c', step_index: 17, state: stepState, step_type: 'tool', tool_name: 'invoke_subagent', tool_info: { name: 'invoke_subagent', parameters } },
+      });
+    expect(readAntigravityLine(line('ACTIVE'), state)).toEqual([{ kind: 'tool', name: 'Agent', detail: 'SEO Mechanisms Auditor' }]);
+    // Its end adds no second line.
+    expect(readAntigravityLine(line('DONE'), state).filter((event) => event.kind === 'tool')).toEqual([]);
+  });
+
   it('passes the tokens a turn used, its input without the cache reads', () => {
     const state = newAntigravityLineState();
     readAntigravityLine(JSON.stringify({ event: 'init', conversation_id: 'c', init: { model: 'gemini-4-neon-low' } }), state);
