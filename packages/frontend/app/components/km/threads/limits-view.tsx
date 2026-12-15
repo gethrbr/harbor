@@ -29,7 +29,7 @@ import { clockOf, percentOf } from "./limit-relay";
 import { useLivePlans } from "./live-plan";
 import {
   type AgentAccount,
-  agentIdOf,
+  logoIdOf,
   agentName,
   currentLimits,
   type PlanLimit,
@@ -358,7 +358,7 @@ export function LimitsView({
   return (
     <ul aria-label="Usage limits" className="flex flex-col gap-5">
       {shown.map((vendor) => {
-        const id = agentIdOf(vendor);
+        const id = logoIdOf(vendor);
         const accounts = accountsOf(vendor, all);
         const several = accounts.length > 1;
         return (

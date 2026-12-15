@@ -279,7 +279,9 @@ describe("a model the account cannot use, in the picker", () => {
 
   it("shows it dimmed with Not on your plan, and the box names the usable default", async () => {
     renderPicker({ vendor: "codex", lockedTo: "codex" });
-    const box = await screen.findByRole("button", { name: /Codex, GPT-6 Luna/ });
+    const box = await screen.findByRole("button", {
+      name: /Codex, GPT-6 Luna/,
+    });
     fireEvent.click(box);
     const off = await screen.findByRole("option", { name: /GPT-6\.2 Sol/ });
     expect(off.textContent).toContain("Not on your plan");

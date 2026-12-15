@@ -43,6 +43,10 @@ import { KM_NAMES } from "@/components/km/paths";
 import { MANAGER_TOAST, managerError } from "@/components/km/rule-panel";
 import { undoHistory } from "@/components/km/session-store";
 import { undoAll } from "@/components/km/skill-sheet";
+import {
+  refusedRetry,
+  startModel,
+} from "@/components/km/threads/account-models";
 import { AccountPicker } from "@/components/km/threads/account-picker";
 import {
   DEFAULT_ACCOUNT,
@@ -69,6 +73,7 @@ import {
   ChatGuardrailsContext,
   useChatGuardrails,
 } from "@/components/km/threads/chat-guardrails";
+import type { ModelRetry } from "@/components/km/threads/chat-parts";
 import {
   CHAT_GC_MS,
   CHAT_STALE_MS,
@@ -255,6 +260,7 @@ import {
   forgetDraft,
   linkSaves,
   type RunTarget,
+  sendAgainOn,
   useRunningThreads,
   useRunStarts,
   useThreadRun,
@@ -1222,6 +1228,16 @@ export default function ThreadsPage(): React.ReactElement {
       model,
       catalog.find((entry) => entry.vendor === vendor),
     );
+  // The model a run goes with: with none picked, one the account can use when
+  // the agent's own setting is not on it (account-models.ts).
+  const modelFor = (
+    vendor: string | null,
+    model: string | null,
+  ): string | null =>
+    startModel(
+      catalog.find((entry) => entry.vendor === vendor),
+      model,
+    );
   const recent = useMemo(() => recentFolders(threads), [threads]);
   const listedProjects = useListedProjects();
   const [newChoice, setNewChoice] = useState<{
@@ -1383,10 +1399,14 @@ export default function ThreadsPage(): React.ReactElement {
   // Plan mode falls back to Look only on an agent that cannot plan; effort
   // goes only to an agent whose CLI takes a level.
   const runVendor = target?.vendor ?? null;
+  const runModel = modelFor(
+    runVendor,
+    startingNew ? newChoice.model : (agentSwitch.pending?.model ?? openModel),
+  );
   const { run, send, steer, stop, clear, queue } = useThreadRun(
     target,
     runModeFor(mode, runVendor),
-    startingNew ? newChoice.model : (agentSwitch.pending?.model ?? openModel),
+    runModel,
     onRunDone,
     effortOf(
       startingNew
@@ -1395,22 +1415,25 @@ export default function ThreadsPage(): React.ReactElement {
           ? (chatEfforts[open.id] ?? null)
           : null,
       runVendor,
-      startingNew ? newChoice.model : (agentSwitch.pending?.model ?? openModel),
+      runModel,
     ),
   );
   draftSent.current = startingNew && run !== null;
   // The limit relay: when the agent runs out, the chat moves to the next one
   // in Settings, Chats, carrying the chat (use-limit-relay.tsx).
   const relayChat = useCallback(
-    (vendor: string, text: string): Promise<boolean> =>
-      agentSwitch.relayTo({
+    (vendor: string, text: string): Promise<boolean> => {
+      // Codex set to a model its plan lacks starts on one it has, not on the setting.
+      const model = modelFor(vendor, null);
+      return agentSwitch.relayTo({
         send,
         vendor,
-        model: null,
-        effort: effortOf(null, vendor, null),
+        model,
+        effort: effortOf(null, vendor, model),
         mode: runModeFor(mode, vendor),
         text,
-      }),
+      });
+    },
     // effortOf reads the catalog; it is rebuilt every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- see above
     [agentSwitch.relayTo, send, mode, catalog],
@@ -1441,6 +1464,55 @@ export default function ThreadsPage(): React.ReactElement {
     stop,
     relay: relayChat,
   });
+  // The agent refused the model the answer went with (its plan lacks it): one
+  // click sends the same message again on a model the account lists, and the
+  // chat keeps that model. A switch the agent never started (the relay's, or
+  // one picked in the box) goes again as the switch, carrying the chat.
+  const sendAgainWith = (model: string): void => {
+    if (!target || !run) return;
+    if (startingNew) {
+      setNewChoice((choice) => ({ ...choice, model }));
+      sendAgainOn(target.id, model);
+      return;
+    }
+    const pending = agentSwitch.pending;
+    if (pending && target.newChat) {
+      void agentSwitch.relayTo({
+        send,
+        vendor: pending.vendor,
+        model,
+        effort: effortOf(
+          open ? (chatEfforts[open.id] ?? null) : null,
+          pending.vendor,
+          model,
+        ),
+        mode: runModeFor(mode, pending.vendor),
+        text: run.prompt,
+      });
+      return;
+    }
+    if (open) setThreadModel({ id: open.id, model });
+    sendAgainOn(target.id, model);
+  };
+  const refused =
+    run && !run.running && !run.limit && target
+      ? refusedRetry(
+          run.error,
+          run.model ?? null,
+          catalog.find((entry) => entry.vendor === target.vendor),
+        )
+      : null;
+  const modelRetry: ModelRetry | null =
+    refused && target
+      ? {
+          agent: agentName(target.vendor),
+          model: refused.model,
+          to: refused.to,
+          onRetry: () => {
+            if (refused.to) sendAgainWith(refused.to.id);
+          },
+        }
+      : null;
   // A new chat's first answer ran out: it opens as a chat, where the relay
   // above moves it on (the New chat page has no chat to carry yet).
   const newRanOut =
@@ -2052,6 +2124,7 @@ export default function ThreadsPage(): React.ReactElement {
                   context={detail?.usage?.context ?? null}
                   limitMeter={limitRelay.meter}
                   limitCard={limitRelay.card}
+                  modelRetry={modelRetry}
                   handoffs={openHandoffs}
                   actions={
                     <>
@@ -2107,6 +2180,7 @@ export default function ThreadsPage(): React.ReactElement {
           }
           folders={folders}
           live={run}
+          modelRetry={modelRetry}
           handingTo={run ? null : (handoff.picking?.vendor ?? null)}
           threadId={newId}
           disabledReason={

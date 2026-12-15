@@ -109,6 +109,8 @@ export interface LiveRun {
   compacting?: boolean;
   /** It ended because the agent's usage ran out: the chat can move to the next agent (`limit-relay.ts`). */
   limit?: RunLimit;
+  /** The model it was sent with; null for the agent's own default. */
+  model?: string | null;
 }
 
 /** Whether a part is the growing words named by one of `keys`. */
@@ -528,6 +530,7 @@ async function startRun(
       running: true,
       error: null,
       heardAt: Date.now(),
+      model,
       ...(previous ? { previous: asPrevious(previous) } : {}),
       ...(extra.agentText !== undefined ? { sentText: extra.agentText } : {}),
       ...(extra.steer ? { steer: extra.steer } : {}),
@@ -719,6 +722,7 @@ async function showRunning(
       running: true,
       error: null,
       heardAt: Date.now(),
+      model: found.model,
       ...(quiet ? { quiet } : {}),
     },
     runId: found.runId,
@@ -1319,6 +1323,34 @@ export function tryUnsentAgain(threadId: string): boolean {
     againImages(slot.images),
     slot.mode,
     slot.model,
+    (sid, from) => (doneFor.get(threadId) ?? slot.onDone)(sid, from),
+    slot.effort,
+    slot.run.sentText !== undefined ? { agentText: slot.run.sentText } : {},
+  );
+  return true;
+}
+
+/**
+ * "Try again with" another model, after the agent refused the one an answer
+ * was sent with: the same words, images, mode and effort (and, for a fork's
+ * or a switch's first message, the same carried chat) to the same chat, on
+ * `model`. A new chat the agent did start runs on as that chat. False when
+ * the chat's last answer did not end with an error.
+ */
+export function sendAgainOn(threadId: string, model: string): boolean {
+  const slot = slots.get(threadId);
+  if (!slot || slot.run.running || slot.run.error === null || slot.run.unsent) {
+    return false;
+  }
+  const target: RunTarget = slot.newChat
+    ? slot.target
+    : { ...slot.target, id: threadId, newChat: false };
+  void startRun(
+    target,
+    slot.run.prompt,
+    againImages(slot.images),
+    slot.mode,
+    model,
     (sid, from) => (doneFor.get(threadId) ?? slot.onDone)(sid, from),
     slot.effort,
     slot.run.sentText !== undefined ? { agentText: slot.run.sentText } : {},

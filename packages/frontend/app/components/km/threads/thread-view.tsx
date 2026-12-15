@@ -51,6 +51,8 @@ import {
   ChatBubble,
   ChatDate,
   ChatError,
+  ModelRefusedLine,
+  type ModelRetry,
   ChatEvent,
   ChatTyping,
 } from "./chat-parts";
@@ -698,6 +700,7 @@ export function ThreadView({
   context,
   limitMeter,
   limitCard,
+  modelRetry = null,
   handoffs,
   actions,
   afterReply,
@@ -764,6 +767,8 @@ export function ThreadView({
   limitMeter?: React.ReactNode;
   /** A limit relay card at the chat's foot: the 90% warning, or what to do when the agent ran out. */
   limitCard?: React.ReactNode;
+  /** The agent refused the model the live answer was sent with: the way on, under its error. */
+  modelRetry?: ModelRetry | null;
 }): React.ReactElement {
   const agent = agentName(thread.vendor);
   const agentId = agentIdOf(thread.vendor);
@@ -1176,6 +1181,7 @@ export function ThreadView({
                             onUndoLearning ? undoLearning : undefined
                           }
                           onCopyUnsent={onCopyUnsent}
+                          modelRetry={modelRetry}
                         />
                       </div>
                     )}
@@ -1369,6 +1375,7 @@ export function LiveAnswer({
   threadId,
   onUndoLearning,
   onCopyUnsent,
+  modelRetry = null,
 }: {
   run: LiveRun;
   agent: string;
@@ -1380,6 +1387,8 @@ export function LiveAnswer({
   onUndoLearning?: (learning: ThreadLearning) => Promise<boolean>;
   /** "Continue in a copy" on a message the chat never got (it runs in another window). */
   onCopyUnsent?: () => void;
+  /** The agent refused the model this answer was sent with: the way on, under the error. */
+  modelRetry?: ModelRetry | null;
 }): React.ReactElement {
   const reduced = useReducedMotion() ?? false;
   const waiting = usePendingApprovals(threadId ?? null).length > 0;
@@ -1611,6 +1620,7 @@ export function LiveAnswer({
           transition={reduced ? CROSSFADE : MESSAGE}
         >
           <ChatError>{run.error}</ChatError>
+          {modelRetry && <ModelRefusedLine retry={modelRetry} />}
         </motion.div>
       )}
     </>

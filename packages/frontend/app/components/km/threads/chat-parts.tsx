@@ -34,6 +34,7 @@ import {
 
 import { timeLabel } from "@/components/km/model";
 import { HarbourMark, KM_FOCUS } from "@/components/km/parts";
+import { Button } from "@/components/ui/button";
 import type { AgentId } from "@/lib/api/knowledge-contract";
 import { copyText } from "@/lib/copy-text";
 import { cn } from "@/lib/utils";
@@ -448,6 +449,43 @@ export function ChatError({
     >
       {children}
     </p>
+  );
+}
+
+/** What the chat offers when the agent refused the model an answer was sent with. */
+export interface ModelRetry {
+  /** The agent, as a person calls it ("Codex"). */
+  agent: string;
+  /** The model it refused. */
+  model: string;
+  /** The first other model the account lists, or null when there is none. */
+  to: { id: string; label: string } | null;
+  /** Send the same message again on `to`, which the chat then keeps. */
+  onRetry: () => void;
+}
+
+/**
+ * Under the error, after the agent refused its model (its plan does not
+ * include it): one plain line, and one click to send it again on a model
+ * the account lists.
+ */
+export function ModelRefusedLine({
+  retry,
+}: {
+  retry: ModelRetry;
+}): React.ReactElement {
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 px-1">
+      <p className="text-xs leading-5 text-text-secondary">
+        {retry.agent} can&apos;t use {retry.model} on this account.
+        {!retry.to && " Pick another model in the box."}
+      </p>
+      {retry.to && (
+        <Button variant="outline" size="sm" onClick={retry.onRetry}>
+          Try again with {retry.to.label}
+        </Button>
+      )}
+    </div>
   );
 }
 

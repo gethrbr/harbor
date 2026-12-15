@@ -22,6 +22,7 @@ import {
   imageNote,
 } from "@/components/km/threads/attachments";
 import { WorktreePicker } from "@/components/km/threads/branch-picker";
+import type { ModelRetry } from "@/components/km/threads/chat-parts";
 import { ReplyBox, ModePicker } from "@/components/km/threads/composer";
 import { useFolderFiles } from "@/components/km/threads/composer-help";
 import {
@@ -197,6 +198,7 @@ export function NewChatView({
   handingTo = null,
   account = DEFAULT_ACCOUNT,
   onAccount,
+  modelRetry = null,
 }: {
   choice: NewChatChoice;
   onChoice: (choice: NewChatChoice) => void;
@@ -207,6 +209,8 @@ export function NewChatView({
   /** Folders chats ran in, newest first. */
   folders: readonly string[];
   live: LiveRun | null;
+  /** The agent refused the model the first message was sent with: the way on, under its error. */
+  modelRetry?: ModelRetry | null;
   /**
    * A handoff on its way in, to this agent: its first message is about to go.
    * Said in place of the question, so the page never shows an empty form there.
@@ -436,7 +440,12 @@ export function NewChatView({
             className="quiet-scrollbar min-h-0 flex-1 overflow-y-auto"
           >
             <div className={cn(CHAT_COLUMN, "flex flex-col pb-10 pt-6")}>
-              <LiveAnswer run={live} agent={agent} threadId={threadId} />
+              <LiveAnswer
+                run={live}
+                agent={agent}
+                threadId={threadId}
+                modelRetry={modelRetry}
+              />
             </div>
           </motion.div>
         ) : (

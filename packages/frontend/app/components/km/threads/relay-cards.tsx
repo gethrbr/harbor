@@ -27,7 +27,7 @@ import {
   type RelayFrom,
 } from "./limit-relay";
 import { useLivePlan } from "./live-plan";
-import { agentIdOf, agentName, type PlanLimit, type RunLimit } from "./model";
+import { agentName, logoIdOf, type PlanLimit, type RunLimit } from "./model";
 import type { CarriedSummary, SwitchedMessage } from "./switches";
 
 const CARD = "mt-4 rounded-3xl border border-border bg-muted/50";
@@ -52,7 +52,7 @@ function CardHead({
   vendor?: string;
   children: React.ReactNode;
 }): React.ReactElement {
-  const id = vendor ? agentIdOf(vendor) : null;
+  const id = vendor ? logoIdOf(vendor) : null;
   return (
     <header className="flex items-center gap-2 px-3.5 pt-3">
       {id && <AgentLogo id={id} size={14} />}

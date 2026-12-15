@@ -26,7 +26,7 @@ import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 
 import {
-  agentIdOf,
+  logoIdOf,
   type LeftOffChat,
   type ThreadPlanItem,
   threadsBridge,
@@ -195,7 +195,7 @@ export function LeftOffCard({
         )}
       >
         {chats.map((chat, index) => {
-          const id = agentIdOf(chat.vendor);
+          const id = logoIdOf(chat.vendor);
           const plan = index === 0 ? (chat.plan ?? []) : [];
           const files = index === 0 ? (chat.files ?? []) : [];
           return (
