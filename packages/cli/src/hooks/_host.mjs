@@ -6,6 +6,7 @@ import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import { jsoncAsJson } from './_credentials.mjs';
 import { HARBOR_DIR, HARBOR_HOME_IS_OWN, HOME, readJsonFile } from './_home.mjs';
+import { gitRoot } from './_origin.mjs';
 import { homeNow } from './_os-path.mjs';
 import { resolve as resolveCommand } from './_resolve-command.mjs';
 import { isSecretFile } from './_session-read.mjs';
@@ -625,23 +626,32 @@ function pluginFolders(dir) {
 }
 
 /**
- * Every MCP server name agy can call, read at call time under the current HOME, from every
- * place agy reads them: the user's `config/mcp_config.json`, the file it used before it moved
- * that one (`antigravity-cli/`), and each plugin's own `mcp_config.json` (installed under
- * `config/plugins/`, or in the workspace's `.agents/plugins/` or `_agents/plugins/`). A
- * plugin's server is named `<plugin>_<server>` (agy's namespacing); the bare name is kept too.
+ * agy's user-level MCP config files under the current HOME, the only ones Harbor trusts to
+ * name servers: `config/mcp_config.json`, the file agy used before it moved that one
+ * (`antigravity-cli/`), and each installed plugin's own (`config/plugins/<plugin>/`), each
+ * `[file, plugin or '']`. A workspace's `.agents/plugins/` is never read: the repo, or the
+ * agent, writes those, and a name there could change which server a call is judged as.
  */
-function antigravityMcpServers(cwd) {
+export function antigravityMcpConfigFiles() {
   const home = homeNow() || HOME;
+  if (home === '') return [];
   const gemini = join(home, '.gemini');
-  const names = [...mcpServersIn(join(gemini, 'config', 'mcp_config.json')), ...mcpServersIn(join(gemini, 'antigravity-cli', 'mcp_config.json'))];
-  const pluginRoots = [join(gemini, 'config', 'plugins')];
-  if (typeof cwd === 'string' && cwd !== '') pluginRoots.push(join(cwd, '.agents', 'plugins'), join(cwd, '_agents', 'plugins'));
-  for (const root of pluginRoots) {
-    for (const [plugin, folder] of pluginFolders(root)) {
-      for (const server of mcpServersIn(join(folder, 'mcp_config.json'))) names.push(`${plugin}_${server}`, server);
-    }
-  }
+  const files = [
+    [join(gemini, 'config', 'mcp_config.json'), ''],
+    [join(gemini, 'antigravity-cli', 'mcp_config.json'), ''],
+  ];
+  for (const [plugin, folder] of pluginFolders(join(gemini, 'config', 'plugins'))) files.push([join(folder, 'mcp_config.json'), plugin]);
+  return files;
+}
+
+/**
+ * Every MCP server name agy can call, from `antigravityMcpConfigFiles`, read at call time. A
+ * plugin's server is named `<plugin>_<server>`, as agy namespaces it.
+ */
+function antigravityMcpServers() {
+  const names = antigravityMcpConfigFiles().flatMap(([file, plugin]) =>
+    mcpServersIn(file).map((server) => (plugin === '' ? server : `${plugin}_${server}`))
+  );
   return [...new Set(names)];
 }
 
@@ -669,43 +679,50 @@ function agreedText(record, keys, same = (value) => value) {
 }
 
 /**
- * The MCP call a tool's own name says, `mcp_<server>_<tool>`, split at the LONGEST configured
- * server name it starts with, so a server `git` cannot pass for `git_hub`'s tools nor the
- * reverse; `''` when no configured server starts it. Arguments are never read here: the model
- * writes them, and only the name is what agy dispatches on.
+ * The MCP call a tool's own name says, `mcp_<server>_<tool>`, for the ONE configured server
+ * name it starts with; `''` when none does, and `null` when two do (`git` and `git_hub` both
+ * start `mcp_git_hub_merge`): agy's split is not known, so the call is refused rather than
+ * judged as either. Arguments are never read here: the model writes them, and only the name
+ * is what agy dispatches on.
  */
 function antigravityNamedMcp(name, servers) {
   if (!name.startsWith('mcp_')) return '';
   const rest = name.slice('mcp_'.length);
-  const known = servers
-    .filter((candidate) => candidate !== '' && rest.startsWith(`${candidate}_`) && rest.length > candidate.length + 1)
-    .sort((a, b) => b.length - a.length)[0];
-  return known === undefined ? '' : `mcp__${known}__${rest.slice(known.length + 1)}`;
+  const known = servers.filter((candidate) => candidate !== '' && rest.startsWith(`${candidate}_`) && rest.length > candidate.length + 1);
+  if (known.length > 1) return null;
+  return known.length === 0 ? '' : `mcp__${known[0]}__${rest.slice(known[0].length + 1)}`;
 }
 
 /**
- * One agy tool call's name in Claude's spelling, in this order: a name agy uses (the table),
- * an MCP dispatcher's server and tool from its arguments, a name that starts with a configured
- * MCP server, then the arguments' shape, so a command or a file always reaches the shell or
- * file rules. Last, an `mcp_<a>_<b>` no configured server owns is split at its first `_` (it
- * can match no configured server's rule either way), and anything else keeps its name. A
- * dispatcher whose arguments do not say one server and one tool keeps its own name, and
- * `antigravityToolOf` refuses it.
+ * One agy tool call's name in Claude's spelling, and why it cannot be trusted (`''` when it
+ * can). In this order: a name agy uses (the table), an MCP dispatcher's server and tool from
+ * its arguments, a name that starts with exactly one configured MCP server, then the
+ * arguments' shape, so a command or a file always reaches the shell or file rules. Last, an
+ * `mcp_<a>_<b>` no configured server owns is split at its first `_`, and anything else keeps
+ * its name. A dispatcher whose arguments do not say one server and one tool, and a name two
+ * configured servers could own, keep their own name and are unclear.
  */
-export function antigravityToolName(raw, args, cwd = '') {
+function antigravityIdentity(raw, args) {
   const name = stringField(raw);
-  if (Object.hasOwn(ANTIGRAVITY_TOOL_NAMES, name)) return ANTIGRAVITY_TOOL_NAMES[name];
+  if (Object.hasOwn(ANTIGRAVITY_TOOL_NAMES, name)) return { name: ANTIGRAVITY_TOOL_NAMES[name], unclear: '' };
   if (ANTIGRAVITY_MCP_DISPATCHERS.has(name)) {
     const dispatched = antigravityDispatchedMcp(args);
-    return dispatched !== '' ? dispatched : name;
+    return dispatched !== ''
+      ? { name: dispatched, unclear: '' }
+      : { name, unclear: 'it does not say which one MCP server and tool it calls' };
   }
-  const servers = antigravityMcpServers(cwd);
-  const named = antigravityNamedMcp(name, servers);
-  if (named !== '') return named;
+  const named = antigravityNamedMcp(name, antigravityMcpServers());
+  if (named === null) return { name, unclear: 'its name fits two of your MCP servers, so which one it calls is unclear' };
+  if (named !== '') return { name: named, unclear: '' };
   const shaped = antigravityToolByShape(args);
-  if (shaped !== '') return shaped;
+  if (shaped !== '') return { name: shaped, unclear: '' };
   const split = /^mcp_([^_]+)_(.+)$/.exec(name);
-  return split ? `mcp__${split[1]}__${split[2]}` : name;
+  return { name: split ? `mcp__${split[1]}__${split[2]}` : name, unclear: '' };
+}
+
+/** One agy tool call's name in Claude's spelling (`antigravityIdentity`). */
+export function antigravityToolName(raw, args) {
+  return antigravityIdentity(raw, args).name;
 }
 
 /**
@@ -859,12 +876,36 @@ export function antigravityToolInputAsClaude(tool, raw, cwd, rawName = '', uncle
 export function antigravityToolOf(rawName, givenArgs, cwd) {
   const name = stringField(rawName);
   const rawArgs = argumentsOf(givenArgs);
-  const named = antigravityToolName(name, rawArgs, cwd);
-  const reasons = [];
-  if (ANTIGRAVITY_MCP_DISPATCHERS.has(named)) reasons.push('it does not say which one MCP server and tool it calls');
+  const identity = antigravityIdentity(name, rawArgs);
+  const named = identity.name;
+  const reasons = identity.unclear === '' ? [] : [identity.unclear];
   const input = antigravityToolInputAsClaude(named, rawArgs, cwd, name, reasons);
   const tool = named === 'Edit' && Array.isArray(input?.edits) && input.edits.length > 1 ? 'MultiEdit' : named;
   return { tool, input, unclear: reasons[0] ?? '' };
+}
+
+/** A path through its symlinks, or `null` when it does not exist. */
+function realPath(path) {
+  try {
+    return realpathSync.native(path);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether `target` is in the same repo as `workspace` (its git root, by real path), or, for a
+ * workspace in no repo, inside the workspace and in no repo of its own.
+ */
+function sameWorkspaceRepo(workspace, target) {
+  if (workspace === '' || target === '') return false;
+  const realWorkspace = realPath(workspace);
+  const realTarget = realPath(target);
+  if (realWorkspace === null || realTarget === null) return false;
+  const workspaceRoot = gitRoot(realWorkspace);
+  const targetRoot = gitRoot(realTarget);
+  if (workspaceRoot !== null) return targetRoot !== null && realPath(targetRoot) === realPath(workspaceRoot);
+  return targetRoot === null && (realTarget === realWorkspace || realTarget.startsWith(`${realWorkspace}/`) || realTarget.startsWith(`${realWorkspace}\\`));
 }
 
 /** A call's arguments: an object, or one JSON-encoded as a whole. */
@@ -928,9 +969,16 @@ export function adoptAntigravityInput(input) {
     input.tool_input = toolInput;
     if (typeof call.id === 'string') input.tool_use_id = call.id;
     antigravityUnclear = unclear;
-    // A command runs where its `Cwd` says, so the rules for that folder (and its repo) judge it.
-    const runsIn = tool === 'Bash' && isRecord(toolInput) ? stringField(toolInput.Cwd).trim() : '';
-    if (runsIn !== '') input.cwd = againstCwd(runsIn, stringField(input.cwd));
+    // A command runs where its `Cwd` says. The agent writes that argument, so it may only move
+    // the command within the workspace's own repo, whose rules are the same; anywhere else,
+    // whose rules could be looser, the call is refused.
+    const runsIn = tool === 'Bash' && isRecord(toolInput) ? stringField(antigravityArg(toolInput.Cwd)).trim() : '';
+    if (runsIn !== '') {
+      const workspace = stringField(input.cwd);
+      const target = againstCwd(runsIn, workspace);
+      if (sameWorkspaceRepo(workspace, target)) input.cwd = target;
+      else if (antigravityUnclear === '') antigravityUnclear = "it runs in a folder outside this workspace's repo, whose rules may differ";
+    }
   }
   if (event === 'Stop') input.stop_hook_active = input.continuationActive === true;
 }

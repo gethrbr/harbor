@@ -76,6 +76,7 @@ export {
   readAuthHeader,
   readUsableAuth,
   copilotMcpConfigPath,
+  jsoncAsJson,
   stripJsonComments,
   setCodexAuthorization,
   resolveMintProvider,

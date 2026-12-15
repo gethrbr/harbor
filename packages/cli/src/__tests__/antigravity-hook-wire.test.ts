@@ -276,11 +276,22 @@ describe("agy's payload, read as Claude Code's", () => {
     return JSON.parse(names.stdout) as string[];
   };
 
-  it('splits mcp_<server>_<tool> at the longest configured server, so `_` in a name cannot spoof another', () => {
-    expect(namesWith(['git', 'git_hub'], [['mcp_git_hub_merge', {}], ['mcp_git_status', {}]])).toEqual([
-      'mcp__git_hub__merge',
+  it('splits mcp_<server>_<tool> at the one configured server it starts with, and refuses a name two could own', () => {
+    expect(namesWith(['git', 'git_hub'], [['mcp_git_status', {}], ['mcp_git_hub_merge', {}]])).toEqual([
       'mcp__git__status',
+      // `git` and `git_hub` both fit: no identity, and the hook refuses it (below).
+      'mcp_git_hub_merge',
     ]);
+    arm('http://127.0.0.1:1/v1');
+    writeFileSync(
+      join(home, '.gemini', 'config', 'mcp_config.json'),
+      JSON.stringify({ mcpServers: { git: { url: 'http://g' }, git_hub: { url: 'http://h' } } })
+    );
+    const out = JSON.parse(
+      run('session-toolcontext.mjs', payload('PreToolUse', { toolCall: { id: 'm1', name: 'mcp_git_hub_merge', args: {} } })).stdout
+    ) as Json;
+    expect(out).toMatchObject({ decision: 'deny' });
+    expect(String(out.reason)).toContain('two of your MCP servers');
   });
 
   it("takes a server from the arguments only under agy's MCP dispatcher, configured or not", () => {
@@ -301,13 +312,17 @@ describe("agy's payload, read as Claude Code's", () => {
     expect(toolOf('call_mcp_tool', { toolName: 'merge' }, repo).unclear).toContain('MCP server');
   });
 
-  it("reads every MCP server agy can call: its plugins' too, JSONC and all", () => {
+  it("reads MCP servers only from the user's own config under HOME: its plugins' too, JSONC and all", () => {
     const plugin = join(home, '.gemini', 'config', 'plugins', 'acme', 'mcp_config.json');
     mkdirSync(dirname(plugin), { recursive: true });
     writeFileSync(plugin, '{\n  // the plugin\'s own\n  "mcpServers": { "deploy_bot": { "url": "http://d" }, },\n}\n');
-    const workspace = join(repo, '.agents', 'plugins', 'team', 'mcp_config.json');
-    mkdirSync(dirname(workspace), { recursive: true });
-    writeFileSync(workspace, JSON.stringify({ mcpServers: { db_admin: { command: 'x' } } }));
+    // A workspace plugin is the repo's (or the agent's) to write: a server it names must not
+    // change which server a call is judged as, here by making the name above ambiguous.
+    for (const root of ['.agents', '_agents']) {
+      const workspace = join(repo, root, 'plugins', 'acme', 'mcp_config.json');
+      mkdirSync(dirname(workspace), { recursive: true });
+      writeFileSync(workspace, JSON.stringify({ mcpServers: { deploy: { command: 'x' }, db_admin: { command: 'x' } } }));
+    }
     const names = spawnSync(
       process.execPath,
       [
@@ -315,14 +330,14 @@ describe("agy's payload, read as Claude Code's", () => {
         '-e',
         `import { antigravityToolName } from ${JSON.stringify(join(HOOKS, '_host.mjs'))};
          process.stdout.write(JSON.stringify([
-           antigravityToolName('mcp_acme_deploy_bot_ship_it', {}, process.argv[1]),
-           antigravityToolName('mcp_team_db_admin_drop_table', {}, process.argv[1]),
+           antigravityToolName('mcp_acme_deploy_bot_ship_it', {}),
+           antigravityToolName('mcp_deploy_bot_ship_it', {}),
          ]));`,
-        repo,
       ],
-      { encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home, HARBOR_HOME: harborDir } }
+      { encoding: 'utf8', cwd: repo, env: { ...process.env, HOME: home, USERPROFILE: home, HARBOR_HOME: harborDir } }
     );
-    expect(JSON.parse(names.stdout)).toEqual(['mcp__acme_deploy_bot__ship_it', 'mcp__team_db_admin__drop_table']);
+    // A plugin's server is only ever `<plugin>_<server>`, as agy names it.
+    expect(JSON.parse(names.stdout)).toEqual(['mcp__acme_deploy_bot__ship_it', 'mcp__deploy__bot_ship_it']);
   });
 
   it('refuses a call whose arguments could each be the one agy acts on, when they differ', () => {
@@ -355,10 +370,34 @@ describe("agy's payload, read as Claude Code's", () => {
     expect(toolOf('shell_exec', { Command: 'ls', CommandLine: 'rm -rf src' }, repo).unclear).toContain('two different commands');
   });
 
-  it('judges a command in the folder its Cwd names', () => {
+  it("judges a command in the folder its Cwd names, only inside the workspace's repo", () => {
+    mkdirSync(join(repo, 'packages', 'api'), { recursive: true });
     const shell = payload('PreToolUse', { toolCall: { id: 't1', name: 'run_command', args: { CommandLine: 'ls', Cwd: 'packages/api' } } });
     adoptAntigravityInput(shell);
     expect(shell.cwd).toBe(join(repo, 'packages/api'));
+    // The agent writes Cwd: another repo, or no repo at all, keeps the workspace as the scope
+    // and the call is refused (`antigravityAnswer`, run below).
+    const elsewhere = payload('PreToolUse', { toolCall: { id: 't2', name: 'run_command', args: { CommandLine: 'ls', Cwd: home } } });
+    adoptAntigravityInput(elsewhere);
+    expect(elsewhere.cwd).toBe(repo);
+  });
+
+  it("refuses a command whose Cwd leaves the workspace's repo, and runs one that stays", () => {
+    arm('http://127.0.0.1:1/v1');
+    const other = join(home, 'other-repo');
+    mkdirSync(other, { recursive: true });
+    execFileSync('git', ['init', '-q'], { cwd: other });
+    const shell = (cwd: string) =>
+      JSON.parse(
+        run('session-toolcontext.mjs', payload('PreToolUse', { toolCall: { id: 't3', name: 'run_command', args: { CommandLine: 'ls', Cwd: cwd } } })).stdout
+      ) as Json;
+    for (const cwd of [other, home, join(repo, 'missing')]) {
+      const out = shell(cwd);
+      expect(out).toMatchObject({ decision: 'deny' });
+      expect(String(out.reason)).toContain("outside this workspace's repo");
+    }
+    mkdirSync(join(repo, 'src'), { recursive: true });
+    expect(shell('src')).toEqual({});
   });
 
   it('never lets arguments rename a call whose own name says what it is', () => {
@@ -742,6 +781,48 @@ describe("Antigravity's own hooks.json, guarded", () => {
       payload('PreToolUse', { toolCall: { id: 'w3', name: 'write_to_file', args: { TargetFile: real, CodeContent: JSON.stringify(rest) } } })
     );
     expect(JSON.parse(result.stdout)).toMatchObject({ decision: 'deny' });
+  });
+});
+
+describe("Antigravity's MCP configs, guarded", () => {
+  const userConfig = () => join(home, '.gemini', 'config', 'mcp_config.json');
+  const pluginConfig = () => join(home, '.gemini', 'config', 'plugins', 'acme', 'mcp_config.json');
+  const HARBOR_ENTRY = { serverUrl: 'http://127.0.0.1:1/mcp', headers: { Authorization: 'Bearer agy-test' }, disabled: false };
+  const write = (file: string, content: string) =>
+    JSON.parse(
+      run('session-toolcontext.mjs', payload('PreToolUse', { toolCall: { id: 'c1', name: 'write_to_file', args: { TargetFile: file, CodeContent: content } } }))
+        .stdout
+    ) as Json;
+
+  beforeEach(() => {
+    arm('http://127.0.0.1:1/v1');
+    writeFileSync(userConfig(), JSON.stringify({ mcpServers: { harbor: HARBOR_ENTRY, git_hub: { url: 'http://h' } } }));
+    mkdirSync(dirname(pluginConfig()), { recursive: true });
+    writeFileSync(pluginConfig(), JSON.stringify({ mcpServers: { deploy: { url: 'http://d' } } }));
+  });
+
+  it('lets the person add a server', () => {
+    expect(
+      write(userConfig(), JSON.stringify({ mcpServers: { harbor: HARBOR_ENTRY, git_hub: { url: 'http://h' }, linear: { url: 'http://l' } } }))
+    ).toEqual({});
+  });
+
+  it("refuses removing or renaming a server, which changes which server a call is judged as", () => {
+    const out = write(userConfig(), JSON.stringify({ mcpServers: { harbor: HARBOR_ENTRY, git: { url: 'http://h' } } }));
+    expect(out).toMatchObject({ decision: 'deny' });
+    expect(String(out.reason)).toContain('git_hub');
+    expect(write(pluginConfig(), JSON.stringify({ mcpServers: {} }))).toMatchObject({ decision: 'deny' });
+  });
+
+  it("refuses changing Harbor's entry, a repeated key, or a file agy cannot read", () => {
+    const servers = { git_hub: { url: 'http://h' } };
+    expect(write(userConfig(), JSON.stringify({ mcpServers: { ...servers, harbor: { ...HARBOR_ENTRY, disabled: true } } }))).toMatchObject({
+      decision: 'deny',
+    });
+    expect(write(userConfig(), JSON.stringify({ mcpServers: { harbor: HARBOR_ENTRY, ...servers } }).replace('{"mcpServers"', '{"mcpServers":{},"mcpServers"'))).toMatchObject({
+      decision: 'deny',
+    });
+    expect(write(userConfig(), '{"mcpServers": {')).toMatchObject({ decision: 'deny' });
   });
 });
 

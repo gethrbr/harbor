@@ -20,8 +20,10 @@ import {
   copilotDir,
   geminiDir,
   gitRoot,
+  jsoncAsJson,
   stripJsonComments,
 } from './_shared.mjs';
+import { antigravityMcpConfigFiles } from './_host.mjs';
 import { classifyTarget } from './_target-class.mjs';
 import { allRules, allowedMode, exceptionFields, localOverrides, modeOf, recordFire, ruleLayers, settle } from './_guardrail.mjs';
 import { refusalCode } from './_allow-once.mjs';
@@ -300,6 +302,10 @@ function agentConfigKind(target) {
   // where agy kept it before it moved the file. By real path first, so a hooks.json that is
   // a symlink to a file of another name is still this one.
   if (antigravityHooksFiles().some((file) => samePath(target, canonical(file)))) return 'antigravity';
+  // Its user-level MCP configs: they hold Harbor's MCP entry, and their server names decide
+  // which server a call like `mcp_<server>_<tool>` is judged as (`antigravityIdentity`).
+  if (antigravityMcpConfigFiles().some(([file]) => samePath(target, canonical(file)))) return 'antigravity-mcp';
+  if (name === 'mcp_config.json' && isAntigravityMcpPlace(target, fold)) return 'antigravity-mcp';
   if (name === 'hooks.json' && (parent === 'config' || parent === 'antigravity-cli') && grandparent === '.gemini') {
     return 'antigravity';
   }
@@ -322,6 +328,20 @@ function agentConfigKind(target) {
     return 'vscode';
   }
   return null;
+}
+
+/**
+ * Whether an `mcp_config.json` sits where agy reads one at user level, by its folders' names:
+ * `.gemini/config/`, `.gemini/antigravity-cli/` or `.gemini/config/plugins/<plugin>/`.
+ */
+function isAntigravityMcpPlace(target, fold) {
+  const up = (levels) => {
+    let path = target;
+    for (let i = 0; i < levels; i += 1) path = dirname(path);
+    return fold(basename(path));
+  };
+  if ((up(1) === 'config' || up(1) === 'antigravity-cli') && up(2) === '.gemini') return true;
+  return up(2) === 'plugins' && up(3) === 'config' && up(4) === '.gemini';
 }
 
 /** Antigravity CLI's hooks files under the current HOME: where agy reads it, and where it was. */
@@ -547,6 +567,42 @@ function harborHookEntries(hooks) {
   return found;
 }
 
+/** `text` as agy reads an `mcp_config.json` (comments and trailing commas allowed), or `null`. */
+function jsoncObject(text) {
+  if (text.trim() === '') return {};
+  try {
+    const root = JSON.parse(jsoncAsJson(text));
+    return isPlainObject(root) ? root : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * How a change to one of agy's user-level `mcp_config.json` files would switch Harbor off or
+ * change which server Harbor judges a call as, or `null`. Adding a server is the person's to
+ * do; removing or renaming one, a file agy may read differently or not at all, or any change
+ * to Harbor's own entry is refused.
+ */
+function antigravityMcpHarm(before, after) {
+  const was = jsoncObject(before);
+  const wasServers = isPlainObject(was?.mcpServers) ? was.mcpServers : {};
+  if (Object.keys(wasServers).length === 0) return null;
+  const now = jsoncObject(after);
+  if (now === null || repeatsAKey(jsoncAsJson(after))) {
+    return "leave Antigravity's MCP config in a shape it may read differently or not at all";
+  }
+  const nowServers = isPlainObject(now.mcpServers) ? now.mcpServers : {};
+  const gone = Object.keys(wasServers).find((server) => !Object.hasOwn(nowServers, server));
+  if (gone !== undefined) {
+    return `remove or rename the MCP server \`${gone}\`, which changes which server Harbor's rules judge a call as`;
+  }
+  if (Object.hasOwn(wasServers, 'harbor') && stable(nowServers.harbor) !== stable(wasServers.harbor)) {
+    return "change Harbor's MCP entry (`harbor init` rewrites it)";
+  }
+  return null;
+}
+
 function isPlainObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
@@ -703,6 +759,7 @@ function switchOffHarm(kind, before, after) {
     const { enabled: _nowOn, ...nowHooks } = now;
     return stable(wasHooks) === stable(nowHooks) ? null : "remove or change Harbor's hook entries";
   }
+  if (kind === 'antigravity-mcp') return antigravityMcpHarm(before, after);
   if (kind === 'vscode') {
     const was = stripJsonComments(before);
     const now = stripJsonComments(after);
@@ -860,6 +917,7 @@ function uncachedHarborConfigFiles() {
     join(home, '.copilot', 'hooks', 'harbor.json'),
     join(geminiDir(), 'settings.json'),
     ...antigravityHooksFiles(),
+    ...antigravityMcpConfigFiles().map(([file]) => file),
     ...OPENCODE_CONFIG_NAMES.map((name) => join(openCodeConfigDir(home), name)),
   ];
   return files.filter(holdsHarbor).map((file) => canonical(file));
