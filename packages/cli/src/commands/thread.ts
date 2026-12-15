@@ -56,6 +56,7 @@ import {
 import { resolveGeminiPaths } from '../providers/gemini-paths.js';
 import { resolveOpenCodePaths } from '../providers/opencode-paths.js';
 import { antigravityHome } from '../antigravity-chats.js';
+import { antigravitySubagents } from '../antigravity-subagents.js';
 // The hooks' split of a message into the chat Harbor carried in and the person's own words, so
 // the terminal shows a carried chat the way capture reads it. `../../hooks/` is the package-root
 // build output, from both `src/commands/` and `dist/commands/`, as `doctor.ts` imports it; kept on
@@ -1266,6 +1267,17 @@ function folded(text: string): string {
   return text.replace(/\s+/g, ' ').trim().toLowerCase();
 }
 
+/** The index in `messages` of the person's `turn`-th message (0 for the first), or null when there are fewer. */
+export function nthUserMessage(messages: readonly ThreadMessage[], turn: number): number | null {
+  let seen = -1;
+  for (const [index, message] of messages.entries()) {
+    if (message.role !== 'user') continue;
+    seen += 1;
+    if (seen === turn) return index;
+  }
+  return null;
+}
+
 /** The index of the person's last message said at or before `at`, or null. */
 export function turnAt(messages: readonly ThreadMessage[], at: string): number | null {
   const time = Date.parse(at);
@@ -1720,6 +1732,8 @@ export async function runThread(id: string, options: ThreadOptions = {}): Promis
   let usage: ThreadUsage | null = null;
   let savedHowTos: FoundHowTo[] | null = null;
   let foundAgents: FoundSubagent[] | null = null;
+  // Antigravity's subagents name the person's message (by count) their turn began at: its chat has no times.
+  let agentTurns: ReadonlyMap<string, number | null> = new Map();
   let workingIn: WorkingIn | null = null;
   let background: ThreadBackgroundTask[] = [];
   let prs: ThreadPr[] | null = null;
@@ -1786,6 +1800,12 @@ export async function runThread(id: string, options: ThreadOptions = {}): Promis
       }
       // Gemini CLI's and Copilot's records are lines too; OpenCode's and Antigravity's databases are not read for it.
       if (record.vendor === 'copilot' || record.vendor === 'gemini') plan = await planFromLines(lines(record.path)).catch(() => null);
+      // Antigravity's subagents, from its own folder (`antigravity-subagents.ts`).
+      if (record.vendor === 'antigravity') {
+        const agents = await antigravitySubagents(record.home, id, options.now?.() ?? Date.now()).catch(() => []);
+        foundAgents = agents.map(({ turn: _turn, ...agent }) => agent);
+        agentTurns = new Map(agents.map((agent) => [agent.id, agent.turn]));
+      }
     } catch {
       // Unreadable now (moved, or no permission): the snapshot still says something.
       if (snapshot === null) {
@@ -1802,8 +1822,12 @@ export async function runThread(id: string, options: ThreadOptions = {}): Promis
   const placed = placeInChat(chat.messages, answer.learned, stops.blocked);
   const sentBack = stops.sentBack.map((each) => ({ ...each, messageIndex: turnAt(chat.messages, each.at) }));
   const howTos = savedHowTos === null ? null : savedHowTos.map((howTo) => ({ ...howTo, messageIndex: turnAt(chat.messages, howTo.at) }));
-  const subagents =
-    foundAgents === null ? null : foundAgents.map((agent) => ({ ...agent, messageIndex: agent.startedAt === null ? null : turnAt(chat.messages, agent.startedAt) }));
+  const placedAt = (agent: FoundSubagent): number | null => {
+    const turn = agentTurns.get(agent.id);
+    if (turn !== undefined) return turn === null ? null : nthUserMessage(chat.messages, turn);
+    return agent.startedAt === null ? null : turnAt(chat.messages, agent.startedAt);
+  };
+  const subagents = foundAgents === null ? null : foundAgents.map((agent) => ({ ...agent, messageIndex: placedAt(agent) }));
   return { ok: true, thread: { id, vendor, ...chat, events, learned: placed.learned, ...(answer.late ? { learnedLate: true as const } : {}), blocked: placed.blocked, sentBack, peers: peerNotes, edited, plan, usage, howTos, subagents, workingIn, prs, ...(background.length > 0 ? { background } : {}) } };
 }
 
