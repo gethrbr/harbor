@@ -34,6 +34,30 @@ export interface AntigravityChat {
   readonly preview: string;
   /** ISO. */
   readonly at: string;
+  /**
+   * The end of what the agent last said ({@link lastReplyOf}), when it has answered: what a
+   * Claude Code chat's snapshot keeps as `lastReply`. Left out before the first answer.
+   */
+  readonly reply?: string;
+}
+
+/** About the most characters of a reply a listed chat carries, as a Claude Code snapshot keeps. */
+export const REPLY_MAX = 1500;
+
+/**
+ * The end of the agent's words in a chat's newest search chunk, or null when there are none.
+ * Antigravity's search table (`conversations_fts`) keeps a chat's replies joined in chunks of
+ * steps, with no mark where one reply ends, so the last {@link REPLY_MAX} characters stand
+ * for the last reply, from the start of a line.
+ */
+export function lastReplyOf(agentBody: unknown): string | null {
+  if (typeof agentBody !== 'string') return null;
+  const text = agentBody.trim();
+  if (text === '') return null;
+  if (text.length <= REPLY_MAX) return text;
+  const tail = text.slice(-REPLY_MAX);
+  const line = tail.indexOf('\n');
+  return (line >= 0 && line < tail.length - 1 ? tail.slice(line + 1) : tail).trim();
 }
 
 /** Antigravity CLI's own folder: `~/.gemini/antigravity-cli`. */
@@ -147,6 +171,35 @@ export function inTempFolder(folder: string, roots: readonly string[] = tempRoot
 }
 
 /**
+ * Each chat's last reply ({@link lastReplyOf}), by id, from the newest chunk of Antigravity's
+ * search table. Without it, an Antigravity row never had a reply: the app writes a chat's
+ * AI title only once it has one, so a Claude Code chat's title turned into a short name
+ * after its first answer and an Antigravity chat's never did. Empty when this agy keeps no
+ * such table: the chats are still listed, with no reply.
+ */
+function lastReplies(db: Database): Map<string, string> {
+  const replies = new Map<string, string>();
+  try {
+    // Chunk -1 is the chat's own line (its title and folder); the chunks of steps count from 0.
+    const rows = db
+      .prepare(
+        'SELECT f.conversation_id AS id, f.agent_body AS body FROM conversations_fts f JOIN ' +
+          '(SELECT conversation_id, MAX(chunk_index) AS newest FROM conversations_fts WHERE chunk_index >= 0 GROUP BY conversation_id) m ' +
+          'ON f.conversation_id = m.conversation_id AND f.chunk_index = m.newest'
+      )
+      .all();
+    for (const row of rows) {
+      if (!isRecord(row) || typeof row['id'] !== 'string') continue;
+      const reply = lastReplyOf(row['body']);
+      if (reply !== null) replies.set(row['id'], reply);
+    }
+  } catch {
+    // No search table in this agy, or one laid out otherwise: no replies, the list stands.
+  }
+  return replies;
+}
+
+/**
  * Antigravity's chats on this machine, newest first; `id` alone when given. The list leaves
  * out chats run in a temp folder (`scratch`, see {@link tempRoots}); one is still found by
  * its id. Empty when Antigravity never ran here, this Node has no `node:sqlite` (22.5 or
@@ -188,13 +241,18 @@ export async function antigravityChats(
             .all(LIST_MAX * 2)
         : db.prepare(`SELECT ${columns} FROM conversation_summaries WHERE conversation_id = ?`).all(id);
     const hasOwnCopy = (each: string): boolean => existsSync(join(home, 'conversations', `${each}.db`));
-    return rows
+    const chats = rows
       // Listed, a subagent was a second "Antigravity chat in <folder>" row beside its chat.
       .filter((row) => id !== undefined || !isSubagentRow(row))
       .map((row) => chatOfRow(row, hasOwnCopy))
       .filter((chat): chat is AntigravityChat => chat !== null)
       .filter((chat) => id !== undefined || chat.cwd === null || !inTempFolder(chat.cwd, scratch))
       .slice(0, LIST_MAX);
+    const replies = lastReplies(db);
+    return chats.map((chat) => {
+      const reply = replies.get(chat.id);
+      return reply === undefined ? chat : { ...chat, reply };
+    });
   } catch {
     // A layout this reader does not know (a newer Antigravity): said as nothing, not guessed at.
     return [];

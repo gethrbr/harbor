@@ -354,7 +354,7 @@ export function threadFromAntigravity(chat: AntigravityChat, originUrl: string |
     cwd: chat.cwd,
     at: chat.at,
     prompts: chat.preview === '' ? [] : [{ at: chat.at, text: chat.preview }],
-    reply: null,
+    reply: chat.reply ?? null,
     delivery: { start: 0, updates: 0, afterCompact: 0, nothingNew: 0 },
     title: titles.titleOfSessions([session], { agent: vendorName('antigravity'), repo: repo ?? '' }),
     asks: titleAsks([session]),

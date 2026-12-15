@@ -310,6 +310,41 @@ describe.skipIf(!hasSqlite)('the list and the chat, from the summaries table', (
     }
   });
 
+  it("carries each chat's last reply from agy's search table, as a Claude Code snapshot keeps its lastReply", async () => {
+    const { DatabaseSync } = (await import('node:sqlite')) as unknown as { DatabaseSync: new (path: string) => SyncDb };
+    const db = new DatabaseSync(join(home, 'conversation_summaries.db'));
+    // agy 1.5.31's search table: chunk -1 is the chat's own line, the chunks of steps count from 0.
+    db.exec(
+      'CREATE VIRTUAL TABLE conversations_fts USING fts5(conversation_id UNINDEXED, chunk_index UNINDEXED, chunk_first_step UNINDEXED, chunk_last_step UNINDEXED, last_modified_time UNINDEXED, step_count UNINDEXED, last_step_created_at UNINDEXED, archived UNINDEXED, user_step_byte_offsets UNINDEXED, agent_step_byte_offsets UNINDEXED, title, workspace, project, user_body, agent_body)'
+    );
+    const insert = db.prepare('INSERT INTO conversations_fts (conversation_id, chunk_index, title, user_body, agent_body) VALUES (?, ?, ?, ?, ?)');
+    insert.run(CHAT, -1, 'היי', '', '');
+    insert.run(CHAT, 0, '', 'היי\n', 'היי! איך אפשר לעזור?\n');
+    // A long chat: its newest chunk is the one read, and only its end, from a line's start.
+    insert.run(OLDER, -1, 'Read notes.txt', '', '');
+    insert.run(OLDER, 0, '', 'Read notes.txt\n', '\nlighthouse\n');
+    insert.run(OLDER, 1, '', 'and now?\n', `\n${'x'.repeat(2000)}\nAppended done to notes.txt.\n`);
+    db.close();
+    const chats = await antigravityChats(home, undefined, []);
+    expect(chats.map((chat) => [chat.id, chat.reply])).toEqual([
+      [CHAT, 'היי! איך אפשר לעזור?'],
+      [OLDER, 'Appended done to notes.txt.'],
+    ]);
+    const shop = gitRepo(join(root, 'shop'), 'https://github.com/acme/shop.git');
+    const [first] = chats;
+    expect(first).toBeDefined();
+    if (first !== undefined) expect(threadFromAntigravity(first, shop).reply).toBe('היי! איך אפשר לעזור?');
+    // A chat that has not answered yet has no reply.
+    expect(threadFromAntigravity({ id: CHAT, cwd: null, preview: 'hi', at: '2026-12-15T14:26:28.205Z' }, null).reply).toBeNull();
+  });
+
+  it('lists the chats with no reply where agy keeps no search table', async () => {
+    expect((await antigravityChats(home, undefined, [])).map((chat) => [chat.id, chat.reply])).toEqual([
+      [CHAT, undefined],
+      [OLDER, undefined],
+    ]);
+  });
+
   it("leaves out a chat's subagents and a chat with no message yet, as agy 1.5.31 writes them", async () => {
     const { DatabaseSync } = (await import('node:sqlite')) as unknown as { DatabaseSync: new (path: string) => SyncDb };
     const db = new DatabaseSync(join(home, 'conversation_summaries.db'));
