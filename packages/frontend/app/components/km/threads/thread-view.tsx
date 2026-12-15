@@ -32,9 +32,8 @@ import { SquareSlash } from "lucide-react";
 import { AgentLogo } from "@/components/km/agent-logo";
 import { type HowToDraft, howToDraftFrom } from "@/components/km/how-to-draft";
 import { SaveHowToSheet } from "@/components/km/how-to-sheet";
-import { dayLabel, timeLabel } from "@/components/km/model";
+import { dayLabel, type LogoId, timeLabel } from "@/components/km/model";
 import { KM_FOCUS } from "@/components/km/parts";
-import type { AgentId } from "@/lib/api/knowledge-contract";
 import { cn } from "@/lib/utils";
 
 import { quietCommand } from "./agent-builtins";
@@ -79,7 +78,6 @@ import { accountMoveFrom, relayFrom } from "./limit-relay";
 import { ChatLearned, ChatStopped } from "./memory-lines";
 import { MemoryRail } from "./memory-rail";
 import {
-  agentIdOf,
   logoIdOf,
   agentName,
   type AgentThread,
@@ -771,10 +769,10 @@ export function ThreadView({
   modelRetry?: ModelRetry | null;
 }): React.ReactElement {
   const agent = agentName(thread.vendor);
-  const agentId = agentIdOf(thread.vendor);
+  const agentId = logoIdOf(thread.vendor);
   // The agent the box writes to and the live answer comes from: another one after a switch.
   const boxAgent = agentName(composer.vendor ?? thread.vendor);
-  const boxAgentId = agentIdOf(composer.vendor ?? thread.vendor);
+  const boxAgentId = logoIdOf(composer.vendor ?? thread.vendor);
   const reduced = useReducedMotion() ?? false;
   const { scrollerRef, contentRef, away, jumpToFoot } = useFollowFoot(reduced);
 
@@ -1380,7 +1378,7 @@ export function LiveAnswer({
   run: LiveRun;
   agent: string;
   /** The agent's logo for its working state; found from its name when left out. */
-  agentId?: AgentId | null;
+  agentId?: LogoId | null;
   /** The chat, for the approval cards waiting in it; none without it. */
   threadId?: string;
   /** Undo on what the agent saved to Harbor in this answer; absent where Harbor cannot be asked. */

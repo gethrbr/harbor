@@ -32,10 +32,9 @@ import {
   Wrench,
 } from "lucide-react";
 
-import { timeLabel } from "@/components/km/model";
+import { type LogoId, timeLabel } from "@/components/km/model";
 import { HarbourMark, KM_FOCUS } from "@/components/km/parts";
 import { Button } from "@/components/ui/button";
-import type { AgentId } from "@/lib/api/knowledge-contract";
 import { copyText } from "@/lib/copy-text";
 import { cn } from "@/lib/utils";
 
@@ -421,7 +420,7 @@ export function ChatTyping({
 }: {
   agent: string;
   /** The agent's logo; worked out from its name when left out. */
-  agentId?: AgentId | null;
+  agentId?: LogoId | null;
   label?: string;
   /** When the work started, for the clock. */
   since?: string | null;

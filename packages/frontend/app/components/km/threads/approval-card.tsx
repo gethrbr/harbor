@@ -22,10 +22,9 @@ import {
 } from "lucide-react";
 
 import { AgentLogo } from "@/components/km/agent-logo";
-import { timeLabel } from "@/components/km/model";
+import { type LogoId, timeLabel } from "@/components/km/model";
 import { KM_FOCUS } from "@/components/km/parts";
 import { Kbd } from "@/components/ui/kbd";
-import type { AgentId } from "@/lib/api/knowledge-contract";
 import { cn } from "@/lib/utils";
 
 import {
@@ -165,7 +164,7 @@ export function ApprovalCard({
 }: {
   card: PendingApproval;
   agent: string;
-  agentId: AgentId | null;
+  agentId: LogoId | null;
   /** The first card waiting: Enter and Esc answer it. */
   active: boolean;
   onAnswer: (decision: ApprovalDecision, reason?: string) => void;
@@ -391,7 +390,7 @@ export function ApprovalStack({
 }: {
   threadId: string;
   agent: string;
-  agentId: AgentId | null;
+  agentId: LogoId | null;
 }): React.ReactElement {
   const cards = usePendingApprovals(threadId);
   const reduced = useReducedMotion() ?? false;
