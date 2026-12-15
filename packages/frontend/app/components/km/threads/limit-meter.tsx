@@ -1,6 +1,6 @@
 /**
- * How much of its plan the open agent has used, by the box: its fullest
- * window as a thin bar and a percent ("5h limit, 82%"). A click opens the
+ * How much of its plan the open agent has used, by the box: each window it
+ * reports, short, with a thin bar and a percent ("5h 20% · Week 18%"). A click opens the
  * Limits view (`limits-view.tsx`): each installed agent and account that has a
  * reading, each window as it last said on this computer, and the button to
  * accounts and order. Nothing shows while the open agent has no reading.
@@ -15,7 +15,12 @@ import { cn } from "@/lib/utils";
 
 import { agentAccountLabel, DEFAULT_ACCOUNT } from "./agent-accounts";
 import { PopoverSurface } from "./composer-motion";
-import { fullestLimit, meterLabel, percentOf } from "./limit-relay";
+import {
+  fullestLimit,
+  percentOf,
+  shortestFirst,
+  shortLabel,
+} from "./limit-relay";
 import { LimitBar, LimitsView } from "./limits-view";
 import { type PlanLimit } from "./model";
 
@@ -45,21 +50,33 @@ export function LimitMeter({
   const [open, setOpen] = useState(false);
   const fullest = fullestLimit(limits);
   if (!fullest) return null;
-  const percent = percentOf(fullest);
-  const label = meterLabel(fullest.label);
+  // Every window the agent reports, side by side and short: "5h 20% · Week 18%".
+  const windows = shortestFirst(limits).map((limit) => ({
+    key: limit.label,
+    label: shortLabel(limit.label),
+    percent: percentOf(limit),
+  }));
+  const said = shortestFirst(limits)
+    .map((limit) => `${percentOf(limit)}% of its ${limit.label.toLowerCase()}`)
+    .join(", ");
   return (
     <PopoverPrimitive.Root open={open} onOpenChange={setOpen}>
       <PopoverPrimitive.Trigger
-        aria-label={`${agentAccountLabel(vendor, account)}: ${percent}% of its ${fullest.label.toLowerCase()} used. What your agents have left`}
+        aria-label={`${agentAccountLabel(vendor, account)}: ${said} used. What your agents have left`}
         className={cn(
           "inline-flex h-[26px] flex-none select-none items-center gap-1.5 rounded-md px-1.5 text-2xs tabular-nums text-text-tertiary outline-none",
           "hover:bg-text-primary/[0.06] hover:text-text-secondary data-[state=open]:bg-text-primary/[0.08]",
           KM_FOCUS,
         )}
       >
-        {label}
-        <LimitBar percent={percent} className="w-8" />
-        {percent}%
+        {windows.map((window, index) => (
+          <span key={window.key} className="inline-flex items-center gap-1">
+            {index > 0 && <span className="text-text-quaternary">·</span>}
+            {window.label}
+            <LimitBar percent={window.percent} className="w-5" />
+            {window.percent}%
+          </span>
+        ))}
       </PopoverPrimitive.Trigger>
       <PopoverSurface
         open={open}

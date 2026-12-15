@@ -33,9 +33,36 @@ export function fullestLimit(limits: readonly PlanLimit[]): PlanLimit | null {
   return fullest;
 }
 
-/** "5-hour limit" as the meter says it: "5h limit". Other names stay as they are. */
-export function meterLabel(label: string): string {
-  return label.replace(/^(\d+)-hour limit$/, "$1h limit");
+/**
+ * A window's name as short as the meter can say it: "5-hour limit" is "5h",
+ * "Weekly limit" is "Week", "30-day limit" is "30d". Anything else drops " limit".
+ */
+export function shortLabel(label: string): string {
+  const hours = /^(\d+)-hour limit$/.exec(label);
+  if (hours) return `${hours[1]}h`;
+  const days = /^(\d+)-day limit$/.exec(label);
+  if (days) return `${days[1]}d`;
+  if (/^weekly limit$/i.test(label)) return "Week";
+  return label.replace(/ limit$/i, "");
+}
+
+/** A window's length in minutes: as the agent said it, else read from its name; null when neither says. */
+function minutesOf(limit: PlanLimit): number | null {
+  if (limit.windowMinutes !== null) return limit.windowMinutes;
+  const hours = /^(\d+)-hour limit$/.exec(limit.label);
+  if (hours) return Number(hours[1]) * 60;
+  const days = /^(\d+)-day limit$/.exec(limit.label);
+  if (days) return Number(days[1]) * 24 * 60;
+  if (/^daily limit$/i.test(limit.label)) return 24 * 60;
+  if (/^weekly limit$/i.test(limit.label)) return 7 * 24 * 60;
+  return null;
+}
+
+/** The windows shortest first ("5h" before "Week"); one with no known length goes last. */
+export function shortestFirst(limits: readonly PlanLimit[]): PlanLimit[] {
+  const length = (limit: PlanLimit): number =>
+    minutesOf(limit) ?? Number.POSITIVE_INFINITY;
+  return [...limits].sort((a, b) => length(a) - length(b));
 }
 
 /** A whole percent, never past 100 or under 0. */

@@ -25,7 +25,7 @@ import {
   signInCommand,
   useAgentAccounts,
 } from "./agent-accounts";
-import { clockOf, percentOf } from "./limit-relay";
+import { clockOf, percentOf, shortestFirst, shortLabel } from "./limit-relay";
 import { useLivePlans } from "./live-plan";
 import {
   type AgentAccount,
@@ -98,21 +98,27 @@ export function resetWords(limit: PlanLimit): string | null {
   return limit.resetsAt ? `Resets ${clockOf(limit.resetsAt)}` : null;
 }
 
-/** One window: its name and percent on a line, a full width bar, and when it resets. */
+/** One window on one line: its name, a bar, the percent and when it resets. */
 function WindowRow({ limit }: { limit: PlanLimit }): React.ReactElement {
   const percent = percentOf(limit);
-  const reset = resetWords(limit);
+  const reset = limit.resetsAt ? clockOf(limit.resetsAt) : null;
   return (
     <li
-      className="flex flex-col gap-1.5"
-      title={`${limit.label}: ${percent}% used`}
+      className="flex items-center gap-2 text-xs"
+      title={`${limit.label}: ${percent}% used${reset ? `, resets ${reset}` : ""}`}
     >
-      <div className="flex items-baseline justify-between gap-3 text-xs">
-        <span className="text-text-secondary">{limit.label}</span>
-        <span className="tabular-nums text-text-primary">{percent}% used</span>
-      </div>
-      <LimitBar percent={percent} className="h-1.5 w-full" />
-      {reset && <span className="text-2xs text-text-tertiary">{reset}</span>}
+      <span className="w-12 flex-none text-text-secondary">
+        {shortLabel(limit.label)}
+      </span>
+      <LimitBar percent={percent} className="h-1.5 min-w-0 flex-1" />
+      <span className="w-9 flex-none text-right tabular-nums text-text-primary">
+        {percent}%
+      </span>
+      {reset && (
+        <span className="w-14 flex-none truncate text-right text-2xs text-text-tertiary">
+          {reset}
+        </span>
+      )}
     </li>
   );
 }
@@ -127,8 +133,8 @@ function Windows({
     return <p className="text-xs text-text-tertiary">No reading yet</p>;
   }
   return (
-    <ul className="flex flex-col gap-3">
-      {limits.map((limit) => (
+    <ul className="flex flex-col gap-1.5">
+      {shortestFirst(limits).map((limit) => (
         <WindowRow key={limit.label} limit={limit} />
       ))}
     </ul>
