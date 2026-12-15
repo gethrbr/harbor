@@ -401,6 +401,24 @@ describe("the Limits view", () => {
     );
   });
 
+  it("puts agents with no reading and no accounts on one line at the foot", () => {
+    bridge(["claude", "codex", "gemini", "opencode"]);
+    setAccountsForTest(TWO);
+    notePlan({
+      vendor: "gemini",
+      billing: "subscription",
+      limits: [window5h(10)],
+      at: new Date().toISOString(),
+    });
+    render(<LimitsView vendors={["claude", "codex", "gemini", "opencode"]} />);
+    // Gemini has a reading, so it keeps its own row; OpenCode has none.
+    expect(screen.getByText("Gemini CLI")).toBeInTheDocument();
+    expect(screen.getByText("No reading yet: OpenCode")).toBeInTheDocument();
+    expect(screen.queryByText("OpenCode")).not.toBeInTheDocument();
+    // Codex can take another account, so it keeps its row and its Add account.
+    expect(screen.getByText("Codex")).toBeInTheDocument();
+  });
+
   it("adds an account and, outside a chat, shows the command that signs in", async () => {
     const calls = bridge(["claude"], [claude("default", "Default")]);
     render(<LimitsView vendors={["claude"]} manage />);

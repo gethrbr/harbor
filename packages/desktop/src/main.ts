@@ -158,7 +158,8 @@ import { pageMayHave } from './page-permissions.js';
 import { autoAnswerLogFile, binaryOnPath, type ThreadEventSink, ThreadRuns } from './thread-runs.js';
 import { ChatTitles, cheapModel, TITLE_VENDORS, type TitleWriter, titleRequests } from './chat-titles.js';
 import { AgentPlans } from './agent-plan.js';
-import { AgentAccounts, type AddAgentAccountReply, type AgentAccountsReply, type AgentSignInReply } from './agent-accounts.js';
+import { AgentAccounts, DEFAULT_ACCOUNT, defaultHome, type AddAgentAccountReply, type AgentAccountsReply, type AgentSignInReply } from './agent-accounts.js';
+import { codexPlanFromDisk, newerPlan } from './codex-limits.js';
 import { readThreadChanges, ruleFlagger, type ThreadChangesReply } from './thread-changes.js';
 import {
   ThreadCheckpoints,
@@ -1466,9 +1467,18 @@ pre{margin:0;padding:16px;font:12px/1.5 ui-monospace,Menlo,monospace;white-space
           }
   );
   // The person's plan (sign-in, 5-hour and weekly limits) as the newest run reported it.
-  ipcMain.handle(CHANNELS.agentPlan, (event, vendor: unknown, account?: unknown): AgentPlanUsage | null =>
-    trusted(event) ? threadRuns.agentPlan(vendor, account) : null
-  );
+  // Codex: its own rollouts also carry its limits, so a Codex used only in a terminal has a
+  // reading too. Only with no added Codex account: the accounts share one sessions folder,
+  // and a rollout does not say which account wrote it.
+  ipcMain.handle(CHANNELS.agentPlan, (event, vendor: unknown, account?: unknown): AgentPlanUsage | null => {
+    if (!trusted(event)) return null;
+    const kept = threadRuns.agentPlan(vendor, account);
+    const onDefault = account === undefined || account === null || account === DEFAULT_ACCOUNT;
+    if (vendor !== 'codex' || !onDefault) return kept;
+    if (agentAccounts.list().some((each) => each.vendor === 'codex' && !each.isDefault)) return kept;
+    const home = defaultHome('codex', invocation.env);
+    return home === null ? kept : newerPlan(kept, codexPlanFromDisk(home));
+  });
   // The accounts of each agent that can have more than one, and adding, removing and signing in.
   ipcMain.handle(CHANNELS.agentAccounts, (event): AgentAccountsReply => ({ accounts: trusted(event) ? agentAccounts.list() : [] }));
   ipcMain.handle(CHANNELS.addAgentAccount, (event, request: unknown): AddAgentAccountReply =>

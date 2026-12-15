@@ -67,6 +67,8 @@ export function LimitMeter({
       </PopoverPrimitive.Trigger>
       <PopoverSurface
         open={open}
+        // Focus stays on the meter: the first button with a ring on open read as picked.
+        onOpenAutoFocus={(event) => event.preventDefault()}
         side="top"
         align="end"
         className="quiet-scrollbar max-h-[70vh] w-[22rem] overflow-y-auto px-4 py-3"
@@ -98,7 +100,7 @@ export function LimitMeter({
               onChangeOrder();
             }}
             className={cn(
-              "mt-2.5 inline-flex h-7 items-center rounded-lg px-2.5 text-xs font-medium text-text-secondary outline-none transition-colors duration-press hover:bg-text-primary/[0.06] hover:text-text-primary",
+              "-ml-2.5 mt-2.5 inline-flex h-7 items-center rounded-lg px-2.5 text-xs font-medium text-text-secondary outline-none transition-colors duration-press hover:bg-text-primary/[0.06] hover:text-text-primary",
               KM_FOCUS,
             )}
           >

@@ -336,9 +336,19 @@ export function LimitsView({
       limits: readings.get(planKey(vendor, account))?.limits,
     });
   };
+  // An agent with nothing to show and no account to add shares one line at the foot,
+  // so four "No reading yet" rows do not bury the ones with a reading.
+  const quiet = vendors.filter(
+    (vendor) =>
+      !ACCOUNT_VENDORS.includes(vendor) &&
+      accountsOf(vendor, all).every(
+        (account) => limitsOf(vendor, account.id).length === 0,
+      ),
+  );
+  const shown = vendors.filter((vendor) => !quiet.includes(vendor));
   return (
     <ul aria-label="Usage limits" className="flex flex-col gap-3">
-      {vendors.map((vendor) => {
+      {shown.map((vendor) => {
         const id = agentIdOf(vendor);
         const accounts = accountsOf(vendor, all);
         const several = accounts.length > 1;
@@ -367,6 +377,11 @@ export function LimitsView({
           </li>
         );
       })}
+      {quiet.length > 0 && (
+        <li className="text-2xs text-text-tertiary">
+          No reading yet: {quiet.map(agentName).join(", ")}
+        </li>
+      )}
     </ul>
   );
 }
