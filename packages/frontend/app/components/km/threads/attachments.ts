@@ -94,7 +94,12 @@ export function dragHasFiles(transfer: DataTransfer | null): boolean {
 }
 
 /** The agents with no way to take an image file: they get its path in the message. */
-const BY_PATH: readonly string[] = ["cursor", "gemini", "opencode"];
+const BY_PATH: readonly string[] = [
+  "cursor",
+  "gemini",
+  "opencode",
+  "antigravity",
+];
 
 /** A small line for the box when the agent gets images as file paths. */
 export function imageNote(vendor: string | null | undefined): string | null {

@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
 
+import { canPlan, effortsFor } from "./composer-options";
 import {
+  agentIdOf,
+  agentName,
   type AgentThread,
   chatLines,
   filterThreads,
+  isWritableAgent,
+  logoIdOf,
   promptTitle,
   newChatFolders,
   recentFolders,
@@ -70,6 +75,28 @@ function thread(overrides: Partial<AgentThread> = {}): AgentThread {
     ...overrides,
   };
 }
+
+describe("Antigravity, a chat-only agent", () => {
+  it("has a logo and a name, and the box writes to it, in plan mode too", () => {
+    expect(logoIdOf("antigravity")).toBe("antigravity");
+    expect(agentName("antigravity")).toBe("Antigravity");
+    expect(isWritableAgent("antigravity")).toBe(true);
+    expect(canPlan("antigravity")).toBe(true);
+    // Its models carry the level in their id: no effort picker.
+    expect(effortsFor("antigravity")).toEqual([]);
+  });
+
+  it("is no agent Harbor's knowledge reads yet, so no rule goes to it by id", () => {
+    expect(agentIdOf("antigravity")).toBeNull();
+  });
+
+  it("leaves other agents as they were, and an unknown one with no logo", () => {
+    expect(logoIdOf("gemini")).toBe("gemini");
+    expect(agentName("gemini")).toBe("Gemini CLI");
+    expect(logoIdOf("toString")).toBeNull();
+    expect(agentName("someone-new")).toBe("someone-new");
+  });
+});
 
 describe("chatLines", () => {
   const talk = [

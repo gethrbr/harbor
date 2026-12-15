@@ -6,7 +6,7 @@
  */
 import { AGENT_IDS, type AgentId } from "@/lib/api/knowledge-contract";
 
-import { AGENTS } from "../model";
+import { isChatOnlyAgent, type LogoId, logoName } from "../model";
 import { chatTitle } from "./chat-title";
 import { splitCarried } from "./forks";
 import { harborWorktreeOf } from "./worktrees";
@@ -978,6 +978,7 @@ export const WRITABLE_AGENTS = [
   "copilot",
   "gemini",
   "opencode",
+  "antigravity",
 ] as const;
 
 export type ThreadSendReply =
@@ -1176,7 +1177,7 @@ export function isWritableAgent(vendor: string): boolean {
   return WRITABLE_AGENTS.some((agent) => agent === vendor);
 }
 
-/** Where the box can write: any of the six agents, in a known folder. */
+/** Where the box can write: any agent Harbor runs, in a known folder. */
 export function canWriteTo(thread: AgentThread): boolean {
   return isWritableAgent(thread.vendor) && thread.cwd !== null;
 }
@@ -1471,10 +1472,18 @@ export function agentIdOf(vendor: string): AgentId | null {
   return AGENT_IDS.find((id) => id === vendor) ?? null;
 }
 
+/**
+ * The agent's logo id: one Harbor's knowledge reads, or a chat-only agent
+ * (Antigravity), so a chat shows the right mark; null for any other.
+ */
+export function logoIdOf(vendor: string): LogoId | null {
+  return agentIdOf(vendor) ?? (isChatOnlyAgent(vendor) ? vendor : null);
+}
+
 /** "Claude Code", or the vendor's own word for an agent Harbor has no name for. */
 export function agentName(vendor: string): string {
-  const id = agentIdOf(vendor);
-  return id ? AGENTS[id].name : vendor;
+  const id = logoIdOf(vendor);
+  return id ? logoName(id) : vendor;
 }
 
 /** "handoff pick <id>", as the app sends it to pick up one handoff. */

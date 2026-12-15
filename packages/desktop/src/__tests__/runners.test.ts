@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import type { RunMode, ThreadRunEvent, ThreadSendRequest } from '../bridge.js';
+import { antigravityArgs, newAntigravityLineState, readAntigravityLine } from '../runners/antigravity.js';
 import { copilotArgs, newCopilotLineState, readCopilotLine } from '../runners/copilot.js';
 import { cursorArgs, newCursorLineState, readCursorLine } from '../runners/cursor.js';
 import { geminiArgs, newGeminiLineState, readGeminiLine } from '../runners/gemini.js';
@@ -139,6 +140,57 @@ if (text === 'reply') {
 }
 `;
 
+/**
+ * `agy -p <text> --output-format stream-json` lines, chosen by the message (the value
+ * after `-p`). Shapes copied from real agy 1.5.31 runs, 2026-12-15.
+ */
+const FAKE_AGY = `
+${SAY}
+const text = process.argv[process.argv.indexOf('-p') + 1];
+const chat = process.argv.includes('--conversation') ? process.argv[process.argv.indexOf('--conversation') + 1] : 'agy-chat-1';
+const step = (step_index, more) => say({ event: 'step_update', step_update: { conversation_id: chat, step_index, ...more } });
+const words = (step_index, state, text_delta, more = {}) => step(step_index, { state, step_type: 'agent_response', ...(text_delta === '' ? {} : { text_delta }), ...more });
+const tool = (step_index, state, name, parameters, more = {}) =>
+  step(step_index, { state, step_type: 'tool', tool_name: name, tool_info: { name, parameters, ...more } });
+const usage = { input_tokens: 2309, output_tokens: 393, thinking_tokens: 121, cache_read_tokens: 8477, total_tokens: 2702 };
+const result = (more) => say({ event: 'result', result: { conversation_id: chat, duration_seconds: 1, num_turns: 1, usage, ...more } });
+if (text === 'reply') {
+  say({ event: 'init', conversation_id: chat, init: { model: 'gemini-4-neon-low', cwd: process.cwd(), tools: ['view_file'], permission_mode: 'default' } });
+  step(0, { state: 'DONE', step_type: 'user_input' });
+  process.stdout.write('not json at all\\n');
+  words(1, 'ACTIVE', 'Look');
+  words(1, 'DONE', 'ing.\\n', { usage });
+  tool(2, 'ACTIVE', 'run_command', { CommandLine: 'ls -la' });
+  tool(2, 'DONE', 'run_command', { CommandLine: 'ls -la' }, { output: 'Command exited with code 0.' });
+  tool(3, 'ACTIVE', 'manage_task', {});
+  tool(4, 'ACTIVE', 'edit_file', { Path: '/work/shop/cart.ts' });
+  tool(4, 'ERROR', 'edit_file', { Path: '/work/shop/cart.ts' }, { error: { type: 'TOOL_ERROR', message: 'denied' } });
+  words(5, 'DONE', '', { usage });
+  words(6, 'ACTIVE', 'Fixed ');
+  words(6, 'DONE', 'it.\\n', { usage });
+  result({ status: 'SUCCESS', response: 'Looking.\\nFixed it.\\n', denied_actions: [{ action: 'write_file', display_name: 'Edit' }] });
+} else if (text === 'args') {
+  say({ event: 'init', conversation_id: chat, init: { model: 'gemini-4-neon-low' } });
+  words(1, 'DONE', JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd() }));
+  result({ status: 'SUCCESS', response: '' });
+} else if (text === 'unknown model') {
+  // agy 1.5.31, word for word: the error lists every model after its first line.
+  result({ conversation_id: '', status: 'ERROR', response: '', error: 'invalid model selection (--model "x" --effort ""): model x is not recognized as a known model or custom model in settings\\nAvailable models:\\n  Gemini 4 Neon (High)', finished_reason: 'error' });
+  process.stderr.write('error: invalid model selection\\n');
+  process.exit(1);
+} else if (text === 'failed') {
+  result({ status: 'ERROR', response: '', error: 'conversation "chat-1" not found', finished_reason: 'error' });
+  process.exit(1);
+} else if (text === 'partial then exit') {
+  words(1, 'ACTIVE', 'Half an answer.');
+  process.stderr.write('connection reset\\n');
+  process.exit(2);
+} else if (text === 'signed out') {
+  process.stderr.write('Error: Please sign in to continue. Launch the CLI without arguments to sign in.\\n');
+  process.exit(1);
+}
+`;
+
 /** `opencode run --format json` lines, chosen by the message (read from stdin). */
 const FAKE_OPENCODE = `
 ${SAY}
@@ -188,6 +240,7 @@ beforeAll(() => {
     ['copilot', FAKE_COPILOT],
     ['gemini', FAKE_GEMINI],
     ['opencode', FAKE_OPENCODE],
+    ['agy', FAKE_AGY],
   ] as const) {
     const script = join(bin, name);
     writeFileSync(script, `#!${process.execPath}\n${source}`);
@@ -464,6 +517,96 @@ describe('Gemini CLI', () => {
 
   it('joins the message to --prompt=, so it is never read as a flag', () => {
     expect(geminiArgs(checked()).at(-1)).toBe('--prompt=-p --yolo');
+  });
+});
+
+describe('Antigravity', () => {
+  it('maps its stream-json lines: its own chat id, words as they come and then whole, tools once, what it was denied, then done', async () => {
+    expect(await runToEnd('antigravity', 'reply', { id: NEW_ID, newChat: true })).toEqual([
+      { ...atNew, kind: 'session', sessionId: 'agy-chat-1' },
+      { ...atNew, kind: 'text-delta', key: 'antigravity:1', text: 'Look' },
+      { ...atNew, kind: 'text-delta', key: 'antigravity:1', text: 'ing.\n' },
+      { ...atNew, kind: 'text', text: 'Looking.\n', replaces: ['antigravity:1'] },
+      { ...atNew, kind: 'tool', name: 'Shell', detail: 'ls -la' },
+      { ...atNew, kind: 'tool', name: 'Edit', detail: '/work/shop/cart.ts' },
+      { ...atNew, kind: 'text-delta', key: 'antigravity:6', text: 'Fixed ' },
+      { ...atNew, kind: 'text-delta', key: 'antigravity:6', text: 'it.\n' },
+      { ...atNew, kind: 'text', text: 'Fixed it.\n', replaces: ['antigravity:6'] },
+      {
+        ...atNew,
+        kind: 'text',
+        text: 'Antigravity was not allowed to use Edit in this mode. Pick a mode that allows it and send again.',
+      },
+      { ...atNew, kind: 'done', ok: true },
+    ]);
+  });
+
+  it('resumes the chat by its id with the exact words for each mode', async () => {
+    const expected: Record<RunMode, string[]> = {
+      ask: [],
+      plan: ['--mode', 'plan'],
+      edits: ['--mode', 'accept-edits'],
+      full: ['--dangerously-skip-permissions'],
+    };
+    for (const mode of MODES) {
+      const events = await runToEnd('antigravity', 'args', { mode });
+      const seen = argsSeen(events);
+      expect(seen.argv, mode).toEqual(['-p', 'args', '--output-format', 'stream-json', '--conversation', 'chat-1', ...expected[mode]]);
+      expect(seen.cwd).toBe(cwd);
+    }
+  });
+
+  it('starts a new chat with no id of its own, with the model, and hears the id Antigravity gives it', async () => {
+    const events = await runToEnd('antigravity', 'args', { id: NEW_ID, newChat: true, mode: 'edits', model: 'gemini-4-neon-high' });
+    expect(events[0]).toEqual({ ...atNew, kind: 'session', sessionId: 'agy-chat-1' });
+    expect(argsSeen(events).argv).toEqual(['-p', 'args', '--output-format', 'stream-json', '--model', 'gemini-4-neon-high', '--mode', 'accept-edits']);
+  });
+
+  it('says an unknown model in one plain line, and any other error as Antigravity said it', async () => {
+    expect(doneError(await runToEnd('antigravity', 'unknown model'))).toBe(
+      'Antigravity does not know this model. Pick another one from the list, then send again.'
+    );
+    expect(doneError(await runToEnd('antigravity', 'failed'))).toBe('conversation "chat-1" not found');
+    expect(readAntigravityLine(JSON.stringify({ event: 'result', result: { status: 'ERROR' } }), newAntigravityLineState())).toEqual([
+      { kind: 'done', ok: false, error: 'Antigravity stopped: the run failed.' },
+    ]);
+  });
+
+  it('still shows the words it had when it exits without a result', async () => {
+    const events = await runToEnd('antigravity', 'partial then exit');
+    expect(events.slice(0, 2)).toEqual([
+      { ...at, kind: 'text-delta', key: 'antigravity:1', text: 'Half an answer.' },
+      { ...at, kind: 'text', text: 'Half an answer.', replaces: ['antigravity:1'] },
+    ]);
+    expect(events.at(-1)).toMatchObject({ kind: 'done', ok: false });
+  });
+
+  it('says in plain words that Antigravity is not signed in, and how to sign in', async () => {
+    expect(doneError(await runToEnd('antigravity', 'signed out'))).toBe(
+      'Antigravity is not signed in. Run `agy` in a terminal once and sign in with your Google account, then send again.'
+    );
+  });
+
+  it('passes the tokens a turn used, its input without the cache reads', () => {
+    const state = newAntigravityLineState();
+    readAntigravityLine(JSON.stringify({ event: 'init', conversation_id: 'c', init: { model: 'gemini-4-neon-low' } }), state);
+    const events = readAntigravityLine(
+      JSON.stringify({ event: 'result', result: { status: 'SUCCESS', usage: { input_tokens: 15308, output_tokens: 720, thinking_tokens: 308, cache_read_tokens: 17214 } } }),
+      state
+    );
+    expect(events).toEqual([
+      { kind: 'usage', tokens: { input: 15308, output: 720, cacheRead: 17214, cacheWrite: 0 }, model: 'gemini-4-neon-low' },
+      { kind: 'done', ok: true },
+    ]);
+  });
+
+  it('puts the message right after -p, so it is never read as a flag', () => {
+    expect(antigravityArgs(checked()).slice(0, 2)).toEqual(['-p', '-p --yolo']);
+  });
+
+  it("adds each image's folder to its workspace once, so its file reader may open them", () => {
+    const args = antigravityArgs(checked({ images: ['/kept/a/one.png', '/kept/a/two.png', '/kept/b/three.png'] }));
+    expect(args.slice(-4)).toEqual(['--add-dir', '/kept/a', '--add-dir', '/kept/b']);
   });
 });
 

@@ -21,7 +21,7 @@ import { CommandGroup, CommandItem } from "@/components/ui/command";
 
 import { AgentLogo } from "./agent-logo";
 import {
-  agentIdOf,
+  logoIdOf,
   agentName,
   isWritableAgent,
   threadsBridge,
@@ -162,7 +162,7 @@ function ThreadActions({
         </CommandItem>
       )}
       {others.map((entry) => {
-        const id = agentIdOf(entry.vendor);
+        const id = logoIdOf(entry.vendor);
         return (
           <CommandItem
             key={entry.vendor}

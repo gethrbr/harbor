@@ -31,7 +31,7 @@ import { cn } from "@/lib/utils";
 import { type HandoffMark, projectName } from "./handoffs";
 import { ROW } from "./memory-card";
 import {
-  agentIdOf,
+  logoIdOf,
   agentName,
   type AgentCatalogEntry,
   isWritableAgent,
@@ -263,7 +263,7 @@ export function HandOffButton({
           Carry on in
         </DropdownMenuLabel>
         {agents.map((entry) => {
-          const id = agentIdOf(entry.vendor);
+          const id = logoIdOf(entry.vendor);
           return (
             <DropdownMenuItem
               key={entry.vendor}
@@ -378,7 +378,7 @@ export function HandoffRows({
                   ? "Withdrawn"
                   : "Expired"
             : "Another chat";
-        const id = mark.otherVendor ? agentIdOf(mark.otherVendor) : null;
+        const id = mark.otherVendor ? logoIdOf(mark.otherVendor) : null;
         return (
           <li
             key={`${mark.role} ${mark.handoff.id}`}

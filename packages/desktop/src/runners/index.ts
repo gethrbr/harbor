@@ -1,5 +1,6 @@
 // The agents the Threads page runs beyond Claude Code and Codex, by the vendor id a thread carries.
 
+import { ANTIGRAVITY_RUNNER } from './antigravity.js';
 import { COPILOT_RUNNER } from './copilot.js';
 import { CURSOR_RUNNER } from './cursor.js';
 import { GEMINI_RUNNER } from './gemini.js';
@@ -13,4 +14,5 @@ export const RUNNERS: Readonly<Record<string, Runner>> = {
   copilot: COPILOT_RUNNER,
   gemini: GEMINI_RUNNER,
   opencode: OPENCODE_RUNNER,
+  antigravity: ANTIGRAVITY_RUNNER,
 };

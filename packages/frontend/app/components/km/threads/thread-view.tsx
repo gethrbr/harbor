@@ -78,6 +78,7 @@ import { ChatLearned, ChatStopped } from "./memory-lines";
 import { MemoryRail } from "./memory-rail";
 import {
   agentIdOf,
+  logoIdOf,
   agentName,
   type AgentThread,
   type ChatLine,
@@ -375,7 +376,7 @@ function ChatRowView({
     line.kind === "message" && line.message.role === "user" && !switched
       ? accountMoveFrom(line.message.text)
       : null;
-  const markId = agentMark ? agentIdOf(agentMark) : null;
+  const markId = agentMark ? logoIdOf(agentMark) : null;
   const saveHowTo = onSaveHowTo
     ? (text: string) => onSaveHowTo(text, lineKey(line))
     : undefined;

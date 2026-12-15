@@ -147,6 +147,9 @@ const BUILTINS: Readonly<Record<string, readonly AgentBuiltin[]>> = {
   // `cursor-agent -p` runs no slash command (they live in its interactive app), and its
   // transcripts record no tokens, so only the model picker.
   cursor: [MODEL],
+  // `agy -p` keeps its chats in its own binary files, which Harbor does not read yet, so
+  // usage and context are not offered; only the model picker.
+  antigravity: [MODEL],
 };
 
 /** The built-in commands Harbor offers for an agent, in menu order; none for an agent it has not checked. */
