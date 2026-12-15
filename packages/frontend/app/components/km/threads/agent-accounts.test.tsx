@@ -401,7 +401,15 @@ describe("the Limits view", () => {
   });
 
   it("puts agents with no reading and no accounts on one line at the foot", () => {
-    bridge(["claude", "codex", "gemini", "opencode"]);
+    const vendors = [
+      "claude",
+      "codex",
+      "gemini",
+      "opencode",
+      "cursor",
+      "copilot",
+    ];
+    bridge(vendors);
     setAccountsForTest(TWO);
     notePlan({
       vendor: "gemini",
@@ -409,11 +417,15 @@ describe("the Limits view", () => {
       limits: [window5h(10)],
       at: new Date().toISOString(),
     });
-    render(<LimitsView vendors={["claude", "codex", "gemini", "opencode"]} />);
+    render(<LimitsView vendors={vendors} />);
     // Gemini has a reading, so it keeps its own row; OpenCode has none.
     expect(screen.getByText("Gemini CLI")).toBeInTheDocument();
+    // Copilot says its quotas in a chat: none seen yet. OpenCode and Cursor never say theirs.
     expect(
-      screen.getByText("No usage seen yet from OpenCode"),
+      screen.getByText("No usage seen yet from Copilot"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("OpenCode and Cursor don't report their limits"),
     ).toBeInTheDocument();
     expect(screen.queryByText("OpenCode")).not.toBeInTheDocument();
     // Codex can take another account, so it keeps its row and its Add account.

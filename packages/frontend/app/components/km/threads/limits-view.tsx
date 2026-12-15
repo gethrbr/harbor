@@ -42,6 +42,25 @@ const BUTTON = cn(
 );
 const REMOVE = cn(BUTTON, "hover:bg-destructive/10 hover:text-destructive");
 
+/**
+ * The agents whose limits Harbor can read: Claude Code and Codex from their runs,
+ * Copilot's monthly quotas from its chats, Antigravity from `agy usage`. Cursor,
+ * Gemini CLI and OpenCode never say theirs.
+ */
+const REPORTS_LIMITS: readonly string[] = [
+  "claude",
+  "codex",
+  "copilot",
+  "antigravity",
+];
+
+/** "Cursor", "Cursor and OpenCode", "Cursor, Gemini CLI and OpenCode". */
+function namesList(vendors: readonly string[]): string {
+  const names = vendors.map(agentName);
+  if (names.length < 2) return names.join("");
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
 /** A thin grey bar, filled to `percent`. */
 export function LimitBar({
   percent,
@@ -355,6 +374,9 @@ export function LimitsView({
       ),
   );
   const shown = vendors.filter((vendor) => !quiet.includes(vendor));
+  // "No usage seen yet" only where a reading can come; the rest never report one.
+  const waiting = quiet.filter((vendor) => REPORTS_LIMITS.includes(vendor));
+  const silent = quiet.filter((vendor) => !REPORTS_LIMITS.includes(vendor));
   return (
     <ul aria-label="Usage limits" className="flex flex-col gap-5">
       {shown.map((vendor) => {
@@ -386,9 +408,15 @@ export function LimitsView({
           </li>
         );
       })}
-      {quiet.length > 0 && (
+      {waiting.length > 0 && (
         <li className="text-xs text-text-tertiary">
-          No usage seen yet from {quiet.map(agentName).join(", ")}
+          No usage seen yet from {namesList(waiting)}
+        </li>
+      )}
+      {silent.length > 0 && (
+        <li className="text-xs text-text-tertiary">
+          {namesList(silent)} {silent.length === 1 ? "doesn't" : "don't"} report{" "}
+          {silent.length === 1 ? "its" : "their"} limits
         </li>
       )}
     </ul>
