@@ -6,6 +6,7 @@
  * information (grey). Nothing here blocks Continue: Harbor reads this Mac
  * without any of it.
  */
+import { isChatOnlyAgent, type LogoId } from "@/components/km/model";
 import type { AgentId } from "@/lib/api/knowledge-contract";
 import { kmMany } from "@/lib/constants/km-names";
 import { thisComputer } from "@/lib/platform-words";
@@ -40,7 +41,8 @@ export type SetupRowState = "ok" | "warn" | "info";
 export interface SetupRow {
   id: string;
   group: "harbor" | "agents";
-  agent?: AgentId;
+  /** Any agent Harbor wires: one whose rules it reads, or Antigravity, whose hooks only. */
+  agent?: LogoId;
   title: string;
   state: SetupRowState;
   sub: string;
@@ -66,7 +68,7 @@ function commandOf(fix: string): string {
 
 /** doctor's line for each agent: Claude Code's is its hooks. */
 export const AGENT_LABELS: readonly {
-  agent: AgentId;
+  agent: LogoId;
   title: string;
   labels: readonly string[];
 }[] = [
@@ -76,9 +78,10 @@ export const AGENT_LABELS: readonly {
   { agent: "copilot", title: "Copilot", labels: ["Copilot", "VS Code"] },
   { agent: "gemini", title: "Gemini CLI", labels: ["Gemini CLI"] },
   { agent: "opencode", title: "OpenCode", labels: ["OpenCode"] },
+  { agent: "antigravity", title: "Antigravity", labels: ["Antigravity"] },
 ];
 
-function agentRow(agent: AgentId, title: string, check: DoctorCheck): SetupRow {
+function agentRow(agent: LogoId, title: string, check: DoctorCheck): SetupRow {
   const base = { id: agent, group: "agents" as const, agent, title };
   if (check.state === "ok" || check.state === "unknown") {
     return { ...base, state: "ok", sub: "Found and set up" };
@@ -244,10 +247,15 @@ export function sharedFixes(rows: readonly SetupRow[]): Map<string, number> {
   return shown;
 }
 
-/** The agents Harbor is connected to: each agent row that is ok. */
+/**
+ * The agents Harbor is connected to whose rules it reads: each agent row that
+ * is ok. Antigravity's hooks are wired, but Harbor reads no rules file of its.
+ */
 export function connectedAgents(rows: readonly SetupRow[]): AgentId[] {
   return rows.flatMap((row) =>
-    row.agent && row.state === "ok" ? [row.agent] : [],
+    row.agent && row.state === "ok" && !isChatOnlyAgent(row.agent)
+      ? [row.agent]
+      : [],
   );
 }
 

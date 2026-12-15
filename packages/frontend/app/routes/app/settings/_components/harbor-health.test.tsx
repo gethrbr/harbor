@@ -309,6 +309,54 @@ describe("what needs a look", () => {
     ]);
   });
 
+  it("lists Antigravity in Your agents, set up when doctor's line is ok", async () => {
+    installBridge({
+      doctor: async () => ({
+        ...WORKING,
+        checks: [
+          ...(WORKING.checks ?? []),
+          { label: "Antigravity", state: "ok", detail: "4 installed" },
+        ],
+      }),
+    });
+    renderAt("/settings/agents", [
+      { path: "/settings/agents", element: <LocalAgentsSettings /> },
+    ]);
+    const yours = await screen.findByRole("list", { name: "Your agents" });
+    await waitFor(() =>
+      expect(yours.textContent).toContain("AntigravitySet up"),
+    );
+  });
+
+  it("gives Antigravity the same fix row as any agent when its hooks are missing", () => {
+    const missing = {
+      ...WORKING,
+      checks: [
+        ...(WORKING.checks ?? []),
+        {
+          label: "Antigravity",
+          state: "warn" as const,
+          detail: "installed on this machine, but not configured",
+          fix: "harbor init",
+        },
+      ],
+    };
+    expect(agentSetupWords(missing, "antigravity")).toBe("Needs harbor init");
+    expect(agentSetupWords(WORKING, "antigravity")).toBe(
+      "Not set up with Harbor",
+    );
+    expect(
+      healthProblems(missing).filter((problem) =>
+        problem.sub.includes("Antigravity"),
+      ),
+    ).toEqual([
+      expect.objectContaining({
+        title: "Antigravity is not fully set up",
+        command: "harbor init",
+      }),
+    ]);
+  });
+
   it("says doctor's usage numbers as what they mean, and does not count them", () => {
     const { problems, usage } = healthReport({
       ...WORKING,

@@ -12,7 +12,7 @@
  * another Harbor are one row, and doctor's usage numbers ("Fit", a rare missed
  * message) are not problems at all.
  */
-import type { AgentId } from "@/lib/api/knowledge-contract";
+import type { LogoId } from "@/components/km/model";
 
 import {
   AGENT_LABELS,
@@ -313,7 +313,7 @@ export function healthProblems(report: SetupReport): HealthProblem[] {
  */
 export function agentSetupWords(
   report: SetupReport,
-  agent: AgentId,
+  agent: LogoId,
 ): string | null {
   if (report.checks === null) return null;
   const row = setupRows(report).find((found) => found.agent === agent);

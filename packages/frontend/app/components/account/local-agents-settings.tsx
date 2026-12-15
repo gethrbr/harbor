@@ -20,7 +20,12 @@ import { useSummary } from "@/components/km/api";
 import { agentSetupWords } from "@/components/km/doctor-health";
 import { useDoctorReport } from "@/components/km/doctor-query";
 import { HiddenProjectsSettings } from "@/components/km/hidden-projects";
-import { dayLabel, timeLabel } from "@/components/km/model";
+import {
+  dayLabel,
+  isChatOnlyAgent,
+  type LogoId,
+  timeLabel,
+} from "@/components/km/model";
 import { useEditors } from "@/components/km/open-file";
 import { KM_PATHS } from "@/components/km/paths";
 import { Button } from "@/components/ui/button";
@@ -32,7 +37,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import type {
-  AgentId,
   EditorChoice,
   KnowledgeSessions,
 } from "@/lib/api/knowledge-contract";
@@ -50,8 +54,8 @@ import {
 interface LocalAgent {
   /** The backend's provider key (`MINT_PROVIDER` in the CLI). */
   readonly provider: string;
-  /** The same agent in the knowledge scan. */
-  readonly agent: AgentId;
+  /** The same agent in the knowledge scan, or a chat agent Harbor wires (Antigravity). */
+  readonly agent: LogoId;
   readonly title: string;
 }
 
@@ -62,13 +66,16 @@ const LOCAL_AGENTS: readonly LocalAgent[] = [
   { provider: "copilot", agent: "copilot", title: "Copilot" },
   { provider: "gemini_cli", agent: "gemini", title: "Gemini CLI" },
   { provider: "opencode", agent: "opencode", title: "OpenCode" },
+  { provider: "antigravity", agent: "antigravity", title: "Antigravity" },
 ];
 
 /** An agent's newest session in any repo, or null when the scan has none. */
 export function lastSessionOf(
   sessions: KnowledgeSessions | undefined,
-  agent: AgentId,
+  agent: LogoId,
 ): string | null {
+  // The scan reads the sessions of agents whose rules it reads.
+  if (isChatOnlyAgent(agent)) return null;
   let newest: string | null = null;
   for (const byAgent of Object.values(sessions?.lastAt ?? {})) {
     const at = byAgent[agent];
