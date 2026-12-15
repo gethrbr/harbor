@@ -14,7 +14,7 @@ import { initArgv, readInstallChoices, type InstallChoices } from '../../cli/src
 import { repoOfCwd } from '../../cli/src/knowledge/discover.js';
 
 import type { ListedProject } from './bridge.js';
-import { CliError, isAbsolutePath, runCommandCheck, type RunCli } from './harbor-cli.js';
+import { CliError, isAbsolutePath, lastSaid, runCommandCheck, type RunCli } from './harbor-cli.js';
 
 /** One line of `harbor status --json`. `paused` is off on purpose, never a fault. */
 export interface FolderCheck {
@@ -178,7 +178,8 @@ export async function connectAgent(run: RunCli, vendor: unknown, deps: ConnectAg
     if (result.code === 0) return { ok: true };
     if (result.code === 127) throw new CliError('Harbor could not find the harbor command on this computer. Run harbor app once from your terminal.');
     if (result.code === 124) throw new CliError('Connecting took more than 2 minutes and was stopped. Run harbor init in your terminal.');
-    throw new CliError('Harbor could not connect it. Run harbor init in your terminal to see why.');
+    // What init itself said, so the toast names the cause, not only that it failed.
+    throw new CliError(`Harbor could not connect it: ${lastSaid(result)}`);
   } catch (err) {
     return { ok: false, error: messageOf(err) };
   }

@@ -139,9 +139,11 @@ describe('connecting one agent', () => {
     const choices = async (): Promise<typeof NO_OPT_OUTS> => NO_OPT_OUTS;
     expect(await connectAgent(fakeRun({}, ran), 'codex', { choices })).toEqual({ ok: true });
     expect(ran[0]?.args).toEqual(['init', '--no-import-rules', '--codex', '--no-bind', '--json']);
-    expect(await connectAgent(fakeRun({ init: { code: 1 } }), 'codex', { choices })).toEqual({
+    // The toast names what init said, not only that it failed.
+    const said = { code: 1, stderr: 'harbor: setting up Codex\nharbor: the hooks file is not valid JSON\n' };
+    expect(await connectAgent(fakeRun({ init: said }), 'codex', { choices })).toEqual({
       ok: false,
-      error: expect.stringMatching(/Run harbor init in your terminal/),
+      error: 'Harbor could not connect it: the hooks file is not valid JSON',
     });
     expect(await connectAgent(fakeRun({}), 'vim', { choices })).toMatchObject({ ok: false });
   });

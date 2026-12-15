@@ -278,7 +278,7 @@ export function systemRunCli(invocation: ReturnType<typeof cliInvocation>): RunC
 }
 
 /** The last line the CLI printed to stderr, without its `harbor:` prefix. */
-function lastSaid(result: CliResult): string {
+export function lastSaid(result: CliResult): string {
   const lines = result.stderr
     .split('\n')
     .map((line) => line.replace(/^harbor:\s*/, '').trim())
