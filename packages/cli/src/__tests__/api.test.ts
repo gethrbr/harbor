@@ -205,6 +205,44 @@ describe('the enveloped endpoints stay enveloped', () => {
     expect(err.message).toBe('Validation failed: provider: Invalid enum value');
   });
 
+  it('mints as "other" when an older server does not know the agent yet', async () => {
+    // `harbor update` runs the new CLI's init against the server still running the
+    // last version, which answers 400 on a newly added agent's label.
+    const sent: string[] = [];
+    const fetchImpl = (async (_url: string | URL | Request, init?: RequestInit) => {
+      const { provider } = JSON.parse(String(init?.body)) as { provider: string };
+      sent.push(provider);
+      if (provider === 'antigravity') {
+        return new Response(
+          JSON.stringify({
+            status: 'fail',
+            message: 'Validation failed',
+            details: { errors: [{ field: 'provider', message: 'Invalid option', code: 'invalid_value' }] },
+          }),
+          { status: 400 }
+        );
+      }
+      return new Response(JSON.stringify({ success: true, data: { token: 'mcp-jwt', connectionId: 'conn_2' } }), {
+        status: 200,
+      });
+    }) as typeof fetch;
+    await expect(mintMcpToken(API, 't', 'ws_1', 'antigravity', fetchImpl)).resolves.toMatchObject({
+      token: 'mcp-jwt',
+      connectionId: 'conn_2',
+    });
+    expect(sent).toEqual(['antigravity', 'other']);
+  });
+
+  it('does not retry a 400 that is not about the agent label', async () => {
+    const fetchImpl = fakeFetch(null, {
+      status: 400,
+      text: JSON.stringify({ status: 'fail', message: 'Workspace is archived' }),
+    });
+    const err = await failure(mintMcpToken(API, 't', 'ws_1', 'antigravity', fetchImpl));
+    expect(err.message).toBe('Workspace is archived');
+    expect(fetchImpl.calls).toHaveLength(1);
+  });
+
   it('mintMcpToken says so when the mint returns no token', async () => {
     const fetchImpl = fakeFetch({ success: true, data: { expiresIn: '365d' } });
     await expect(mintMcpToken(API, 't', 'ws_1', 'cli', fetchImpl)).rejects.toThrow(

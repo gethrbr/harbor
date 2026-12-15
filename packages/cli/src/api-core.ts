@@ -328,10 +328,25 @@ export async function mintMcpToken(
   provider: string,
   fetchImpl?: typeof fetch
 ): Promise<MintedToken> {
-  const body = await apiRequest<unknown>(
-    `${apiUrl}/workspaces/${workspaceId}/context/setup/token`,
-    { method: 'POST', body: { provider }, bearer: runnerToken, fetchImpl }
-  );
+  const mint = (label: string): Promise<unknown> =>
+    apiRequest<unknown>(`${apiUrl}/workspaces/${workspaceId}/context/setup/token`, {
+      method: 'POST',
+      body: { provider: label },
+      bearer: runnerToken,
+      fetchImpl,
+    });
+  let body: unknown;
+  try {
+    body = await mint(provider);
+  } catch (err) {
+    // `harbor update` runs the new CLI's `init` while the older server is still
+    // running (the server moves to the new version only when `harbor local` next
+    // starts it). An older server does not know a newly added agent's label and
+    // answers 400 on `provider`; 'other' is in every version's enum, and the label
+    // only names the connection row, so the agent still gets a working bearer.
+    if (!(err instanceof ApiError) || err.status !== 400 || provider === 'other' || !/provider/i.test(err.message)) throw err;
+    body = await mint('other');
+  }
   const data = unwrap<Record<string, unknown>>(body, 'mint');
   if (typeof data.token !== 'string') throw new ApiError('shape', 'Mint returned no token');
   return {
