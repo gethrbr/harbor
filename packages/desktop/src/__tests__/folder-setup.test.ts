@@ -113,6 +113,13 @@ describe('connecting one agent', () => {
   it("is update's init with the agent named and no folder bound", () => {
     expect(connectAgentArgs('cursor', NO_OPT_OUTS)).toEqual(['init', '--no-import-rules', '--cursor', '--no-bind', '--json']);
     expect(connectAgentArgs('claude', NO_OPT_OUTS)).toEqual(['init', '--no-import-rules', '--no-bind', '--json']);
+    expect(connectAgentArgs('antigravity', NO_OPT_OUTS)).toEqual(['init', '--no-import-rules', '--antigravity', '--no-bind', '--json']);
+  });
+
+  it('lifts an earlier --no-antigravity when Antigravity is the one being connected', () => {
+    const args = connectAgentArgs('antigravity', { ...NO_OPT_OUTS, antigravity: false });
+    expect(args).not.toContain('--no-antigravity');
+    expect(args).toContain('--antigravity');
   });
 
   it('keeps the other opt-outs and lifts the one for this agent', () => {
@@ -123,7 +130,7 @@ describe('connecting one agent', () => {
     expect(args).toContain('--cursor');
   });
 
-  it('knows only the six agents', () => {
+  it('knows only the seven agents', () => {
     expect(connectAgentArgs('vim', NO_OPT_OUTS)).toBeNull();
   });
 

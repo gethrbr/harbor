@@ -142,6 +142,7 @@ const AGENT_FLAGS: Readonly<Record<string, { flag: string | null; optOut: keyof 
   copilot: { flag: '--copilot', optOut: 'copilot' },
   gemini: { flag: '--gemini', optOut: 'gemini' },
   opencode: { flag: '--opencode', optOut: 'opencode' },
+  antigravity: { flag: '--antigravity', optOut: 'antigravity' },
 };
 
 /**

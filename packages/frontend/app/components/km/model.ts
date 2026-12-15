@@ -32,8 +32,9 @@ export const AGENTS: Record<AgentId, AgentMeta> = {
 };
 
 /**
- * Agents the Threads page runs that Harbor's knowledge does not read yet: no rules
- * file, no hooks. Each is a chat agent with a logo and a name, and nothing more.
+ * Agents the Threads page runs whose rules files Harbor's knowledge does not read
+ * yet. Each is a chat agent with a logo and a name; `harbor init` may still wire
+ * its hooks (Antigravity's, read by `agentLink` in `threads/harbor-here.tsx`).
  */
 export const CHAT_ONLY_AGENTS = {
   antigravity: { id: "antigravity", name: "Antigravity" },

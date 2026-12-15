@@ -104,8 +104,8 @@ export function projectForFolder(
 
 /**
  * Whether an agent is connected to Harbor, by `harbor status`'s line for it.
- * `none`: Harbor has no way into this agent yet (a chat-only agent, such as
- * Antigravity: no hooks, no tools), so no fix can connect it.
+ * `none`: Harbor has no way into this agent yet (a chat-only agent with no
+ * line in `harbor status`), so no fix can connect it.
  */
 export type AgentLink =
   | { state: "connected" }
@@ -121,14 +121,24 @@ export function notInAgent(agent: string): string {
   return `Harbor isn't in ${agent} yet: its chats get none of your Harbor rules or guardrails, and Harbor learns nothing from them.`;
 }
 
+/**
+ * `harbor status`'s line for each chat-only agent Harbor can wire: Antigravity
+ * CLI's hooks and MCP entry (`harbor init --antigravity`).
+ */
+const CHAT_AGENT_LABELS: Readonly<Record<string, readonly string[]>> = {
+  antigravity: ["Antigravity"],
+};
+
 export function agentLink(
   checks: readonly FolderCheck[] | null,
   vendor: string,
 ): AgentLink {
-  // Its run starts with no Harbor hook and no Harbor tools (agy logs "loaded 0
-  // named hooks"): saying nothing let the chat look like it had your rules.
-  if (isChatOnlyAgent(vendor)) return { state: "none" };
-  const labels = AGENT_LABELS.find((agent) => agent.agent === vendor)?.labels;
+  const labels =
+    AGENT_LABELS.find((agent) => agent.agent === vendor)?.labels ??
+    CHAT_AGENT_LABELS[vendor];
+  // A chat agent Harbor cannot wire gets no hook and no tools: saying nothing
+  // would let its chat look like it had your rules.
+  if (!labels && isChatOnlyAgent(vendor)) return { state: "none" };
   const check = labels
     ? checks?.find((line) => labels.includes(line.label))
     : undefined;
