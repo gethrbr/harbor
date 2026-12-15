@@ -242,6 +242,9 @@ export function useLimitRelay(input: LimitRelayInput): LimitRelay {
   } | null>(null);
   useEffect(() => {
     if (!chatId || !vendor || !fullest || !shouldWarn(chatId, fullest)) return;
+    // Already out until it resets: "about 8% left" would be false.
+    const out = ranOut.get(planKey(vendor, account));
+    if (out && Date.parse(out.resetsAt ?? "") > Date.now()) return;
     markWarned(chatId, fullest);
     setWarning({ chatId, vendor, account, limit: fullest });
   }, [chatId, vendor, account, fullest]);

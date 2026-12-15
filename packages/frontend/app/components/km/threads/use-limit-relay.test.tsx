@@ -187,6 +187,21 @@ describe("the meter and the warning", () => {
     expect(result.current.card).toBeNull();
   });
 
+  it("never warns about an agent that already ran out, in any chat", async () => {
+    bridge(["claude", "codex"]);
+    writeChatPrefs({ relayOrder: ["codex", "claude"] });
+    const first = setup({
+      chatId: "claude-1",
+      usage: { limits: [close] },
+      run: ended(),
+    });
+    await waitFor(() => expect(first.result.current.card).not.toBeNull());
+    first.unmount();
+    const next = setup({ chatId: "codex-2", usage: { limits: [close] } });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(next.result.current.card).toBeNull();
+  });
+
   it("a run that ran out replaces the warning with the offer", async () => {
     bridge(["claude", "codex"]);
     writeChatPrefs({ relayOrder: ["codex", "claude"] });
