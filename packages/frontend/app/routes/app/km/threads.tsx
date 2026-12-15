@@ -201,6 +201,7 @@ import {
 } from "@/components/km/threads/second-opinion-model";
 import {
   chatOfDraft,
+  draftsByChat,
   type SentChat,
   sentChatId,
   sentChatRow,
@@ -240,6 +241,7 @@ import {
 } from "@/components/km/threads/thread-list";
 import {
   arrangeThreads,
+  carryMarks,
   isArchived,
   titleOf,
   useThreadMarks,
@@ -582,15 +584,30 @@ export default function ThreadsPage(): React.ReactElement {
       ),
     );
   }, []);
-  // Once the list has a sent chat, its stand-in goes for good.
+  // Once the list has a sent chat, its stand-in goes for good. A chat its
+  // agent named keeps the name and pin you gave its stand-in, as a Claude Code
+  // chat does under the draft id it runs as.
   useEffect(() => {
     if (!data || sentChats.length === 0) return;
     const listed = (sent: SentChat): boolean =>
       data.some((thread) => thread.id === sentChatId(sent, newChatIds));
     if (sentChats.some(listed)) {
+      for (const sent of sentChats.filter(listed)) {
+        carryMarks(sent.thread.id, sentChatId(sent, newChatIds));
+      }
       setSentChats((before) => before.filter((sent) => !listed(sent)));
     }
   }, [data, sentChats, newChatIds]);
+  // The draft id each named new chat went out under, kept while the page
+  // lives: its row keeps that key, so it stays put when the list reads it.
+  const keptDrafts = useRef(new Map<string, string>());
+  const draftKeys = useMemo(
+    () => draftsByChat(sentChats, newChatIds, keptDrafts.current),
+    [sentChats, newChatIds],
+  );
+  useEffect(() => {
+    keptDrafts.current = draftKeys;
+  }, [draftKeys]);
   // Your names, pins and archive, kept on this computer.
   const { marks, rename, pin, archive, markUnread, remove, snooze } =
     useThreadMarks();
@@ -2376,8 +2393,13 @@ export default function ThreadsPage(): React.ReactElement {
                 <ThreadList
                   threads={listed}
                   total={threads.length}
-                  // A sent new chat's row is the open one while its page shows.
-                  openId={open?.id ?? (startingNew ? newId : null)}
+                  // A sent new chat's row is the open one while its page shows,
+                  // under the id its agent named it once the list reads that.
+                  openId={
+                    open?.id ??
+                    (startingNew ? (newChatIds.get(newId) ?? newId) : null)
+                  }
+                  rowKeys={draftKeys}
                   onOpen={openThread}
                   onIntent={prefetch.intent}
                   filter={filter}

@@ -381,6 +381,7 @@ const NO_NAMES: Readonly<Record<string, string>> = {};
 const NO_COUNTS: ReadonlyMap<string, number> = new Map();
 const NO_REASONS: ReadonlyMap<string, NeedsYouReason> = new Map();
 const NO_THREADS: readonly AgentThread[] = [];
+const NO_KEYS: ReadonlyMap<string, string> = new Map();
 const NO_ELSEWHERE: readonly ElsewhereCount[] = [];
 
 /**
@@ -441,9 +442,16 @@ export function ThreadList({
   onIntent,
   onNewIn,
   firstFew = PROJECT_FIRST_FEW,
+  rowKeys = NO_KEYS,
 }: {
   /** How many chats a project shows before "Show N more". */
   firstFew?: number;
+  /**
+   * The key a chat's row keeps, by its id, when not its id: a new chat its
+   * agent named keeps its stand-in's draft id (`draftsByChat`), so the row
+   * stays put as the list reads it, as a Claude Code chat's does.
+   */
+  rowKeys?: ReadonlyMap<string, string>;
   /** + on a project's heading: a new chat in that folder. */
   onNewIn?: (folder: string) => void;
   /** Focused on one project: the other projects with chats that need you. */
@@ -580,6 +588,14 @@ export function ThreadList({
   const intent = useRowIntent(onIntent);
   const filtered =
     filter.query !== "" || filter.repo !== null || filter.agent !== null;
+  // A kept key that another row goes by as its id is not taken: two rows never share one.
+  const keyOf = useMemo(() => {
+    const ids = new Set([...threads, ...done].map((thread) => thread.id));
+    return (id: string): string => {
+      const key = rowKeys.get(id);
+      return key !== undefined && !ids.has(key) ? key : id;
+    };
+  }, [threads, done, rowKeys]);
   const row = (
     thread: AgentThread,
     isDone: boolean,
@@ -589,7 +605,7 @@ export function ThreadList({
     const isRunning = running.has(thread.id);
     return (
       <ThreadRow
-        key={thread.id}
+        key={keyOf(thread.id)}
         thread={thread}
         open={thread.id === openId}
         tabStop={thread.id === tabStopId}

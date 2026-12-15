@@ -187,6 +187,54 @@ describe("ThreadList", () => {
     expect(onOpen).toHaveBeenCalledWith("old");
     expect(row("open one")).toHaveAttribute("aria-current", "true");
   });
+
+  it("keeps a new chat's row in place when the list reads it under the id its agent named it", () => {
+    const list = (
+      threads: readonly AgentThread[],
+      rowKeys?: ReadonlyMap<string, string>,
+    ): React.ReactElement => (
+      <ThreadList
+        threads={threads}
+        total={threads.length}
+        firstFew={Infinity}
+        openId={threads[0]?.id ?? null}
+        onOpen={vi.fn()}
+        filter={{ query: "", repo: null, agent: null }}
+        onFilter={vi.fn()}
+        repos={[]}
+        agents={[]}
+        now={NOW}
+        rowKeys={rowKeys}
+      />
+    );
+    const standIn = thread({
+      id: "draft-1",
+      vendor: "antigravity",
+      at: NOW.toISOString(),
+      prompts: [{ text: "fix the cart", at: NOW.toISOString() }],
+    });
+    const view = render(list([standIn, ...THREADS.slice(1)]));
+    const before = row("fix the cart");
+    // Read under agy's own id, the row is the same one, not a second fading in.
+    view.rerender(
+      list(
+        [{ ...standIn, id: "agy-1" }, ...THREADS.slice(1)],
+        new Map([["agy-1", "draft-1"]]),
+      ),
+    );
+    expect(row("fix the cart")).toBe(before);
+    expect(screen.getAllByText("fix the cart")).toHaveLength(1);
+    // A kept key another row goes by is not taken: that row keeps its own.
+    const moved = row("שלום עולם");
+    view.rerender(
+      list(
+        [{ ...standIn, id: "agy-1" }, ...THREADS.slice(1)],
+        new Map([["agy-1", "moved"]]),
+      ),
+    );
+    expect(row("שלום עולם")).toBe(moved);
+    expect(screen.getAllByText("שלום עולם")).toHaveLength(1);
+  });
 });
 
 describe("memorySentence", () => {

@@ -27,7 +27,10 @@ import type {
 } from "@/components/km/threads/model";
 import {
   MARKS_KEY,
+  pinThread,
+  renameThread,
   resetMarksForTests,
+  updateMarks,
 } from "@/components/km/threads/thread-marks";
 import type {
   LiveRun,
@@ -152,13 +155,22 @@ vi.mock("@/components/km/threads/thread-list", async (importOriginal) => ({
   ThreadList: ({
     threads,
     onOpen,
+    openId,
+    rowKeys,
   }: {
     threads: readonly AgentThread[];
     onOpen: (id: string) => void;
+    openId: string | null;
+    rowKeys?: ReadonlyMap<string, string>;
   }) => (
     <ul>
       {threads.map((thread) => (
-        <li key={thread.id}>
+        <li
+          key={thread.id}
+          data-testid={`row ${thread.id}`}
+          data-row-key={rowKeys?.get(thread.id) ?? thread.id}
+          data-open={thread.id === openId}
+        >
           <button type="button" onClick={() => onOpen(thread.id)}>
             Open {thread.id}
           </button>
@@ -492,6 +504,51 @@ describe("A new chat whose agent names its own id (Antigravity, Codex)", () => {
     expect(screen.getByTestId("shown")).toHaveTextContent("chat agy-1");
     expect(screen.queryByText(`Open ${draftId}`)).toBeNull();
     expect(screen.getAllByText("Open agy-1")).toHaveLength(1);
+  });
+
+  it("keeps its stand-in's row, open, named and pinned, when the list reads it under the named id, as a Claude Code chat's", async () => {
+    listed = [thread("chat-late", "2026-12-13T10:00:00.000Z"), ...listed];
+    renderNewChat();
+    const draftId = await sendFirstMessage();
+    const draftRow = await screen.findByTestId(`row ${draftId}`);
+    expect(draftRow).toHaveAttribute("data-row-key", draftId);
+    expect(draftRow).toHaveAttribute("data-open", "true");
+    // Named and pinned from its row while it still answers.
+    act(() => {
+      updateMarks((marks) =>
+        pinThread(renameThread(marks, draftId, "Cart fix"), draftId, true),
+      );
+    });
+
+    act(() => {
+      hoisted.named = new Map([[draftId, "chat-late"]]);
+      bump();
+    });
+    await waitFor(() =>
+      expect(screen.queryByTestId(`row ${draftId}`)).toBeNull(),
+    );
+    // One row, under the stand-in's key (no fade out and in), and still the open one.
+    const row = screen.getByTestId("row chat-late");
+    expect(row).toHaveAttribute("data-row-key", draftId);
+    expect(row).toHaveAttribute("data-open", "true");
+    expect(screen.getByTestId("search")).toHaveTextContent("new");
+    const marks = JSON.parse(window.localStorage.getItem(MARKS_KEY) ?? "{}");
+    expect(marks.names["chat-late"]).toBe("Cart fix");
+    expect(marks.pinned).toEqual(["chat-late"]);
+
+    // The run ends and the page opens the chat: the row keeps that key still.
+    await act(async () => {
+      hoisted.doneFor.get(draftId)?.("chat-late", draftId);
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId("search")).toHaveTextContent(
+        "thread=chat-late",
+      ),
+    );
+    expect(screen.getByTestId("row chat-late")).toHaveAttribute(
+      "data-row-key",
+      draftId,
+    );
   });
 });
 

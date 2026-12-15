@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { chatOfDraft, sentChatId, sentChatRow } from "./sent-chats";
+import {
+  chatOfDraft,
+  draftsByChat,
+  sentChatId,
+  sentChatRow,
+} from "./sent-chats";
 import { listItems } from "./thread-list";
 
 describe("sentChatRow", () => {
@@ -62,5 +67,22 @@ describe("a sent chat whose agent named its own id", () => {
     expect(chatOfDraft("draft", [], named, listed)).toBe("agy-1");
     expect(chatOfDraft("other", [sent], named, listed)).toBe("other");
     expect(chatOfDraft(null, [sent], named, listed)).toBeNull();
+  });
+
+  it("keeps its draft id as its row's key, after the run store forgot the draft too", () => {
+    const keys = draftsByChat([sent], named);
+    expect([...keys]).toEqual([["agy-1", "draft"]]);
+    // The run ended: the store forgot the draft, the stand-in was listed as agy-1.
+    expect([
+      ...draftsByChat([{ ...sent, listedAs: "agy-1" }], new Map(), new Map()),
+    ]).toEqual([["agy-1", "draft"]]);
+    // Both gone: the pairs kept from before still key the row.
+    expect([...draftsByChat([], new Map(), keys)]).toEqual([
+      ["agy-1", "draft"],
+    ]);
+    // A Claude Code chat runs under its draft id: nothing to key.
+    expect([...draftsByChat([sent], new Map([["draft", "draft"]]))]).toEqual(
+      [],
+    );
   });
 });
