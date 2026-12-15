@@ -5,6 +5,8 @@
  * Top to bottom:
  * - The branch bar (`git-actions.tsx`): the branch, ahead and behind, Push and
  *   Pull request; the commit made here with its Undo under it.
+ * - When the chat has comments on diff lines, their bar: how many, and
+ *   "Send to <agent>" that puts them in the chat's box as one message.
  * - When the chat's own edits are known, a segmented switch: this chat's
  *   changes or the whole folder's, so a folder several chats share does not
  *   bury this one's work.
@@ -36,6 +38,7 @@ import {
   statusWord,
   totalsOf,
 } from "./changes-model";
+import { CommentsBar } from "./diff-comment-parts";
 import { DiffView, RuleLine } from "./diff-view";
 import {
   CommitBox,
@@ -118,6 +121,7 @@ function FileRow({
   root,
   ticked,
   onTick,
+  chatId,
 }: {
   file: ChangedFile;
   open: boolean;
@@ -129,6 +133,8 @@ function FileRow({
   /** Whether the commit takes it; absent when there is no commit box. */
   ticked?: boolean;
   onTick?: (on: boolean) => void;
+  /** The chat whose comments the diff shows and takes; absent, no comments. */
+  chatId?: string;
 }): React.ReactElement {
   const { folder, name } = splitPath(file.path);
   const mark = statusLetter(file);
@@ -235,6 +241,11 @@ function FileRow({
                   patch={file.patch}
                   cut={file.cut}
                   rules={broken}
+                  comments={
+                    chatId
+                      ? { chatId, path: file.path, strays: true }
+                      : undefined
+                  }
                   openPath={
                     root && file.status !== "deleted"
                       ? `${root.replace(/\/+$/, "")}/${file.path}`
@@ -264,6 +275,17 @@ export interface ChangesPanelProps {
   retrying: boolean;
   /** The chat the git actions (branch bar, ticks, commit box) are for; absent, they do not show. */
   git?: GitTarget;
+  /** Comments on diff lines and sending them to the agent; absent, the diffs take none. */
+  review?: DiffReview;
+}
+
+/** What commenting on the diffs needs: the chat, its agent's name, and its box. */
+export interface DiffReview {
+  chatId: string;
+  /** "Claude Code": the bar's "Send to Claude Code". */
+  agent: string;
+  /** Puts words in the chat's box (never sends); false when the box is locked. */
+  onSend?: (text: string) => boolean;
 }
 
 export function ChangesPanel({
@@ -276,6 +298,7 @@ export function ChangesPanel({
   onRetry,
   retrying,
   git,
+  review,
 }: ChangesPanelProps): React.ReactElement {
   // The commit made from the box, and the message being written, for one chat at a time.
   const [committed, setCommitted] = useState<MadeCommit | null>(null);
@@ -296,6 +319,14 @@ export function ChangesPanel({
         setCommitted(null);
         setDraft({ threadId: commit.threadId, text: commit.message });
       }}
+    />
+  ) : null;
+  const commentBar = review ? (
+    <CommentsBar
+      chatId={review.chatId}
+      agent={review.agent}
+      files={view?.kind === "files" ? view.files : []}
+      onSend={review.onSend}
     />
   ) : null;
   if (blocked)
@@ -344,6 +375,7 @@ export function ChangesPanel({
     return (
       <>
         {gitBar}
+        {commentBar}
         <PanelEmpty icon={FileDiff} title="Nothing changed yet">
           Every file in this folder matches the last commit
           {view.branch ? ` on ${view.branch}` : ""}. When the agent edits files,
@@ -376,8 +408,10 @@ export function ChangesPanel({
   return (
     <>
       {gitBar}
+      {commentBar}
       <FileList
         key={shown.scope}
+        chatId={review?.chatId}
         view={view}
         shown={shown}
         onScope={onScope}
@@ -477,6 +511,7 @@ function FileList({
   onScope,
   branch = null,
   ticks,
+  chatId,
 }: {
   view: Extract<ChangesView, { kind: "files" }>;
   shown: ScopedFiles;
@@ -485,6 +520,8 @@ function FileList({
   branch?: string | null;
   /** Absent when there is no commit to tick files for. */
   ticks?: Ticks;
+  /** The chat whose comments the diffs show and take. */
+  chatId?: string;
 }): React.ReactElement {
   const { files } = shown;
   const totals = totalsOf(files);
@@ -593,6 +630,7 @@ function FileList({
               root={view.root}
               ticked={ticks?.isTicked(file.path)}
               onTick={ticks ? (on) => ticks.set([file.path], on) : undefined}
+              chatId={chatId}
             />
           ))}
         </>

@@ -4,10 +4,14 @@
  * The desktop app keeps the newest reading across restarts (`agentPlan`), and
  * a run says a new one as it comes (`agent-plan` events, `notePlan`), so the
  * Thread panel's limit rows move while the agent works.
+ *
+ * Readings are kept per agent and account, under `planKey` ("claude" for the
+ * default account, "claude:work" for an added one).
  */
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 
-import { type AgentPlanUsage, threadsBridge } from "./model";
+import { DEFAULT_ACCOUNT, fromPlanKey, planKey } from "./agent-accounts";
+import { type AgentPlanUsage, type PlanLimit, threadsBridge } from "./model";
 
 const plans = new Map<string, AgentPlanUsage>();
 /** The agents whose kept reading was asked for already. */
@@ -20,11 +24,37 @@ function changed(): void {
   for (const watcher of watchers) watcher();
 }
 
-/** A reading a run reported: it replaces an older one for its agent. */
+/** A reading a run reported: it replaces an older one for its agent and account. */
 export function notePlan(plan: AgentPlanUsage): void {
-  const before = plans.get(plan.vendor);
+  const key = planKey(plan.vendor, plan.account);
+  const before = plans.get(key);
   if (before && Date.parse(before.at) > Date.parse(plan.at)) return;
-  plans.set(plan.vendor, plan);
+  plans.set(key, plan);
+  changed();
+}
+
+/**
+ * Windows a chat recorded itself (Codex keeps them in its own chat file), as
+ * the reading of the account it ran on, when they say something new.
+ */
+export function noteChatLimits(
+  vendor: string,
+  account: string,
+  limits: readonly PlanLimit[],
+): void {
+  if (limits.length === 0) return;
+  const key = planKey(vendor, account);
+  const before = plans.get(key);
+  if (before && JSON.stringify(before.limits) === JSON.stringify(limits)) {
+    return;
+  }
+  plans.set(key, {
+    vendor,
+    ...(account === DEFAULT_ACCOUNT ? {} : { account }),
+    billing: before?.billing ?? null,
+    limits,
+    at: new Date().toISOString(),
+  });
   changed();
 }
 
@@ -42,29 +72,34 @@ function watch(watcher: () => void): () => void {
   };
 }
 
-/** Ask the app once for the reading it kept for `vendor`. */
-function askKept(vendor: string): void {
-  if (asked.has(vendor)) return;
+/** Ask the app once for the reading it kept under `key` (an agent, and its account). */
+function askKept(key: string): void {
+  if (asked.has(key)) return;
   const read = threadsBridge()?.agentPlan;
   if (!read) return;
-  asked.add(vendor);
-  read(vendor)
+  asked.add(key);
+  const { vendor, account } = fromPlanKey(key);
+  (account === DEFAULT_ACCOUNT ? read(vendor) : read(vendor, account))
     .then((plan) => {
       if (plan) notePlan(plan);
     })
     // An app that cannot say leaves the chat's own reading as it is.
-    .catch(() => asked.delete(vendor));
+    .catch(() => asked.delete(key));
 }
 
-/** The newest reading of an agent's plan, or null while none is known. */
-export function useLivePlan(vendor: string): AgentPlanUsage | null {
+/** The newest reading of an agent's plan (an account's when given), or null while none is known. */
+export function useLivePlan(
+  vendor: string,
+  account?: string,
+): AgentPlanUsage | null {
   useSyncExternalStore(
     watch,
     () => version,
     () => 0,
   );
-  useEffect(() => askKept(vendor), [vendor]);
-  return plans.get(vendor) ?? null;
+  const key = planKey(vendor, account);
+  useEffect(() => askKept(key), [key]);
+  return plans.get(key) ?? null;
 }
 
 /** The readings kept for the comma-joined `key`, as of version `at`. */
@@ -78,7 +113,7 @@ function readingsOf(key: string, at: number): Map<string, AgentPlanUsage> {
   return found;
 }
 
-/** The newest reading of each of `vendors` that has one, by vendor. */
+/** The newest reading of each of `vendors` (plan keys: an agent, or an agent and account) that has one, by key. */
 export function useLivePlans(
   vendors: readonly string[],
 ): ReadonlyMap<string, AgentPlanUsage> {

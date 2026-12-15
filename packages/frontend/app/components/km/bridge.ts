@@ -13,6 +13,7 @@ import type { CheckBridge } from "./command-check";
 import type { ProjectBridge } from "./connect-project";
 import type { VersionsBridge } from "./file-versions";
 import type { ScanEvents } from "./launch-scan";
+import type { McpSyncBridge } from "./mcp-sync";
 import type { SetupBridge } from "./setup-checks";
 import type { GuardBridge } from "./threads/chat-guardrails";
 import type { HereBridge } from "./threads/harbor-here";
@@ -28,6 +29,7 @@ declare global {
       CheckBridge &
       GuardBridge &
       VersionsBridge &
+      McpSyncBridge &
       UsageBridge &
       ThreadsBridge &
       HereBridge;

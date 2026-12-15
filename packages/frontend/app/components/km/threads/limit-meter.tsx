@@ -1,93 +1,40 @@
 /**
  * How much of its plan the open agent has used, by the box: its fullest
- * window as a thin bar and a percent ("5h limit, 82%"). A click opens what
- * every installed agent has left, as each last said on this computer, and
- * the order Harbor moves a chat in when one runs out. Nothing shows while the
- * open agent has no reading.
+ * window as a thin bar and a percent ("5h limit, 82%"). A click opens the
+ * Limits view (`limits-view.tsx`): every installed agent and account, each
+ * window as each last said on this computer, and the order Harbor moves a
+ * chat in when one runs out. Nothing shows while the open agent has no reading.
  */
 import { useState } from "react";
 
 import * as PopoverPrimitive from "@radix-ui/react-popover";
 
-import { AgentLogo } from "@/components/km/agent-logo";
 import { KM_FOCUS } from "@/components/km/parts";
 import { cn } from "@/lib/utils";
 
+import { agentAccountLabel, DEFAULT_ACCOUNT } from "./agent-accounts";
 import { useChatPrefs } from "./chat-prefs";
 import { PopoverSurface } from "./composer-motion";
-import { clockOf, fullestLimit, meterLabel, percentOf } from "./limit-relay";
-import { useLivePlans } from "./live-plan";
-import { agentIdOf, agentName, currentLimits, type PlanLimit } from "./model";
+import { fullestLimit, meterLabel, percentOf } from "./limit-relay";
+import { LimitBar, LimitsView } from "./limits-view";
+import { agentName, type PlanLimit } from "./model";
 
-/** A thin grey bar, filled to `percent`. */
-export function LimitBar({
-  percent,
-  className,
-}: {
-  percent: number;
-  className?: string;
-}): React.ReactElement {
-  return (
-    <span
-      aria-hidden
-      className={cn(
-        "relative inline-block h-1 w-10 flex-none overflow-hidden rounded-full bg-text-primary/10",
-        className,
-      )}
-    >
-      <span
-        className="absolute inset-y-0 left-0 rounded-full bg-text-secondary"
-        style={{ width: `${percent}%` }}
-      />
-    </span>
-  );
-}
-
-/** "82% · 4:40 PM", or "82%" with no reset known. */
-export function readingWords(limit: PlanLimit): string {
-  const percent = `${percentOf(limit)}%`;
-  return limit.resetsAt ? `${percent} · ${clockOf(limit.resetsAt)}` : percent;
-}
-
-function AgentRow({
-  vendor,
-  limit,
-}: {
-  vendor: string;
-  limit: PlanLimit | null;
-}): React.ReactElement {
-  const id = agentIdOf(vendor);
-  return (
-    <li className="flex items-center gap-2.5 py-1 text-xs">
-      <span className="flex min-w-0 flex-1 items-center gap-2 text-text-primary">
-        {id && <AgentLogo id={id} size={14} />}
-        <span className="truncate">{agentName(vendor)}</span>
-      </span>
-      {limit ? (
-        <>
-          <LimitBar percent={percentOf(limit)} />
-          <span
-            title={`${limit.label}: ${percentOf(limit)}% used`}
-            className="w-[6.5rem] flex-none text-right tabular-nums text-text-secondary"
-          >
-            {readingWords(limit)}
-          </span>
-        </>
-      ) : (
-        <span className="flex-none text-text-tertiary">No reading yet</span>
-      )}
-    </li>
-  );
-}
+export { LimitBar } from "./limits-view";
 
 export function LimitMeter({
   vendor,
+  account = DEFAULT_ACCOUNT,
   limits,
   installed,
   onChangeOrder,
+  chatId = null,
 }: {
   /** The agent the box writes to. */
   vendor: string;
+  /** The account it runs on in this chat. */
+  account?: string;
+  /** The open chat: its terminal signs in to a new account. */
+  chatId?: string | null;
   /** Its windows that still say something now (`currentLimits`). */
   limits: readonly PlanLimit[];
   /** The agents installed on this computer, in the app's order. */
@@ -97,22 +44,17 @@ export function LimitMeter({
 }): React.ReactElement | null {
   const [open, setOpen] = useState(false);
   const { prefs } = useChatPrefs();
-  const readings = useLivePlans(installed);
   const fullest = fullestLimit(limits);
   if (!fullest) return null;
   const percent = percentOf(fullest);
   const label = meterLabel(fullest.label);
-  const rowOf = (each: string): PlanLimit | null =>
-    each === vendor
-      ? fullest
-      : fullestLimit(currentLimits({ limits: readings.get(each)?.limits }));
   const order = prefs.relayOrder.filter(
     (each) => each !== vendor && installed.includes(each),
   );
   return (
     <PopoverPrimitive.Root open={open} onOpenChange={setOpen}>
       <PopoverPrimitive.Trigger
-        aria-label={`${agentName(vendor)}: ${percent}% of its ${fullest.label.toLowerCase()} used. What your agents have left`}
+        aria-label={`${agentAccountLabel(vendor, account)}: ${percent}% of its ${fullest.label.toLowerCase()} used. What your agents have left`}
         className={cn(
           "inline-flex h-[26px] flex-none select-none items-center gap-1.5 rounded-md px-1.5 text-2xs tabular-nums text-text-tertiary outline-none",
           "hover:bg-text-primary/[0.06] hover:text-text-secondary data-[state=open]:bg-text-primary/[0.08]",
@@ -127,16 +69,16 @@ export function LimitMeter({
         open={open}
         side="top"
         align="end"
-        className="w-[20rem] px-4 py-3"
+        className="quiet-scrollbar max-h-[70vh] w-[22rem] overflow-y-auto px-4 py-3"
       >
-        <h3 className="text-xs font-medium text-text-primary">
+        <h3 className="mb-2 text-xs font-medium text-text-primary">
           What your agents have left
         </h3>
-        <ul className="mt-1.5 flex flex-col">
-          {installed.map((each) => (
-            <AgentRow key={each} vendor={each} limit={rowOf(each)} />
-          ))}
-        </ul>
+        <LimitsView
+          vendors={installed}
+          chatId={chatId}
+          first={{ vendor, account, limits }}
+        />
         <div className="mt-2 border-t border-border pt-2.5 text-xs text-text-secondary">
           <p>When one runs out, move the chat to</p>
           <p className="mt-1 text-text-primary">

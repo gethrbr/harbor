@@ -27,12 +27,13 @@ import { GuardrailsHere } from "./chat-guardrails";
 import { HandoffRows } from "./handoff-parts";
 import type { HandoffMark } from "./handoffs";
 import { ThreadMemoryCard } from "./memory-card";
-import type {
-  AgentThread,
-  ThreadBlock,
-  ThreadLearning,
-  ThreadPr,
-  ThreadUsage,
+import {
+  type AgentThread,
+  agentName,
+  type ThreadBlock,
+  type ThreadLearning,
+  type ThreadPr,
+  type ThreadUsage,
 } from "./model";
 import { FADE, ROW_SPRING } from "./motion";
 import { PanelScroll } from "./panel-frame";
@@ -319,6 +320,11 @@ export function ThreadSidePanel({
                     }
                   : undefined
               }
+              review={{
+                chatId: thread.id,
+                agent: agentName(thread.vendor),
+                onSend: onSendToChat,
+              }}
             />
           </PanelScroll>
         )}

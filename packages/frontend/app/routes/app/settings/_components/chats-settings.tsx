@@ -38,6 +38,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { AccountsSettings } from "@/routes/app/settings/_components/accounts-settings";
 import { RelaySettings } from "@/routes/app/settings/_components/relay-settings";
 import {
   SettingsRow,
@@ -310,6 +311,8 @@ export function ChatsSettings(): React.ReactElement {
       </SettingsSection>
 
       <RelaySettings />
+
+      <AccountsSettings />
 
       <SettingsSection
         id="notifications"

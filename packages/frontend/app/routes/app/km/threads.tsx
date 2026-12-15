@@ -43,6 +43,12 @@ import { KM_NAMES } from "@/components/km/paths";
 import { MANAGER_TOAST, managerError } from "@/components/km/rule-panel";
 import { undoHistory } from "@/components/km/session-store";
 import { undoAll } from "@/components/km/skill-sheet";
+import { AccountPicker } from "@/components/km/threads/account-picker";
+import {
+  moveChatAccount,
+  setChatAccount,
+  useChatAccount,
+} from "@/components/km/threads/agent-accounts";
 import {
   sameChats,
   type TitleCandidate,
@@ -1330,6 +1336,8 @@ export default function ThreadsPage(): React.ReactElement {
       if (!sessionId) return;
       // The agent named the chat its own id (Codex does): its stand-in waits for that one.
       if (sessionId !== draftId) listSentAs(draftId, sessionId);
+      // The account the first message ran on stays the chat's.
+      moveChatAccount(draftId, sessionId);
       // The new chat keeps the level its first message went with.
       if (sentWith?.effort) setChatEffort(sessionId, sentWith.effort);
       // A fork keeps the link back, and is named by your words, not by the
@@ -1402,9 +1410,24 @@ export default function ThreadsPage(): React.ReactElement {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- see above
     [agentSwitch.relayTo, send, mode, catalog],
   );
+  // The account the box agent runs on in this chat (agent-accounts.ts).
+  const relayChatId = startingNew ? null : (target?.id ?? null);
+  const relayVendor = startingNew ? null : (agentSwitch.vendor ?? null);
+  const chatAccount = useChatAccount(relayChatId, relayVendor);
+  // The relay's first try: the same agent's other account, in the same chat.
+  const switchAccount = useCallback(
+    (account: string, text: string): Promise<boolean> => {
+      if (!relayChatId || !relayVendor) return Promise.resolve(false);
+      setChatAccount(relayChatId, relayVendor, account);
+      return send(text);
+    },
+    [relayChatId, relayVendor, send],
+  );
   const limitRelay = useLimitRelay({
-    chatId: startingNew ? null : (target?.id ?? null),
-    vendor: startingNew ? null : (agentSwitch.vendor ?? null),
+    chatId: relayChatId,
+    vendor: relayVendor,
+    account: chatAccount,
+    switchAccount,
     usage:
       open && agentSwitch.vendor === open.vendor
         ? (detail?.usage ?? null)
@@ -1543,6 +1566,7 @@ export default function ThreadsPage(): React.ReactElement {
   const canSend = Boolean(threadsBridge()?.sendToThread);
   // The agent the box writes to: the chat's own, or one picked for a switch.
   const boxVendor = runVendor ?? open?.vendor ?? "claude";
+  const boxAccount = useChatAccount(open?.id ?? null, boxVendor);
   const switching = agentSwitch.pending;
   const composer: ComposerTarget = {
     disabledReason: !open
@@ -1597,6 +1621,22 @@ export default function ThreadsPage(): React.ReactElement {
                   if (agentSwitch.pick(vendor, model)) return;
                   setThreadModel({ id: open.id, model });
                 }}
+                disabled={run?.running ?? false}
+              />
+            ),
+          },
+          {
+            // Only with two or more accounts of the box agent (agent-accounts.ts).
+            key: "account",
+            priority: 90,
+            node: (
+              <AccountPicker
+                vendor={boxVendor}
+                account={boxAccount}
+                chatId={open.id}
+                onPick={(account) =>
+                  setChatAccount(open.id, boxVendor, account)
+                }
                 disabled={run?.running ?? false}
               />
             ),

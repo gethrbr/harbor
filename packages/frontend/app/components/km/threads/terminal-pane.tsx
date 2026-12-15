@@ -19,6 +19,7 @@ import {
   pageMonoFont,
   pageTerminalTheme,
   rememberSession,
+  takeTypedCommand,
   type TerminalSession,
   terminalBridge,
 } from "./terminal-model";
@@ -165,6 +166,14 @@ export default function TerminalPane({
           setError(null);
           session = reply.session;
           rememberSession(threadId, pane, reply.session.id);
+          // A sign-in asked for from the chat goes in once the shell is there.
+          const typedCommand =
+            reply.session.exitCode === null
+              ? takeTypedCommand(threadId, pane)
+              : null;
+          if (typedCommand) {
+            bridge.writeTerminal?.(reply.session.id, `${typedCommand}\r`);
+          }
           latest.current.onShell?.(reply.session.shell);
           if (generation > 0) term.reset();
           if (reply.session.replay !== "") term.write(reply.session.replay);

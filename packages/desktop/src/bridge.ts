@@ -6,6 +6,7 @@
 import type { ApplyResult, Change } from '../../cli/src/knowledge/apply/changes.js';
 import type { FindingApplyReply } from './finding-applies.js';
 import type { RestoreReply, VersionsQuery, VersionsReply } from './versions-bridge.js';
+import type { McpServersReply, McpWriteReply } from './mcp-sync-bridge.js';
 import type { ThreadChangesReply } from './thread-changes.js';
 import type { RevertUndoReply, ThreadTurnsReply, TurnDiffReply, TurnRevertReply } from './thread-checkpoints.js';
 import type { FileImageReply, OpenFileReply, TextFileReply } from './file-preview.js';
@@ -28,10 +29,12 @@ import type { ScriptEvent, ScriptRunReply, ScriptsListReply, ScriptStopReply, Sc
 import type { CheckLogReply, MergePullRequestReply, PrChecksReply, PullRequestReply, ThreadPrsReply } from './thread-prs.js';
 import type { TerminalCloseReply, TerminalEvent, TerminalOpenReply, TerminalOpenRequest } from './terminals.js';
 import type { DictationEvent, DictationReply, DictationStartReply, DictationStatus } from './dictation.js';
+import type { AddAgentAccountReply, AgentAccountsReply, AgentSignInReply } from './agent-accounts.js';
 
 export type { AgentCommand, AgentCommandsReply, ThreadFilesReply } from './thread-composer.js';
 
 export type { FindingApplyReply } from './finding-applies.js';
+export type { AddAgentAccountReply, AgentAccount, AgentAccountsReply, AgentSignInReply } from './agent-accounts.js';
 
 // The changes the page asks for are the CLI applier's: `harbor needs fix` writes the same ones.
 export type {
@@ -146,6 +149,7 @@ export type CheckReply = { ok: true; projects: ProjectCheck[] } | { ok: false; e
 export type AllowOnceReply = { ok: true; subject: string; minutes: number } | { ok: false; error: string };
 
 export type { KeptVersion, RestoredFile, RestoreReply, VersionsQuery, VersionsReply } from './versions-bridge.js';
+export type { McpServersReply, McpWriteReply } from './mcp-sync-bridge.js';
 export type { ConnectAgentReply, FolderCheck, FolderSetupReply, HarborHereReply } from './folder-setup.js';
 export type {
   CheckBucket,
@@ -678,6 +682,11 @@ export interface ThreadSendRequest {
    * --fork-session --session-id <id>`): for a chat running in another window.
    */
   forkOf?: string;
+  /**
+   * The agent's account to run on (agent-accounts.ts): an added account's id, or absent
+   * (or `default`) for the person's normal one. Claude Code and Codex only.
+   */
+  account?: string;
 }
 
 /** One earlier chat in the repo, as `harbor threads --left-off --json` names it. */
@@ -786,6 +795,8 @@ export type ThreadSteerReply = { ok: true } | { ok: false; error: string; live: 
  */
 export interface AgentPlanUsage {
   vendor: string;
+  /** The added account it is for (agent-accounts.ts); absent for the default account. */
+  account?: string;
   billing: ThreadBilling | null;
   /** The 5-hour and weekly windows, as last reported; empty when none was. */
   limits: PlanLimit[];
@@ -799,6 +810,8 @@ export interface AgentPlanUsage {
  */
 export interface RunLimit {
   vendor: string;
+  /** The added account that ran out (agent-accounts.ts); absent for the default account. */
+  account?: string;
   /** When the limit resets (ISO), when it is known. */
   resetsAt?: string;
   /** The window that ran out ("5-hour limit"), when it is known. */
@@ -1027,6 +1040,12 @@ export interface HarborBridge {
    * change they were kept for, or null. What each file holds now is kept first.
    */
   restoreVersions(ids: string[], historyId: string | null): Promise<RestoreReply>;
+  /** Every MCP server each agent has at user scope, and what each agent without it would get. Reads only. */
+  mcpServers(): Promise<McpServersReply>;
+  /** "Add to the others": one server into every agent without it, after asking with the exact lines. */
+  addMcpServer(id: string): Promise<McpWriteReply>;
+  /** Take back the last `addMcpServer`, after asking. */
+  undoMcpWrite(): Promise<McpWriteReply>;
   /** Calls `listener` with where the scan stands now, then on every change. Returns the unsubscribe. */
   onScan(listener: (state: ScanState) => void): () => void;
   applyChanges(changes: Change[]): Promise<ApplyResult>;
@@ -1079,8 +1098,19 @@ export interface HarborBridge {
    * reads them after its current step. Other agents answer `live: false`.
    */
   steerThread(request: ThreadSteerRequest): Promise<ThreadSteerReply>;
-  /** The person's plan for an agent as its newest run here reported it; null when none did. Reads only. */
-  agentPlan(vendor: string): Promise<AgentPlanUsage | null>;
+  /**
+   * The person's plan for an agent's account (the default one when left out) as its
+   * newest run here reported it; null when none did. Reads only.
+   */
+  agentPlan(vendor: string, account?: string): Promise<AgentPlanUsage | null>;
+  /** Every account of the agents that can have more than one (agent-accounts.ts). Reads only. */
+  agentAccounts(): Promise<AgentAccountsReply>;
+  /** Add a named account to Claude Code or Codex: a folder of its own in the app's folder. */
+  addAgentAccount(request: { vendor: string; name: string }): Promise<AddAgentAccountReply>;
+  /** Forget an added account and remove its folder. */
+  removeAgentAccount(request: { vendor: string; account: string }): Promise<{ ok: true } | { ok: false; error: string }>;
+  /** The command that signs in to an account, for the chat's terminal. Reads only. */
+  agentSignIn(request: { vendor: string; account: string }): Promise<AgentSignInReply>;
   /**
    * Keep one message's images (at most 5) where the agent can read them: a fresh
    * folder in the app's temp folder, removed when the run ends. Answers the paths.
@@ -1310,6 +1340,9 @@ export const CHANNELS = {
   allowOnce: 'harbor:allow-once',
   fileVersions: 'harbor:file-versions',
   restoreVersions: 'harbor:restore-versions',
+  mcpServers: 'harbor:mcp-servers',
+  addMcpServer: 'harbor:add-mcp-server',
+  undoMcpWrite: 'harbor:undo-mcp-write',
   usageCount: 'harbor:usage-count',
   setUsageCount: 'harbor:set-usage-count',
   threads: 'harbor:threads',
@@ -1322,6 +1355,10 @@ export const CHANNELS = {
   threadRunning: 'harbor:thread-running',
   threadSteer: 'harbor:thread-steer',
   agentPlan: 'harbor:agent-plan',
+  agentAccounts: 'harbor:agent-accounts',
+  addAgentAccount: 'harbor:add-agent-account',
+  removeAgentAccount: 'harbor:remove-agent-account',
+  agentSignIn: 'harbor:agent-sign-in',
   threadAttach: 'harbor:thread-attach',
   threadImage: 'harbor:thread-image',
   /** Main to page: a run's events, sent to the page that started it. */

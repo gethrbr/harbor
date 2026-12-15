@@ -45,6 +45,7 @@ import { accessSync, appendFileSync, constants as fsConstants, mkdirSync, readFi
 import { delimiter, dirname, isAbsolute, join } from 'node:path';
 
 import { type AgentPlans, claudeBillingOf } from './agent-plan.js';
+import { type AgentAccounts, DEFAULT_ACCOUNT, isAccountId } from './agent-accounts.js';
 import { fakeLimitEnd, limitEndOf } from './limit-end.js';
 import { type ApprovalServer, ChatGrants, type OpenGate } from './approvals.js';
 import type {
@@ -237,6 +238,13 @@ export const isModelName = (value: unknown): value is string => typeof value ===
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** The added account a send names, or undefined for the default one (or none named). */
+export function runAccountOf(request: unknown): string | undefined {
+  if (!isObject(request)) return undefined;
+  const account = request['account'];
+  return isAccountId(account) && account !== DEFAULT_ACCOUNT ? account : undefined;
+}
 
 const isRunMode = (value: unknown): value is RunMode => typeof value === 'string' && (RUN_MODES as readonly string[]).includes(value);
 
@@ -950,6 +958,11 @@ export interface ThreadRunsOptions {
   autoAnswerLog?: string;
   /** Where the person's plan, as each run reports it, is kept (agent-plan.ts); without it nothing is kept. */
   plans?: AgentPlans;
+  /**
+   * The agents' added accounts (agent-accounts.ts): a send that names one runs with the
+   * agent's home set to that account's folder. Without it every run is on the default account.
+   */
+  accounts?: AgentAccounts;
   /** Where the tokens each turn used are kept, for an agent whose chat files keep no count (run-usage.ts). */
   usage?: RunUsage;
   /**
@@ -1046,6 +1059,8 @@ interface Run {
   rateLimit: unknown;
   /** Dev only (`HARBOR_FAKE_LIMIT`): the run ends as if its usage ran out. */
   fakeLimit: boolean;
+  /** The added account it runs on (agent-accounts.ts); undefined for the default one. */
+  account: string | undefined;
 }
 
 /** The most events a run keeps for a page that rejoins it; the oldest go first past this. */
@@ -1084,6 +1099,7 @@ export class ThreadRuns {
   private readonly approvals: ApprovalServer | undefined;
   private readonly autoAnswerLog: string | undefined;
   private readonly plans: AgentPlans | undefined;
+  private readonly accounts: AgentAccounts | undefined;
   private readonly usage: RunUsage | undefined;
   private readonly keptImages: ThreadRunsOptions['keptImages'];
   /** Cleared once used: only the next run of that agent ends on the made-up limit. */
@@ -1105,14 +1121,15 @@ export class ThreadRuns {
     this.approvals = options.approvals;
     this.autoAnswerLog = options.autoAnswerLog;
     this.plans = options.plans;
+    this.accounts = options.accounts;
     this.usage = options.usage;
     this.keptImages = options.keptImages;
     this.fakeLimit = options.fakeLimit;
   }
 
   /** The person's plan for an agent as its newest run reported it; null when none did. */
-  agentPlan(vendor: unknown): AgentPlanUsage | null {
-    return this.plans?.get(vendor) ?? null;
+  agentPlan(vendor: unknown, account?: unknown): AgentPlanUsage | null {
+    return this.plans?.get(vendor, account) ?? null;
   }
 
   /**
@@ -1293,6 +1310,18 @@ export class ThreadRuns {
     if (fakeLimit) this.fakeLimit = undefined;
     const binary = agent.find(this.env);
     if (binary === null) return { ok: false, error: agentMissing(vendor) };
+    // The account the chat runs on: its home variable set to that account's folder.
+    const asAccount = runAccountOf(request);
+    const accountEnv =
+      asAccount === undefined
+        ? { env: this.env }
+        : (this.accounts?.envFor(vendor, asAccount, this.env) ?? {
+            error: 'This Harbor cannot run an agent on another account yet. Restart Harbor, then send again.',
+          });
+    if ('error' in accountEnv) {
+      this.attachments?.release(asked.images);
+      return { ok: false, error: accountEnv.error };
+    }
 
     const runId = this.newRunId();
     const reader = agent.reader();
@@ -1347,7 +1376,7 @@ export class ThreadRuns {
       cwd,
       // PWD too: a child keeps the app's PWD otherwise, and an agent that reads
       // its folder from it (OpenCode) would work in the wrong place.
-      env: { ...leftOffEnv(this.env, checked), PWD: cwd },
+      env: { ...leftOffEnv(accountEnv.env, checked), PWD: cwd },
       stdio: [input === null ? 'ignore' : 'pipe', 'pipe', 'pipe'],
       windowsHide: true,
     });
@@ -1392,6 +1421,7 @@ export class ThreadRuns {
       held: false,
       rateLimit: undefined,
       fakeLimit,
+      account: asAccount,
     };
     this.runs.set(id, run);
     // Claude Code, Copilot and Gemini CLI take the page's id as their own for a new
@@ -1420,8 +1450,8 @@ export class ThreadRuns {
           if (event.kind === 'rate-limit') run.rateLimit = event.info;
           const plan =
             event.kind === 'account'
-              ? this.plans?.noteBilling(vendor, claudeBillingOf(event.apiKeySource, this.env))
-              : this.plans?.noteRateLimit(vendor, event.info);
+              ? this.plans?.noteBilling(vendor, claudeBillingOf(event.apiKeySource, accountEnv.env), asAccount)
+              : this.plans?.noteRateLimit(vendor, event.info, asAccount);
           if (plan && !run.finished) this.say(run, { runId, threadId: id, kind: 'agent-plan', plan });
           continue;
         }
@@ -1602,7 +1632,7 @@ export class ThreadRuns {
   private finish(run: Run, answered: boolean, reason?: string): void {
     if (run.finished) return;
     // `HARBOR_FAKE_LIMIT`: whatever happened, the run ends as if its usage ran out.
-    const fake = run.fakeLimit && reason !== STOPPED ? fakeLimitEnd(run.vendor) : null;
+    const fake = run.fakeLimit && reason !== STOPPED ? fakeLimitEnd(run.vendor, new Date(), run.account) : null;
     const ok = fake === null && answered;
     const error = fake?.error ?? reason;
     run.finished = true;
@@ -1615,7 +1645,9 @@ export class ThreadRuns {
     // Cards still waiting are a no, and the run's config file goes.
     run.gate?.close();
     // A run you stopped did not run out, whatever Claude Code said before.
-    const limit = fake?.limit ?? (ok || error === STOPPED ? null : limitEndOf(run.vendor, error, run.rateLimit, this.plans?.get(run.vendor)));
+    const ended = ok || error === STOPPED ? null : limitEndOf(run.vendor, error, run.rateLimit, this.plans?.get(run.vendor, run.account));
+    // The account that ran out goes with it, so the relay can try the agent's other account first.
+    const limit = fake?.limit ?? (ended !== null && run.account !== undefined ? { ...ended, account: run.account } : ended);
     this.emitTo(run, {
       runId: run.runId,
       threadId: run.threadId,

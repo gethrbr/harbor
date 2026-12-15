@@ -473,8 +473,12 @@ describe("the meter", () => {
     expect(
       await screen.findByText("What your agents have left"),
     ).toBeInTheDocument();
-    expect(screen.getByText(`82% · ${clock(IN_2H)}`)).toBeInTheDocument();
-    expect(screen.getByText(`4% · ${clock(IN_2H)}`)).toBeInTheDocument();
+    // Every window of the open agent, and each other agent's, with its reset.
+    expect(
+      screen.getByText(`82% · resets ${clock(IN_2H)}`),
+    ).toBeInTheDocument();
+    expect(screen.getByText("41% · resets Fri")).toBeInTheDocument();
+    expect(screen.getByText(`4% · resets ${clock(IN_2H)}`)).toBeInTheDocument();
     expect(screen.getByText("No reading yet")).toBeInTheDocument();
     expect(screen.getByText("Codex › Gemini CLI")).toBeInTheDocument();
     expect(screen.getByText("Harbor asks you first.")).toBeInTheDocument();

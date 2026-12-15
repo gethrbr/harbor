@@ -395,6 +395,8 @@ export interface PlanLimit {
  */
 export interface RunLimit {
   readonly vendor: string;
+  /** The added account that ran out (`agent-accounts.ts`); absent for the default one. */
+  readonly account?: string;
   readonly resetsAt?: string;
   readonly label?: string;
 }
@@ -409,6 +411,8 @@ export const LIMIT_WARN_PERCENT = 80;
  */
 export interface AgentPlanUsage {
   readonly vendor: string;
+  /** The added account it is for; absent for the default account. */
+  readonly account?: string;
   readonly billing: ThreadBilling | null;
   readonly limits: readonly PlanLimit[];
   /** When it was reported (ISO). */
@@ -691,8 +695,31 @@ export interface ThreadsBridge {
     threadId: string;
     text: string;
   }): Promise<ThreadSteerReply>;
-  /** The person's plan as the agent's newest run reported it. Absent in an older app. */
-  agentPlan?(vendor: string): Promise<AgentPlanUsage | null>;
+  /**
+   * The person's plan for an agent's account (the default one when left out)
+   * as its newest run reported it. Absent in an older app.
+   */
+  agentPlan?(vendor: string, account?: string): Promise<AgentPlanUsage | null>;
+  /** Every account of Claude Code and Codex (`agent-accounts.ts`). Absent in an app from before accounts. */
+  agentAccounts?(): Promise<{ accounts: AgentAccount[] }>;
+  /** Add a named account; answers the command that signs in to it. */
+  addAgentAccount?(request: {
+    vendor: string;
+    name: string;
+  }): Promise<
+    | { ok: true; account: AgentAccount; signIn: string }
+    | { ok: false; error: string }
+  >;
+  /** Forget an added account and remove its folder. */
+  removeAgentAccount?(request: {
+    vendor: string;
+    account: string;
+  }): Promise<{ ok: true } | { ok: false; error: string }>;
+  /** The command that signs in to an account. */
+  agentSignIn?(request: {
+    vendor: string;
+    account: string;
+  }): Promise<{ ok: true; command: string } | { ok: false; error: string }>;
   /** Absent in an app from before the box took images. */
   attachToThread?(images: ThreadAttachImage[]): Promise<ThreadAttachReply>;
   /** One image a person put in a message, as a `data:` URL. Absent in an app from before images showed. */
@@ -910,6 +937,18 @@ export interface ThreadSendRequest {
   leftOffExclude?: string[];
   /** A new Claude Code chat that starts as a copy of this one, for a chat running in another window. */
   forkOf?: string;
+  /** The agent's added account to run on; absent for the default one. */
+  account?: string;
+}
+
+/** One account of an agent (the desktop app's `agent-accounts.ts`). */
+export interface AgentAccount {
+  readonly vendor: string;
+  /** `default` for the agent's normal account. */
+  readonly id: string;
+  /** "Default", "Work", "Personal". */
+  readonly name: string;
+  readonly isDefault: boolean;
 }
 
 /** One image for the agent: its MIME type and its bytes. */

@@ -110,11 +110,11 @@ export function limitEndOf(
   return { vendor, ...(resetsAt === undefined ? {} : { resetsAt }), ...(label === undefined ? {} : { label }) };
 }
 
-/** What a run made to end on a limit for a dev test (`HARBOR_FAKE_LIMIT`) ends with. */
-export function fakeLimitEnd(vendor: string, now: Date = new Date()): { error: string; limit: RunLimit } {
+/** What a run made to end on a limit for a dev test (`HARBOR_FAKE_LIMIT`) ends with; `account` is the added one it ran on. */
+export function fakeLimitEnd(vendor: string, now: Date = new Date(), account?: string): { error: string; limit: RunLimit } {
   const resetsAt = new Date(now.getTime() + 2 * 60 * 60 * 1000).toISOString();
   return {
     error: 'Usage limit reached (a test end, HARBOR_FAKE_LIMIT).',
-    limit: { vendor, resetsAt, label: '5-hour limit' },
+    limit: { vendor, resetsAt, label: '5-hour limit', ...(account === undefined ? {} : { account }) },
   };
 }

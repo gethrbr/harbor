@@ -3,6 +3,8 @@
  * to move the chat when its agent ran out ("Ask me first"), what shows when no
  * other agent can take it, and, where the chat moved, the line saying the
  * limit was hit with the card saying who took over and what was carried.
+ * Before another agent, the same agent's other account takes the chat: the
+ * offer and the line for that are here too.
  *
  * Grey like the plan card; one white button for the way on.
  */
@@ -16,6 +18,8 @@ import { cn } from "@/lib/utils";
 
 import { ChatEvent } from "./chat-parts";
 import {
+  type AccountMove,
+  accountMoveLine,
   carriedRows,
   clockOf,
   limitHitLine,
@@ -93,6 +97,7 @@ export function LimitWarningCard({
   vendor,
   limit,
   next,
+  nextName,
   onKeep,
   onMove,
 }: {
@@ -100,15 +105,18 @@ export function LimitWarningCard({
   limit: PlanLimit;
   /** The agent that would take the chat over, or null when none can. */
   next: string | null;
+  /** Who takes it in words, when not the agent's name ("your other Claude Code account (Work)"). */
+  nextName?: string;
   onKeep: () => void;
   onMove: () => void;
 }): React.ReactElement {
+  const who = next ? (nextName ?? agentName(next)) : null;
   return (
     <section aria-label="Usage limit close" className={CARD}>
       <CardHead>{warningTitle(vendor, limit)}</CardHead>
       <CardText>
-        {next
-          ? `If it runs out mid-step, ${agentName(next)} picks this chat up where it stopped.`
+        {who
+          ? `If it runs out mid-step, ${who} picks this chat up where it stopped.`
           : "If it runs out mid-step, no other agent in your order can pick this chat up. Install one, or change the order in Settings, Chats."}
       </CardText>
       <CardButtons>
@@ -119,7 +127,7 @@ export function LimitWarningCard({
           <button
             type="button"
             onClick={onMove}
-            title={`Move this chat to ${agentName(next)} now, with the chat and your rules`}
+            title={`Move this chat to ${who ?? agentName(next)} now, with the chat and your rules`}
             className={GHOST}
           >
             Move it now
@@ -166,6 +174,54 @@ export function RelayOfferCard({
       </CardButtons>
     </section>
   );
+}
+
+/**
+ * The account the chat ran on is out and the person said to ask first: the
+ * same agent's other account carries on in the same chat, one click.
+ */
+export function AccountOfferCard({
+  limit,
+  from,
+  to,
+  onContinue,
+}: {
+  limit: RunLimit;
+  /** The account that ran out, by name. */
+  from: string;
+  /** The account with usage left, by name. */
+  to: string;
+  onContinue: () => void;
+}): React.ReactElement {
+  const window = (limit.label ?? "usage limit").replace(/^Weekly/, "weekly");
+  return (
+    <section aria-label="Account ran out" className={CARD}>
+      <CardHead vendor={limit.vendor}>
+        {agentName(limit.vendor)} ({from}) hit its {window}
+      </CardHead>
+      <CardText>
+        It stopped mid-step because this account&apos;s usage ran out.
+        {resetWords(limit)} Your other {agentName(limit.vendor)} account ({to})
+        has usage left and can carry on in this same chat.
+      </CardText>
+      <CardButtons>
+        <button type="button" onClick={onContinue} className={PRIMARY}>
+          Continue on {to}
+        </button>
+      </CardButtons>
+    </section>
+  );
+}
+
+/** Where a chat moved to the same agent's other account: one quiet line. */
+export function AccountMoveEvent({
+  move,
+  at,
+}: {
+  move: AccountMove;
+  at: string | null;
+}): React.ReactElement {
+  return <ChatEvent>{accountMoveLine(move, at)}</ChatEvent>;
 }
 
 /** The run ran out and no other agent can take the chat. */

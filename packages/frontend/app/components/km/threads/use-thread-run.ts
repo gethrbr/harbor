@@ -18,6 +18,7 @@ import {
   useSyncExternalStore,
 } from "react";
 
+import { accountForSend } from "./agent-accounts";
 import { quietCommand } from "./agent-builtins";
 import { onApprovalEvent } from "./approvals-store";
 import { type DraftImage, dropImages, imageBytes } from "./attachments";
@@ -594,6 +595,8 @@ async function startRun(
     ...(extra.forkOf !== undefined && target.newChat
       ? { forkOf: extra.forkOf }
       : {}),
+    // The chat's account, read now: a relay that just switched it runs on the new one.
+    ...accountForSend(target.id, target.vendor),
   });
   if (slots.get(target.id) !== slot) return true;
   if (

@@ -38,6 +38,15 @@ import { outsideScan } from '../../cli/src/knowledge/apply/guard.js';
 import { putFilesBack, writeChanges } from '../../cli/src/knowledge/apply/write-through.js';
 import { restoreFor, versionsFor, type RestoreReply, type VersionsReply } from './versions-bridge.js';
 import {
+  addMcpServerFor,
+  machineMcpOptions,
+  mcpServersFor,
+  undoMcpWriteFor,
+  type McpServersReply,
+  type McpSyncDeps,
+  type McpWriteReply,
+} from './mcp-sync-bridge.js';
+import {
   CHANNELS,
   type AgentCatalog,
   type ApplyResult,
@@ -149,6 +158,7 @@ import { pageMayHave } from './page-permissions.js';
 import { autoAnswerLogFile, binaryOnPath, type ThreadEventSink, ThreadRuns } from './thread-runs.js';
 import { ChatTitles, cheapModel, TITLE_VENDORS, type TitleWriter, titleRequests } from './chat-titles.js';
 import { AgentPlans } from './agent-plan.js';
+import { AgentAccounts, type AddAgentAccountReply, type AgentAccountsReply, type AgentSignInReply } from './agent-accounts.js';
 import { readThreadChanges, ruleFlagger, type ThreadChangesReply } from './thread-changes.js';
 import {
   ThreadCheckpoints,
@@ -331,8 +341,15 @@ function main(): void {
   const approvals = new ApprovalServer();
   // If it cannot listen, runs go on as before: in ask mode Claude Code refuses what needs an OK.
   approvals.listen().catch(() => undefined);
+  // A second Claude Code or Codex account per agent: a folder of its own in the app's
+  // folder, never in the agents' own homes (agent-accounts.ts).
+  const agentAccounts = new AgentAccounts({
+    file: join(app.getPath('userData'), 'agent-accounts.json'),
+    root: join(app.getPath('userData'), 'agent-accounts'),
+  });
   const threadRuns = new ThreadRuns({
     env: invocation.env,
+    accounts: agentAccounts,
     attachments: threadImages,
     approvals,
     // Each ask Harbor answered for the person, kept on this machine for the meter.
@@ -982,6 +999,39 @@ pre{margin:0;padding:16px;font:12px/1.5 ui-monospace,Menlo,monospace;white-space
     if (!reply.ok && !('cancelled' in reply)) state.lastFailure = reply.error;
     return reply;
   });
+  // One MCP setup for every agent: each agent's MCP servers, "Add to the others", and Undo.
+  const mcpDeps: McpSyncDeps = {
+    options: machineMcpOptions,
+    confirm: async (question) => {
+      const options = {
+        type: 'question' as const,
+        message: question.message,
+        detail: question.detail,
+        buttons: [question.yes, 'Cancel'],
+        defaultId: 0,
+        cancelId: 1,
+        noLink: true,
+      };
+      const answer = state.window ? await dialog.showMessageBox(state.window, options) : await dialog.showMessageBox(options);
+      return answer.response === 0;
+    },
+  };
+  ipcMain.handle(CHANNELS.mcpServers, async (event): Promise<McpServersReply> => {
+    if (!trusted(event)) return { ok: false, error: 'Only the Harbor page can read your agents’ MCP servers.' };
+    return mcpServersFor(mcpDeps);
+  });
+  ipcMain.handle(CHANNELS.addMcpServer, async (event, id: unknown): Promise<McpWriteReply> => {
+    if (!trusted(event)) return { ok: false, error: 'Only the Harbor page can add an MCP server.' };
+    const reply = await addMcpServerFor(id, mcpDeps);
+    if (!reply.ok && !('cancelled' in reply)) state.lastFailure = reply.error;
+    return reply;
+  });
+  ipcMain.handle(CHANNELS.undoMcpWrite, async (event): Promise<McpWriteReply> => {
+    if (!trusted(event)) return { ok: false, error: 'Only the Harbor page can undo an MCP change.' };
+    const reply = await undoMcpWriteFor(mcpDeps);
+    if (!reply.ok && !('cancelled' in reply)) state.lastFailure = reply.error;
+    return reply;
+  });
   // Settings' usage-count switch: the CLI's own `harbor telemetry`, read and changed.
   const usageReply = async (action: 'status' | 'on' | 'off'): Promise<UsageReply> => {
     try {
@@ -1416,8 +1466,19 @@ pre{margin:0;padding:16px;font:12px/1.5 ui-monospace,Menlo,monospace;white-space
           }
   );
   // The person's plan (sign-in, 5-hour and weekly limits) as the newest run reported it.
-  ipcMain.handle(CHANNELS.agentPlan, (event, vendor: unknown): AgentPlanUsage | null =>
-    trusted(event) ? threadRuns.agentPlan(vendor) : null
+  ipcMain.handle(CHANNELS.agentPlan, (event, vendor: unknown, account?: unknown): AgentPlanUsage | null =>
+    trusted(event) ? threadRuns.agentPlan(vendor, account) : null
+  );
+  // The accounts of each agent that can have more than one, and adding, removing and signing in.
+  ipcMain.handle(CHANNELS.agentAccounts, (event): AgentAccountsReply => ({ accounts: trusted(event) ? agentAccounts.list() : [] }));
+  ipcMain.handle(CHANNELS.addAgentAccount, (event, request: unknown): AddAgentAccountReply =>
+    trusted(event) ? agentAccounts.add(request, invocation.env) : { ok: false, error: 'Only the Harbor page can add an account.' }
+  );
+  ipcMain.handle(CHANNELS.removeAgentAccount, (event, request: unknown): { ok: true } | { ok: false; error: string } =>
+    trusted(event) ? agentAccounts.remove(request) : { ok: false, error: 'Only the Harbor page can remove an account.' }
+  );
+  ipcMain.handle(CHANNELS.agentSignIn, (event, request: unknown): AgentSignInReply =>
+    trusted(event) ? agentAccounts.signIn(request) : { ok: false, error: 'Only the Harbor page can sign in to an account.' }
   );
   // The person's answer to an approval card in the chat.
   ipcMain.handle(CHANNELS.threadApprove, (event, answer: unknown): { ok: boolean } =>

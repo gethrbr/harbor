@@ -73,7 +73,7 @@ import {
 import { HarborAllowedLines } from "./harbor-allowed";
 import { ChatHowToSaved } from "./howto-line";
 import { SentImages } from "./image-tray";
-import { relayFrom } from "./limit-relay";
+import { accountMoveFrom, relayFrom } from "./limit-relay";
 import { ChatLearned, ChatStopped } from "./memory-lines";
 import { MemoryRail } from "./memory-rail";
 import {
@@ -94,6 +94,7 @@ import {
 import { OpenFolderButton } from "./open-in-editor";
 import { ChatPeerMessage } from "./peer-line";
 import { PlanCard } from "./plan-card";
+import { AccountMoveEvent } from "./relay-cards";
 import type { OpinionAction } from "./reply-actions";
 import { BackgroundWork, ReplyWithSteps } from "./reply-steps";
 import {
@@ -369,6 +370,11 @@ function ChatRowView({
     line.kind === "message" && line.message.role === "user"
       ? splitSwitched(line.message.text)
       : null;
+  // A move to the agent's other account: one quiet line, not your words (limit-relay.ts).
+  const accountMove =
+    line.kind === "message" && line.message.role === "user" && !switched
+      ? accountMoveFrom(line.message.text)
+      : null;
   const markId = agentMark ? agentIdOf(agentMark) : null;
   const saveHowTo = onSaveHowTo
     ? (text: string) => onSaveHowTo(text, lineKey(line))
@@ -425,29 +431,33 @@ function ChatRowView({
             at={line.message.at}
           />
         )}
-        {(!switched ||
-          (switched.rest.trim() !== "" && !relayFrom(switched.rest)) ||
-          (line.message.images?.length ?? 0) > 0) && (
-          <ChatBubble
-            text={
-              switched
-                ? switched.rest
-                : forked
-                  ? forked.rest
-                  : (steeredWords(line.message.text) ??
-                    shownPickWords(line.message.text) ??
-                    line.message.text)
-            }
-            at={line.message.at}
-            joinsAbove={joinsAbove}
-            joinsBelow={joinsBelow}
-            onSaveRule={onSaveRule}
-            onSaveHowTo={saveHowTo}
-            onEdit={onEdit}
-            onFork={onFork ? () => onFork(line.message) : undefined}
-            images={line.message.images}
-          />
+        {accountMove && (
+          <AccountMoveEvent move={accountMove} at={line.message.at} />
         )}
+        {!accountMove &&
+          (!switched ||
+            (switched.rest.trim() !== "" && !relayFrom(switched.rest)) ||
+            (line.message.images?.length ?? 0) > 0) && (
+            <ChatBubble
+              text={
+                switched
+                  ? switched.rest
+                  : forked
+                    ? forked.rest
+                    : (steeredWords(line.message.text) ??
+                      shownPickWords(line.message.text) ??
+                      line.message.text)
+              }
+              at={line.message.at}
+              joinsAbove={joinsAbove}
+              joinsBelow={joinsBelow}
+              onSaveRule={onSaveRule}
+              onSaveHowTo={saveHowTo}
+              onEdit={onEdit}
+              onFork={onFork ? () => onFork(line.message) : undefined}
+              images={line.message.images}
+            />
+          )}
         {line.message.steered && (
           <p className="mt-1 pe-1 text-right text-xs text-text-tertiary">
             Sent while working
@@ -822,6 +832,7 @@ export function ThreadView({
         checkpoint={mark.checkpoint}
         chatTurn={mark.chatTurn}
         busy={running}
+        chatId={thread.id}
       />
     ) : (
       <RevertedLine
@@ -1372,6 +1383,8 @@ export function LiveAnswer({
   const reduced = useReducedMotion() ?? false;
   const waiting = usePendingApprovals(threadId ?? null).length > 0;
   const started = run.parts.length > 0;
+  // A move to the agent's other account shows as one quiet line (limit-relay.ts).
+  const runMove = accountMoveFrom(run.prompt);
   const segments = segmentsOf(run.parts);
   const lastSegment = segments[segments.length - 1];
   // A save's card comes after the tools it was saved in: those tools are still the newest.
@@ -1435,13 +1448,15 @@ export function LiveAnswer({
             )}
             <SentImages urls={run.images ?? []} />
             {/* A relay's own words show as its card, not as a message of yours. */}
-            {(run.sentText === undefined || !relayFrom(run.prompt)) && (
-              <ChatBubble
-                text={run.prompt}
-                at={run.sentAt}
-                sending={!started && run.running}
-              />
-            )}
+            {runMove && <AccountMoveEvent move={runMove} at={run.sentAt} />}
+            {!runMove &&
+              (run.sentText === undefined || !relayFrom(run.prompt)) && (
+                <ChatBubble
+                  text={run.prompt}
+                  at={run.sentAt}
+                  sending={!started && run.running}
+                />
+              )}
           </>
         )}
         {run.steer && (

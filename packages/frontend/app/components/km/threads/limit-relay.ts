@@ -4,11 +4,21 @@
  * order (Settings, Chats), carrying the chat the way a switch does, and the
  * new agent is told to carry on from the same step.
  *
+ * Before another agent, the same agent's other account: a person with a work
+ * and a personal plan keeps the chat on the same agent, only the account
+ * changes (`agent-accounts.ts`).
+ *
  * Also the meter's figures (the open agent's fullest window) and the warning
  * that shows once per chat when that window passes 90%.
  */
 import { AGENTS } from "../model";
-import { agentName, type PlanLimit, type RunLimit } from "./model";
+import { accountsOf, DEFAULT_ACCOUNT, planKey } from "./agent-accounts";
+import {
+  type AgentAccount,
+  agentName,
+  type PlanLimit,
+  type RunLimit,
+} from "./model";
 import type { CarriedSummary, SwitchedMessage } from "./switches";
 
 /** From this percent of a window the chat warns, once. */
@@ -79,6 +89,91 @@ export function relayChoice(input: {
         !isOut(input.readings.get(vendor), now),
     ) ?? null
   );
+}
+
+/**
+ * The account a chat moves to when the account it ran on is out: the same
+ * agent's first other account that is not known to be out itself. Null when
+ * the agent has no other account, or every other one is out.
+ */
+export function accountRelayChoice(input: {
+  vendor: string;
+  /** The account that ran out; the default one when absent. */
+  account?: string;
+  accounts: readonly AgentAccount[];
+  /** The newest windows known, by `planKey`. */
+  readings: ReadonlyMap<string, readonly PlanLimit[]>;
+  now?: number;
+}): AgentAccount | null {
+  const now = input.now ?? Date.now();
+  const from = input.account ?? DEFAULT_ACCOUNT;
+  return (
+    accountsOf(input.vendor, input.accounts).find(
+      (each) =>
+        each.id !== from &&
+        !isOut(input.readings.get(planKey(input.vendor, each.id)), now),
+    ) ?? null
+  );
+}
+
+const ACCOUNT_START =
+  "Continue where you stopped. This chat moved to your other ";
+const ACCOUNT_WORDS = new RegExp(
+  `^${ACCOUNT_START.replace(/\./g, "\\.")}(.+?) account \\((.+)\\) because (.+) (hit|is close to) its (.+)\\.$`,
+);
+
+/**
+ * The message the same agent gets on its other account. `early`: moved
+ * before the account ran out ("Move it now" at 90%).
+ */
+export function accountRelayWords(
+  limit: RunLimit,
+  to: string,
+  from: string,
+  early = false,
+): string {
+  const window = hitWords(limit.label).replace(/^hit its /, "");
+  const verb = early ? "is close to" : "hit";
+  return `${ACCOUNT_START}${agentName(limit.vendor)} account (${to}) because ${from} ${verb} its ${window}.`;
+}
+
+/** What an account move's message says. */
+export interface AccountMove {
+  readonly vendor: string;
+  /** The account the chat moved to, by name. */
+  readonly to: string;
+  /** The account that ran out, by name. */
+  readonly from: string;
+  readonly window: string;
+  readonly early: boolean;
+}
+
+/** An account move's message read back, or null for any other words. */
+export function accountMoveFrom(words: string): AccountMove | null {
+  const match = ACCOUNT_WORDS.exec(words.trim());
+  if (!match?.[1] || !match[2] || !match[3] || !match[4] || !match[5]) {
+    return null;
+  }
+  const agent = Object.values(AGENTS).find((each) => each.name === match[1]);
+  return {
+    vendor: agent ? agent.id : match[1],
+    to: match[2],
+    from: match[3],
+    window: match[5],
+    early: match[4] !== "hit",
+  };
+}
+
+/** "3:02 PM · Moved to your other Claude Code account (Work). Default hit its 5-hour limit." */
+export function accountMoveLine(move: AccountMove, at: string | null): string {
+  const verb = move.early ? "was close to" : "hit";
+  const what = `Moved to your other ${agentName(move.vendor)} account (${move.to}). ${move.from} ${verb} its ${move.window}.`;
+  if (!at || Number.isNaN(Date.parse(at))) return what;
+  const clock = new Date(at).toLocaleTimeString("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  return `${clock} · ${what}`;
 }
 
 /** "hit its 5-hour limit", or "hit its usage limit" when the window is not known. */

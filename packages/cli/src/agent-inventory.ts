@@ -205,7 +205,7 @@ interface McpIdentityEngine {
 }
 
 /** One `[mcp_servers.<name>]` server as `parseCodexEntries` returns it, values raw. */
-interface CodexEntry {
+export interface CodexEntry {
   readonly key: string;
   readonly url: string | null;
   readonly command: string | null;
@@ -377,6 +377,15 @@ export function parseCodexServers(toml: string, sourcePath: string): McpServerFo
       (entry.url !== null && urlHoldsSecret(entry.url)),
     enabled: entry.enabled,
   }));
+}
+
+/**
+ * Codex's `[mcp_servers.<name>]` servers with their values raw, for `mcp-sync.ts`, which
+ * copies a server that holds no secret into another agent. The values may be secrets: never
+ * print them.
+ */
+export function codexEntries(toml: string): readonly CodexEntry[] {
+  return identityEngine.parseCodexEntries(toml);
 }
 
 // ─── The whole machine ─────────────────────────────────────────────────

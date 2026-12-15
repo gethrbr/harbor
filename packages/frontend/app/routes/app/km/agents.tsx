@@ -18,6 +18,7 @@ import {
   type StripItem,
 } from "@/components/km/frame-head";
 import { EVERYWHERE } from "@/components/km/manager";
+import { McpServersSection } from "@/components/km/mcp-servers-section";
 import { AGENTS } from "@/components/km/model";
 import { KM_FOCUS, Loading, PageBar } from "@/components/km/parts";
 import { needsPath, skillsPath } from "@/components/km/paths";
@@ -122,6 +123,7 @@ function AgentList({
             })}
           </ul>
         )}
+        <McpServersSection />
       </WherePage>
     </>
   );
