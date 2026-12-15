@@ -18,6 +18,7 @@ import * as claude from '../providers/claude.js';
 import * as codex from '../providers/codex.js';
 import * as copilot from '../providers/copilot.js';
 import * as cursor from '../providers/cursor.js';
+import * as antigravity from '../providers/antigravity.js';
 import * as gemini from '../providers/gemini.js';
 import * as opencode from '../providers/opencode.js';
 import { detectAgents, type AgentId, type AgentPresence } from '../providers/detect.js';
@@ -71,6 +72,17 @@ const AGENT_LINES: Record<AgentId, AgentLine> = {
   opencode: async (present) => {
     const [config, plugin] = await Promise.all([opencode.readOpenCodeConfig(), opencode.readOpenCodePlugin()]);
     return wiringLine('OpenCode', present.opencode, opencode.hasMcpServer(config), opencode.pluginInstalled(plugin), 'plugin installed');
+  },
+  antigravity: async (present) => {
+    const [hooksJson, mcpConfig] = await Promise.all([antigravity.readHooksFile(), antigravity.readMcpFile()]);
+    const hooks = antigravity.readInstalledHooks(hooksJson);
+    return wiringLine(
+      'Antigravity',
+      present.antigravity,
+      antigravity.hasMcpServer(mcpConfig),
+      hooks.installed && !hooks.disabled,
+      `${hooks.commands.length} installed`
+    );
   },
 };
 

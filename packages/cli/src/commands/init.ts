@@ -39,6 +39,7 @@ import * as claude from '../providers/claude.js';
 import * as codex from '../providers/codex.js';
 import * as copilot from '../providers/copilot.js';
 import * as cursor from '../providers/cursor.js';
+import * as antigravity from '../providers/antigravity.js';
 import * as gemini from '../providers/gemini.js';
 import { resolveGeminiPaths } from '../providers/gemini-paths.js';
 import * as opencode from '../providers/opencode.js';
@@ -119,6 +120,8 @@ export interface InitOptions {
   readonly gemini?: boolean;
   /** `--opencode` / `--no-opencode`. Absent, so detect. */
   readonly opencode?: boolean;
+  /** `--antigravity` / `--no-antigravity`. Absent, so detect. */
+  readonly antigravity?: boolean;
   /**
    * Whether `harbor` works in a new terminal. Read from this machine's PATH
    * unless given; a parameter so a test does not depend on the PATH it runs
@@ -247,6 +250,7 @@ export async function runInit(opts: InitOptions): Promise<InitResult> {
     copilot: opts.copilot,
     gemini: opts.gemini,
     opencode: opts.opencode,
+    antigravity: opts.antigravity,
   });
 
   /**
@@ -480,6 +484,25 @@ export async function runInit(opts: InitOptions): Promise<InitResult> {
       });
       continue;
     }
+    // Antigravity CLI: Harbor's named hook in `~/.gemini/config/hooks.json` (only the
+    // `harbor` key) and its MCP entry in `mcp_config.json`, as `agy mcp add` writes it. No
+    // trust step: agy runs the person's own hooks file as it is.
+    if (agent === 'antigravity') {
+      const antigravityConfigPath = await antigravity.installMcpServer({
+        mcpUrl: endpoints.mcpUrl,
+        token: token.token,
+      });
+      await antigravity.installHooks(install.paths);
+      installs.push({
+        agent,
+        provider,
+        connectionId: token.connectionId,
+        configPath: antigravityConfigPath,
+        verifiedHooks: null,
+        trustSkipped: null,
+      });
+      continue;
+    }
     const configPath = await codex.installMcpServer({
       mcpUrl: endpoints.mcpUrl,
       token: token.token,
@@ -544,6 +567,7 @@ export async function runInit(opts: InitOptions): Promise<InitResult> {
     copilot: opts.copilot !== false,
     gemini: opts.gemini !== false,
     opencode: opts.opencode !== false,
+    antigravity: opts.antigravity !== false,
   });
 
 
@@ -670,6 +694,7 @@ const AGENT_NAME: Record<AgentId, string> = {
   copilot: 'Copilot',
   gemini: 'Gemini CLI',
   opencode: 'OpenCode',
+  antigravity: 'Antigravity CLI',
 };
 
 /** `a`, `a or b`, `a, b or c`. */

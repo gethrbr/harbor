@@ -3,7 +3,7 @@
 // (see tsconfig.hooks.json); this file is type-only, never emitted, never
 // shipped: the hooks build includes `.mjs` alone and `files` ships `hooks/`.
 
-export type HostAgent = 'cursor' | 'copilot' | 'gemini' | 'opencode';
+export type HostAgent = 'cursor' | 'copilot' | 'gemini' | 'opencode' | 'antigravity';
 
 export interface AdoptedInput {
   agent: HostAgent | null;
@@ -38,6 +38,15 @@ export function isVsCodeTranscript(path: unknown): boolean;
 export function adoptHookInput(input: unknown): AdoptedInput;
 export function adoptGeminiInput(input: unknown): void;
 export function asGeminiOutput(out: unknown): unknown;
+export const ANTIGRAVITY_EVENTS: Record<string, string>;
+export const ANTIGRAVITY_TOOL_NAMES: Record<string, string>;
+export function hostIsAntigravity(): boolean;
+export function antigravityToolName(raw: unknown): string;
+export function antigravityToolInputAsClaude(tool: string, raw: unknown, cwd: string): unknown;
+export function antigravityPrompt(text: unknown): string;
+export function adoptAntigravityInput(input: unknown): void;
+export function asAntigravityOutput(out: unknown, event: string, notes?: readonly string[]): Record<string, unknown>;
+export function takeAntigravityNotes(sessionId: string): string[];
 export function shellReadPath(command: unknown, cwd: string): string;
 export function copilotToolInputAsClaude(toolName: string, raw: unknown, cwd: string): unknown;
 export function newFilePaths(toolInput: unknown): string[];

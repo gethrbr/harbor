@@ -16,8 +16,9 @@ import { resolveCopilotPaths, vscodeUserDirs } from './copilot.js';
 import { resolveCursorPaths } from './cursor.js';
 import { resolveGeminiPaths } from './gemini-paths.js';
 import { resolveOpenCodePaths } from './opencode-paths.js';
+import { resolveAntigravityPaths } from './antigravity.js';
 
-export type AgentId = 'claude' | 'codex' | 'cursor' | 'copilot' | 'gemini' | 'opencode';
+export type AgentId = 'claude' | 'codex' | 'cursor' | 'copilot' | 'gemini' | 'opencode' | 'antigravity';
 
 /**
  * The backend `provider` each agent's MCP connection is minted under.
@@ -38,6 +39,7 @@ export const MINT_PROVIDER: Record<AgentId, string> = {
   copilot: 'copilot',
   gemini: 'gemini_cli',
   opencode: 'opencode',
+  antigravity: 'antigravity',
 };
 
 export interface AgentPresence {
@@ -47,6 +49,7 @@ export interface AgentPresence {
   readonly copilot: boolean;
   readonly gemini: boolean;
   readonly opencode: boolean;
+  readonly antigravity: boolean;
 }
 
 /**
@@ -163,6 +166,8 @@ export async function detectAgents(home: string = homedir()): Promise<AgentPrese
     openCodeConfig,
     openCodeBin,
     openCodeInstalled,
+    antigravityDir,
+    antigravityBin,
   ] = await Promise.all([
       dirExists(join(home, '.claude')),
       onPath('claude'),
@@ -195,6 +200,10 @@ export async function detectAgents(home: string = homedir()): Promise<AgentPrese
       // The curl installer puts the binary in `~/.opencode/bin`, which a new
       // shell has on PATH but this process may not.
       fileExists(join(home, '.opencode', 'bin', process.platform === 'win32' ? 'opencode.exe' : 'opencode')),
+      // Antigravity CLI makes `~/.gemini/antigravity-cli` on its first run. Not `~/.gemini`
+      // itself: Gemini CLI and other Google tools share that one.
+      dirExists(resolveAntigravityPaths(home).appDir),
+      onPath('agy'),
     ]);
   return {
     claude: claudeDir || claudeBin,
@@ -203,6 +212,7 @@ export async function detectAgents(home: string = homedir()): Promise<AgentPrese
     copilot: copilotConfig || copilotBin || vscodeAgent,
     gemini: geminiFirstRun || geminiBin,
     opencode: openCodeConfig || openCodeBin || openCodeInstalled,
+    antigravity: antigravityDir || antigravityBin,
   };
 }
 
@@ -245,6 +255,7 @@ export function selectAgents(
     readonly copilot?: boolean;
     readonly gemini?: boolean;
     readonly opencode?: boolean;
+    readonly antigravity?: boolean;
   } = {}
 ): AgentSelection {
   const codex = flags.codex ?? present.codex;
@@ -252,6 +263,7 @@ export function selectAgents(
   const copilot = flags.copilot ?? present.copilot;
   const gemini = flags.gemini ?? present.gemini;
   const opencode = flags.opencode ?? present.opencode;
+  const antigravity = flags.antigravity ?? present.antigravity;
   const agents: AgentId[] = [];
   if (present.claude) agents.push('claude');
   if (codex) agents.push('codex');
@@ -259,6 +271,7 @@ export function selectAgents(
   if (copilot) agents.push('copilot');
   if (gemini) agents.push('gemini');
   if (opencode) agents.push('opencode');
+  if (antigravity) agents.push('antigravity');
   if (agents.length === 0) return { agents: ['claude'], fellBack: true };
   return { agents, fellBack: false };
 }

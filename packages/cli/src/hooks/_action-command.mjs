@@ -2643,7 +2643,7 @@ function globMatchesHomeEntry(glob, homes) {
  */
 const HOME_FILE = /^[^.].*\.(?:json|jsonl|mjs|cjs|js|lock|pid|env|toml|on)$/;
 export const HOME_NAMES = new Set([
-  'action-shadow', 'bin', 'capture', 'cli-sessions', 'cursor-note-told', 'daily-at', 'guardrails-refreshed-at',
+  'action-shadow', 'antigravity-notes', 'bin', 'capture', 'cli-sessions', 'cursor-note-told', 'daily-at', 'guardrails-refreshed-at',
   'handoff', 'install-secret', 'local', 'locks', 'lookups', 'origins-refreshed-at', 'server', 'session-row',
   'sessions-seen', 'toolcontext', 'turn-check',
 ]);

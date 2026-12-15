@@ -7,6 +7,7 @@ export const COPILOT_TOOL_NAMES: Record<string, string>;
 export const CONVERSATION_PROMPTS: number;
 export function copilotRecordAsClaude(record: unknown): Record<string, unknown> | null;
 export function geminiRecordAsClaude(record: unknown): Record<string, unknown> | null;
+export function antigravityRecordAsClaude(record: unknown): Record<string, unknown> | null;
 /** Throws on a line that is not JSON, as `JSON.parse` does. */
 export function parseTranscriptLine(line: string): unknown;
 export function repoFileChangedSince(root: unknown, sinceMs: unknown): boolean;

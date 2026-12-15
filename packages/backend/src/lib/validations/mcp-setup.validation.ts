@@ -29,6 +29,7 @@ const providerEnum = z.enum([
   'copilot',
   'gemini_cli',
   'opencode',
+  'antigravity',
   'other',
 ]);
 

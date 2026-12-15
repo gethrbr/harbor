@@ -113,6 +113,7 @@ const run = async () => {
     copilot: false,
     gemini: false,
     opencode: false,
+    antigravity: false,
     importRules: false,
   });
 };

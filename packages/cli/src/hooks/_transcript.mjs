@@ -7,7 +7,14 @@ import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { isHostCommand, isHostLine, steeredEntry, typedText } from './_capture-hints.mjs';
 import { normalizeEntry } from './_citations.mjs';
-import { GEMINI_TOOL_NAMES, copilotToolInputAsClaude, stringField } from './_host.mjs';
+import {
+  GEMINI_TOOL_NAMES,
+  antigravityPrompt,
+  antigravityToolInputAsClaude,
+  antigravityToolName,
+  copilotToolInputAsClaude,
+  stringField,
+} from './_host.mjs';
 import { GENERATED_PATH_SEGMENTS, entryWithinWindow, sessionEditedRepoFiles, sessionRanWritingCommand, transcriptEntries } from './_session-work.mjs';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -173,7 +180,73 @@ export function parseTranscriptLine(line) {
   const entry = JSON.parse(line);
   if (isCopilotRecord(entry)) return copilotRecordAsClaude(entry);
   if (isGeminiRecord(entry)) return geminiRecordAsClaude(entry);
+  if (isAntigravityRecord(entry)) return antigravityRecordAsClaude(entry);
   return entry;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Antigravity CLI's transcript (`~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/
+// transcript.jsonl`, the payload's `transcriptPath`). One line per step, `{step_index, source,
+// type, status, created_at, content?, tool_calls?: [{name, args}]}`, every argument
+// JSON-encoded. A model step's calls carry no ids; each call's result is a `GENERIC` step of
+// its own, in call order, right after it, so call `i` of step `n` is paired with step
+// `n + 1 + i` (read off agy 1.5.31 transcripts).
+
+/** An agy step line: a numeric `step_index`, a `source` and a `type`, none of the others' keys. */
+function isAntigravityRecord(entry) {
+  return (
+    entry !== null &&
+    typeof entry === 'object' &&
+    typeof entry.step_index === 'number' &&
+    typeof entry.source === 'string' &&
+    typeof entry.type === 'string' &&
+    entry.message === undefined &&
+    entry.data === undefined
+  );
+}
+
+/** A Harbor block in a system step: the recall a hook injected (`asAntigravityOutput`). */
+const HARBOR_BLOCK = /<(?:prior_knowledge|knowledge_graph)\b/;
+
+/**
+ * One agy step as the Claude Code record that says the same thing, or `null` for one no
+ * reader here asks about. Exported for the tests.
+ */
+export function antigravityRecordAsClaude(record) {
+  if (!isAntigravityRecord(record)) return null;
+  const base = typeof record.created_at === 'string' ? { timestamp: record.created_at } : {};
+  const id = (step) => `agy-step-${step}`;
+  if (record.type === 'USER_INPUT') {
+    const text = antigravityPrompt(record.content);
+    return text === '' ? null : { ...base, type: 'user', message: { role: 'user', content: text } };
+  }
+  if (record.type === 'PLANNER_RESPONSE') {
+    const blocks = [];
+    const text = stringField(record.content);
+    if (text !== '') blocks.push({ type: 'text', text });
+    const calls = Array.isArray(record.tool_calls) ? record.tool_calls : [];
+    calls.forEach((call, i) => {
+      const name = antigravityToolName(call?.name);
+      if (name === '') return;
+      blocks.push({
+        type: 'tool_use',
+        id: id(record.step_index + 1 + i),
+        name,
+        input: antigravityToolInputAsClaude(name, call.args, ''),
+      });
+    });
+    return blocks.length === 0 ? null : { ...base, type: 'assistant', message: { role: 'assistant', content: blocks } };
+  }
+  if (record.type === 'GENERIC') {
+    const failed = record.status !== 'DONE' || (typeof record.exit_code === 'number' && record.exit_code !== 0);
+    const result = { type: 'tool_result', tool_use_id: id(record.step_index), content: stringField(record.content) };
+    if (failed) result.is_error = true;
+    return { ...base, type: 'user', message: { role: 'user', content: [result] } };
+  }
+  if (record.type === 'SYSTEM_MESSAGE' && HARBOR_BLOCK.test(stringField(record.content))) {
+    return { ...base, type: 'attachment', attachment: { type: 'hook_additional_context', content: [record.content] } };
+  }
+  return null;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

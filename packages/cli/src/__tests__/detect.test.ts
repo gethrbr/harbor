@@ -29,6 +29,7 @@ const NONE = {
   copilot: false,
   gemini: false,
   opencode: false,
+  antigravity: false,
 };
 
 afterEach(async () => {
@@ -60,6 +61,22 @@ describe('detectAgents', () => {
     await writeFile(join(moved, '.gemini', 'settings.json'), '{}');
     vi.stubEnv('GEMINI_CLI_HOME', moved);
     expect((await detectAgents(home)).gemini).toBe(true);
+  });
+
+  // Antigravity CLI shares `~/.gemini` with Gemini CLI, so neither may be read off the other.
+  it('finds Antigravity CLI by its own folder under ~/.gemini, and not Gemini CLI with it', async () => {
+    await mkdir(join(home, '.gemini'), { recursive: true });
+    expect((await detectAgents(home)).antigravity).toBe(false);
+    await mkdir(join(home, '.gemini', 'antigravity-cli'), { recursive: true });
+    expect(await detectAgents(home)).toEqual({ ...NONE, antigravity: true });
+  });
+
+  it('finds Antigravity CLI by `agy` on PATH alone', async () => {
+    const bins = join(home, 'bins');
+    await mkdir(bins, { recursive: true });
+    await writeFile(join(bins, process.platform === 'win32' ? 'agy.exe' : 'agy'), '', { mode: 0o755 });
+    vi.stubEnv('PATH', bins);
+    expect((await detectAgents(home)).antigravity).toBe(true);
   });
 
   it('finds OpenCode by its config folder or its installer binary', async () => {
@@ -199,15 +216,21 @@ describe('selectAgents: flags are absolute, detection is the default', () => {
     expect(selection.agents).toEqual(['claude']);
   });
 
-  it('orders all six the same way `readActiveCredential` does', () => {
-    const all = { claude: true, codex: true, cursor: true, copilot: true, gemini: true, opencode: true };
-    expect(selectAgents(all).agents).toEqual(['claude', 'codex', 'cursor', 'copilot', 'gemini', 'opencode']);
+  it('orders all seven the same way `readActiveCredential` does', () => {
+    const all = { claude: true, codex: true, cursor: true, copilot: true, gemini: true, opencode: true, antigravity: true };
+    expect(selectAgents(all).agents).toEqual(['claude', 'codex', 'cursor', 'copilot', 'gemini', 'opencode', 'antigravity']);
   });
 
   it('configures Gemini CLI and OpenCode when detected, and their flags win', () => {
     expect(selectAgents({ ...none, gemini: true }).agents).toEqual(['gemini']);
     expect(selectAgents({ ...none, claude: true, gemini: true }, { gemini: false }).agents).toEqual(['claude']);
     expect(selectAgents(none, { opencode: true }).agents).toEqual(['opencode']);
+  });
+
+  it('configures Antigravity CLI when detected, and --antigravity / --no-antigravity win', () => {
+    expect(selectAgents({ ...none, antigravity: true }).agents).toEqual(['antigravity']);
+    expect(selectAgents({ ...none, claude: true, antigravity: true }, { antigravity: false }).agents).toEqual(['claude']);
+    expect(selectAgents(none, { antigravity: true }).agents).toEqual(['antigravity']);
   });
 
   it('configures Copilot when it is detected, and --no-copilot removes it', () => {

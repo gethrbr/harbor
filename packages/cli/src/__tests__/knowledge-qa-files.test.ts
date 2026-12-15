@@ -51,7 +51,7 @@ describe('a repo with no git remote', () => {
       home,
       env: {},
       now: new Date('2026-12-06T09:00:00.000Z'),
-      agents: { claude: true, codex: false, cursor: false, copilot: false, gemini: false, opencode: false },
+      agents: { claude: true, codex: false, cursor: false, copilot: false, gemini: false, opencode: false, antigravity: false },
       skipUnder: [],
       historyCache: null,
     });
@@ -77,7 +77,7 @@ describe('files the backend can change', () => {
       home,
       env: {},
       now: new Date('2026-12-06T09:00:00.000Z'),
-      agents: { claude: true, codex: false, cursor: false, copilot: false, gemini: false, opencode: false },
+      agents: { claude: true, codex: false, cursor: false, copilot: false, gemini: false, opencode: false, antigravity: false },
       skipUnder: [],
       historyCache: null,
     });

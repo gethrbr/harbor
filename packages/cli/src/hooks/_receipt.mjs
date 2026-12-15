@@ -69,10 +69,12 @@ function plain() {
  * `hookAgent()` answers `'cursor' | null`. Copilot's hooks document no person channel on
  * any event, so nothing is sent: a field nobody reads is one strict validator away from
  * costing the context beside it. OpenCode's plugin API has no line to the person from a
- * hook either: its plugin drops `systemMessage`, so nothing is sent.
+ * hook either: its plugin drops `systemMessage`, so nothing is sent. Antigravity CLI documents
+ * a person-only step (`metadata.user_markdown`) that no run has proven yet, and its strict
+ * parser would void the recall beside a key it refuses, so nothing is sent there either.
  */
 export function receiptCapable(agent) {
-  return agent !== 'cursor' && agent !== 'copilot' && agent !== 'opencode';
+  return agent !== 'cursor' && agent !== 'copilot' && agent !== 'opencode' && agent !== 'antigravity';
 }
 
 /**

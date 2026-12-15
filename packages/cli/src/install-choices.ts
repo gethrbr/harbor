@@ -37,6 +37,8 @@ export interface InstallChoices {
   readonly gemini?: boolean;
   /** `--no-opencode` was given. Optional for the reason `copilot` is. */
   readonly opencode?: boolean;
+  /** `--no-antigravity` was given. Optional for the reason `copilot` is. */
+  readonly antigravity?: boolean;
 }
 
 export const NO_OPT_OUTS: InstallChoices = {
@@ -70,6 +72,7 @@ export async function readInstallChoices(): Promise<InstallChoices> {
       copilot: readFlag(obj, 'copilot'),
       gemini: readFlag(obj, 'gemini'),
       opencode: readFlag(obj, 'opencode'),
+      antigravity: readFlag(obj, 'antigravity'),
     };
   } catch {
     return NO_OPT_OUTS;
@@ -91,6 +94,7 @@ export async function writeInstallChoices(choices: InstallChoices): Promise<void
   if (choices.copilot === false) body.copilot = false;
   if (choices.gemini === false) body.gemini = false;
   if (choices.opencode === false) body.opencode = false;
+  if (choices.antigravity === false) body.antigravity = false;
   try {
     await ensureConfigDir(harborDir());
     await writeFileAtomic(installChoicesFile(), `${JSON.stringify(body, null, 2)}\n`);
@@ -114,6 +118,7 @@ export function initArgv(choices: InstallChoices): readonly string[] {
   if (choices.copilot === false) argv.push('--no-copilot');
   if (choices.gemini === false) argv.push('--no-gemini');
   if (choices.opencode === false) argv.push('--no-opencode');
+  if (choices.antigravity === false) argv.push('--no-antigravity');
   argv.push('--no-import-rules');
   return argv;
 }

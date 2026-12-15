@@ -20,9 +20,9 @@ import { CLOUD_EDITION } from './_edition.js';
 /** Every secret planted below carries this, so one search proves none of them printed. */
 const SECRET = 'PLANTED_SECRET';
 
-const NO_AGENTS = { claude: false, codex: false, cursor: false, copilot: false, gemini: false, opencode: false } as const;
+const NO_AGENTS = { claude: false, codex: false, cursor: false, copilot: false, gemini: false, opencode: false, antigravity: false } as const;
 // The four agents these cases were written for; Gemini and OpenCode have their own tests.
-const ALL_AGENTS = { claude: true, codex: true, cursor: true, copilot: true, gemini: false, opencode: false } as const;
+const ALL_AGENTS = { claude: true, codex: true, cursor: true, copilot: true, gemini: false, opencode: false, antigravity: false } as const;
 const fixedVersion: VersionProbe = async () => '1.2.3';
 
 let home: string;

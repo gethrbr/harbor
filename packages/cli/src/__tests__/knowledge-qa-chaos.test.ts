@@ -13,8 +13,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { KnowledgeSnapshot } from '../knowledge/contract.js';
 import { scanKnowledgeReport, type KnowledgeScanReport } from '../knowledge/scan.js';
 
-const CLAUDE_ONLY = { claude: true, codex: false, cursor: false, copilot: false, gemini: false, opencode: false } as const;
-const ALL = { claude: true, codex: true, cursor: true, copilot: true, gemini: false, opencode: false } as const;
+const CLAUDE_ONLY = { claude: true, codex: false, cursor: false, copilot: false, gemini: false, opencode: false, antigravity: false } as const;
+const ALL = { claude: true, codex: true, cursor: true, copilot: true, gemini: false, opencode: false, antigravity: false } as const;
 const SECRET = 'QA-MADE-UP-SECRET-91c2';
 
 let home: string;

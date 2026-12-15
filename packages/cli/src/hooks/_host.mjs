@@ -2,7 +2,7 @@
 // Cursor, Copilot and Devin payloads, tool names and file paths.
 // Node built-ins only, like every hook module, and nothing here may throw to the hook.
 
-import { closeSync, existsSync, openSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, renameSync, statSync, unlinkSync, writeSync } from 'node:fs';
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import { HARBOR_DIR, HARBOR_HOME_IS_OWN, HOME, readJsonFile } from './_home.mjs';
 import { resolve as resolveCommand } from './_resolve-command.mjs';
@@ -32,7 +32,7 @@ import { COPILOT_TOOL_NAMES } from './_transcript.mjs';
  */
 let agentHint = null;
 
-/** `'cursor' | 'copilot' | 'gemini' | 'opencode' | null`: what `adoptHookInput` last learned. */
+/** `'cursor' | 'copilot' | 'gemini' | 'opencode' | 'antigravity' | null`: what `adoptHookInput` last learned. */
 export function hookAgent() {
   return agentHint;
 }
@@ -130,6 +130,16 @@ export function geminiWillCompress(input, cwd, dir = geminiDir()) {
 }
 
 /**
+ * Whether this hook process was spawned by Harbor's own Antigravity CLI (`agy`) hook. agy
+ * hands a handler no `env`, so every command `providers/antigravity.ts` writes into
+ * `~/.gemini/config/hooks.json` starts `HARBOR_HOST_AGENT=antigravity`. Read at call time,
+ * for the tests.
+ */
+export function hostIsAntigravity() {
+  return process.env[COPILOT_HOST_ENV] === 'antigravity';
+}
+
+/**
  * Whether this hook process was spawned by Harbor's OpenCode plugin, which sets
  * `HARBOR_HOST_AGENT=opencode` on every script it runs and hands it a payload already in
  * Claude Code's shape.
@@ -210,6 +220,7 @@ export function hostAgentName() {
   if (agentHint === 'copilot') return 'copilot';
   if (agentHint === 'gemini') return 'gemini';
   if (agentHint === 'opencode') return 'opencode';
+  if (agentHint === 'antigravity') return 'antigravity';
   const path = adoptedTranscriptPath;
   if (/[\\/]sessions[\\/](?:.+[\\/])?rollout-[^\\/]*\.jsonl$/.test(path)) return 'codex';
   if (/[\\/]projects[\\/][^\\/]+[\\/][0-9a-f-]{36}\.jsonl$/i.test(path)) return 'claude';
@@ -261,10 +272,16 @@ export function adoptHookInput(input) {
           ? 'gemini'
           : hostIsOpenCode()
             ? 'opencode'
-            : null;
+            : hostIsAntigravity()
+              ? 'antigravity'
+              : null;
   if (agentHint === 'gemini') {
     adoptGeminiInput(input);
     speakGemini();
+  }
+  if (agentHint === 'antigravity') {
+    adoptAntigravityInput(input);
+    speakAntigravity();
   }
   adoptedCwd = hookCwd(input);
   let event = canonicalEvent(input?.hook_event_name);
@@ -478,6 +495,294 @@ function speakGemini() {
     }
     return write(chunk, ...rest);
   };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Antigravity CLI (`agy` 1.5.31), read off the hooks reference agy installs with itself
+// (`antigravity-cli/builtin/skills/agy-customizations/docs/hooks.md`). Its payload is
+// camelCase (`conversationId`, `transcriptPath`, `hookEventName`, `toolCall: {id, name,
+// args}`), its events are its own, and it parses each event's answer strictly: one key it
+// does not know voids the whole answer, and the hook fails open. So every answer is built
+// here, per event, from Claude Code's, and nothing else reaches agy's stdout.
+
+/**
+ * agy's events, in Claude Code's names. `PreInvocation` fires before EVERY model call in a
+ * turn; only the first (`invocationNum` 0) is the person's prompt.
+ */
+export const ANTIGRAVITY_EVENTS = {
+  SessionStart: 'SessionStart',
+  PreInvocation: 'UserPromptSubmit',
+  PreToolUse: 'PreToolUse',
+  PostToolUse: 'PostToolUse',
+  Stop: 'Stop',
+};
+
+/** agy's tool names (its transcripts and hooks reference) that have a Claude name. */
+export const ANTIGRAVITY_TOOL_NAMES = {
+  run_command: 'Bash',
+  read_file: 'Read',
+  view_file: 'Read',
+  edit_file: 'Edit',
+  write_file: 'Write',
+  grep_search: 'Grep',
+  find_by_name: 'Glob',
+  invoke_subagent: 'Agent',
+};
+
+/** One agy tool name in Claude's spelling; an MCP tool as `mcp__<server>__<tool>`. */
+export function antigravityToolName(raw) {
+  const name = stringField(raw);
+  if (Object.hasOwn(ANTIGRAVITY_TOOL_NAMES, name)) return ANTIGRAVITY_TOOL_NAMES[name];
+  const mcp = /^mcp_([^_]+)_(.+)$/.exec(name);
+  return mcp ? `mcp__${mcp[1]}__${mcp[2]}` : name;
+}
+
+/**
+ * One argument as agy meant it. Its transcript keeps every argument JSON-encoded
+ * (`"Path": "\"/a/b.ts\""`); its hook payload shows them plain. Either reads the same here.
+ */
+function antigravityArg(value) {
+  if (typeof value !== 'string' || value.length < 2 || !value.startsWith('"') || !value.endsWith('"')) return value;
+  try {
+    const parsed = JSON.parse(value);
+    return typeof parsed === 'string' ? parsed : value;
+  } catch {
+    return value;
+  }
+}
+
+/** `edit_file`'s `Edits`, a list or the list JSON-encoded, as `{Target, Replacement}` rows. */
+function antigravityEdits(value) {
+  let list = value;
+  if (typeof list === 'string') {
+    try {
+      list = JSON.parse(list);
+    } catch {
+      return [];
+    }
+  }
+  return Array.isArray(list) ? list.filter((edit) => edit !== null && typeof edit === 'object') : [];
+}
+
+/**
+ * agy's arguments (`CommandLine`, `Path`, `Target`/`Replacement` or `Edits`, `Content`,
+ * `Query`/`SearchPath`, `Prompt`/`Role`/`TypeName`) as Claude's, so the guardrails and the
+ * file rules read one vocabulary. Anything not named here is kept as it came.
+ */
+export function antigravityToolInputAsClaude(tool, raw, cwd) {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return raw;
+  const args = Object.fromEntries(Object.entries(raw).map(([key, value]) => [key, antigravityArg(value)]));
+  const path = stringField(args.Path) || stringField(args.AbsolutePath) || stringField(args.TargetFile);
+  const file = path === '' ? {} : { file_path: againstCwd(path, cwd) };
+  if (tool === 'Bash') return { ...args, command: stringField(args.CommandLine) };
+  if (tool === 'Read') return { ...args, ...file };
+  if (tool === 'Write') return { ...args, ...file, content: stringField(args.Content) };
+  if (tool === 'Edit') {
+    const edits = antigravityEdits(args.Edits);
+    if (edits.length === 0) {
+      return { ...args, ...file, old_string: stringField(args.Target), new_string: stringField(args.Replacement) };
+    }
+    return {
+      ...args,
+      ...file,
+      ...(edits.length === 1 ? { old_string: stringField(edits[0].Target) } : {}),
+      new_string: edits.map((edit) => stringField(edit.Replacement)).join('\n'),
+    };
+  }
+  if (tool === 'Grep') return { ...args, pattern: stringField(args.Query), path: stringField(args.SearchPath) };
+  if (tool === 'Glob') return { ...args, pattern: stringField(args.Pattern), path: stringField(args.SearchDirectory) };
+  if (tool === 'Agent') {
+    return { ...args, prompt: stringField(args.Prompt), description: stringField(args.Role), subagent_type: stringField(args.TypeName) };
+  }
+  return args;
+}
+
+/** The person's words in agy's `<USER_REQUEST>` frame (its transcript), or the text as it came. */
+export function antigravityPrompt(text) {
+  const raw = stringField(text);
+  const inner = /<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>/.exec(raw);
+  return inner ? inner[1] : raw;
+}
+
+/** The agy event and conversation this process answers, set by `adoptAntigravityInput`. */
+let antigravityEvent = '';
+let antigravitySession = '';
+
+/**
+ * agy's payload in Claude Code's shape, in place. A `PreInvocation` past the turn's first
+ * model call keeps its own name and gets no `prompt`, so the recall hook does nothing for it
+ * (no second bundle, no second session-row prompt); its answer is only the notes the tool
+ * events left (`antigravityAnswer`). `continuationActive` is Claude's `stop_hook_active`: the
+ * Stop after a turn Harbor continued lets the agent stop.
+ */
+export function adoptAntigravityInput(input) {
+  if (input === null || typeof input !== 'object') return;
+  const event = stringField(input.hookEventName) || stringField(input.hook_event_name);
+  antigravityEvent = event;
+  const laterCall = event === 'PreInvocation' && typeof input.invocationNum === 'number' && input.invocationNum > 0;
+  input.hook_event_name = laterCall ? event : Object.hasOwn(ANTIGRAVITY_EVENTS, event) ? ANTIGRAVITY_EVENTS[event] : event;
+  if (typeof input.session_id !== 'string') input.session_id = stringField(input.conversationId);
+  antigravitySession = input.session_id;
+  if (typeof input.transcript_path !== 'string') input.transcript_path = stringField(input.transcriptPath);
+  if (stringField(input.cwd).trim() === '' && Array.isArray(input.workspacePaths) && typeof input.workspacePaths[0] === 'string') {
+    input.cwd = input.workspacePaths[0];
+  }
+  if (input.hook_event_name === 'UserPromptSubmit' && typeof input.prompt !== 'string') {
+    input.prompt = antigravityPrompt(input.lastUserInput);
+  }
+  const call = input.toolCall;
+  if (call !== null && typeof call === 'object' && !Array.isArray(call)) {
+    input.tool_name = antigravityToolName(call.name);
+    input.tool_input = antigravityToolInputAsClaude(input.tool_name, call.args, stringField(input.cwd));
+    if (typeof call.id === 'string') input.tool_use_id = call.id;
+  }
+  if (event === 'Stop') input.stop_hook_active = input.continuationActive === true;
+}
+
+/** Claude's `additionalContext` in any of the spellings Harbor's hooks write, or `''`. */
+function contextOf(out) {
+  return (
+    stringField(out?.hookSpecificOutput?.additionalContext) ||
+    stringField(out?.additionalContext) ||
+    stringField(out?.additional_context)
+  );
+}
+
+/**
+ * Claude Code's answer as agy's, for one agy event. Only the keys agy documents for that
+ * event, since any other voids the answer:
+ * - `PreInvocation`/`SessionStart`: `{injectSteps, terminationBehavior}`. Context, and the
+ *   `notes` earlier tool events left, go in as system messages; a blocked prompt is an
+ *   `errorMessage` step and `terminate`. The person's line (`systemMessage`) is not sent:
+ *   `receiptCapable` says no for agy.
+ * - `PreToolUse`: `{decision, reason}` for a `deny` or an `ask`, else `{}`. An `allow` is
+ *   never sent, since it would skip agy's own permission prompt.
+ * - `PostToolUse`: `{}`. It has no context channel (`overwriteResult` replaces the result).
+ * - `Stop`: `{decision: "continue", reason}` where Claude would be blocked or handed Stop
+ *   context, else `{}`.
+ */
+export function asAntigravityOutput(out, event, notes = []) {
+  const answer = out !== null && typeof out === 'object' && !Array.isArray(out) ? out : {};
+  const context = contextOf(answer);
+  const blocked = answer.decision === 'block' || answer.decision === 'deny';
+  const reason = stringField(answer.reason);
+  if (event === 'PreInvocation' || event === 'SessionStart') {
+    const steps = [...notes, context]
+      .filter((text) => text !== '')
+      .map((text) => ({ systemMessage: { systemMessage: text } }));
+    if (blocked && reason !== '') steps.push({ errorMessage: { userMessage: reason } });
+    return { injectSteps: steps, terminationBehavior: blocked ? 'terminate' : '' };
+  }
+  if (event === 'PreToolUse') {
+    const specific = answer.hookSpecificOutput;
+    const decision = stringField(specific?.permissionDecision) || (blocked ? 'deny' : '');
+    if (decision !== 'deny' && decision !== 'ask') return {};
+    return { decision, reason: stringField(specific?.permissionDecisionReason) || reason };
+  }
+  if (event === 'Stop') {
+    const said = blocked ? reason : context;
+    return said === '' ? {} : { decision: 'continue', reason: said };
+  }
+  return {};
+}
+
+/**
+ * Where a tool event's context waits for the next model call: agy's tool events cannot hand
+ * the model text, and its `PreInvocation` can, before the call that reads the tool's result.
+ * One JSON string per line, per conversation.
+ */
+function antigravityNotesPath(sessionId) {
+  if (!/^[A-Za-z0-9-]{1,128}$/.test(sessionId)) return '';
+  return join(HARBOR_DIR, 'antigravity-notes', `${sessionId}.jsonl`);
+}
+
+function keepAntigravityNote(sessionId, text) {
+  const path = antigravityNotesPath(sessionId);
+  if (path === '') return;
+  try {
+    mkdirSync(join(HARBOR_DIR, 'antigravity-notes'), { recursive: true, mode: 0o700 });
+    appendFileSync(path, `${JSON.stringify(text)}\n`, { mode: 0o600 });
+  } catch {
+    // A note that cannot be kept is one the agent goes without; the call itself goes on.
+  }
+}
+
+/** The notes waiting for this conversation, taken (each once), oldest first. */
+export function takeAntigravityNotes(sessionId) {
+  const path = antigravityNotesPath(sessionId);
+  if (path === '') return [];
+  // Renamed first, so a tool event writing now starts a new file rather than losing a line.
+  const taken = `${path}.${process.pid}`;
+  try {
+    renameSync(path, taken);
+  } catch {
+    return [];
+  }
+  try {
+    const notes = [];
+    for (const line of readFileSync(taken, 'utf8').split('\n')) {
+      try {
+        const text = JSON.parse(line);
+        if (typeof text === 'string' && text !== '' && !notes.includes(text)) notes.push(text);
+      } catch {
+        // A torn line is skipped.
+      }
+    }
+    return notes;
+  } catch {
+    return [];
+  } finally {
+    try {
+      unlinkSync(taken);
+    } catch {
+      // Already gone.
+    }
+  }
+}
+
+/** This process's answer to agy: tool context kept for later, waiting notes taken now. */
+function antigravityAnswer(out) {
+  const event = antigravityEvent;
+  if (event === 'PreToolUse' || event === 'PostToolUse') {
+    const context = contextOf(out);
+    if (context !== '') keepAntigravityNote(antigravitySession, context);
+  }
+  const notes = event === 'PreInvocation' || event === 'SessionStart' ? takeAntigravityNotes(antigravitySession) : [];
+  return asAntigravityOutput(out, event, notes);
+}
+
+let speakingAntigravity = false;
+let antigravityAnswered = false;
+
+/**
+ * Every JSON answer a Harbor hook writes goes out in agy's shape, and a hook that wrote
+ * nothing still answers once, at exit: agy reads an empty stdout as invalid JSON (it logs
+ * it), and a later `PreInvocation` has the waiting notes to hand over.
+ */
+function speakAntigravity() {
+  if (speakingAntigravity) return;
+  speakingAntigravity = true;
+  const write = process.stdout.write.bind(process.stdout);
+  process.stdout.write = (chunk, ...rest) => {
+    if (typeof chunk === 'string' && chunk.trimStart().startsWith('{')) {
+      try {
+        const answer = antigravityAnswer(JSON.parse(chunk));
+        antigravityAnswered = true;
+        return write(JSON.stringify(answer), ...rest);
+      } catch {
+        // Not one JSON value: it goes out unchanged.
+      }
+    }
+    return write(chunk, ...rest);
+  };
+  process.on('exit', () => {
+    if (antigravityAnswered) return;
+    try {
+      writeSync(1, JSON.stringify(antigravityAnswer({})));
+    } catch {
+      // stdout is gone; agy fails open.
+    }
+  });
 }
 
 /**
