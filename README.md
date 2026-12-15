@@ -148,9 +148,27 @@ All of them in the [Guide](docs/guide.md#the-harbor-command).
 
 ## What Harbor sends
 
-Nothing, unless you say yes. `harbor local` and the desktop app ask once: "Send an anonymous weekly
-count to help Harbor? (y/N)". The answer is No unless you type y. It tells us how many people use
-Harbor, which download numbers cannot.
+Two anonymous counts, and nothing else.
+
+**Once per machine: an install count.** The first time Harbor is set up on a computer
+(`harbor local`, `harbor init` or the desktop app), it sends one event and says so. Download
+numbers cannot tell us how many people installed Harbor, because mirrors and scanners fetch every
+package thousands of times. The event has exactly these fields and no id, so it cannot be tied to
+you or to any later event:
+
+| Field | Example | What it is |
+|---|---|---|
+| `version` | `0.8.14` | the Harbor version |
+| `os`, `arch` | `darwin`, `arm64` | the operating system and processor type, nothing more |
+| `via` | `init` | `init` for a new setup, `daily` for a machine set up before this count existed |
+| `agents` | `["claude", "codex"]` | which coding agents have Harbor connected |
+
+It is sent once. If it cannot reach PostHog, the next run tries again. Once it lands, the date is
+kept in `~/.harbor/install-count.json` and it is never sent again. CI and test runs never send it.
+
+**Weekly, only if you say yes: a usage count.** `harbor local` and the desktop app ask once:
+"Send an anonymous weekly count to help Harbor? (y/N)". The answer is No unless you type y. It
+tells us how many people keep using Harbor.
 
 If you said yes, the daily job sends one line, at most once a week, with exactly these fields:
 
@@ -162,15 +180,15 @@ If you said yes, the daily job sends one line, at most once a week, with exactly
 | `agents` | `["claude", "codex"]` | which coding agents have Harbor connected |
 | `sessions_helped` | `12` | how many sessions Harbor gave its rules to in the last 7 days |
 
-Nothing else: no host name, user name, paths, repo names, prompts, rules or email. It goes to
-PostHog as one event with no person profile and no location lookup, and the project is set to
-discard IP addresses.
+Neither count sends a host name, user name, paths, repo names, prompts, rules or email. Each
+goes to PostHog as one event with no person profile and no location lookup, and the project drops
+IP addresses from both.
 
 - `harbor telemetry status` prints the exact line it would send next, and when.
 - `harbor telemetry off` turns it off; `harbor telemetry on` turns it on. The app has the same
   switch in Settings, Coding agents.
-- `HARBOR_TELEMETRY=0` or `DO_NOT_TRACK=1` turns it off on that machine whatever you answered
-  (`DO_NOT_TRACK=1` also stops the daily update check).
+- `HARBOR_TELEMETRY=0` or `DO_NOT_TRACK=1` turns both counts off on that machine, whatever you
+  answered (`DO_NOT_TRACK=1` also stops the daily update check).
 - The answer is kept in `~/.harbor/telemetry.json`. CI, tests and runs with no terminal never ask
   and never send.
 

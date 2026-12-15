@@ -26,6 +26,7 @@ import { readRepoRegistry } from './repos.js';
 import { retireSync, syncRetired, type RetireSyncResult } from './retire-sync.js';
 import { EMPTY_PAUSE, readSyncedConfig, resolveArms } from './state.js';
 import { buildSyncReport, postSyncReport } from './sync-report.js';
+import { describeInstallSend, sendInstallOnce, systemInstallFacts, type InstallSendResult } from './install-count.js';
 import { describeUsageSend, sendUsageIfDue, systemUsageFacts, type UsageSendResult } from './telemetry.js';
 
 /**
@@ -61,6 +62,8 @@ export interface DailyReport {
   readonly report: DailyArm;
   /** The opt-in weekly anonymous count (`telemetry.ts`). Off unless the person said yes. */
   readonly usage: DailyArm;
+  /** The one-time anonymous install count (`install-count.ts`), for machines set up before it. */
+  readonly install: DailyArm;
   readonly release: DailyArm;
 }
 
@@ -74,6 +77,8 @@ export interface DailyOptions {
   readonly retire?: () => Promise<RetireSyncResult>;
   /** Test seam for the weekly usage count. */
   readonly usage?: () => Promise<UsageSendResult>;
+  /** Test seam for the one-time install count. */
+  readonly install?: () => Promise<InstallSendResult>;
 }
 
 const ok = (detail: string): DailyArm => ({ kind: 'ok', detail });
@@ -247,6 +252,25 @@ async function sendUsage(opts: DailyOptions, now: Date): Promise<DailyArm> {
   return result.kind === 'sent' ? ok(detail) : result.kind === 'failed' ? failed(detail) : skipped(detail);
 }
 
+/** The install count, as an arm. A failure is silent to the person and tried on the next run. */
+async function sendInstall(opts: DailyOptions, now: Date): Promise<DailyArm> {
+  let result: InstallSendResult;
+  try {
+    result = await (opts.install ??
+      (async () =>
+        sendInstallOnce({
+          via: 'daily',
+          facts: await systemInstallFacts(),
+          now,
+          ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
+        })))();
+  } catch (err) {
+    result = { kind: 'failed', message: message(err) };
+  }
+  const detail = describeInstallSend(result);
+  return result.kind === 'sent' ? ok(detail) : result.kind === 'failed' ? failed(detail) : skipped(detail);
+}
+
 export async function runDaily(opts: DailyOptions): Promise<DailyReport> {
   const clock = opts.now ?? ((): Date => new Date());
 
@@ -266,13 +290,14 @@ export async function runDaily(opts: DailyOptions): Promise<DailyReport> {
 
   // Before the sign-in: a machine that is signed out still counts, and needs no token.
   const usage = await sendUsage(opts, clock());
+  const install = await sendInstall(opts, clock());
 
   let credentials;
   try {
     credentials = await resolveCredentials();
   } catch (err) {
     const none = skipped('No usable credential.');
-    return { retired, credential: failed(message(err)), repos: [], report: none, usage, release: none };
+    return { retired, credential: failed(message(err)), repos: [], report: none, usage, install, release: none };
   }
   if (!credentials) {
     const none = skipped('Not signed in.');
@@ -282,6 +307,7 @@ export async function runDaily(opts: DailyOptions): Promise<DailyReport> {
       repos: [],
       report: none,
       usage,
+      install,
       release: await checkRelease(opts.fetchImpl, clock()),
     };
   }
@@ -304,7 +330,7 @@ export async function runDaily(opts: DailyOptions): Promise<DailyReport> {
   // Last: the only arm that talks to a host outside our control (registry.npmjs.org).
   const release = await checkRelease(opts.fetchImpl, clock());
 
-  return { retired, credential, repos, report, usage, release };
+  return { retired, credential, repos, report, usage, install, release };
 }
 
 /** What `harbor daily` prints when a person runs it by hand. */
@@ -332,6 +358,7 @@ export function renderDaily(report: DailyReport): string {
   }
   lines.push(`${mark(report.report)} usage note  ${report.report.detail}`);
   lines.push(`${mark(report.usage)} usage count ${report.usage.detail}`);
+  lines.push(`${mark(report.install)} install     ${report.install.detail}`);
   lines.push(`${mark(report.release)} new version ${report.release.detail}`);
   return lines.join('\n');
 }

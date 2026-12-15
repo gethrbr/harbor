@@ -562,6 +562,20 @@ async function askUsageOnce(interactive: boolean): Promise<void> {
   }
 }
 
+/**
+ * The one-time anonymous install count, at the end of setup (`install-count.ts`). On by
+ * default, so it says so when it sends. Never throws; a failure is tried by `harbor daily`.
+ */
+async function countInstallOnce(json: boolean): Promise<void> {
+  try {
+    const install = await import('./install-count.js');
+    const result = await install.sendInstallOnce({ via: 'init', facts: await install.systemInstallFacts() });
+    if (result.kind === 'sent' && !json) process.stderr.write(`${install.INSTALL_SENT_LINE}\n`);
+  } catch {
+    // `harbor daily` tries again.
+  }
+}
+
 async function runLocalVerb(rest: readonly string[], flags: ParsedArgs['flags']): Promise<number> {
   const local = await import('./commands/local.js');
   const deps = await localDeps(flags);
@@ -717,6 +731,7 @@ export async function main(argv: readonly string[]): Promise<number> {
         importRules: importRulesFlag(flags),
       });
       output(json, result, renderInit(result));
+      await countInstallOnce(json);
       await askUsageOnce(!json && process.stdin.isTTY === true);
       return 0;
     }
