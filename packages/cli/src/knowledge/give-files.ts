@@ -6,8 +6,9 @@
 // the rule anywhere the person cannot see. In a project, Claude Code reads
 // CLAUDE.md, Gemini CLI its context file (GEMINI.md, or AGENTS.md when its
 // `context.fileName` names it), and the rest AGENTS.md at the root. For every
-// project: `~/.claude/CLAUDE.md`, Codex's `AGENTS.md`, Gemini's `GEMINI.md`
-// and OpenCode's `AGENTS.md`; Cursor and Copilot keep no such file.
+// project: `~/.claude/CLAUDE.md`, Codex's `AGENTS.md`, Gemini's `GEMINI.md`,
+// OpenCode's `AGENTS.md` and Antigravity's `~/.gemini/GEMINI.md`; Cursor and
+// Copilot keep no such file.
 
 import { join } from 'node:path';
 
@@ -20,6 +21,8 @@ export interface GiveFolders {
   readonly codexDir: string;
   readonly geminiDir: string;
   readonly openCodeConfigDir: string;
+  /** `~/.gemini`, where Antigravity reads its global GEMINI.md (`antigravityRulesDir`). */
+  readonly antigravityDir: string;
 }
 
 const AGENTS_MD = 'AGENTS.md';
@@ -43,6 +46,8 @@ function globalPath(agent: AgentId, folders: GiveFolders, geminiNames: readonly 
   if (agent === 'codex') return join(folders.codexDir, AGENTS_MD);
   if (agent === 'opencode') return join(folders.openCodeConfigDir, AGENTS_MD);
   if (agent === 'gemini') return join(folders.geminiDir, geminiName(geminiNames));
+  // Antigravity reads `~/.gemini/GEMINI.md` whatever Gemini's settings say; never its `config/` folder.
+  if (agent === 'antigravity') return join(folders.antigravityDir, GEMINI_DEFAULT_CONTEXT);
   return null;
 }
 

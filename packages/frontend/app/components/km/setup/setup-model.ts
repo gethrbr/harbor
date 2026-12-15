@@ -129,6 +129,7 @@ const PROJECT_FILE: Record<AgentId, string> = {
   copilot: "AGENTS.md",
   gemini: "GEMINI.md",
   opencode: "AGENTS.md",
+  antigravity: "AGENTS.md",
 };
 
 /** The main file in your home folder each agent reads; Cursor and Copilot have none Harbor reads. */
@@ -137,6 +138,7 @@ const MAIN_FILE: Partial<Record<AgentId, string>> = {
   codex: "AGENTS.md",
   gemini: "GEMINI.md",
   opencode: "AGENTS.md",
+  antigravity: "GEMINI.md",
 };
 
 const NOTE_KIND: Partial<Record<AgentId, SourceKind>> = {

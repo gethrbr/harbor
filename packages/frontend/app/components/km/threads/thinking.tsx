@@ -14,7 +14,7 @@ import { useEffect, useRef } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 
 import { AgentLogo } from "@/components/km/agent-logo";
-import { AGENTS, CHAT_ONLY_AGENTS, type LogoId } from "@/components/km/model";
+import { AGENTS, type LogoId } from "@/components/km/model";
 import { HarbourMark } from "@/components/km/parts";
 import { cn } from "@/lib/utils";
 
@@ -23,10 +23,7 @@ import { clockText } from "./stream-model";
 
 /** An agent's id from its name as the chat writes it ("Claude Code"). */
 export function agentIdByName(name: string): LogoId | null {
-  const found = [
-    ...Object.values(AGENTS),
-    ...Object.values(CHAT_ONLY_AGENTS),
-  ].find((agent) => agent.name === name);
+  const found = Object.values(AGENTS).find((agent) => agent.name === name);
   return found ? found.id : null;
 }
 

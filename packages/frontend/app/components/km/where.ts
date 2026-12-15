@@ -298,6 +298,7 @@ export const PROVIDER_OF: Record<AgentId, string> = {
   copilot: "copilot",
   gemini: "gemini_cli",
   opencode: "opencode",
+  antigravity: "antigravity",
 };
 
 /**

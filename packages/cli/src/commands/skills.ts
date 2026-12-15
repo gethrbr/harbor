@@ -56,6 +56,7 @@ const AGENT_NAME: Record<AgentId, string> = {
   copilot: 'Copilot',
   gemini: 'Gemini CLI',
   opencode: 'OpenCode',
+  antigravity: 'Antigravity',
 };
 
 /** What this command reads and writes, swapped by tests. */

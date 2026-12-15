@@ -41,7 +41,7 @@ export type SetupRowState = "ok" | "warn" | "info";
 export interface SetupRow {
   id: string;
   group: "harbor" | "agents";
-  /** Any agent Harbor wires: one whose rules it reads, or Antigravity, whose hooks only. */
+  /** Any agent Harbor wires: one whose rules it reads, or a chat-only one, whose hooks only. */
   agent?: LogoId;
   title: string;
   state: SetupRowState;
@@ -249,7 +249,7 @@ export function sharedFixes(rows: readonly SetupRow[]): Map<string, number> {
 
 /**
  * The agents Harbor is connected to whose rules it reads: each agent row that
- * is ok. Antigravity's hooks are wired, but Harbor reads no rules file of its.
+ * is ok. A chat-only agent's hooks may be wired, but Harbor reads no rules file of its.
  */
 export function connectedAgents(rows: readonly SetupRow[]): AgentId[] {
   return rows.flatMap((row) =>

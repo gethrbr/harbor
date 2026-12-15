@@ -9,6 +9,7 @@ export const AGENT_LABEL: Record<AgentId, string> = {
   copilot: 'Copilot',
   gemini: 'Gemini CLI',
   opencode: 'OpenCode',
+  antigravity: 'Antigravity',
 };
 
 export const SOURCE_LABEL: Record<SourceKind, string> = {
@@ -20,6 +21,7 @@ export const SOURCE_LABEL: Record<SourceKind, string> = {
   'copilot-path-instructions': 'Copilot path instructions',
   'gemini-md': 'GEMINI.md',
   'windsurf-rules': '.windsurfrules',
+  'antigravity-rule': 'Antigravity rules',
   'global-claude-md': 'Your main CLAUDE.md',
   'global-agents-md': 'Your main AGENTS.md',
   'claude-memory': 'Notes Claude wrote itself',

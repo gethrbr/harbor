@@ -45,6 +45,7 @@ const AGENT_NAME: Record<AgentId, string> = {
   copilot: 'Copilot',
   gemini: 'Gemini',
   opencode: 'OpenCode',
+  antigravity: 'Antigravity',
 };
 
 /** One numbered entry of `shared`: an import between two files, or a rule in many projects. */

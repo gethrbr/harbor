@@ -33,6 +33,7 @@ import { codexSettings } from './codex-config.js';
 import { resolveGeminiPaths } from '../providers/gemini-paths.js';
 import { resolveOpenCodePaths } from '../providers/opencode-paths.js';
 import {
+  ANTIGRAVITY_RULE_NAMES,
   claudeReadsAgentsMd,
   CODEX_OVERRIDE,
   LOADED_BY,
@@ -170,10 +171,14 @@ export function repoKind(
   if (/(?:^|\/)\.cursor\/rules\/.+\.mdc?$/.test(rel)) return 'cursor-rule';
   if (/(?:^|\/)\.github\/copilot-instructions\.md$/.test(rel)) return 'copilot-instructions';
   if (/(?:^|\/)\.github\/instructions\/.+\.instructions\.md$/.test(rel)) return 'copilot-path-instructions';
+  if (ANTIGRAVITY_RULE.test(rel)) return 'antigravity-rule';
   if (codexFallbacks.includes(name) && /\.md$/i.test(name)) return 'agents-md';
   if (geminiNames.includes(name) && /\.md$/i.test(name)) return 'gemini-md';
   return null;
 }
+
+/** Antigravity's rule files in a customization root: `.agents/rules/<name>.md` and its other spellings. */
+const ANTIGRAVITY_RULE = /(?:^|\/)(?:\.agents?|_agents?)\/rules\/[^/]+\.md$/;
 
 /** A repo's skill roots, by the agent folder each sits in. */
 const REPO_SKILL_ROOTS = [
@@ -181,6 +186,10 @@ const REPO_SKILL_ROOTS = [
   { dir: '.codex/skills', root: 'codex' },
   { dir: '.cursor/skills', root: 'cursor' },
   { dir: '.agents/skills', root: 'agents' },
+  // Antigravity also takes these spellings of `.agents` (agy's `agy-customizations`).
+  { dir: '.agent/skills', root: 'antigravity' },
+  { dir: '_agents/skills', root: 'antigravity' },
+  { dir: '_agent/skills', root: 'antigravity' },
   // OpenCode reads both spellings.
   { dir: '.opencode/skills', root: 'opencode' },
   { dir: '.opencode/skill', root: 'opencode' },
@@ -502,6 +511,14 @@ export async function repoSources(
       ? union(file.loaders, ['gemini'])
       : file.loaders.filter((agent) => agent !== 'gemini');
   }
+  // Antigravity reads AGENTS.md and GEMINI.md by name, whatever Gemini's settings say, and
+  // its own `.agents/rules/*.md`; not a Codex fallback name or a Gemini `context.fileName`.
+  for (const file of byPath.values()) {
+    file.loaders =
+      ANTIGRAVITY_RULE_NAMES.includes(basename(file.path)) || file.kind === 'antigravity-rule'
+        ? union(file.loaders, ['antigravity'])
+        : file.loaders.filter((agent) => agent !== 'antigravity');
+  }
   // OpenCode reads every file its config's `instructions` names, from the project's root.
   const ownInstructions = await openCodeRepoInstructions(repo.path);
   for (const entry of ownInstructions) {
@@ -723,6 +740,14 @@ export interface MachinePaths {
 }
 
 /**
+ * The folder Antigravity keeps its global rules in: `~/.gemini`, always under the home
+ * folder (`GEMINI_CLI_HOME` is Gemini CLI's, not agy's). Its own settings live in `config/`.
+ */
+export function antigravityRulesDir(home: string): string {
+  return join(home, '.gemini');
+}
+
+/**
  * The machine-wide files: the global CLAUDE.md (with its imports) and AGENTS.md,
  * every Claude project's memory notes, Codex's memories, and each agent's own
  * skills. `projectRepo` maps a Claude project folder to its repo id.
@@ -810,6 +835,25 @@ export async function machineSources(
     for (const file of await source('gemini-md', join(geminiDir, name), paths.home)) {
       files.push({ ...file, loaders: geminiNames.includes(name) ? ['gemini'] : [] });
     }
+  }
+  // Antigravity's global rules (agy's `rules.md` and `agy-customizations`): GEMINI.md and
+  // AGENTS.md in `~/.gemini` and in `~/.gemini/config`, and `~/.gemini/config/rules/*.md`.
+  // A file Gemini CLI reads too is one file with both readers.
+  const agyDir = antigravityRulesDir(paths.home);
+  const agyConfig = join(agyDir, 'config');
+  const agyRules = [
+    ...ANTIGRAVITY_RULE_NAMES.map((name) => join(agyDir, name)),
+    ...ANTIGRAVITY_RULE_NAMES.map((name) => join(agyConfig, name)),
+    ...(await markdownUnder(join(agyConfig, 'rules'), 0)).sort(),
+  ];
+  for (const path of agyRules) {
+    const known = files.findIndex((file) => file.path === path);
+    if (known >= 0) {
+      const file = files[known]!;
+      files[known] = { ...file, loaders: union(file.loaders, ['antigravity']) };
+      continue;
+    }
+    files.push(...(await source('antigravity-rule', path, paths.home)));
   }
   // The files OpenCode's global config names in `instructions`, by `~/` or full path. A
   // relative entry is matched in each repo (`repoSources`).
@@ -906,6 +950,12 @@ export async function machineSources(
       dir: join(geminiDir, 'skills'),
       root: 'gemini',
       agentDir: geminiDir,
+    },
+    // Antigravity's global skills (agy's `agy-customizations`, "Global Discovery").
+    {
+      dir: join(antigravityRulesDir(paths.home), 'config', 'skills'),
+      root: 'antigravity',
+      agentDir: join(antigravityRulesDir(paths.home), 'config'),
     },
     // The shared user root, `~/.agents/skills`: Gemini CLI (`Storage.getUserAgentSkillsDir`)
     // and OpenCode read it.

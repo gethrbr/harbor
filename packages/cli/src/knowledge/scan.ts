@@ -6,7 +6,7 @@
 import { realpathSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
-import { isAbsolute, join, sep } from 'node:path';
+import { dirname, isAbsolute, join, sep } from 'node:path';
 
 import { resolveCodexPaths } from '../providers/codex.js';
 import { resolveCursorPaths } from '../providers/cursor.js';
@@ -30,6 +30,7 @@ import { claudeModel, claudeUsesCovered, skillLists, type ListedSkill } from './
 import { countTurns, skillSourceCosts } from './skill-sources.js';
 import {
   externalImportsApproved,
+  antigravityRulesDir,
   machineSources,
   repoSources,
   settleImports,
@@ -170,11 +171,15 @@ const EDITABLE: ReadonlySet<SourceKind> = new Set<SourceKind>([
 ]);
 
 /** Every file Harbor may offer to edit, whole, once each, for the app's file-edit diffs. */
-function snapshotFiles(files: readonly SourceFile[]): { path: string; text: string }[] {
+function snapshotFiles(files: readonly SourceFile[], home: string): { path: string; text: string }[] {
   const seen = new Set<string>();
   const out: { path: string; text: string }[] = [];
+  // Antigravity's own `~/.gemini/config` is its settings folder, which Harbor never writes:
+  // only the global files right in `~/.gemini` are offered to edit.
+  const agyDir = antigravityRulesDir(home);
   for (const file of files) {
     if (!EDITABLE.has(file.kind)) continue;
+    if (file.kind === 'antigravity-rule' && file.repoId === null && dirname(file.path) !== agyDir) continue;
     if (seen.has(file.path) || Buffer.byteLength(file.content, 'utf8') > MAX_SNAPSHOT_FILE_BYTES) continue;
     seen.add(file.path);
     out.push({ path: file.path, text: file.content });
@@ -426,6 +431,7 @@ export async function scanKnowledgeReport(options: ScanKnowledgeOptions = {}): P
       codexDir: paths.codexDir,
       geminiDir: paths.geminiDir ?? resolveGeminiPaths(home, env).geminiDir,
       openCodeConfigDir: resolveOpenCodePaths(home, env).configDir,
+      antigravityDir: antigravityRulesDir(home),
     },
     geminiUserNames,
     geminiNamesOf
@@ -442,7 +448,7 @@ export async function scanKnowledgeReport(options: ScanKnowledgeOptions = {}): P
     repoFacts,
     context,
     sessions: found.sessions,
-    files: snapshotFiles(files),
+    files: snapshotFiles(files, home),
     skills: skillRows,
     skillFiles: await skillFileTexts(skillRows),
     ...(lists.claudeBudget === null ? {} : { skillListBudget: lists.claudeBudget }),

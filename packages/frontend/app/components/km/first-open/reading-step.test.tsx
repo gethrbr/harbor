@@ -17,8 +17,9 @@ describe("First look, reading this computer", () => {
     render(
       <ReadingStep scan={READING} result={null} found={[]} onNext={vi.fn()} />,
     );
-    // Six agents and past chats, each still reading.
-    expect(screen.getAllByText("Reading…")).toHaveLength(7);
+    // Seven agents (Antigravity among them) and past chats, each still reading.
+    expect(screen.getAllByText("Reading…")).toHaveLength(8);
+    expect(screen.getByText("Antigravity")).toBeInTheDocument();
     expect(screen.queryByText("0")).toBeNull();
     expect(
       screen.getByText(

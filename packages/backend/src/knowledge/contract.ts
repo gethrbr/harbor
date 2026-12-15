@@ -18,6 +18,7 @@ export const AGENT_IDS = [
   'copilot',
   'gemini',
   'opencode',
+  'antigravity',
 ] as const;
 export const agentIdSchema = z.enum(AGENT_IDS);
 export type AgentId = z.infer<typeof agentIdSchema>;
@@ -31,6 +32,7 @@ export const SOURCE_KINDS = [
   'copilot-path-instructions',
   'gemini-md',
   'windsurf-rules',
+  'antigravity-rule',
   'global-claude-md',
   'global-agents-md',
   'claude-memory',

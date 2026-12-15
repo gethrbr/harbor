@@ -399,6 +399,7 @@ describe("this Mac", () => {
       ["copilot", false],
       ["gemini", false],
       ["opencode", false],
+      ["antigravity", false],
     ]);
     expect(list[0]).toEqual({
       agent: "claude",

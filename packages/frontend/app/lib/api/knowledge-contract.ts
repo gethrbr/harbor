@@ -15,6 +15,7 @@ export const AGENT_IDS = [
   "copilot",
   "gemini",
   "opencode",
+  "antigravity",
 ] as const;
 export type AgentId = (typeof AGENT_IDS)[number];
 
@@ -27,6 +28,7 @@ export const SOURCE_KINDS = [
   "copilot-path-instructions",
   "gemini-md",
   "windsurf-rules",
+  "antigravity-rule",
   "global-claude-md",
   "global-agents-md",
   "claude-memory",

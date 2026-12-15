@@ -25,6 +25,7 @@ const USUAL_AGENTS: readonly AgentId[] = [
   "copilot",
   "gemini",
   "opencode",
+  "antigravity",
 ];
 
 /** Seconds: every count eases out over about 900 ms, and they land 90 ms apart. */

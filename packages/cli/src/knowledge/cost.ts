@@ -24,10 +24,11 @@ import { estimateTokens } from '../context-budget.js';
 import { realOf } from '../read-inside.js';
 import type { AgentId, ContextCost, ContextPart, KnowledgeRepo } from './contract.js';
 import { codexSettings } from './codex-config.js';
-import { CODEX_OVERRIDE, overrides } from './loads.js';
+import { ANTIGRAVITY_ROOTS, ANTIGRAVITY_RULE_NAMES, antigravityAlwaysOn, CODEX_OVERRIDE, overrides } from './loads.js';
 import { claudeMcpSent, serverLabel, type McpServerSent } from './mcp-sent.js';
 import { skillLists, type SkillLists } from './skill-list.js';
 import {
+  antigravityRulesDir,
   CLAUDE_MEMORY_INDEX,
   CODEX_MEMORY_SUMMARY,
   globalFileRefusal,
@@ -119,6 +120,35 @@ async function cursorRulesParts(repoPath: string): Promise<ContextPart[]> {
     ...(any ? [{ label: '.cursor/rules', path: dir, tokens, measured: true }] : []),
     ...(await filePart('.cursorrules', join(repoPath, '.cursorrules'), repoPath)),
   ];
+}
+
+/**
+ * Antigravity's rule files at a repo's top, `<root>/rules/*.md` in each of its customization
+ * roots (`.agents` and its other spellings), charged whole as one part. A rule whose
+ * frontmatter `trigger` is not `always_on` is read only when the model or the person picks
+ * it, so it is not charged.
+ */
+async function antigravityRulesParts(repoPath: string): Promise<ContextPart[]> {
+  const out: ContextPart[] = [];
+  for (const root of ANTIGRAVITY_ROOTS) {
+    const dir = join(repoPath, root, 'rules');
+    let names: string[];
+    try {
+      names = (await fsp.readdir(dir)).filter((name) => name.endsWith('.md')).sort();
+    } catch {
+      continue;
+    }
+    let tokens = 0;
+    let any = false;
+    for (const name of names) {
+      const text = await readText(join(dir, name), repoPath);
+      if (text === null || !antigravityAlwaysOn(text)) continue;
+      any = true;
+      tokens += estimateTokens(text);
+    }
+    if (any) out.push({ label: `${root}/rules`, path: dir, tokens, measured: true });
+  }
+  return out;
 }
 
 /** The CLAUDE.md files Claude Code loads at a repo's top on every message (its first three parts). */
@@ -248,6 +278,15 @@ export async function contextCosts(
         parts.push(...(await cursorRulesParts(repoPath)));
         parts.push(...mcpPart(servers, agent, repoPath));
         parts.push(...skillsPart(agent, repo.id, join(cursorDir, 'skills')));
+      } else if (agent === 'antigravity') {
+        // At the repo's top: AGENTS.md, GEMINI.md and `.agents/rules/*.md`; then its global files.
+        for (const name of ANTIGRAVITY_RULE_NAMES) parts.push(...(await inRepo(name, name)));
+        parts.push(...(await antigravityRulesParts(repoPath)));
+        const agyDir = antigravityRulesDir(home);
+        for (const name of ANTIGRAVITY_RULE_NAMES) {
+          parts.push(...(await filePart(`Your global ${name}`, join(agyDir, name), home, globalFileRefusal)));
+        }
+        parts.push(...skillsPart(agent, repo.id, join(agyDir, 'config', 'skills')));
       } else {
         parts.push(...(await inRepo('AGENTS.md', 'AGENTS.md')));
         parts.push(...(await inRepo('copilot-instructions.md', '.github', 'copilot-instructions.md')));

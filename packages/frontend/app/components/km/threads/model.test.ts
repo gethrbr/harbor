@@ -76,7 +76,7 @@ function thread(overrides: Partial<AgentThread> = {}): AgentThread {
   };
 }
 
-describe("Antigravity, a chat-only agent", () => {
+describe("Antigravity, an agent whose chats Harbor runs and whose rules it reads", () => {
   it("has a logo and a name, and the box writes to it, in plan mode too", () => {
     expect(logoIdOf("antigravity")).toBe("antigravity");
     expect(agentName("antigravity")).toBe("Antigravity");
@@ -86,8 +86,8 @@ describe("Antigravity, a chat-only agent", () => {
     expect(effortsFor("antigravity")).toEqual([]);
   });
 
-  it("is no agent Harbor's knowledge reads yet, so no rule goes to it by id", () => {
-    expect(agentIdOf("antigravity")).toBeNull();
+  it("is an agent Harbor's knowledge reads, so its rules go to it by id", () => {
+    expect(agentIdOf("antigravity")).toBe("antigravity");
   });
 
   it("leaves other agents as they were, and an unknown one with no logo", () => {
