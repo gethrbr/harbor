@@ -51,7 +51,8 @@ set up on your computer, Harbor connects it.
 - **Your agents in one place.** Every chat on this computer in one list, whether you started it in
   Harbor or in a terminal. Start a new one with any agent and model.
 - **Switch agents mid-chat.** Out of credits, or want Codex's take? Move the chat to another agent,
-  and the chat so far and the rules come along.
+  and the chat so far and the rules come along. When an agent hits its usage limit mid-step, Harbor
+  moves the chat to the next agent in your order (Settings, Chats), or asks you first.
 - **Guardrails.** `git push --force`, `rm -r`, `git reset --hard`: Harbor stops them before they
   run, in every agent, with the reason you wrote.
 - **Rules that agree.** Harbor finds the rules files, memories and skills your agents read, and
