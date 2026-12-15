@@ -30,6 +30,7 @@ export type AgentVendor =
   | 'copilot'
   | 'gemini'
   | 'opencode'
+  | 'antigravity'
   | 'unknown';
 
 /** A rule the viewer may read, with only the columns impact needs (never a full body). */
@@ -644,5 +645,6 @@ export function vendorFromLabel(label: string | null | undefined): AgentVendor {
   if (value.includes('copilot') || value.includes('vscode')) return 'copilot';
   if (value.includes('gemini')) return 'gemini';
   if (value.includes('opencode')) return 'opencode';
+  if (value.includes('antigravity')) return 'antigravity';
   return 'unknown';
 }

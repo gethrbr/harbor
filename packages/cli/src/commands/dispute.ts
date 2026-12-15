@@ -36,7 +36,7 @@ export interface DisputeBody {
   readonly reason: string;
   readonly mode?: 'OBSERVE' | 'HOLD' | 'BLOCK';
   readonly targetClass?: Bucket;
-  readonly vendor?: 'claude' | 'codex' | 'cursor' | 'devin' | 'copilot';
+  readonly vendor?: 'claude' | 'codex' | 'cursor' | 'devin' | 'copilot' | 'gemini' | 'opencode' | 'antigravity';
 }
 
 export interface DisputeResult {

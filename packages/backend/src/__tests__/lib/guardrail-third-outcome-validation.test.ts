@@ -74,6 +74,7 @@ describe('guardrail promote, fire, dispute and share schemas', () => {
         }).success
       ).toBe(true);
       expect(parse({}).success).toBe(true);
+      expect(parse({ agent: 'antigravity' }).success).toBe(true);
     });
 
     it.each([
@@ -111,6 +112,13 @@ describe('guardrail promote, fire, dispute and share schemas', () => {
     it('accepts a refusal from a Devin session', () => {
       expect(
         createDisputeSchema.safeParse({ ...dispute, vendor: 'devin' }).success
+      ).toBe(true);
+    });
+
+    it('accepts a refusal from an Antigravity CLI session', () => {
+      expect(
+        createDisputeSchema.safeParse({ ...dispute, vendor: 'antigravity' })
+          .success
       ).toBe(true);
     });
 

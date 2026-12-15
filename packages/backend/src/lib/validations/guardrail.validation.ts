@@ -425,7 +425,15 @@ const incomingFireSchema = z
      * neither still gets a sensible alert.
      */
     agent: z
-      .enum(['claude', 'codex', 'cursor', 'copilot', 'gemini', 'opencode'])
+      .enum([
+        'claude',
+        'codex',
+        'cursor',
+        'copilot',
+        'gemini',
+        'opencode',
+        'antigravity',
+      ])
       .optional(),
     machineKey: z
       .string()
@@ -492,6 +500,7 @@ export const createDisputeSchema = z
         'copilot',
         'gemini',
         'opencode',
+        'antigravity',
       ])
       .optional(),
   })

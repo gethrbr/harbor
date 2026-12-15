@@ -329,6 +329,7 @@ describe('vendorFromLabel', () => {
     ['Cursor', 'cursor'],
     ['codex', 'codex'],
     ['github-copilot', 'copilot'],
+    ['antigravity', 'antigravity'],
     ['cli-hook', 'unknown'],
     [null, 'unknown'],
   ])('%s is %s', (label, vendor) => {
