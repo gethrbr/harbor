@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { sentChatRow } from "./sent-chats";
+import { chatOfDraft, sentChatId, sentChatRow } from "./sent-chats";
 import { listItems } from "./thread-list";
 
 describe("sentChatRow", () => {
@@ -31,5 +31,36 @@ describe("sentChatRow", () => {
     expect(listItems([row], new Date())[0]).toEqual(
       expect.objectContaining({ kind: "project", label: "scratch" }),
     );
+  });
+});
+
+describe("a sent chat whose agent named its own id", () => {
+  const sent = {
+    thread: sentChatRow({
+      id: "draft",
+      vendor: "antigravity",
+      cwd: "/w/site",
+      repo: "site",
+      text: "audit the site",
+    }),
+    listedAs: null,
+  };
+  const named = new Map([["draft", "agy-1"]]);
+
+  it("goes by the agent's id from the moment the agent said it", () => {
+    expect(sentChatId(sent, new Map())).toBe("draft");
+    expect(sentChatId(sent, named)).toBe("agy-1");
+    expect(sentChatId({ ...sent, listedAs: "agy-2" }, named)).toBe("agy-2");
+  });
+
+  it("opens the agent's chat once the list has it, never the unreadable draft", () => {
+    const listed = (id: string): boolean => id === "agy-1";
+    expect(chatOfDraft("draft", [sent], named, listed)).toBe("agy-1");
+    // Not listed yet: the stand-in stays open.
+    expect(chatOfDraft("draft", [sent], named, () => false)).toBe("draft");
+    // The stand-in already went from the list: the agent's id still opens.
+    expect(chatOfDraft("draft", [], named, listed)).toBe("agy-1");
+    expect(chatOfDraft("other", [sent], named, listed)).toBe("other");
+    expect(chatOfDraft(null, [sent], named, listed)).toBeNull();
   });
 });

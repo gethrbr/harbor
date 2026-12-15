@@ -36,3 +36,33 @@ export function sentChatRow(sent: {
     title: promptTitle(sent.text),
   };
 }
+
+/**
+ * The id a sent chat's row goes by in the list: the one its agent named it
+ * (`listedAs`, or `named` by its draft id while it still answers), else the
+ * draft id it went out under.
+ */
+export function sentChatId(
+  sent: SentChat,
+  named: ReadonlyMap<string, string>,
+): string {
+  return sent.listedAs ?? named.get(sent.thread.id) ?? sent.thread.id;
+}
+
+/**
+ * The chat a page asked to open `id` shows. A draft id whose agent named the
+ * chat its own (Codex, Cursor, OpenCode, Antigravity) opens that chat once the
+ * list has it: the draft id is the page's alone, so reading it failed with
+ * "No thread <draft id>" while the answer streamed below.
+ */
+export function chatOfDraft(
+  id: string | null,
+  sent: readonly SentChat[],
+  named: ReadonlyMap<string, string>,
+  listed: (id: string) => boolean,
+): string | null {
+  if (!id) return id;
+  const found = sent.find((each) => each.thread.id === id);
+  const own = found ? sentChatId(found, named) : named.get(id);
+  return own && own !== id && listed(own) ? own : id;
+}

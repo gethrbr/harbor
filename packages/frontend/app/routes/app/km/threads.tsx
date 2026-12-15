@@ -199,7 +199,12 @@ import {
   useKeptOpinions,
   withoutOpinions,
 } from "@/components/km/threads/second-opinion-model";
-import { type SentChat, sentChatRow } from "@/components/km/threads/sent-chats";
+import {
+  chatOfDraft,
+  type SentChat,
+  sentChatId,
+  sentChatRow,
+} from "@/components/km/threads/sent-chats";
 import {
   FLOATING_WIDTH,
   SIDE_WIDTH,
@@ -261,6 +266,7 @@ import {
   linkSaves,
   type RunTarget,
   sendAgainOn,
+  useNewChatIds,
   useRunningThreads,
   useRunStarts,
   useThreadRun,
@@ -550,18 +556,22 @@ export default function ThreadsPage(): React.ReactElement {
   // yet (their agent writes the chat's file only once it starts): drawn at
   // once from what you sent, and gone when the list has the real one.
   const [sentChats, setSentChats] = useState<readonly SentChat[]>([]);
-  const threads = useMemo(() => {
+  // The id each new chat's agent named it while it still answers: its
+  // stand-in goes as soon as the list reads the chat under that id.
+  const newChatIds = useNewChatIds();
+  const waitingToList = useMemo(() => {
     const read = data ?? [];
-    const waitingToList = sentChats
+    return sentChats
       .filter(
         (sent) =>
-          !read.some(
-            (thread) => thread.id === (sent.listedAs ?? sent.thread.id),
-          ),
+          !read.some((thread) => thread.id === sentChatId(sent, newChatIds)),
       )
       .map((sent) => sent.thread);
-    return withAiTitles([...waitingToList, ...read], aiTitles);
-  }, [data, sentChats, aiTitles]);
+  }, [data, sentChats, newChatIds]);
+  const threads = useMemo(
+    () => withAiTitles([...waitingToList, ...(data ?? [])], aiTitles),
+    [data, waitingToList, aiTitles],
+  );
   const dropSent = useCallback((id: string): void => {
     setSentChats((before) => before.filter((sent) => sent.thread.id !== id));
   }, []);
@@ -576,11 +586,11 @@ export default function ThreadsPage(): React.ReactElement {
   useEffect(() => {
     if (!data || sentChats.length === 0) return;
     const listed = (sent: SentChat): boolean =>
-      data.some((thread) => thread.id === (sent.listedAs ?? sent.thread.id));
+      data.some((thread) => thread.id === sentChatId(sent, newChatIds));
     if (sentChats.some(listed)) {
       setSentChats((before) => before.filter((sent) => !listed(sent)));
     }
-  }, [data, sentChats]);
+  }, [data, sentChats, newChatIds]);
   // Your names, pins and archive, kept on this computer.
   const { marks, rename, pin, archive, markUnread, remove, snooze } =
     useThreadMarks();
@@ -654,7 +664,12 @@ export default function ThreadsPage(): React.ReactElement {
   const markedUnread = useMemo(() => new Set(marks.unread), [marks.unread]);
   const repos = useMemo(() => threadRepos(threads), [threads]);
   const agents = useMemo(() => threadAgents(threads), [threads]);
-  const askedId = openedAs(switchGroups, threads, params.get("thread"));
+  // A stand-in's draft id opens the chat its agent named, once listed.
+  const askedThread = params.get("thread");
+  const draftChat = chatOfDraft(askedThread, sentChats, newChatIds, (id) =>
+    (data ?? []).some((thread) => thread.id === id),
+  );
+  const askedId = openedAs(switchGroups, threads, draftChat);
   // "?new" shows the new-chat page instead of a thread.
   const startingNew = params.has("new");
   const open = startingNew
@@ -688,6 +703,14 @@ export default function ThreadsPage(): React.ReactElement {
     next.set("thread", id);
     setParams(next, { replace: true });
   };
+  // The address follows a stand-in to the chat its agent named, so a reload
+  // or a copied link opens that chat, not the draft no one can read.
+  useEffect(() => {
+    if (startingNew || !askedThread || !draftChat) return;
+    if (draftChat !== askedThread) openThread(draftChat);
+    // openThread reads the current params; it is rebuilt every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- see above
+  }, [startingNew, askedThread, draftChat]);
   // A fork waiting for its first message on the New chat page, or null.
   const [fork, setFork] = useState<PendingFork | null>(null);
   // The New chat page's first message went out: its chat answers on in the
@@ -925,6 +948,11 @@ export default function ThreadsPage(): React.ReactElement {
   // The open thread's whole chat, where this app can read it; until it comes
   // (or in an app from before it), the chat is what the list already has.
   const canReadChat = Boolean(threadsBridge()?.thread);
+  // A sent chat the list has not read yet is only its stand-in: there is no
+  // chat to read under its id yet (none ever, under a draft id its agent
+  // replaced), so it shows what you sent and the answer as it comes.
+  const openStandIn =
+    open !== null && waitingToList.some((sent) => sent.id === open.id);
   const client = useQueryClient();
   const chatQueryKey = [
     ...THREADS_KEY,
@@ -948,7 +976,7 @@ export default function ThreadsPage(): React.ReactElement {
       }
       return keepLearned(client.getQueryData<ThreadDetail>(queryKey), read);
     },
-    enabled: open !== null && canReadChat,
+    enabled: open !== null && canReadChat && !openStandIn,
     // The same chat read before shows at once while its newer copy is read:
     // the last read of this key, or of this chat under an older `at`.
     placeholderData: (previous, query) =>
@@ -978,7 +1006,7 @@ export default function ThreadsPage(): React.ReactElement {
   });
   // What the chat column shows while the whole chat is read (thread-view.tsx).
   const chatReading: ChatReading | null =
-    !open || !canReadChat || chat.data !== undefined
+    !open || !canReadChat || openStandIn || chat.data !== undefined
       ? null
       : chat.isError
         ? {

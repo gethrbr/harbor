@@ -15,6 +15,7 @@ import {
   resetRuns,
   type RunTarget,
   SOON_MAX_MS,
+  useNewChatIds,
   useRunningThreads,
   useThreadRun,
 } from "./use-thread-run";
@@ -343,6 +344,49 @@ describe("useThreadRun", () => {
     expect(running.result.current.has("cx-1")).toBe(true);
     emit({ runId: "r1", threadId: "draft", kind: "done", ok: true });
     expect(running.result.current.has("cx-1")).toBe(false);
+  });
+
+  it("names a new Antigravity chat's own id from its first line, not only at its end", async () => {
+    const draft: RunTarget = {
+      id: "draft",
+      vendor: "antigravity",
+      cwd: "/w",
+      newChat: true,
+    };
+    const { result } = renderHook(() =>
+      useThreadRun(draft, "ask", null, () => undefined),
+    );
+    const named = renderHook(() => useNewChatIds());
+    await act(() => result.current.send("audit the site"));
+    expect(named.result.current.size).toBe(0);
+    emit({
+      runId: "r1",
+      threadId: "draft",
+      kind: "session",
+      sessionId: "agy-1",
+    });
+    expect(named.result.current.get("draft")).toBe("agy-1");
+    emit({ runId: "r1", threadId: "draft", kind: "done", ok: true });
+    // Kept after the end, until the page opened the chat and forgot the draft.
+    expect(named.result.current.get("draft")).toBe("agy-1");
+    act(() => forgetDraft("draft", "agy-1"));
+    expect(named.result.current.size).toBe(0);
+  });
+
+  it("names nothing for a chat that takes the page's id as its own", async () => {
+    const draft: RunTarget = {
+      id: "same",
+      vendor: "claude",
+      cwd: "/w",
+      newChat: true,
+    };
+    const { result } = renderHook(() =>
+      useThreadRun(draft, "ask", null, () => undefined),
+    );
+    const named = renderHook(() => useNewChatIds());
+    await act(() => result.current.send("hi"));
+    emit({ runId: "r1", threadId: "same", kind: "session", sessionId: "same" });
+    expect(named.result.current.size).toBe(0);
   });
 
   it("keeps a run going while another chat is open", async () => {
