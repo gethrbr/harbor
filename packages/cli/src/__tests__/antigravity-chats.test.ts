@@ -4,6 +4,7 @@
  * shaped like a real agy 1.5.31 row or notification, written in a scratch folder: no test
  * reads the real `~/.gemini`.
  */
+import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
@@ -215,6 +216,25 @@ describe.skipIf(!hasSqlite)('the list and the chat, from the summaries table', (
     expect((await antigravityChats(home, undefined, [root])).map((chat) => chat.id)).toEqual([CHAT, OLDER]);
     expect((await antigravityChats(home, undefined, [])).map((chat) => chat.id)).toEqual([SCRATCH_CHAT, CHAT, OLDER]);
     expect(await antigravityChats(home, SCRATCH_CHAT, [root])).toEqual([{ id: SCRATCH_CHAT, cwd: folder, preview: 'say hi', at: '2026-12-15T15:00:00.000Z' }]);
+  });
+
+  it('waits out a write Antigravity holds on the table, so the list never comes back empty', async () => {
+    // agy, in its own process: it locks the table, writes for 300 ms, and lets go.
+    const writer = spawn(
+      process.execPath,
+      [
+        '-e',
+        "const { DatabaseSync } = require('node:sqlite'); const db = new DatabaseSync(process.argv[1]); db.exec('BEGIN EXCLUSIVE'); console.log('locked'); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300); db.exec('COMMIT'); db.close();",
+        join(home, 'conversation_summaries.db'),
+      ],
+      { stdio: ['ignore', 'pipe', 'inherit'] }
+    );
+    await new Promise<void>((resolve) => writer.stdout.once('data', () => resolve()));
+    try {
+      expect((await antigravityChats(home, undefined, [])).map((chat) => chat.id)).toEqual([CHAT, OLDER]);
+    } finally {
+      await new Promise((resolve) => writer.once('exit', resolve));
+    }
   });
 
   it('puts them in harbor threads only when asked to', async () => {

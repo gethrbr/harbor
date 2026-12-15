@@ -53,7 +53,15 @@ interface Database {
   prepare(sql: string): Statement;
   close(): void;
 }
-type DatabaseCtor = new (path: string, options: { readOnly: boolean }) => Database;
+type DatabaseCtor = new (path: string, options: { readOnly: boolean; timeout: number }) => Database;
+
+/**
+ * How long a read waits while Antigravity writes its summaries table. The table is not in
+ * WAL mode, so a read during agy's write fails at once with "database is locked", and the
+ * list came back empty: every Antigravity chat left Threads, then came back on the next
+ * read (Roei, 2026-12-15). agy's writes are short; this waits them out.
+ */
+export const BUSY_WAIT_MS = 3000;
 
 async function sqlite(): Promise<DatabaseCtor | null> {
   try {
@@ -142,7 +150,7 @@ export async function antigravityChats(
   if (Ctor === null) return [];
   let db: Database;
   try {
-    db = new Ctor(file, { readOnly: true });
+    db = new Ctor(file, { readOnly: true, timeout: BUSY_WAIT_MS });
   } catch {
     return [];
   }
