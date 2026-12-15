@@ -606,15 +606,17 @@ function antigravityMcpHarm(before, after) {
       ? "change Harbor's MCP entry (`harbor init` rewrites it)"
       : `change the MCP server \`${changed}\`, whose command or address agy runs next session`;
   }
-  // Adding a server that runs a command or reaches an address is the person's to do.
-  const added = Object.keys(nowServers).find(
-    (server) =>
-      !Object.hasOwn(wasServers, server) &&
-      (!isPlainObject(nowServers[server]) || ['command', 'url', 'serverUrl', 'httpUrl'].some((key) => key in nowServers[server]))
-  );
+  // Adding a server is the person's to do, whatever its entry holds: no list of keys could
+  // cover every spelling and transport agy reads.
+  const added = Object.keys(nowServers).find((server) => !Object.hasOwn(wasServers, server));
   if (added !== undefined) {
     return `add the MCP server \`${added}\`, which agy would run or call next session; add it yourself with agy mcp add`;
   }
+  // Anything else in the file but its servers: compared whole, so no field agy may read
+  // differently changes unseen.
+  const { mcpServers: _wasServers, ...wasRest } = isPlainObject(was) ? was : {};
+  const { mcpServers: _nowServers, ...nowRest } = now;
+  if (stable(wasRest) !== stable(nowRest)) return "change Antigravity's MCP config outside its servers";
   return null;
 }
 
