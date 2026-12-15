@@ -517,24 +517,105 @@ export const ANTIGRAVITY_EVENTS = {
   Stop: 'Stop',
 };
 
-/** agy's tool names (its transcripts and hooks reference) that have a Claude name. */
+/**
+ * agy's tool names that have a Claude name: the model's tool names (its transcripts, and
+ * `ANTIGRAVITY_TOOL_NAME` in `desktop/src/runners/antigravity.ts`, read off real runs) and the
+ * step-type names its hooks reference matches on ("lowercasing the step type and removing the
+ * `CORTEX_STEP_TYPE_` prefix", read off the agy 1.5.31 binary). A name in neither is judged by
+ * its arguments (`antigravityToolByShape`), so no tool skips the rules for being new.
+ */
 export const ANTIGRAVITY_TOOL_NAMES = {
   run_command: 'Bash',
+  shell_exec: 'Bash',
+  send_command_input: 'Bash',
   read_file: 'Read',
   view_file: 'Read',
+  view_file_outline: 'Read',
+  view_code_item: 'Read',
+  view_content_chunk: 'Read',
+  read_notebook: 'Read',
   edit_file: 'Edit',
+  replace_file_content: 'Edit',
+  multi_replace_file_content: 'Edit',
+  sed_file: 'Edit',
+  code_action: 'Edit',
+  file_change: 'Edit',
+  edit_notebook: 'Edit',
   write_file: 'Write',
-  grep_search: 'Grep',
+  write_to_file: 'Write',
+  write_blob: 'Write',
+  list_dir: 'LS',
+  list_directory: 'LS',
   find_by_name: 'Glob',
+  find: 'Glob',
+  grep_search: 'Grep',
+  search_web: 'WebSearch',
+  read_url_content: 'WebFetch',
   invoke_subagent: 'Agent',
 };
 
-/** One agy tool name in Claude's spelling; an MCP tool as `mcp__<server>__<tool>`. */
-export function antigravityToolName(raw) {
+/** The argument names agy gives a file, in the order they are read. */
+const ANTIGRAVITY_PATH_KEYS = ['Path', 'AbsolutePath', 'TargetFile', 'FilePath', 'File', 'DirectoryPath'];
+/** The argument names that carry a whole file's new text. */
+const ANTIGRAVITY_CONTENT_KEYS = ['Content', 'CodeContent'];
+
+function isRecord(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/**
+ * What an unnamed tool does, by its arguments, deny-by-default: a command line is a shell
+ * call, and any call that names a file is a write to it (`Write` when it carries the whole
+ * text, else `Edit`), so a file rule judges it. `''` when it names neither.
+ */
+function antigravityToolByShape(args) {
+  if (!isRecord(args)) return '';
+  if (typeof args.CommandLine === 'string' || typeof args.Command === 'string') return 'Bash';
+  const named = ANTIGRAVITY_PATH_KEYS.some((key) => stringField(antigravityArg(args[key])) !== '');
+  if (!named) return '';
+  return ANTIGRAVITY_CONTENT_KEYS.some((key) => key in args) ? 'Write' : 'Edit';
+}
+
+/** agy's MCP servers, by name, from the file `providers/antigravity.ts` writes. Read at call time. */
+function antigravityMcpServers() {
+  try {
+    const servers = JSON.parse(readFileSync(join(HOME, '.gemini', 'config', 'mcp_config.json'), 'utf8'))?.mcpServers;
+    return isRecord(servers) ? Object.keys(servers) : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * An MCP call in Claude's spelling, `mcp__<server>__<tool>`, or `''` when it is not one.
+ * A server named on the call wins (`ServerName`/`ToolName` or their spellings). Otherwise the
+ * name is `mcp_<server>_<tool>`, and a server name may hold `_` itself, so it is split at the
+ * LONGEST configured server name it starts with: a server `git` cannot pass for `git_hub`'s
+ * tools, nor the reverse. With no configured name to go by, the first `_` splits it.
+ */
+function antigravityMcpName(name, args) {
+  const record = isRecord(args) ? args : {};
+  const server = stringField(antigravityArg(record.ServerName ?? record.serverName ?? record.server_name ?? record.McpServerName));
+  const tool = stringField(antigravityArg(record.ToolName ?? record.toolName ?? record.tool_name ?? record.McpToolName));
+  if (server !== '' && tool !== '') return `mcp__${server}__${tool}`;
+  if (!name.startsWith('mcp_') || name === 'mcp_tool') return '';
+  const rest = name.slice('mcp_'.length);
+  const known = antigravityMcpServers()
+    .filter((candidate) => candidate !== '' && rest.startsWith(`${candidate}_`) && rest.length > candidate.length + 1)
+    .sort((a, b) => b.length - a.length)[0];
+  if (known !== undefined) return `mcp__${known}__${rest.slice(known.length + 1)}`;
+  const split = /^([^_]+)_(.+)$/.exec(rest);
+  return split ? `mcp__${split[1]}__${split[2]}` : '';
+}
+
+/** One agy tool call's name in Claude's spelling: named, MCP, or judged by its arguments. */
+export function antigravityToolName(raw, args) {
   const name = stringField(raw);
   if (Object.hasOwn(ANTIGRAVITY_TOOL_NAMES, name)) return ANTIGRAVITY_TOOL_NAMES[name];
-  const mcp = /^mcp_([^_]+)_(.+)$/.exec(name);
-  return mcp ? `mcp__${mcp[1]}__${mcp[2]}` : name;
+  const mcp = antigravityMcpName(name, args);
+  if (mcp !== '') return mcp;
+  const shaped = antigravityToolByShape(args);
+  return shaped !== '' ? shaped : name;
 }
 
 /**
@@ -551,7 +632,15 @@ function antigravityArg(value) {
   }
 }
 
-/** `edit_file`'s `Edits`, a list or the list JSON-encoded, as `{Target, Replacement}` rows. */
+/** `AllowMultiple`, on a call or on one of its edits, as Claude's `replace_all`. */
+function replaceAll(source) {
+  return source.AllowMultiple === true || source.AllowMultiple === 'true' ? { replace_all: true } : {};
+}
+
+/**
+ * A list of edits (`Edits` of `edit_file`, `ReplacementChunks` of `multi_replace_file_content`),
+ * a list or the list JSON-encoded, as Claude's `{old_string, new_string, replace_all}` rows.
+ */
 function antigravityEdits(value) {
   let list = value;
   if (typeof list === 'string') {
@@ -561,33 +650,48 @@ function antigravityEdits(value) {
       return [];
     }
   }
-  return Array.isArray(list) ? list.filter((edit) => edit !== null && typeof edit === 'object') : [];
+  if (!Array.isArray(list)) return [];
+  return list.filter(isRecord).map((edit) => ({
+    old_string: stringField(antigravityArg(edit.Target ?? edit.TargetContent)),
+    new_string: stringField(antigravityArg(edit.Replacement ?? edit.ReplacementContent)),
+    ...replaceAll(edit),
+  }));
 }
 
 /**
- * agy's arguments (`CommandLine`, `Path`, `Target`/`Replacement` or `Edits`, `Content`,
- * `Query`/`SearchPath`, `Prompt`/`Role`/`TypeName`) as Claude's, so the guardrails and the
- * file rules read one vocabulary. Anything not named here is kept as it came.
+ * agy's arguments (`CommandLine`, `Path`/`TargetFile`, `Target`/`Replacement`, `Edits` or
+ * `ReplacementChunks`, `Content`/`CodeContent`, `Query`/`SearchPath`, `Prompt`/`Role`/
+ * `TypeName`) as Claude's, so the guardrails and the file rules read one vocabulary. Anything
+ * not named here is kept as it came.
+ *
+ * An edit call with several edits keeps every one whole, with its own target and replacement,
+ * as Claude's `MultiEdit` `edits` (the file guardrail applies them one by one, `contentAfter`);
+ * `new_string` holds every replacement for the readers that rank on the change.
+ * `antigravityToolOf` names such a call `MultiEdit`.
  */
 export function antigravityToolInputAsClaude(tool, raw, cwd) {
-  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return raw;
+  if (!isRecord(raw)) return raw;
   const args = Object.fromEntries(Object.entries(raw).map(([key, value]) => [key, antigravityArg(value)]));
-  const path = stringField(args.Path) || stringField(args.AbsolutePath) || stringField(args.TargetFile);
+  const path = ANTIGRAVITY_PATH_KEYS.map((key) => stringField(args[key])).find((value) => value !== '') ?? '';
   const file = path === '' ? {} : { file_path: againstCwd(path, cwd) };
-  if (tool === 'Bash') return { ...args, command: stringField(args.CommandLine) };
+  if (tool === 'Bash') return { ...args, command: stringField(args.CommandLine) || stringField(args.Command) };
   if (tool === 'Read') return { ...args, ...file };
-  if (tool === 'Write') return { ...args, ...file, content: stringField(args.Content) };
-  if (tool === 'Edit') {
-    const edits = antigravityEdits(args.Edits);
-    if (edits.length === 0) {
-      return { ...args, ...file, old_string: stringField(args.Target), new_string: stringField(args.Replacement) };
+  if (tool === 'LS') return path === '' ? args : { ...args, ...file, path: againstCwd(path, cwd) };
+  if (tool === 'Write') {
+    const content = ANTIGRAVITY_CONTENT_KEYS.map((key) => args[key]).find((value) => typeof value === 'string');
+    return { ...args, ...file, content: content ?? '' };
+  }
+  if (tool === 'Edit' || tool === 'MultiEdit') {
+    const edits = antigravityEdits(args.Edits ?? args.ReplacementChunks);
+    if (edits.length > 1) {
+      return { ...args, ...file, edits, new_string: edits.map((edit) => edit.new_string).join('\n') };
     }
-    return {
-      ...args,
-      ...file,
-      ...(edits.length === 1 ? { old_string: stringField(edits[0].Target) } : {}),
-      new_string: edits.map((edit) => stringField(edit.Replacement)).join('\n'),
+    const one = edits[0] ?? {
+      old_string: stringField(args.Target ?? args.TargetContent),
+      new_string: stringField(args.Replacement ?? args.ReplacementContent),
+      ...replaceAll(args),
     };
+    return { ...args, ...file, ...one };
   }
   if (tool === 'Grep') return { ...args, pattern: stringField(args.Query), path: stringField(args.SearchPath) };
   if (tool === 'Glob') return { ...args, pattern: stringField(args.Pattern), path: stringField(args.SearchDirectory) };
@@ -595,6 +699,17 @@ export function antigravityToolInputAsClaude(tool, raw, cwd) {
     return { ...args, prompt: stringField(args.Prompt), description: stringField(args.Role), subagent_type: stringField(args.TypeName) };
   }
   return args;
+}
+
+/**
+ * One agy call as Claude's tool name and input: `MultiEdit` when one edit call carries
+ * several edits, so every edit is judged.
+ */
+export function antigravityToolOf(rawName, rawArgs, cwd) {
+  const named = antigravityToolName(rawName, rawArgs);
+  const input = antigravityToolInputAsClaude(named, rawArgs, cwd);
+  const tool = named === 'Edit' && Array.isArray(input?.edits) ? 'MultiEdit' : named;
+  return { tool, input };
 }
 
 /** The person's words in agy's `<USER_REQUEST>` frame (its transcript), or the text as it came. */
@@ -632,8 +747,9 @@ export function adoptAntigravityInput(input) {
   }
   const call = input.toolCall;
   if (call !== null && typeof call === 'object' && !Array.isArray(call)) {
-    input.tool_name = antigravityToolName(call.name);
-    input.tool_input = antigravityToolInputAsClaude(input.tool_name, call.args, stringField(input.cwd));
+    const { tool, input: toolInput } = antigravityToolOf(call.name, call.args, stringField(input.cwd));
+    input.tool_name = tool;
+    input.tool_input = toolInput;
     if (typeof call.id === 'string') input.tool_use_id = call.id;
   }
   if (event === 'Stop') input.stop_hook_active = input.continuationActive === true;

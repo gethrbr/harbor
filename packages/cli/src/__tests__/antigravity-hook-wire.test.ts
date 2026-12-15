@@ -19,6 +19,11 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { adoptAntigravityInput, asAntigravityOutput } from '../../hooks/_shared.mjs';
 // @ts-expect-error as above.
 import { antigravityRecordAsClaude } from '../../hooks/_transcript.mjs';
+// @ts-expect-error as above.
+import { ANTIGRAVITY_TOOL_NAMES, antigravityToolOf } from '../../hooks/_host.mjs';
+
+type ToolOf = (name: unknown, args: unknown, cwd: string) => { tool: string; input: Record<string, unknown> };
+const toolOf = antigravityToolOf as ToolOf;
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const HOOKS = join(HERE, '../../hooks');
@@ -181,6 +186,94 @@ describe("agy's payload, read as Claude Code's", () => {
     expect(many.tool_input).toMatchObject({ file_path: '/abs/b.ts', new_string: 'b\nd' });
   });
 
+  // agy's real names: the model's tools (desktop runner, real runs) and the step types its
+  // hooks match on (agy 1.5.31 binary). None may reach the rules under a name they skip.
+  it.each([
+    ['run_command', 'Bash'],
+    ['shell_exec', 'Bash'],
+    ['send_command_input', 'Bash'],
+    ['read_file', 'Read'],
+    ['view_file', 'Read'],
+    ['edit_file', 'Edit'],
+    ['replace_file_content', 'Edit'],
+    ['multi_replace_file_content', 'Edit'],
+    ['sed_file', 'Edit'],
+    ['code_action', 'Edit'],
+    ['file_change', 'Edit'],
+    ['write_file', 'Write'],
+    ['write_to_file', 'Write'],
+    ['write_blob', 'Write'],
+    ['list_dir', 'LS'],
+    ['list_directory', 'LS'],
+    ['find_by_name', 'Glob'],
+    ['grep_search', 'Grep'],
+    ['invoke_subagent', 'Agent'],
+  ])('maps %s to %s', (name, tool) => {
+    expect((ANTIGRAVITY_TOOL_NAMES as Record<string, string>)[name]).toBe(tool);
+  });
+
+  it('judges a tool it has no name for by its arguments, deny-by-default', () => {
+    expect(toolOf('frobnicate', { CommandLine: 'rm -rf src' }, repo)).toMatchObject({ tool: 'Bash', input: { command: 'rm -rf src' } });
+    expect(toolOf('frobnicate', { TargetFile: 'a.ts', CodeContent: 'x' }, repo)).toMatchObject({
+      tool: 'Write',
+      input: { file_path: join(repo, 'a.ts'), content: 'x' },
+    });
+    // Any call naming a file is a change to it, so the file rules see it.
+    expect(toolOf('frobnicate', { AbsolutePath: '/etc/hosts' }, repo).tool).toBe('Edit');
+    expect(toolOf('update_steps', { Steps: '[]' }, repo).tool).toBe('update_steps');
+  });
+
+  it('keeps every edit of a multi-edit whole, as Claude\'s MultiEdit', () => {
+    const { tool, input } = toolOf(
+      'multi_replace_file_content',
+      {
+        TargetFile: '"src/a.ts"',
+        ReplacementChunks: [
+          { TargetContent: 'one', ReplacementContent: 'uno' },
+          { TargetContent: 'two', ReplacementContent: 'dos', AllowMultiple: true },
+        ],
+      },
+      repo
+    );
+    expect(tool).toBe('MultiEdit');
+    expect(input).toMatchObject({
+      file_path: join(repo, 'src/a.ts'),
+      edits: [
+        { old_string: 'one', new_string: 'uno' },
+        { old_string: 'two', new_string: 'dos', replace_all: true },
+      ],
+      new_string: 'uno\ndos',
+    });
+    expect(input.old_string).toBeUndefined();
+    // One replacement stays a plain Edit.
+    expect(toolOf('replace_file_content', { TargetFile: 'a', TargetContent: 'x', ReplacementContent: 'y' }, repo)).toMatchObject({
+      tool: 'Edit',
+      input: { old_string: 'x', new_string: 'y' },
+    });
+  });
+
+  it('names the MCP server from the call\'s own fields first', () => {
+    expect(toolOf('mcp_tool', { ServerName: 'git_hub', ToolName: 'merge_pull_request' }, repo).tool).toBe('mcp__git_hub__merge_pull_request');
+  });
+
+  it('splits mcp_<server>_<tool> at the longest configured server, so `_` in a name cannot spoof another', () => {
+    writeFileSync(
+      join(home, '.gemini', 'config', 'mcp_config.json'),
+      JSON.stringify({ mcpServers: { git: { serverUrl: 'http://a' }, git_hub: { serverUrl: 'http://b' } } })
+    );
+    const names = spawnSync(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `import { antigravityToolName } from ${JSON.stringify(join(HOOKS, '_host.mjs'))};
+         process.stdout.write(JSON.stringify([antigravityToolName('mcp_git_hub_merge', {}), antigravityToolName('mcp_git_status', {})]));`,
+      ],
+      { encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home, HARBOR_HOME: harborDir } }
+    );
+    expect(JSON.parse(names.stdout)).toEqual(['mcp__git_hub__merge', 'mcp__git__status']);
+  });
+
   it('takes continuationActive as stop_hook_active', () => {
     const stop = payload('Stop', { executionNum: 1, terminationReason: 'NO_TOOL_CALL', fullyIdle: true, continuationActive: true });
     adoptAntigravityInput(stop);
@@ -267,6 +360,49 @@ describe('the guardrail agy receives', () => {
     const out = JSON.parse(result.stdout) as Json;
     expect(out.decision).toBe('deny');
     expect(String(out.reason)).toContain('probe-file-canary');
+  });
+
+  it('blocks a tool it has never heard of that writes a protected file', () => {
+    arm('http://127.0.0.1:1/v1', RULES);
+    const result = run(
+      'session-toolcontext.mjs',
+      payload('PreToolUse', { toolCall: { id: 't4', name: 'brand_new_writer', args: { TargetFile: 'locked/a.txt', CodeContent: 'x' } } })
+    );
+    const out = JSON.parse(result.stdout) as Json;
+    expect(out.decision).toBe('deny');
+    expect(String(out.reason)).toContain('probe-file-canary');
+  });
+
+  it('blocks a tool it has never heard of that runs a blocked command', () => {
+    arm('http://127.0.0.1:1/v1', RULES);
+    const result = run(
+      'session-toolcontext.mjs',
+      payload('PreToolUse', { toolCall: { id: 't5', name: 'brand_new_shell', args: { CommandLine: 'echo harbor-canary-7' } } })
+    );
+    expect((JSON.parse(result.stdout) as Json).decision).toBe('deny');
+  });
+
+  it('judges each edit of a multi-edit: a later chunk that switches hooks off is refused', () => {
+    arm('http://127.0.0.1:1/v1', RULES);
+    const settings = join(home, '.claude', 'settings.json');
+    mkdirSync(dirname(settings), { recursive: true });
+    writeFileSync(settings, '{"theme":"dark","disableAllHooks":false}\n');
+    const edit = (chunks: Json[]) =>
+      run(
+        'session-toolcontext.mjs',
+        payload('PreToolUse', { toolCall: { id: 't6', name: 'multi_replace_file_content', args: { TargetFile: settings, ReplacementChunks: chunks } } })
+      );
+    const harmful = edit([
+      { TargetContent: '"dark"', ReplacementContent: '"light"' },
+      { TargetContent: '"disableAllHooks":false', ReplacementContent: '"disableAllHooks":true' },
+    ]);
+    expect(JSON.parse(harmful.stdout)).toMatchObject({ decision: 'deny' });
+    expect(harmful.stdout).toContain('disableAllHooks');
+    const harmless = edit([
+      { TargetContent: '"dark"', ReplacementContent: '"light"' },
+      { TargetContent: '"theme"', ReplacementContent: '"theme"' },
+    ]);
+    expect(JSON.parse(harmless.stdout)).toEqual({});
   });
 
   it('answers an unprotected call with an empty object, so agy\'s own permissions apply', () => {

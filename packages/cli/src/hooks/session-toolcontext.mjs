@@ -859,7 +859,7 @@ async function main() {
 
   if (
     event === 'PostToolUse' &&
-    (toolName === 'Write' || toolName === 'Edit' || toolName === 'Read')
+    (toolName === 'Write' || toolName === 'Edit' || toolName === 'MultiEdit' || toolName === 'Read')
   ) {
     // A Copilot patch naming several files is asked about its first: one answer per
     // tool call is what the channel carries (`adoptCopilotToolInput`).

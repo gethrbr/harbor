@@ -10,8 +10,7 @@ import { normalizeEntry } from './_citations.mjs';
 import {
   GEMINI_TOOL_NAMES,
   antigravityPrompt,
-  antigravityToolInputAsClaude,
-  antigravityToolName,
+  antigravityToolOf,
   copilotToolInputAsClaude,
   stringField,
 } from './_host.mjs';
@@ -226,14 +225,9 @@ export function antigravityRecordAsClaude(record) {
     if (text !== '') blocks.push({ type: 'text', text });
     const calls = Array.isArray(record.tool_calls) ? record.tool_calls : [];
     calls.forEach((call, i) => {
-      const name = antigravityToolName(call?.name);
-      if (name === '') return;
-      blocks.push({
-        type: 'tool_use',
-        id: id(record.step_index + 1 + i),
-        name,
-        input: antigravityToolInputAsClaude(name, call.args, ''),
-      });
+      if (stringField(call?.name) === '') return;
+      const { tool, input } = antigravityToolOf(call.name, call.args, '');
+      blocks.push({ type: 'tool_use', id: id(record.step_index + 1 + i), name: tool, input });
     });
     return blocks.length === 0 ? null : { ...base, type: 'assistant', message: { role: 'assistant', content: blocks } };
   }
