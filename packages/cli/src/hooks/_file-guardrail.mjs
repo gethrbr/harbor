@@ -331,8 +331,9 @@ function agentConfigKind(target) {
 }
 
 /**
- * Whether an `mcp_config.json` sits where agy reads one at user level, by its folders' names:
- * `.gemini/config/`, `.gemini/antigravity-cli/` or `.gemini/config/plugins/<plugin>/`.
+ * Whether an `mcp_config.json` sits where agy reads one, by its folders' names: at user level
+ * `.gemini/config/`, `.gemini/antigravity-cli/` or `.gemini/config/plugins/<plugin>/`, and in a
+ * workspace `.agents/plugins/<plugin>/` (or `.agent/`, `_agents/`, `_agent/`).
  */
 function isAntigravityMcpPlace(target, fold) {
   const up = (levels) => {
@@ -341,6 +342,7 @@ function isAntigravityMcpPlace(target, fold) {
     return fold(basename(path));
   };
   if ((up(1) === 'config' || up(1) === 'antigravity-cli') && up(2) === '.gemini') return true;
+  if (up(2) === 'plugins' && AGY_WORKSPACE_DIRS.has(up(3))) return true;
   return up(2) === 'plugins' && up(3) === 'config' && up(4) === '.gemini';
 }
 
@@ -886,6 +888,9 @@ function uncachedSetupPathKind(path) {
   // A folder holding one where it really is: `~/.codex` a link into `~/dotfiles/codex`
   // makes `rm -rf ~/dotfiles` take the hooks along (security review).
   if (harborConfigFiles().some((file) => isInside(file, target))) return 'agent-config-parent';
+  // A workspace's agy plugin folders, when a plugin there declares an MCP server.
+  const fold = (value) => (onWindows() ? value.toLowerCase() : value);
+  if (workspaceMcpConfigsUnder(target, fold).length > 0) return 'agent-config-parent';
   return harborPluginKind(target);
 }
 
@@ -930,10 +935,55 @@ function uncachedHarborConfigFiles() {
     join(home, '.copilot', 'hooks', 'harbor.json'),
     join(geminiDir(), 'settings.json'),
     ...antigravityHooksFiles(),
-    ...antigravityMcpConfigFiles().map(([file]) => file),
     ...OPENCODE_CONFIG_NAMES.map((name) => join(openCodeConfigDir(home), name)),
   ];
-  return files.filter(holdsHarbor).map((file) => canonical(file));
+  // agy's MCP configs count whether or not they name Harbor: every server in one is a
+  // command agy runs or an address it calls, and its names decide how a call is judged.
+  const mcp = antigravityMcpConfigFiles()
+    .map(([file]) => file)
+    .filter(hasMcpServers);
+  return [...files.filter(holdsHarbor), ...mcp].map((file) => canonical(file));
+}
+
+/** Whether an `mcp_config.json` declares at least one server. One too big to read is taken to. */
+function hasMcpServers(file) {
+  try {
+    const stat = statSync(file);
+    if (!stat.isFile()) return false;
+    if (stat.size > 1_000_000) return true;
+    const servers = jsoncObject(readFileSync(file, 'utf8'))?.mcpServers;
+    return isPlainObject(servers) && Object.keys(servers).length > 0;
+  } catch {
+    return false;
+  }
+}
+
+/** The folders agy reads a workspace's plugins from: `.agents/` and the names it also takes. */
+const AGY_WORKSPACE_DIRS = new Set(['.agents', '.agent', '_agents', '_agent']);
+
+/**
+ * The workspace plugin MCP configs (`<repo>/.agents/plugins/<plugin>/mcp_config.json`) that
+ * deleting or moving `target` would take along: `target` is the agents folder, its `plugins`
+ * folder, or one plugin's folder. Only those that declare a server.
+ */
+function workspaceMcpConfigsUnder(target, fold) {
+  const name = fold(basename(target));
+  const parent = fold(basename(dirname(target)));
+  const grandparent = fold(basename(dirname(dirname(target))));
+  const pluginsIn = (dir) => {
+    try {
+      return readdirSync(dir, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory() || entry.isSymbolicLink())
+        .map((entry) => join(dir, entry.name, 'mcp_config.json'));
+    } catch {
+      return [];
+    }
+  };
+  let files = [];
+  if (AGY_WORKSPACE_DIRS.has(name)) files = pluginsIn(join(target, 'plugins'));
+  else if (name === 'plugins' && AGY_WORKSPACE_DIRS.has(parent)) files = pluginsIn(target);
+  else if (parent === 'plugins' && AGY_WORKSPACE_DIRS.has(grandparent)) files = [join(target, 'mcp_config.json')];
+  return files.filter(hasMcpServers);
 }
 
 /**
