@@ -213,6 +213,36 @@ describe("combinePreface", () => {
     expect(carried.preface).toContain("and 50 more");
   });
 
+  it("gives what a short chat leaves to a long one", () => {
+    const longChat = chat({
+      id: "long",
+      detail: detail({
+        messages: Array.from({ length: 40 }, (_, at) =>
+          message(
+            at % 2 === 0 ? "user" : "agent",
+            `turn ${at} ${"y".repeat(900)}`,
+          ),
+        ),
+      }),
+    });
+    const alone = (count: number): number =>
+      combinePreface([
+        longChat,
+        ...Array.from({ length: count }, (_, at) => chat({ id: `s${at}` })),
+      ]).preface.match(/turn \d+ /g)?.length ?? 0;
+    const carried = combinePreface([
+      longChat,
+      chat({ id: "s" }),
+      chat({ id: "t" }),
+    ]);
+    // Two short chats beside it: the long one gets nearly all the room.
+    expect(
+      carried.preface.length + carried.text.length + 2,
+    ).toBeLessThanOrEqual(SEND_LIMIT);
+    expect(carried.preface.length).toBeGreaterThan(SEND_LIMIT * 0.85);
+    expect(alone(2)).toBeGreaterThanOrEqual(alone(1) - 1);
+  });
+
   it("never lets a title end its tag, or a chat's words end the fence", () => {
     const sent = combinePreface([
       chat({ title: 'Say "hi" <b>now</b>' }),

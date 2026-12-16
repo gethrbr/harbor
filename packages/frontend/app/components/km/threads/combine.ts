@@ -44,6 +44,10 @@ const FILES_MAX = 30;
 const FILES_LINE_MAX = 600;
 /** Room kept for each chat's own lines (its tag, files, the left-out line). */
 const CHAT_OVERHEAD = 1_200;
+/** How many times what a short chat leaves goes to the chats cut short. */
+const GROW_PASSES = 4;
+/** Left over below this, a chat would gain too little to be worth another pass. */
+const GROW_MIN = 200;
 
 /** The first words of what a combine carried, inside the fence. */
 const COMBINE_START = "Harbor combined ";
@@ -213,11 +217,11 @@ export function combinePreface(chats: readonly CombineChat[]): CombineCarried {
   const text = combineWords(chats.length);
   const learned = chats.flatMap((chat) => learnedRules(chat.detail?.learned));
   const rules = rulesBlock(learned, [], "those chats");
-  const build = (room: number): string =>
+  const build = (rooms: readonly number[]): string =>
     carriedFence(
       [
         `${COMBINE_START}${chats.length} chats from this project into this one, so their work goes on here as one. You were in none of them: below is each chat as text, with the folder and branch it ran in and the files it changed. You did not see their tool calls, files or command output, so check the code and git before relying on anything.`,
-        ...chats.map((chat, index) => chatBlock(chat, index + 1, room)),
+        ...chats.map((chat, index) => chatBlock(chat, index + 1, rooms[index])),
         ...(rules.block ? [rules.block] : []),
         ASK,
         CARRIED_LAST_LINE,
@@ -226,17 +230,52 @@ export function combinePreface(chats: readonly CombineChat[]): CombineCarried {
   // An equal share each; when long tags or rules still pass what one send
   // takes, every share shrinks until the whole fits (the app refuses more).
   const fits = SEND_LIMIT - text.length - 2;
-  let room = Math.max(
-    CHAT_ROOM_MIN,
-    Math.floor(
-      (SEND_LIMIT - text.length - rules.block.length - ASK.length - 1_500) /
-        Math.max(1, chats.length),
-    ) - CHAT_OVERHEAD,
+  let rooms = chats.map(() =>
+    Math.max(
+      CHAT_ROOM_MIN,
+      Math.floor(
+        (SEND_LIMIT - text.length - rules.block.length - ASK.length - 1_500) /
+          Math.max(1, chats.length),
+      ) - CHAT_OVERHEAD,
+    ),
   );
-  let preface = build(room);
-  while (preface.length > fits && room > CHAT_ROOM_MIN) {
-    room = Math.max(CHAT_ROOM_MIN, Math.floor(room * 0.8));
-    preface = build(room);
+  let preface = build(rooms);
+  while (preface.length > fits && rooms.some((room) => room > CHAT_ROOM_MIN)) {
+    rooms = rooms.map((room) =>
+      Math.max(CHAT_ROOM_MIN, Math.floor(room * 0.8)),
+    );
+    preface = build(rooms);
+  }
+  // A short chat leaves part of its share unused: it goes to the chats still
+  // cut short, a few passes, each kept only when the whole still fits.
+  const whole = chats.map(
+    (chat, index) => chatBlock(chat, index + 1, Number.MAX_SAFE_INTEGER).length,
+  );
+  for (let pass = 0; pass < GROW_PASSES; pass += 1) {
+    const spare = fits - preface.length;
+    const short = chats.flatMap((chat, index) =>
+      chatBlock(chat, index + 1, rooms[index]).length < whole[index]
+        ? [index]
+        : [],
+    );
+    if (spare < GROW_MIN || short.length === 0) break;
+    // A share counts the chat's words only, so its block can pass the spare:
+    // what went over is taken back and the pass tried again.
+    let more = Math.floor(spare / short.length);
+    let grown = rooms;
+    let next = preface;
+    for (let tries = 0; tries < GROW_PASSES && more >= GROW_MIN; tries += 1) {
+      const step = more;
+      grown = rooms.map((room, index) =>
+        short.includes(index) ? room + step : room,
+      );
+      next = build(grown);
+      if (next.length <= fits) break;
+      more -= Math.ceil((next.length - fits) / short.length) + GROW_MIN;
+    }
+    if (next.length > fits || grown === rooms) break;
+    rooms = grown;
+    preface = next;
   }
   return { preface, text, rules: rules.count };
 }
