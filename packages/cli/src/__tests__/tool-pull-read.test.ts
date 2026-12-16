@@ -145,7 +145,8 @@ describe('the per-file pull on a read', () => {
     const calls = bundleCalls();
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({ toolContext: true, includeAlwaysInject: false, charBudget: 700 });
-    expect(String(calls[0]!.taskContext)).toMatch(/^Reading .*REFUND_WEBHOOK_PLAN\.md/);
+    expect(String(calls[0]!.taskContext)).toMatch(/^Reading payments refund webhook plan\n/);
+    expect(calls[0]!.toolPath).toBe(PLAN);
     expect(String(calls[0]!.taskContext)).toContain('Verify the PayPal signature');
     expect(injected(out)).toContain('Verify the PayPal signature on every refund webhook');
   });
@@ -308,7 +309,8 @@ describe("the per-file pull on a Codex shell read", () => {
     const out = shell('c1', `sed -n '1,120p' ${PLAN}`, PLAN_TEXT);
     const calls = bundleCalls();
     expect(calls).toHaveLength(1);
-    expect(String(calls[0]!.taskContext)).toMatch(/^Reading .*REFUND_WEBHOOK_PLAN\.md/);
+    expect(String(calls[0]!.taskContext)).toMatch(/^Reading payments refund webhook plan\n/);
+    expect(calls[0]!.toolPath).toBe(PLAN);
     expect(String(calls[0]!.taskContext)).toContain('Verify the PayPal signature');
     expect(injected(out)).toContain('Verify the PayPal signature on every refund webhook');
   });
@@ -319,7 +321,7 @@ describe("the per-file pull on a Codex shell read", () => {
     shell('c2', `cd docs/payments && cat REFUND_WEBHOOK_PLAN.md`, PLAN_TEXT);
     const calls = bundleCalls();
     expect(calls).toHaveLength(1);
-    expect(String(calls[0]!.taskContext)).toContain(join(repo, PLAN));
+    expect(calls[0]!.toolPath).toBe(PLAN);
   });
 
   it('leaves everything else alone: other commands, nothing printed, the guardrail event, and Claude Code', () => {
@@ -374,5 +376,22 @@ describe('shellReadPath', () => {
     const start = performance.now();
     expect(shellReadPath(`sed -n 'p;${' p;'.repeat(5000)}x' a.js`, '/r')).toBe('');
     expect(performance.now() - start).toBeLessThan(500);
+  });
+});
+
+describe('edits in one turn', () => {
+  it('answers the first two from their text, then only with what is tied to the file', () => {
+    const change = 'Verify the PayPal signature on the refund webhook, then the ledger write.';
+    for (const name of ['refund-ledger', 'refund-webhook', 'refund-replay']) {
+      edit('turn-1', `docs/2026-12-16-${name}.md`, `${change} Shipped 2026-12-16, 12 cases.`);
+    }
+    const calls = bundleCalls();
+    expect(calls).toHaveLength(3);
+    expect(calls.map((call) => call.fileOnly === true)).toEqual([false, false, true]);
+    // The path's words without its numbers or its `md`, and none of the change's bare numbers.
+    const query = String(calls[0]!.taskContext);
+    expect(query.split('\n')[0]).toBe('Editing refund ledger');
+    expect(query).not.toMatch(/\b(2026|12|16|md)\b/);
+    expect(calls[0]!.toolPath).toBe('docs/2026-12-16-refund-ledger.md');
   });
 });

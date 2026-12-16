@@ -271,6 +271,11 @@ export async function buildContextForRun(
      */
     fileOnlyReads?: boolean;
     /**
+     * The hook asked for only what is tied to the file whatever the tool: an
+     * edit after the turn's share of text-matched rules is answered as a Read is.
+     */
+    fileOnly?: boolean;
+    /**
      * Help kinds that take none of the ranked slots.
      * Like `excludeAtomIds`, an atom of one of these kinds still ranks, gates
      * and seeds expansion; it is only never picked. The hook passes
@@ -643,11 +648,14 @@ export async function buildContextForRun(
   // the text pull, since most useful topic matches came from edits and writes. Only
   // for a hook that asked for it (`fileOnlyReads`): an older one pauses on empty
   // answers.
+  // An edit is answered the same way once the hook has had its share of
+  // text-matched rules for the turn (`fileOnly`).
   const filePull =
     args.pull === true &&
-    args.fileOnlyReads === true &&
     !lookupMode &&
-    FILE_READ_QUERY.test(rawQueryHint ?? '');
+    (args.fileOnly === true ||
+      (args.fileOnlyReads === true &&
+        FILE_READ_QUERY.test(rawQueryHint ?? '')));
   const semanticEnabled =
     !lookupMode &&
     !filePull &&

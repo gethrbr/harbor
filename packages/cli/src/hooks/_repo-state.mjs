@@ -172,6 +172,48 @@ export function noteToolLookup(sessionId, served) {
 }
 
 /**
+ * How many edits in one turn may be answered from their text. The turn's prompt
+ * already brought the rules its words reach; an edit's text adds the odd rule the
+ * prompt missed. Past this, an edit is answered only with the rules tied to its
+ * file, as a Read is: an agent that rewrote 34 files in one turn was handed a rule
+ * per file, each matched on words its changes shared with the rule by chance.
+ */
+export const TEXT_PULLS_PER_TURN = 2;
+
+/** True while this turn may still have an edit answered from its text. */
+export function textPullsLeft(sessionId) {
+  const used = Number(readJsonFile(firedKeysPathFor(sessionId))?.textPulls) || 0;
+  return used < TEXT_PULLS_PER_TURN;
+}
+
+/** Counts one edit answered from its text this turn. */
+export function noteTextPull(sessionId) {
+  writeTextPulls(sessionId, (used) => used + 1);
+}
+
+/** A new prompt is a new turn: its edits may be answered from their text again. */
+export function newTextPullTurn(sessionId) {
+  writeTextPulls(sessionId, () => 0);
+}
+
+function writeTextPulls(sessionId, next) {
+  const path = firedKeysPathFor(sessionId);
+  const existing = readJsonFile(path);
+  // Nothing written yet and nothing to reset: no file for a session that edited nothing.
+  if (existing === null && next(0) === 0) return;
+  const used = Number(existing?.textPulls) || 0;
+  try {
+    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+    writeFileSync(path, JSON.stringify({ ...(existing ?? {}), textPulls: next(used) }), {
+      encoding: 'utf8',
+      mode: 0o600,
+    });
+  } catch {
+    // An unwritable counter keeps asking from the text, today's behaviour.
+  }
+}
+
+/**
  * True when this lookup falls in a pause, and then it counts against the pause.
  * Asked BEFORE `claimFiredKey`, so a skipped file stays unclaimed and asks once
  * the pause is over. A key already claimed would not ask anyway, so a re-edit of

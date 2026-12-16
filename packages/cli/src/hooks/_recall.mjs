@@ -336,14 +336,15 @@ const CODE_STOPWORDS = new Set([
 export const MIN_CHANGE_OVERLAP = 3;
 
 /**
- * Distinctive tokens of a file path: split on separators, drop stopwords and path
- * scaffolding. Enriches the ranking query.
+ * Distinctive tokens of a file path: split on separators, drop stopwords, path
+ * scaffolding and bare numbers (a date or a migration's `0030` names no topic, and
+ * matched rules that carry a date). Enriches the ranking query.
  */
 export function pathTokens(filePath) {
   const out = [];
   const seen = new Set();
   for (const raw of String(filePath).toLowerCase().split(/[^a-z0-9]+/)) {
-    if (raw.length < 2) continue;
+    if (raw.length < 2 || /^\d+$/.test(raw)) continue;
     if (STOPWORDS.has(raw) || PATH_STOPWORDS.has(raw) || seen.has(raw)) continue;
     seen.add(raw);
     out.push(raw);

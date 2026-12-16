@@ -333,6 +333,9 @@ export function matchedWords(
   const out: string[] = [];
   for (const token of queryTokens) {
     if (out.length >= MATCHED_MAX) break;
+    // A number ("2026", "12") or a two-letter scrap ("md") is in the ask and the
+    // rule by chance; shown as the reason, it reads as a match on nothing.
+    if (token.length < 3 || /^\d+$/.test(token)) continue;
     if (words.has(token) && !out.includes(token)) out.push(token);
   }
   return out;

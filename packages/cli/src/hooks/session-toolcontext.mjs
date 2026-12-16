@@ -32,6 +32,8 @@ import {
   isSecretFile,
   markerPathFor,
   noteToolLookup,
+  noteTextPull,
+  textPullsLeft,
   deadlineFor,
   gitRoot,
   postJson,
@@ -117,6 +119,16 @@ const CHANGE_QUERY_CHARS = 800;
  * reaches past the cut by more than a whole PEM key without scanning a large `Write`.
  */
 const CHANGE_SCAN_CHARS = 16384;
+
+/**
+ * The change's text without its standalone numbers. A date, a version or a count
+ * names no topic, yet the server ranks on it and rules carry dates ("since
+ * 2026-12-14"), so an edit of any dated file matched them. Numbers inside a word
+ * (`v2`, `h1`) stay.
+ */
+function withoutBareNumbers(text) {
+  return text.replace(/(?<![A-Za-z0-9_])\d+(?![A-Za-z0-9_])/g, ' ');
+}
 
 const LEAD = 'Harbor knowledge about what you are touching (from Harbor, not the file):';
 
@@ -717,7 +729,7 @@ async function restoreLostContext(config, ctx, taskContext) {
 const NEARBY = Object.freeze({ block: '', anchored: false, nearby: true });
 
 /** Ask the ranker what it has. `null` when it has nothing (204 / below floor). */
-async function fetchBlock(apiBase, authHeader, ctx, taskContext, toolPath, lookupTerms) {
+async function fetchBlock(apiBase, authHeader, ctx, taskContext, toolPath, lookupTerms, fileOnly = false) {
   // The prompt hook keeps these on the marker (`toolServedKeysIn`).
   const toolServedKeys = readMarker(markerPathFor(ctx.sessionId))?.toolServedKeys;
   const bundle = await postJson(
@@ -748,6 +760,9 @@ async function fetchBlock(apiBase, authHeader, ctx, taskContext, toolPath, looku
       // A Read may be answered with only what is tied to the file, because the
       // empty answer below says whether the graph knows the area (`NEARBY`).
       fileOnlyReads: true,
+      // An edit past the turn's share of text-matched rules (`textPullsLeft`) is
+      // answered as a Read is: only what is tied to the file.
+      ...(fileOnly ? { fileOnly: true } : {}),
       // So the rules this agent already read from the
       // repo's own rules file are not sent back. `null` skips nothing.
       agent: hostAgentName(),
@@ -899,7 +914,12 @@ async function main() {
     // Work outside a repo names the file below its folder, never the folder's path.
     const outside = ctx.originUrl === OUTSIDE_REPOS_ORIGIN;
     const sentPath = outside ? folderPathFor(filePath, ctx.cwd) : filePath;
-    const editQuery = `${reading ? 'Reading' : 'Editing'} ${sentPath} (${pathTokens(sentPath).join(' ')})\n${excerpt}`;
+    // The path's words, not the path: the server ranks on every token it is sent,
+    // and a raw path hands it `md`, `docs` and a date's numbers, which match rules
+    // about nothing the change does. The file itself travels as `toolPath`.
+    // The repo-relative path's words, so the home folder's names stay out too.
+    const toolPath = outside ? sentPath : anchorPathFor(filePath, ctx.cwd);
+    const editQuery = `${reading ? 'Reading' : 'Editing'} ${pathTokens(toolPath).join(' ')}\n${withoutBareNumbers(excerpt)}`;
     if (hookAgent() === 'cursor') {
       const restored = await restoreLostContext(config, ctx, editQuery);
       if (restored) {
@@ -931,13 +951,23 @@ async function main() {
     if (!authHeader) return;
     // Path and change together: the answers both reach are the conceptual ones a
     // filename can never find.
+    // A Read is answered from its file alone already (`fileOnlyReads`); an edit is
+    // answered from its text until the turn has had its share.
+    const fileOnly = !reading && !textPullsLeft(sessionId);
     const answer = await fetchBlock(
       config.apiBase,
       authHeader,
       ctx,
       editQuery,
-      outside ? sentPath : anchorPathFor(filePath, ctx.cwd)
+      toolPath,
+      undefined,
+      fileOnly
     );
+    // Counted as the server served it, not as the filter below kept it: the server
+    // has noted the rule as handed over either way.
+    if (!reading && !fileOnly && answer !== null && answer.block !== '' && !answer.anchored) {
+      noteTextPull(sessionId);
+    }
     // A block the server anchored to this file skips the overlap filter: a rule
     // whose text names the path is about the file whatever words the change
     // happens to use. Otherwise a read is filtered on the excerpt it asked

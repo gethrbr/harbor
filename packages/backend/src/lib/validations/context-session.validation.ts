@@ -80,6 +80,7 @@ export const sessionBundleBodySchema = z.object({
   toolPath: z.string().max(PATH_MAX).nullable().optional(),
   lookupTerms: z.array(z.string().max(1_000)).max(100).nullable().optional(),
   fileOnlyReads: z.boolean().optional(),
+  fileOnly: z.boolean().optional(),
   restore: z.boolean().optional(),
   conversation: z.string().max(CONVERSATION_MAX).optional(),
   thinPrompt: z.boolean().optional(),
