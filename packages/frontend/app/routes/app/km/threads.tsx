@@ -315,6 +315,8 @@ const THREADS_KEY = ["km", "threads"] as const;
 /** What a new chat's first message went with, kept for the chat it becomes. */
 interface NewSend {
   effort: RunEffort | null;
+  /** The model picked for it; the chat it becomes goes on with it. */
+  model: string | null;
   /** The chat it was forked from, and your words, for its link back and its name. */
   fork: { origin: { fromId: string; title: string }; firstText: string } | null;
   /** The chats it combined, for their links and its name (`combine.ts`). */
@@ -1394,12 +1396,19 @@ export default function ThreadsPage(): React.ReactElement {
       setEfforts((all) => ({ ...all, [newChoice.vendor]: pickedEffort }));
     }
   }, [startingNew, newChoice.vendor]);
-  // The model for the open chat; a newly opened chat starts on its agent's default.
-  const [threadModel, setThreadModel] = useState<{
-    id: string | null;
-    model: string | null;
-  }>({ id: null, model: null });
-  const openModel = threadModel.id === open?.id ? threadModel.model : null;
+  // The model picked for each chat this session; a chat with none starts on
+  // its agent's default. A new chat keeps the one its first message went with:
+  // dropped when it became a chat, the box named the setting ("Opus" for a
+  // chat started on Fable) and the next message went on that.
+  const [threadModels, setThreadModels] = useState<
+    Readonly<Record<string, string | null>>
+  >({});
+  const setThreadModel = useCallback(
+    ({ id, model }: { id: string; model: string | null }): void =>
+      setThreadModels((had) => ({ ...had, [id]: model })),
+    [],
+  );
+  const openModel = open ? (threadModels[open.id] ?? null) : null;
   // Focused on one project, a new chat starts in its newest folder.
   const focusFolder =
     filter.repo === null
@@ -1461,8 +1470,10 @@ export default function ThreadsPage(): React.ReactElement {
       if (sessionId !== draftId) listSentAs(draftId, sessionId);
       // The account the first message ran on stays the chat's.
       moveChatAccount(draftId, sessionId);
-      // The new chat keeps the level its first message went with.
+      // The new chat keeps the level and the model its first message went with.
       if (sentWith?.effort) setChatEffort(sessionId, sentWith.effort);
+      if (sentWith?.model)
+        setThreadModel({ id: sessionId, model: sentWith.model });
       // A fork keeps the link back, and is named by your words, not by the
       // earlier chat it carries in its first message.
       const forked = sentWith?.fork ?? null;
@@ -1895,6 +1906,7 @@ export default function ThreadsPage(): React.ReactElement {
         target.vendor,
         openModel,
       ),
+      model: openModel,
       fork: {
         origin: { fromId: open.id, title: titleOf(open, marks) },
         firstText,
@@ -2020,6 +2032,7 @@ export default function ThreadsPage(): React.ReactElement {
         newChoice.vendor,
         newChoice.model,
       ),
+      model: newChoice.model,
       fork:
         fork && !options.combine
           ? {
