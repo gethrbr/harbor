@@ -232,11 +232,21 @@ export function readAntigravityLine(line: string, state: AntigravityLineState): 
 }
 
 /**
+ * `--conversation <id>` for a chat Antigravity does not have (1.5.32: "failed to send
+ * message: not_found: trajectory not found: <id>: not found"): it never started, or
+ * Antigravity no longer keeps it.
+ */
+const NO_SUCH_CHAT = /trajectory not found|conversation \S+ not found/i;
+const NO_SUCH_CHAT_SAID =
+  'Antigravity has no saved chat under this id: it never started, or Antigravity no longer keeps it. Send your message from New chat to start it again.';
+
+/**
  * A failure in plain words. An unknown model lists every model after it, so only its
  * first line is kept; anything else is said as Antigravity said it.
  */
 export function antigravityError(error: string): string {
   if (error === '') return 'Antigravity stopped: the run failed.';
+  if (NO_SUCH_CHAT.test(error)) return NO_SUCH_CHAT_SAID;
   const first = error.split('\n')[0]?.trim() ?? '';
   if (/invalid model selection/i.test(first)) {
     return 'Antigravity does not know this model. Pick another one from the list, then send again.';
@@ -249,6 +259,7 @@ export function antigravityError(error: string): string {
  * in for the person: it says how.
  */
 export function antigravityRefusal(printed: string): string | null {
+  if (NO_SUCH_CHAT.test(printed)) return NO_SUCH_CHAT_SAID;
   if (!/sign in|signed out|not signed in|login required/i.test(printed)) return null;
   return 'Antigravity is not signed in. Run `agy` in a terminal once and sign in with your Google account, then send again.';
 }

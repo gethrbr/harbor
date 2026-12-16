@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import type { RunMode, ThreadRunEvent, ThreadSendRequest } from '../bridge.js';
-import { antigravityArgs, newAntigravityLineState, readAntigravityLine } from '../runners/antigravity.js';
+import { antigravityArgs, antigravityRefusal, newAntigravityLineState, readAntigravityLine } from '../runners/antigravity.js';
 import { copilotArgs, newCopilotLineState, readCopilotLine } from '../runners/copilot.js';
 import { cursorArgs, newCursorLineState, readCursorLine } from '../runners/cursor.js';
 import { geminiArgs, newGeminiLineState, readGeminiLine } from '../runners/gemini.js';
@@ -566,7 +566,19 @@ describe('Antigravity', () => {
     expect(doneError(await runToEnd('antigravity', 'unknown model'))).toBe(
       'Antigravity does not know this model. Pick another one from the list, then send again.'
     );
-    expect(doneError(await runToEnd('antigravity', 'failed'))).toBe('conversation "chat-1" not found');
+    // A chat Antigravity does not have (1.5.31 said "conversation <id> not found", 1.5.32
+    // "trajectory not found"): said in plain words, with the way on.
+    const noChat =
+      'Antigravity has no saved chat under this id: it never started, or Antigravity no longer keeps it. Send your message from New chat to start it again.';
+    expect(doneError(await runToEnd('antigravity', 'failed'))).toBe(noChat);
+    const error = (text: string): unknown =>
+      readAntigravityLine(JSON.stringify({ event: 'result', result: { status: 'ERROR', error: text } }), newAntigravityLineState());
+    expect(error('failed to send message: not_found: trajectory not found: 0caf1bd9-a6d3-4e68-b717-2b2408633d24: not found')).toEqual([
+      { kind: 'done', ok: false, error: noChat },
+    ]);
+    // The same said on stderr, by a run that exits with no result line.
+    expect(antigravityRefusal('E1216 session.go:234] Print mode: SendUserMessage failed: not_found: trajectory not found: x: not found')).toBe(noChat);
+    expect(error('quota exceeded\nretry later')).toEqual([{ kind: 'done', ok: false, error: 'quota exceeded' }]);
     expect(readAntigravityLine(JSON.stringify({ event: 'result', result: { status: 'ERROR' } }), newAntigravityLineState())).toEqual([
       { kind: 'done', ok: false, error: 'Antigravity stopped: the run failed.' },
     ]);

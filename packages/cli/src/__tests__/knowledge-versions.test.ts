@@ -6,7 +6,7 @@ import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   findVersion,
@@ -377,6 +377,24 @@ describe('pruneVersions', () => {
     expect(await pruneVersions()).toBe(1);
     expect((await listVersions(file)).map((version) => version.reason)).toEqual(['three', 'two']);
     expect(await readdir(objectsDir())).toHaveLength(2);
+  });
+
+  it('keeps the newest when every version was kept in the same millisecond', async () => {
+    // CI met this: the same time part, and the random part put "one" after "two".
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-16T19:29:00.000Z'));
+    try {
+      process.env['HARBOR_VERSIONS_KEEP'] = '2';
+      const file = join(work, 'a.md');
+      for (const text of ['one', 'two', 'three']) {
+        await writeFile(file, text);
+        await keepVersion(file, { reason: text });
+      }
+      expect((await listVersions(file)).map((version) => version.reason)).toEqual(['three', 'two', 'one']);
+      expect(await pruneVersions()).toBe(1);
+      expect((await listVersions(file)).map((version) => version.reason)).toEqual(['three', 'two']);
+    } finally {
+      now.mockRestore();
+    }
   });
 
   it('drops versions older than DAYS but never the newest of a file', async () => {

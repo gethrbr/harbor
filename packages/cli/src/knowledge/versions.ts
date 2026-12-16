@@ -97,9 +97,19 @@ export function versionKey(path: string, platform: NodeJS.Platform = process.pla
   return path.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase();
 }
 
-/** A version id: sortable by time, and unique. */
+/** The time part of the last id this process made. */
+let lastIdMs = 0;
+
+/**
+ * A version id: sortable by time, and unique. Two versions kept in the same
+ * millisecond got the same time part, and the random part ordered them, so the
+ * newer could sort as the older and be the one pruning dropped: within a
+ * process each id's time part is now past the one before.
+ */
 function newId(): string {
-  return `${Date.now().toString().padStart(13, '0')}-${randomBytes(4).toString('hex')}`;
+  const ms = Math.max(Date.now(), lastIdMs + 1);
+  lastIdMs = ms;
+  return `${ms.toString().padStart(13, '0')}-${randomBytes(4).toString('hex')}`;
 }
 
 const ID_PATTERN = /^[0-9]{13}-[0-9a-f]{8}$/;
