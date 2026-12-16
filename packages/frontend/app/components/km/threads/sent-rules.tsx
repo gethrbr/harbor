@@ -6,10 +6,10 @@
  * Read from the same list as the Memory panel's "Rules it got"
  * (`useSessionRules`), so it asks nothing more.
  *
- * When a rule learned with another agent reaches this chat, the row says so
- * ("Learned in Claude Code on Dec 9"): the moment that shows Harbor carried a
- * correction from one agent to another. It settles once, critically damped,
- * and is a plain fade under reduced motion.
+ * Where each rule was learned ("Learned in Claude Code on Dec 9") is said in
+ * the opened list only, never on the row: most of a person's rules were
+ * learned with one agent, so in a chat with any other the mark sat on row
+ * after row and said nothing (Roei, 2026-12-16, twice).
  *
  * A rule belongs to the newest send at or before the time Harbor first sent it
  * to that send's session (a few seconds of slack, since the line's time and
@@ -21,10 +21,9 @@
 import { useMemo, useState } from "react";
 
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { ArrowRight, ChevronDown } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 
 import { AgentLogo } from "@/components/km/agent-logo";
-import { spring } from "@/components/km/first-open/motion";
 import { AGENTS } from "@/components/km/model";
 import { KM_FOCUS } from "@/components/km/parts";
 import type { AgentId } from "@/lib/api/knowledge-contract";
@@ -49,9 +48,6 @@ import { useOpenChat, useSessionAgents } from "./use-session-agents";
 
 /** How far a rule's first send may run ahead of the line it belongs to. */
 const SLACK_MS = 5_000;
-
-/** The carried mark's settle: critically damped, a touch slower than a message. */
-const CARRY = spring(0.42);
 
 /** What the chat's lines need to know: which chat, and when Harbor sent rules in it. */
 export interface SentRulesScope {
@@ -205,28 +201,6 @@ export function readSend(
   return { rules, agent, carried };
 }
 
-/**
- * The time of the chat's first send that carried a rule learned with another
- * agent, or null when none did. Only that send shows the carried mark: most of
- * a person's rules were learned with one agent, so in a chat with any other
- * every send carried one, and the mark on each row said nothing (Roei,
- * 2026-12-16). The later sends still say where each rule came from, opened.
- */
-export function firstCarry(
-  allRules: readonly SessionRule[],
-  scope: Pick<SentRulesScope, "sends" | "vendor">,
-  group: SwitchGroup | null,
-  sessions: readonly string[],
-  agentOf: ReadonlyMap<string, AgentId>,
-): number | null {
-  const times = [...new Set(scope.sends)].sort((a, b) => time(a) - time(b));
-  for (const at of times) {
-    const { carried } = readSend(allRules, scope, at, group, sessions, agentOf);
-    if (carried.some((one) => one !== null && one.crossAgent)) return time(at);
-  }
-  return null;
-}
-
 function SentRulesList({
   scope,
   at,
@@ -251,11 +225,6 @@ function SentRulesList({
       data ? readSend(data.rules, scope, at, group, sessions, agentOf) : null,
     [data, scope, at, group, sessions, agentOf],
   );
-  const carrySend = useMemo(
-    () =>
-      data ? firstCarry(data.rules, scope, group, sessions, agentOf) : null,
-    [data, scope, group, sessions, agentOf],
-  );
   if (!send || send.rules.length === 0) {
     return <ChatEvent>{children}</ChatEvent>;
   }
@@ -265,22 +234,19 @@ function SentRulesList({
       agent={send.agent}
       tail={sendTail(kind)}
       carried={send.carried}
-      markCarried={carrySend === time(at)}
     />
   );
 }
 
 /**
- * One send: "Harbor gave [logo] Codex 3 rules", and, when one was learned
- * with another agent, the carried mark. Opens to the rules, each with why it
- * went and where it was learned.
+ * One send: "Harbor gave [logo] Codex 3 rules". Opens to the rules, each with
+ * why it went and where it was learned.
  */
 export function MemoryMoment({
   rules,
   agent,
   tail = "",
   carried,
-  markCarried = true,
 }: {
   rules: readonly SessionRule[];
   /** The agent that got them; null when unknown. */
@@ -289,15 +255,9 @@ export function MemoryMoment({
   tail?: string;
   /** Where each rule was learned, parallel to `rules`. */
   carried: readonly (Carried | null)[];
-  /** False keeps the carried mark off the row: an earlier send in the chat had it. */
-  markCarried?: boolean;
 }): React.ReactElement {
   const [open, setOpen] = useState(false);
   const reduced = useReducedMotion() ?? false;
-  const crossed = carried.filter(
-    (one): one is Carried => one !== null && one.crossAgent,
-  );
-  const proof = markCarried ? crossed[0] : undefined;
   const name = agent ? AGENTS[agent].name : "the agent";
   return (
     // A fade, never a rise: it replaces the plain sent line in place when the
@@ -331,14 +291,6 @@ export function MemoryMoment({
           <span className="flex-none">{rulesWord(rules.length)}</span>
           {tail && <span className="truncate"> {tail}</span>}
         </span>
-        {proof && (
-          <CarriedMark
-            carried={proof}
-            to={agent}
-            more={crossed.length - 1}
-            reduced={reduced}
-          />
-        )}
         <ChevronDown
           aria-hidden
           className={cn(
@@ -373,72 +325,6 @@ export function MemoryMoment({
         )}
       </AnimatePresence>
     </motion.div>
-  );
-}
-
-/**
- * The carried mark: the logo of the agent it was learned with, a short line,
- * and the logo of the agent that got it now, settling in order, once.
- */
-function CarriedMark({
-  carried,
-  to,
-  more,
-  reduced,
-}: {
-  carried: Carried;
-  to: AgentId | null;
-  more: number;
-  reduced: boolean;
-}): React.ReactElement | null {
-  const from = carried.from;
-  if (!from) return null;
-  const words = carriedWords(carried, (id) => AGENTS[id].name);
-  const step = (delay: number) => (reduced ? CROSSFADE : { ...CARRY, delay });
-  return (
-    <motion.span
-      initial="rest"
-      whileInView="seen"
-      viewport={{ once: true, amount: 1 }}
-      title={more > 0 ? `${words}, and ${more} more from other agents` : words}
-      className="flex min-w-0 items-center gap-1.5 rounded-md bg-muted px-1.5 py-0.5 text-2xs leading-4 text-text-secondary"
-    >
-      <span aria-hidden className="flex flex-none items-center">
-        <motion.span
-          className="inline-flex"
-          variants={{
-            rest: reduced ? { opacity: 0 } : { opacity: 0, x: -6 },
-            seen: { opacity: 1, x: 0, transition: step(0.15) },
-          }}
-        >
-          <AgentLogo id={from} size={14} className="size-3" />
-        </motion.span>
-        <motion.span
-          className="mx-0.5 inline-flex text-text-tertiary"
-          variants={{
-            rest: reduced ? { opacity: 0 } : { opacity: 0, x: -3 },
-            seen: { opacity: 1, x: 0, transition: step(0.3) },
-          }}
-        >
-          <ArrowRight className="size-3" strokeWidth={1.75} />
-        </motion.span>
-        {to && (
-          <motion.span
-            className="inline-flex"
-            variants={{
-              rest: reduced ? { opacity: 0 } : { opacity: 0, scale: 0.8 },
-              seen: { opacity: 1, scale: 1, transition: step(0.45) },
-            }}
-          >
-            <AgentLogo id={to} size={14} className="size-3" />
-          </motion.span>
-        )}
-      </span>
-      <span className="truncate">{words}</span>
-      {more > 0 && (
-        <span className="flex-none text-text-tertiary">+{more}</span>
-      )}
-    </motion.span>
   );
 }
 
