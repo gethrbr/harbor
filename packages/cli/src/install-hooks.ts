@@ -134,6 +134,10 @@ export const HOOK_FILES: readonly string[] = [
   // "Where you left off", read off the handoff snapshots. `session-context.mjs` imports it
   // at module scope, so a missing copy is an import error on every prompt.
   '_left-off.mjs',
+  // The note to an agent whose commands end with its answer (Harbor Code's Antigravity).
+  // `session-context.mjs` imports it at module scope, so a missing copy is an import error
+  // on every prompt.
+  '_one-turn.mjs',
   '_title.mjs',
   // The work a compaction drops (plan, files, asks). `session-context.mjs` and
   // `_left-off.mjs` import it at module scope, so a missing copy is an import error on every prompt.

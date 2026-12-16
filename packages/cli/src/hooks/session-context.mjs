@@ -27,6 +27,7 @@ import {
   leftOffSince,
   leftOffWanted,
 } from './_left-off.mjs';
+import { oneTurnBlock } from './_one-turn.mjs';
 import {
   captureBar,
   adoptHookInput,
@@ -1211,6 +1212,7 @@ async function main() {
     leftOffContext,
     ruleNote,
     deferredCapture,
+    oneTurnBlock(),
     sendBar ? captureBar() : null,
   ].filter((part) => typeof part === 'string' && part.length > 0);
   // No rule list goes under the prompt: the end of the turn lists the rules the

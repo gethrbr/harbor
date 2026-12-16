@@ -62,6 +62,13 @@ export interface Runner {
   /** No plan mode of its own Harbor has checked: in plan mode its message ends with a line asking for a plan. */
   plansByNote?: boolean;
   /**
+   * The agent's process exits when its answer ends and takes every command it started
+   * with it (checked for Antigravity: a dev server it starts dies a second later). Its
+   * run gets `ONE_TURN_ENV`, so Harbor's prompt hook tells it to start what must keep
+   * running detached.
+   */
+  endsCommandsWithTurn?: boolean;
+  /**
    * A refusal this agent prints that Harbor knows, said in plain words: what went wrong
    * and what the person can do. Given what the agent printed (its last error and the end
    * of its stderr); null when it is not one.
