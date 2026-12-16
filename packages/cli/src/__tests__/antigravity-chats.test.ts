@@ -149,14 +149,16 @@ describe('a temp folder', () => {
 });
 
 describe('a replayed chat', () => {
-  it("joins the agent's chunks by messageId, and drops the rest", () => {
-    expect(chatFromUpdates(REPLAY)).toEqual({
-      entries: [
-        { role: 'user', text: 'היי', at: null, images: [] },
-        { role: 'agent', text: 'היי! איך אפשר לעזור?', at: null, images: [] },
-      ],
-      usage: null,
-    });
+  it("joins the agent's chunks by messageId, and keeps how full the context is", () => {
+    const read = chatFromUpdates(REPLAY);
+    expect(read.entries).toEqual([
+      { role: 'user', text: 'היי', at: null, images: [] },
+      { role: 'agent', text: 'היי! איך אפשר לעזור?', at: null, images: [] },
+    ]);
+    // Antigravity says only the context's fill: no tokens and no cost are made up.
+    expect(read.usage?.context).toEqual({ used: 10784, window: 1048576, model: null });
+    expect(read.usage).toMatchObject({ input: 0, output: 0, estimatedCostUsd: null, billing: 'subscription' });
+    expect(chatFromUpdates(REPLAY.filter((each) => (each as { sessionUpdate: string }).sessionUpdate !== 'usage_update')).usage).toBeNull();
   });
 
   it('keeps two messages the person sent in a row apart', () => {

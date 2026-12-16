@@ -550,18 +550,21 @@ function UsageRows({
           </span>
         </Property>
       )}
-      <Property label="Tokens">
-        <span
-          title={
-            usage.cacheRead > 0
-              ? `Everything the model read and wrote in this chat. ${usage.cacheRead.toLocaleString("en-US")} of the input was read back from the cache: the model reads the chat again on each call.`
-              : "Everything the model read and wrote in this chat."
-          }
-          className={USAGE_VALUE}
-        >
-          {tokens}
-        </span>
-      </Property>
+      {/* Antigravity records none: no row rather than "0 in, 0 out". */}
+      {usage.input + usage.cacheRead + usage.cacheWrite + usage.output > 0 && (
+        <Property label="Tokens">
+          <span
+            title={
+              usage.cacheRead > 0
+                ? `Everything the model read and wrote in this chat. ${usage.cacheRead.toLocaleString("en-US")} of the input was read back from the cache: the model reads the chat again on each call.`
+                : "Everything the model read and wrote in this chat."
+            }
+            className={USAGE_VALUE}
+          >
+            {tokens}
+          </span>
+        </Property>
+      )}
       {usage.billing === "subscription" ? (
         limits.length > 0 ? (
           limits.map((limit) => (

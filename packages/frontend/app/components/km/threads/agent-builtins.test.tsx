@@ -48,6 +48,29 @@ describe("which built-ins each agent gets", () => {
     expect(builtinUse("cursor", "/usage")).toBeNull();
     expect(quietCommand("gemini", "/init")).toBeNull();
   });
+
+  it("gives Antigravity its own commands, sent to it, and the context Harbor reads", () => {
+    const names = builtinsFor("antigravity").map((command) => command.name);
+    expect(names).toEqual([
+      "goal",
+      "plan",
+      "compact",
+      "grill-me",
+      "learn",
+      "browser",
+      "teamwork",
+      "boost",
+      "swarm",
+      "context",
+      "model",
+    ]);
+    expect(
+      builtinUse("antigravity", "/goal ship the report")?.command.runs,
+    ).toBe("agent");
+    expect(builtinUse("antigravity", "/usage")).toBeNull();
+    expect(builtinUse("antigravity", "/schedule every day")).toBeNull();
+    expect(quietCommand("antigravity", "/compact")).not.toBeNull();
+  });
 });
 
 describe("reading a sent message", () => {

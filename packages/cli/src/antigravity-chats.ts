@@ -24,6 +24,8 @@ import { delimiter, isAbsolute, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import type { AgentChatEntry, AgentThread } from './commands/thread-agents.js';
+import { PRICES_AS_OF } from './model-prices.js';
+import type { ThreadUsage } from './commands/thread-usage.js';
 import { readOnlySqlite, type ReadOnlyDb } from './read-only-sqlite.js';
 
 /** One Antigravity chat as its summaries table lists it. */
@@ -245,15 +247,25 @@ export async function antigravityChats(
 }
 
 /**
- * A replayed chat's `session/update` notifications as its messages, oldest first: the
- * person's chunks in a row make one message, and the agent's one per `messageId`. Other
- * updates (commands, usage, tool calls) carry no words of the chat.
+ * A replayed chat's `session/update` notifications as its messages, oldest first: each
+ * of the person's chunks is one message, and the agent's chunks make one per
+ * `messageId`. Of the other updates only the last `usage_update` is kept: how full the
+ * chat's context is (`used` of `size` tokens), the chat's only usage Antigravity says.
  */
 export function chatFromUpdates(updates: readonly unknown[]): AgentThread {
   const entries: { role: 'user' | 'agent'; text: string; key: string | null }[] = [];
+  let context: { used: number; window: number } | null = null;
   for (const each of updates) {
     if (!isRecord(each)) continue;
     const kind = each['sessionUpdate'];
+    if (kind === 'usage_update') {
+      const used = each['used'];
+      const size = each['size'];
+      if (typeof used === 'number' && used >= 0 && typeof size === 'number' && size > 0) {
+        context = { used: Math.round(used), window: Math.round(size) };
+      }
+      continue;
+    }
     const role = kind === 'user_message_chunk' ? 'user' : kind === 'agent_message_chunk' ? 'agent' : null;
     if (role === null) continue;
     const content = each['content'];
@@ -269,11 +281,35 @@ export function chatFromUpdates(updates: readonly unknown[]): AgentThread {
   const chat: AgentChatEntry[] = entries
     .filter((entry) => entry.text.trim() !== '')
     .map((entry) => ({ role: entry.role, text: entry.text, at: null, images: [] }));
-  return { entries: chat, usage: null };
+  return { entries: chat, usage: context === null ? null : contextOnly(context) };
+}
+
+/**
+ * A chat's usage when all that is known is how full its context is. Antigravity records
+ * no tokens per call, so the counts are 0 and no cost is guessed; it runs on the
+ * person's Google plan.
+ */
+function contextOnly(context: { used: number; window: number }): ThreadUsage {
+  return {
+    input: 0,
+    output: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+    models: [],
+    estimatedCostUsd: null,
+    pricesAsOf: PRICES_AS_OF,
+    turns: [],
+    context: { ...context, model: null },
+    billing: 'subscription',
+    limits: null,
+  };
 }
 
 /** What one replay gave: the updates, in order, or null when it failed. */
 export type AcpReplay = (id: string, cwd: string) => Promise<unknown[] | null>;
+
+/** How long a loaded chat waits for its `usage_update`, which Antigravity sends just after. */
+const USAGE_WAIT_MS = 1500;
 
 /** The longest a replay may take: `agy acp` starts Antigravity's own server first. */
 const REPLAY_TIMEOUT_MS = 30_000;
@@ -320,6 +356,7 @@ export const replayWithAcp: AcpReplay = (id, cwd) =>
       return;
     }
     const updates: unknown[] = [];
+    let loaded = false;
     let settled = false;
     const done = (value: unknown[] | null): void => {
       if (settled) return;
@@ -341,7 +378,10 @@ export const replayWithAcp: AcpReplay = (id, cwd) =>
       }
       if (message['method'] === 'session/update') {
         const params = message['params'];
-        if (isRecord(params) && params['sessionId'] === id) updates.push(params['update']);
+        if (!isRecord(params) || params['sessionId'] !== id) return;
+        updates.push(params['update']);
+        // How full the context is comes after the load's answer, as its last update.
+        if (loaded && isRecord(params['update']) && params['update']['sessionUpdate'] === 'usage_update') done(updates);
         return;
       }
       if (message['id'] === 1) {
@@ -349,7 +389,16 @@ export const replayWithAcp: AcpReplay = (id, cwd) =>
         else send({ id: 2, method: 'session/load', params: { sessionId: id, cwd, mcpServers: [] } });
         return;
       }
-      if (message['id'] === 2) done(message['error'] === undefined ? updates : null);
+      if (message['id'] === 2) {
+        if (message['error'] !== undefined) {
+          done(null);
+          return;
+        }
+        // The chat is all here. Its usage follows the answer, so wait a moment for it;
+        // without it the chat is read all the same.
+        loaded = true;
+        setTimeout(() => done(updates), USAGE_WAIT_MS);
+      }
     };
     let pending = '';
     child.stdout?.setEncoding('utf8');
