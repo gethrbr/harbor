@@ -205,7 +205,8 @@ describe("the chat's sent line", () => {
     const row = await screen.findByRole("button", {
       name: /Harbor gave Codex 1 rule/,
     });
-    expect(row).toHaveTextContent("Learned in Claude Code on Dec 9");
+    // Where it was learned is said in the opened list, never on the row.
+    expect(row).not.toHaveTextContent("Learned in");
     fireEvent.click(row);
     const list = screen.getByRole("list", { name: "Rules sent here" });
     expect(list).toHaveTextContent('Your prompt said "force" and "push"');
@@ -321,10 +322,14 @@ describe("the chat's sent line", () => {
     const row = await screen.findByRole("button", {
       name: /Harbor gave Codex 1 rule/,
     });
-    expect(row).toHaveTextContent("Learned in Claude Code on Dec 9");
+    expect(row).not.toHaveTextContent("Learned in");
+    fireEvent.click(row);
+    expect(
+      screen.getByRole("list", { name: "Rules sent here" }),
+    ).toHaveTextContent("Learned in Claude Code on Dec 9");
   });
 
-  it("marks only the chat's first send that carried a rule from another agent", async () => {
+  it("puts no carried mark on any send's row, and says it opened", async () => {
     const learned = {
       sessionId: "claude-chat",
       at: "2026-12-09T12:00:00.000Z",
@@ -382,9 +387,9 @@ describe("the chat's sent line", () => {
     });
     if (!first || !later) throw new Error("both sends should be rows");
     expect(later).toHaveTextContent("as the work moved");
-    expect(first).toHaveTextContent("Learned in Claude Code on Dec 9");
+    expect(first).not.toHaveTextContent("Learned in");
     expect(later).not.toHaveTextContent("Learned in");
-    // Opened, the later send still says where its rule was learned.
+    // Opened, a send says where its rule was learned.
     fireEvent.click(later);
     expect(
       screen.getByRole("list", { name: "Rules sent here" }),
