@@ -152,6 +152,18 @@ describe('the kept usage', () => {
     expect(withRunUsage({ ...thread, usage: read }, kept).usage).toBe(read);
     expect(withRunUsage({ ...thread, id: 'other' }, kept)).toEqual({ ...thread, id: 'other' });
   });
+
+  it('lays the kept turns into a chat whose record says only how full the context is', () => {
+    const kept = new RunUsage();
+    kept.note('antigravity', 'a1', { at: '2026-12-16T22:01:08.000Z', model: 'gemini-4-neon-high', ...tokens });
+    const base = usageOfTurns([{ at: 'x', model: null, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }]);
+    if (base === null) throw new Error('no usage');
+    const contextOnly = { ...base, turns: [], context: { used: 286_782, window: 1_048_576, model: null }, billing: 'subscription' as const };
+    const thread: ThreadDetail = { id: 'a1', vendor: 'antigravity', source: 'transcript', messages: [], events: [], truncated: false, usage: contextOnly };
+    const usage = withRunUsage(thread, kept).usage;
+    expect(usage?.turns.map((turn) => turn.model)).toEqual(['gemini-4-neon-high']);
+    expect(usage).toMatchObject({ output: 340, billing: 'subscription', context: { used: 286_782, window: 1_048_576 } });
+  });
 });
 
 describe('a Cursor run Harbor starts', () => {

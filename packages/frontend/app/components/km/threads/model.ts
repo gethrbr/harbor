@@ -1424,6 +1424,16 @@ function timedLines(
     const older = pending.filter((event) => timeOf(event.at) < firstAt);
     for (const event of older) if (event.kind === "start") pushEvent(event);
     index = older.length;
+  } else if (messages.length > 0) {
+    // The first message has no time (Antigravity's older turns): the first prompt's
+    // rules still open the chat, not the first message that has one.
+    const starts = pending.filter((event) => event.kind === "start");
+    for (const event of starts) pushEvent(event);
+    pending.splice(
+      0,
+      pending.length,
+      ...pending.filter((event) => event.kind !== "start"),
+    );
   }
   for (const message of messages) {
     const at = timeOf(message.at);

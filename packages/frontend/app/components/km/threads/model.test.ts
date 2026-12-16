@@ -45,12 +45,12 @@ const block = (messageIndex: number | null): ThreadBlock => ({
   messageIndex,
 });
 
-const user = (text: string, at: string): ThreadMessage => ({
+const user = (text: string, at: string | null): ThreadMessage => ({
   role: "user",
   text,
   at,
 });
-const agent = (text: string, at: string): ThreadMessage => ({
+const agent = (text: string, at: string | null): ThreadMessage => ({
   role: "agent",
   text,
   at,
@@ -157,6 +157,36 @@ describe("chatLines", () => {
     const newest = { ...learning(null), createdAt: "2026-12-10T11:00:00.000Z" };
     const lines = chatLines(talk, [], { learned: [newest] });
     expect(shape(lines).at(-1)).toBe("learned");
+  });
+
+  it("keeps Harbor's lines with their turn in a chat whose older messages have no time (Antigravity)", () => {
+    const untimed = [
+      user("old ask", null),
+      agent("old answer", null),
+      user("new ask", "2026-12-10T10:05:00.000Z"),
+      agent("new answer", null),
+    ];
+    const lines = chatLines(
+      untimed,
+      [
+        { kind: "start", at: "2026-12-10T09:00:00.000Z" },
+        { kind: "update", at: "2026-12-10T09:30:00.000Z" },
+      ],
+      {
+        learned: [{ ...learning(null), createdAt: "2026-12-10T09:40:00.000Z" }],
+      },
+    );
+    // The first prompt's rules open the chat; the older update and learning stay
+    // before the newer ask, never under the newest answer.
+    expect(shape(lines)).toEqual([
+      "event",
+      "old ask",
+      "old answer",
+      "event",
+      "learned",
+      "new ask",
+      "new answer",
+    ]);
   });
 
   it("draws the chat as before when Harbor could not be asked", () => {

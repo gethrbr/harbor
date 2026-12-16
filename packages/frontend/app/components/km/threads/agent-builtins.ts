@@ -147,9 +147,69 @@ const BUILTINS: Readonly<Record<string, readonly AgentBuiltin[]>> = {
   // `cursor-agent -p` runs no slash command (they live in its interactive app), and its
   // transcripts record no tokens, so only the model picker.
   cursor: [MODEL],
-  // `agy -p` keeps its chats in its own binary files, which Harbor does not read yet, so
-  // usage and context are not offered; only the model picker.
-  antigravity: [MODEL],
+  // `agy -p` runs its own slash commands as it does in its app (`/usage` answers with a
+  // `command_result`, 1.5.32), so its built-ins are sent. Its `/schedule` needs the app
+  // left running and is left out. How full the context is comes from its chat replay
+  // (`usage_update`); it records no tokens, so no `/usage`.
+  antigravity: [
+    {
+      name: "goal",
+      hint: "Goal: keep working until the goal is fully done",
+      runs: "agent",
+      takesWords: true,
+    },
+    {
+      name: "plan",
+      hint: "Plan: plan carefully before doing the task",
+      runs: "agent",
+      takesWords: true,
+    },
+    {
+      name: "compact",
+      hint: "Compact: shrink the chat so far to free context",
+      runs: "agent",
+      takesWords: false,
+      quiet: { doing: "Compacting the chat", done: "Compacted the chat" },
+    },
+    {
+      name: "grill-me",
+      hint: "Grill me: questions until you agree on a plan",
+      runs: "agent",
+      takesWords: true,
+    },
+    {
+      name: "learn",
+      hint: "Learn: keep what worked or was corrected as skills or rules",
+      runs: "agent",
+      takesWords: true,
+    },
+    {
+      name: "browser",
+      hint: "Browser: a browser agent for a web task",
+      runs: "agent",
+      takesWords: true,
+    },
+    {
+      name: "teamwork",
+      hint: "Teamwork: a team of agents for a large project",
+      runs: "agent",
+      takesWords: true,
+    },
+    {
+      name: "boost",
+      hint: "Boost: Antigravity's multi-agent orchestrator for a hard task",
+      runs: "agent",
+      takesWords: true,
+    },
+    {
+      name: "swarm",
+      hint: "Swarm: several agents on one task at once (uses a lot of quota)",
+      runs: "agent",
+      takesWords: true,
+    },
+    CONTEXT,
+    MODEL,
+  ],
 };
 
 /** The built-in commands Harbor offers for an agent, in menu order; none for an agent it has not checked. */
