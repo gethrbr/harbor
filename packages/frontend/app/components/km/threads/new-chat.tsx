@@ -195,7 +195,7 @@ export function NewChatView({
   fork = null,
   waiting = null,
   beside = NO_IDS,
-  handingTo = null,
+  arriving = null,
   account = DEFAULT_ACCOUNT,
   onAccount,
   modelRetry = null,
@@ -212,10 +212,11 @@ export function NewChatView({
   /** The agent refused the model the first message was sent with: the way on, under its error. */
   modelRetry?: ModelRetry | null;
   /**
-   * A handoff on its way in, to this agent: its first message is about to go.
-   * Said in place of the question, so the page never shows an empty form there.
+   * What is on its way in, whose first message is about to go ("Handing off to
+   * Codex...", "Combining 3 chats into Claude Code..."). Said in place of the
+   * question, so the page never shows an empty form there.
    */
-  handingTo?: string | null;
+  arriving?: string | null;
   /** The id the new chat runs under, for the approval cards waiting in it. */
   threadId: string;
   /** Why nothing can be sent, or null. */
@@ -455,7 +456,7 @@ export function NewChatView({
               <h3 className="px-4 text-[22px] font-medium leading-7 tracking-[-0.015em] text-text-primary">
                 <AnimatePresence initial={false} mode="popLayout">
                   <motion.span
-                    key={handingTo ? "handing" : agent}
+                    key={arriving ? "arriving" : agent}
                     className="inline-block"
                     initial={calm ? { opacity: 0 } : { opacity: 0, y: 6 }}
                     animate={{
@@ -465,9 +466,7 @@ export function NewChatView({
                     }}
                     exit={{ opacity: 0, transition: { duration: 0.1 } }}
                   >
-                    {handingTo
-                      ? `Handing off to ${agentName(handingTo)}...`
-                      : `What should ${agent} do?`}
+                    {arriving ?? `What should ${agent} do?`}
                   </motion.span>
                 </AnimatePresence>
               </h3>
