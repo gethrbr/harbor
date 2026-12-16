@@ -175,6 +175,58 @@ export function SentRulesLine({
   );
 }
 
+/** One send, read: its rules, the agent that got them, and where each was learned. */
+interface ReadSend {
+  rules: SessionRule[];
+  agent: AgentId | null;
+  /** Parallel to `rules`. */
+  carried: (Carried | null)[];
+}
+
+/** The send at `at` of a chat whose sessions are `sessions`. Pure, for its test. */
+export function readSend(
+  allRules: readonly SessionRule[],
+  scope: Pick<SentRulesScope, "sends" | "vendor">,
+  at: string,
+  group: SwitchGroup | null,
+  sessions: readonly string[],
+  agentOf: ReadonlyMap<string, AgentId>,
+): ReadSend {
+  const session = sessionAt(group, at);
+  const rules = rulesSentAt(allRules, scope.sends, at, session);
+  if (rules.length === 0) return { rules, agent: null, carried: [] };
+  const agent = sendAgent(rules, agentOf, scope.vendor, session);
+  // A send to one agent of a chat that moved: a rule learned with the
+  // chat's other agent is carried to this one, so it gets the mark too.
+  const here = { sessions: session ? [session] : sessions, agent };
+  const carried = rules.map((rule) =>
+    carriedFrom(rule.learnedIn, here, agentOf),
+  );
+  return { rules, agent, carried };
+}
+
+/**
+ * The time of the chat's first send that carried a rule learned with another
+ * agent, or null when none did. Only that send shows the carried mark: most of
+ * a person's rules were learned with one agent, so in a chat with any other
+ * every send carried one, and the mark on each row said nothing (Roei,
+ * 2026-12-16). The later sends still say where each rule came from, opened.
+ */
+export function firstCarry(
+  allRules: readonly SessionRule[],
+  scope: Pick<SentRulesScope, "sends" | "vendor">,
+  group: SwitchGroup | null,
+  sessions: readonly string[],
+  agentOf: ReadonlyMap<string, AgentId>,
+): number | null {
+  const times = [...new Set(scope.sends)].sort((a, b) => time(a) - time(b));
+  for (const at of times) {
+    const { carried } = readSend(allRules, scope, at, group, sessions, agentOf);
+    if (carried.some((one) => one !== null && one.crossAgent)) return time(at);
+  }
+  return null;
+}
+
 function SentRulesList({
   scope,
   at,
@@ -190,30 +242,30 @@ function SentRulesList({
   const { data } = useSessionRules(sessions);
   const agentOf = useSessionAgents();
   const groups = useSwitchGroups();
-  const session = useMemo(
-    () => sessionAt(groupOf(groups, scope.threadId), at),
-    [groups, scope.threadId, at],
+  const group = useMemo(
+    () => groupOf(groups, scope.threadId),
+    [groups, scope.threadId],
   );
-  const rules = useMemo(
-    () => (data ? rulesSentAt(data.rules, scope.sends, at, session) : []),
-    [data, scope.sends, at, session],
+  const send = useMemo(
+    () =>
+      data ? readSend(data.rules, scope, at, group, sessions, agentOf) : null,
+    [data, scope, at, group, sessions, agentOf],
   );
-  if (rules.length === 0) return <ChatEvent>{children}</ChatEvent>;
-  const agent = sendAgent(rules, agentOf, scope.vendor, session);
+  const carrySend = useMemo(
+    () =>
+      data ? firstCarry(data.rules, scope, group, sessions, agentOf) : null,
+    [data, scope, group, sessions, agentOf],
+  );
+  if (!send || send.rules.length === 0) {
+    return <ChatEvent>{children}</ChatEvent>;
+  }
   return (
     <MemoryMoment
-      rules={rules}
-      agent={agent}
+      rules={send.rules}
+      agent={send.agent}
       tail={sendTail(kind)}
-      // A send to one agent of a chat that moved: a rule learned with the
-      // chat's other agent is carried to this one, so it gets the mark too.
-      carried={rules.map((rule) =>
-        carriedFrom(
-          rule.learnedIn,
-          { sessions: session ? [session] : sessions, agent },
-          agentOf,
-        ),
-      )}
+      carried={send.carried}
+      markCarried={carrySend === time(at)}
     />
   );
 }
@@ -228,6 +280,7 @@ export function MemoryMoment({
   agent,
   tail = "",
   carried,
+  markCarried = true,
 }: {
   rules: readonly SessionRule[];
   /** The agent that got them; null when unknown. */
@@ -236,13 +289,15 @@ export function MemoryMoment({
   tail?: string;
   /** Where each rule was learned, parallel to `rules`. */
   carried: readonly (Carried | null)[];
+  /** False keeps the carried mark off the row: an earlier send in the chat had it. */
+  markCarried?: boolean;
 }): React.ReactElement {
   const [open, setOpen] = useState(false);
   const reduced = useReducedMotion() ?? false;
   const crossed = carried.filter(
     (one): one is Carried => one !== null && one.crossAgent,
   );
-  const [proof] = crossed;
+  const proof = markCarried ? crossed[0] : undefined;
   const name = agent ? AGENTS[agent].name : "the agent";
   return (
     // A fade, never a rise: it replaces the plain sent line in place when the

@@ -24,6 +24,7 @@ import { delimiter, isAbsolute, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import type { AgentChatEntry, AgentThread } from './commands/thread-agents.js';
+import { readOnlySqlite, type ReadOnlyDb } from './read-only-sqlite.js';
 
 /** One Antigravity chat as its summaries table lists it. */
 export interface AntigravityChat {
@@ -72,31 +73,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /** A chat id as Antigravity writes it: safe as a file name and an argument. */
 const CHAT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-interface Statement {
-  all(...params: unknown[]): unknown[];
-}
-interface Database {
-  prepare(sql: string): Statement;
-  close(): void;
-}
-type DatabaseCtor = new (path: string, options: { readOnly: boolean; timeout: number }) => Database;
-
 /**
- * How long a read waits while Antigravity writes its summaries table. The table is not in
- * WAL mode, so a read during agy's write fails at once with "database is locked", and the
- * list came back empty: every Antigravity chat left Threads, then came back on the next
- * read (Roei, 2026-12-15). agy's writes are short; this waits them out.
+ * How long a read waits while Antigravity writes its summaries table. Without it a read
+ * during agy's write failed at once with "database is locked", and the list came back
+ * empty: every Antigravity chat left Threads, then came back on the next read (Roei,
+ * 2026-12-15). agy's writes are short; this waits them out.
  */
 export const BUSY_WAIT_MS = 3000;
-
-async function sqlite(): Promise<DatabaseCtor | null> {
-  try {
-    const mod = (await import('node:sqlite')) as unknown as { DatabaseSync?: DatabaseCtor };
-    return mod.DatabaseSync ?? null;
-  } catch {
-    return null;
-  }
-}
 
 /** The first folder of a row's `workspace_uris`, as a path, or null. */
 export function folderOf(workspaceUris: unknown): string | null {
@@ -177,7 +160,7 @@ export function inTempFolder(folder: string, roots: readonly string[] = tempRoot
  * after its first answer and an Antigravity chat's never did. Empty when this agy keeps no
  * such table: the chats are still listed, with no reply.
  */
-function lastReplies(db: Database): Map<string, string> {
+function lastReplies(db: ReadOnlyDb): Map<string, string> {
   const replies = new Map<string, string>();
   try {
     // Chunk -1 is the chat's own line (its title and folder); the chunks of steps count from 0.
@@ -213,11 +196,11 @@ export async function antigravityChats(
   const file = join(home, 'conversation_summaries.db');
   if (!existsSync(file)) return [];
   if (id !== undefined && !CHAT_ID.test(id)) return [];
-  const Ctor = await sqlite();
-  if (Ctor === null) return [];
-  let db: Database;
+  const open = await readOnlySqlite();
+  if (open === null) return [];
+  let db: ReadOnlyDb;
   try {
-    db = new Ctor(file, { readOnly: true, timeout: BUSY_WAIT_MS });
+    db = open(file, { timeout: BUSY_WAIT_MS });
   } catch {
     return [];
   }

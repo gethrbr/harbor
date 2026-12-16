@@ -37,6 +37,7 @@ import { basename, dirname, join } from 'node:path';
 import type { PlanLimit, ThreadBilling } from '../agent-billing.js';
 import { antigravityChats, readAntigravityChat } from '../antigravity-chats.js';
 import { geminiContextWindow } from '../model-context.js';
+import { readOnlySqlite, type ReadOnlyDb as Database } from '../read-only-sqlite.js';
 import { geminiChat, lines } from '../transcripts.js';
 import { imageTypeOfPath, THREAD_IMAGES_PER_MESSAGE_MAX, type ImageSource } from './thread-images.js';
 import { tokenCount, usageTally, type ThreadUsage } from './thread-usage.js';
@@ -470,24 +471,6 @@ export async function readGeminiThread(path: string, id: string): Promise<AgentT
 
 // ─── OpenCode ───────────────────────────────────────────────────────────────
 
-interface Statement {
-  all(...params: unknown[]): unknown[];
-}
-interface Database {
-  prepare(sql: string): Statement;
-  close(): void;
-}
-type DatabaseCtor = new (path: string, options: { readOnly: boolean }) => Database;
-
-async function sqlite(): Promise<DatabaseCtor | null> {
-  try {
-    const mod = (await import('node:sqlite')) as unknown as { DatabaseSync?: DatabaseCtor };
-    return mod.DatabaseSync ?? null;
-  } catch {
-    return null;
-  }
-}
-
 function json(text: unknown): Record<string, unknown> {
   if (typeof text !== 'string') return {};
   return parse(text) ?? {};
@@ -559,11 +542,11 @@ function opencodeRowsV1(db: Database, id: string): OpenCodeRow[] {
 /** `read` run on OpenCode's database, opened read-only. Null when it cannot be read here (no database, no `node:sqlite`, a layout not known). */
 async function withOpenCodeDb<T>(dbFile: string, read: (db: Database, tables: Set<string>) => T): Promise<T | null> {
   if (dbFile === ':memory:' || !existsSync(dbFile)) return null;
-  const Ctor = await sqlite();
-  if (Ctor === null) return null;
+  const open = await readOnlySqlite();
+  if (open === null) return null;
   let db: Database;
   try {
-    db = new Ctor(dbFile, { readOnly: true });
+    db = open(dbFile);
   } catch {
     return null;
   }
