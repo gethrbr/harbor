@@ -642,7 +642,7 @@ jobs:
         run: |
           version=$(node -p "require('./packages/cli/package.json').version")
           test "v$version" = "$GITHUB_REF_NAME"
-          sudo apt-get update -q && sudo apt-get install -y -q qemu-user-static
+          sudo apt-get update -q && sudo apt-get install -y -q qemu-user-binfmt || sudo apt-get install -y -q qemu-user-static
           test -e /proc/sys/fs/binfmt_misc/qemu-aarch64
           echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker buildx create --use --name harbor-release
