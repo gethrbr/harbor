@@ -56,6 +56,8 @@ const hoisted = vi.hoisted(() => ({
   emptyReads: 0,
   /** The effort each chat's run would go with, by chat id, as the page last gave it. */
   efforts: new Map<string, unknown>(),
+  /** The model each chat's run would go with, by chat id, as the page last gave it. */
+  models: new Map<string, unknown>(),
   /** The id each draft's agent named its chat, as the real store tells it (`useNewChatIds`). */
   named: new Map<string, string>(),
   /** Every id the page asked the app to read as a chat. */
@@ -106,11 +108,12 @@ vi.mock("@/components/km/threads/use-thread-run", async (importOriginal) => ({
   useThreadRun: (
     thread: RunTarget | null,
     _mode: unknown,
-    _model: unknown,
+    model: unknown,
     onDone: OnDone,
     effort: unknown,
   ) => {
     if (thread) hoisted.efforts.set(thread.id, effort);
+    if (thread) hoisted.models.set(thread.id, model);
     useSyncExternalStore(
       (listener) => {
         hoisted.listeners.add(listener);
@@ -222,13 +225,23 @@ vi.mock("@/components/km/threads/new-chat", async (importOriginal) => ({
     send,
     account,
     onAccount,
+    choice,
+    onChoice,
   }: {
     threadId: string;
     send: (text: string) => Promise<boolean>;
     account?: string;
     onAccount?: (account: string) => void;
+    choice: { vendor: string; model: string | null };
+    onChoice: (choice: { vendor: string; model: string | null }) => void;
   }) => (
     <div>
+      <button
+        type="button"
+        onClick={() => onChoice({ ...choice, model: "fable" })}
+      >
+        Pick Fable
+      </button>
       <p data-testid="shown">draft {threadId}</p>
       <p data-testid="new-account">{account}</p>
       <button type="button" onClick={() => onAccount?.("work")}>
@@ -378,6 +391,7 @@ beforeEach(() => {
   hoisted.drawn = [];
   hoisted.emptyReads = 0;
   hoisted.efforts.clear();
+  hoisted.models.clear();
   hoisted.named = new Map();
   hoisted.reads = [];
   listed = [
@@ -571,6 +585,24 @@ describe("A new chat's account", () => {
 
     await finishRun(draftId, "chat-new");
     expect(chatAccount("chat-new", "claude")).toBe("work");
+  });
+});
+
+describe("A new chat's model", () => {
+  it("goes on with the model picked on New chat once it becomes a chat", async () => {
+    renderNewChat();
+    await screen.findByText("Send the first message");
+    fireEvent.click(screen.getByText("Pick Fable"));
+    const draftId = await sendFirstMessage();
+    expect(hoisted.models.get(draftId)).toBe("fable");
+
+    await finishRun(draftId, "chat-new");
+    await waitFor(() =>
+      expect(screen.getByTestId("shown")).toHaveTextContent("chat chat-new"),
+    );
+    // Before, the chat forgot it: the box said the setting ("Opus") and the
+    // next message went with no model, so on the setting.
+    expect(hoisted.models.get("chat-new")).toBe("fable");
   });
 });
 
