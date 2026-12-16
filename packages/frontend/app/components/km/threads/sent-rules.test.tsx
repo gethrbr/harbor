@@ -324,6 +324,73 @@ describe("the chat's sent line", () => {
     expect(row).toHaveTextContent("Learned in Claude Code on Dec 9");
   });
 
+  it("marks only the chat's first send that carried a rule from another agent", async () => {
+    const learned = {
+      sessionId: "claude-chat",
+      at: "2026-12-09T12:00:00.000Z",
+    };
+    get.mockImplementation((url: string) =>
+      Promise.resolve({
+        data: {
+          success: true,
+          data: url.includes("session-rules")
+            ? {
+                rules: [
+                  rule({ sessions: ["t1"], learnedIn: learned }),
+                  rule({
+                    atomId: "ka_c2",
+                    conventionId: "c2",
+                    text: "Run the tests before a push",
+                    firstSentAt: "2026-12-11T09:30:01.000Z",
+                    sessions: ["t1"],
+                    learnedIn: learned,
+                  }),
+                ],
+                truncated: false,
+              }
+            : [],
+        },
+      }),
+    );
+    const client = new QueryClient();
+    client.setQueryData(
+      ["km", "threads"],
+      [
+        { id: "t1", vendor: "antigravity" },
+        { id: "claude-chat", vendor: "claude" },
+      ],
+    );
+    const scope = {
+      threadId: "t1",
+      sends: [START, UPDATE],
+      vendor: "antigravity",
+    };
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <SentRulesLine at={START} kind="start" scope={scope}>
+            sent your rules with the first prompt
+          </SentRulesLine>
+          <SentRulesLine at={UPDATE} kind="update" scope={scope}>
+            sent an update as the work moved
+          </SentRulesLine>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const [first, later] = await screen.findAllByRole("button", {
+      name: /Harbor gave Antigravity 1 rule/,
+    });
+    if (!first || !later) throw new Error("both sends should be rows");
+    expect(later).toHaveTextContent("as the work moved");
+    expect(first).toHaveTextContent("Learned in Claude Code on Dec 9");
+    expect(later).not.toHaveTextContent("Learned in");
+    // Opened, the later send still says where its rule was learned.
+    fireEvent.click(later);
+    expect(
+      screen.getByRole("list", { name: "Rules sent here" }),
+    ).toHaveTextContent("Learned in Claude Code on Dec 9");
+  });
+
   it("is the plain line outside a chat", () => {
     render(<SentRulesLine at={START}>sent your rules</SentRulesLine>);
     expect(screen.getByText("sent your rules")).toBeTruthy();
