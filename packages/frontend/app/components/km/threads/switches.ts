@@ -401,9 +401,17 @@ export interface Carried {
   rules: number;
 }
 
-/** A message's words without what Harbor put before them (a fork's or a switch's carried chat). */
+/**
+ * A message's words without what Harbor put before them (a fork's, a switch's
+ * or a combine's carried chats). Any other fenced message is read the same way.
+ */
 export function ownWords(text: string): string {
-  return splitSwitched(text)?.rest ?? splitForked(text)?.rest ?? text;
+  return (
+    splitSwitched(text)?.rest ??
+    splitForked(text)?.rest ??
+    splitCarried(text)?.rest ??
+    text
+  );
 }
 
 /** How the person's first message is marked when the rows after it were cut. */
@@ -414,7 +422,7 @@ const FIRST_MARK = " (first message)";
  * must go, the person's first message stays at the top: it usually says what
  * the whole chat is for, and the newest part alone often does not.
  */
-function chatRows(
+export function chatRows(
   messages: readonly ThreadMessage[],
   fallbackVendor: string,
   cap: number,
@@ -479,10 +487,14 @@ function ruleLine(text: string): string {
     : `${line.slice(0, SWITCH_RULE_CAP - 3)}...`;
 }
 
-/** The rules block: what was learned in this chat first, then the folder's; each once. */
-function rulesBlock(
+/**
+ * The rules block: what was learned in this chat first, then the folder's;
+ * each once. `learnedIn` names where the first ones were learned.
+ */
+export function rulesBlock(
   learned: readonly string[],
   folder: readonly string[],
+  learnedIn = "this chat",
 ): { block: string; count: number } {
   const seen = new Set<string>();
   const take = (texts: readonly string[]): string[] => {
@@ -505,7 +517,7 @@ function rulesBlock(
     block: [
       RULES_OPEN,
       ...(fromChat.length > 0
-        ? ["Harbor learned these in this chat:", ...fromChat]
+        ? [`Harbor learned these in ${learnedIn}:`, ...fromChat]
         : []),
       ...(fromFolder.length > 0
         ? ["Harbor's rules for this folder:", ...fromFolder]

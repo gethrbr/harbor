@@ -48,6 +48,10 @@ export const AGENT_CONTEXT_TAGS = [
   // agent's plan, the files changed and the person's asks, word for word
   // (`cli/src/hooks/_kept-work.mjs`).
   'kept_after_compact',
+  // Harbor Code's note to an agent whose commands end with its answer
+  // (`ONE_TURN_ENV` in `cli/src/hooks/session-context.mjs`): start what must
+  // keep running detached.
+  'one_turn',
   // The hosts' own framing. Forged inside a block, these read as the person's
   // turn (Cursor, Codex) or as the harness speaking (Claude Code).
   'user_query',

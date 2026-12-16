@@ -30,7 +30,13 @@ import {
   MotionConfig,
   useReducedMotion,
 } from "framer-motion";
-import { GitFork, MessagesSquare, PanelRight, SquarePen } from "lucide-react";
+import {
+  Combine,
+  GitFork,
+  MessagesSquare,
+  PanelRight,
+  SquarePen,
+} from "lucide-react";
 import { useSearchParams } from "react-router";
 import { toast } from "sonner";
 
@@ -99,6 +105,13 @@ import {
   ResizeHandle,
   useColumnWidth,
 } from "@/components/km/threads/column-resize";
+import {
+  combinedInto,
+  combinedTitle,
+  type CombineSource,
+  rememberCombine,
+  useCombines,
+} from "@/components/km/threads/combine";
 import { ModePicker } from "@/components/km/threads/composer";
 import {
   type ComposerHelp,
@@ -215,10 +228,13 @@ import {
 } from "@/components/km/threads/side-panel";
 import { untilLabel } from "@/components/km/threads/snooze";
 import {
+  activeSegment,
   groupOf,
+  mergeDetails,
   openedAs,
   pendingLine,
   sessionsOf,
+  type SwitchGroup,
   useSwitchGroups,
   withoutSwitched,
 } from "@/components/km/threads/switches";
@@ -252,6 +268,7 @@ import {
   ThreadView,
 } from "@/components/km/threads/thread-view";
 import { useAgentSwitch } from "@/components/km/threads/use-agent-switch";
+import { useCombineFlow } from "@/components/km/threads/use-combine";
 import { useHandoffFlow } from "@/components/km/threads/use-handoff";
 import { useLimitRelay } from "@/components/km/threads/use-limit-relay";
 import { useSideDocked } from "@/components/km/threads/use-side-docked";
@@ -300,6 +317,8 @@ interface NewSend {
   effort: RunEffort | null;
   /** The chat it was forked from, and your words, for its link back and its name. */
   fork: { origin: { fromId: string; title: string }; firstText: string } | null;
+  /** The chats it combined, for their links and its name (`combine.ts`). */
+  combine?: readonly CombineSource[];
 }
 
 interface ProjectName {
@@ -381,6 +400,42 @@ function readBefore(client: QueryClient, id: string): ThreadDetail | undefined {
     if (!newest || at > newest.at) newest = { at, detail };
   }
   return newest?.detail;
+}
+
+/**
+ * A chat read whole and fresh, for Combine: every session of a chat that moved
+ * between agents, as the chat view merges them. A session that cannot be read
+ * now falls back to the copy last read; a chat none of whose sessions can be
+ * read throws why.
+ */
+async function readWholeChat(
+  client: QueryClient,
+  groups: readonly SwitchGroup[],
+  id: string,
+): Promise<ThreadDetail> {
+  const readOne = async (sessionId: string): Promise<ThreadDetail> => {
+    try {
+      return await readChat(sessionId);
+    } catch (failure) {
+      const kept = readBefore(client, sessionId);
+      if (kept) return kept;
+      throw failure;
+    }
+  };
+  const group = groupOf(groups, id);
+  if (!group) return readOne(id);
+  const parts = await Promise.all(
+    sessionsOf(group).map(async (segment) => ({
+      detail: await readOne(segment.sessionId).catch(() => null),
+      vendor: segment.vendor,
+    })),
+  );
+  const found = parts.flatMap((part) =>
+    part.detail ? [{ detail: part.detail, vendor: part.vendor }] : [],
+  );
+  if (found.length === 0) return readOne(id);
+  const active = activeSegment(group);
+  return mergeDetails(found, { id: active.sessionId, vendor: active.vendor });
 }
 
 /** How often, and how many times, a new chat is looked for in the list before it opens. */
@@ -611,6 +666,8 @@ export default function ThreadsPage(): React.ReactElement {
   // Your names, pins and archive, kept on this computer.
   const { marks, rename, pin, archive, markUnread, remove, snooze } =
     useThreadMarks();
+  // Which chats each combined chat took in, kept on this computer (combine.ts).
+  const combineLinks = useCombines();
   // The thread waiting on "Delete from Harbor?", or null.
   const [deleting, setDeleting] = useState<AgentThread | null>(null);
   // The folded Done section at the list's foot is open.
@@ -1413,6 +1470,11 @@ export default function ThreadsPage(): React.ReactElement {
         rememberFork(sessionId, forked.origin);
         rename(sessionId, promptTitle(forked.firstText));
       }
+      // A combine keeps which chats it took in, and is named after them.
+      if (sentWith?.combine) {
+        rememberCombine(sessionId, sentWith.combine);
+        rename(sessionId, combinedTitle(sentWith.combine));
+      }
       // Still on its New chat page: the fork it used and the worktree choice reset.
       if (shownDraft.current === draftId) {
         setFork(null);
@@ -1909,7 +1971,14 @@ export default function ThreadsPage(): React.ReactElement {
   const sendNew = async (
     text: string,
     images?: DraftImage[],
-    options: { leftOff?: boolean; leftOffExclude?: readonly string[] } = {},
+    options: {
+      leftOff?: boolean;
+      leftOffExclude?: readonly string[];
+      /** What Harbor carried before the words, in place of a fork's (a combine's chats). */
+      preface?: string;
+      /** The chats a combine took in. */
+      combine?: readonly CombineSource[];
+    } = {},
   ): Promise<boolean> => {
     if (run?.running || queue) return send(text, images);
     let cwd: string | undefined;
@@ -1951,19 +2020,25 @@ export default function ThreadsPage(): React.ReactElement {
         newChoice.vendor,
         newChoice.model,
       ),
-      fork: fork
-        ? {
-            origin: { fromId: fork.fromId, title: fork.title },
-            firstText: text,
-          }
-        : null,
+      fork:
+        fork && !options.combine
+          ? {
+              origin: { fromId: fork.fromId, title: fork.title },
+              firstText: text,
+            }
+          : null,
+      ...(options.combine ? { combine: options.combine } : {}),
     });
     // The first message reads the draft's account as it goes (accountForSend);
     // when the run ends, the chat it became keeps it (moveChatAccount).
     setChatAccount(draftId, newChoice.vendor, newAccount);
     const taken = await send(text, images, {
       ...(cwd ? { cwd } : {}),
-      ...(fork ? { preface: fork.preface } : {}),
+      ...(options.preface
+        ? { preface: options.preface }
+        : fork
+          ? { preface: fork.preface }
+          : {}),
       ...(options.leftOff === false ? { leftOff: false } : {}),
       ...(options.leftOffExclude?.length
         ? { leftOffExclude: options.leftOffExclude }
@@ -2065,6 +2140,44 @@ export default function ThreadsPage(): React.ReactElement {
   });
   handoffDone.current = (sessionId, sentFrom) =>
     handoff.onRunDone(sessionId, sentFrom);
+
+  // Combine under the list: the picked chats into one new chat (use-combine.ts).
+  const combineFlow = useCombineFlow({
+    newChat: startingNew
+      ? { vendor: newChoice.vendor, folder: newFolder }
+      : null,
+    running: run?.running ?? false,
+    titleOf: (thread) => titleOf(thread, marks),
+    read: (id) => readWholeChat(client, switchGroups, id),
+    openNewChat: (vendor, folder) => {
+      setNewChoice({ vendor, model: null, folder, worktree: false });
+      startNewChat();
+    },
+    send: (text, preface, sources) =>
+      sendNew(text, undefined, { preface, combine: sources, leftOff: false }),
+    fail: managerError,
+  });
+  const combineAgents = useMemo(
+    () =>
+      catalog
+        .filter((entry) => entry.installed && isWritableAgent(entry.vendor))
+        .map((entry) => entry.vendor),
+    [catalog],
+  );
+  const startCombine = combineFlow.combine;
+  const listActions = useMemo(
+    () => ({
+      ...markActions,
+      ...(canSend
+        ? { combine: { agents: combineAgents, start: startCombine } }
+        : {}),
+    }),
+    [markActions, canSend, combineAgents, startCombine],
+  );
+  const combinedTo = open ? combinedInto(combineLinks, open.id) : null;
+  const combinedThread = combinedTo
+    ? (threads.find((thread) => thread.id === combinedTo) ?? null)
+    : null;
   const handOffReason =
     composer.disabledReason ??
     (switching
@@ -2119,6 +2232,26 @@ export default function ThreadsPage(): React.ReactElement {
               )}
             >
               {origin.title}
+            </button>
+          </span>
+        </div>
+      )}
+      {combinedTo && (
+        <div className="flex h-8 flex-none items-center gap-2 border-b border-border px-5 text-xs text-text-tertiary">
+          <Combine aria-hidden className="size-3.5 flex-none" />
+          <span className="min-w-0 truncate">
+            Combined into{" "}
+            <button
+              type="button"
+              onClick={() => openThread(combinedTo)}
+              className={cn(
+                "rounded-sm text-text-secondary underline-offset-2 hover:text-text-primary hover:underline",
+                KM_FOCUS,
+              )}
+            >
+              {combinedThread
+                ? titleOf(combinedThread, marks)
+                : "the combined chat"}
             </button>
           </span>
         </div>
@@ -2227,14 +2360,24 @@ export default function ThreadsPage(): React.ReactElement {
           folders={folders}
           live={run}
           modelRetry={modelRetry}
-          handingTo={run ? null : (handoff.picking?.vendor ?? null)}
+          arriving={
+            run
+              ? null
+              : combineFlow.combining
+                ? `Combining ${combineFlow.combining.count} chats into ${agentName(combineFlow.combining.vendor)}...`
+                : handoff.picking
+                  ? `Handing off to ${agentName(handoff.picking.vendor)}...`
+                  : null
+          }
           threadId={newId}
           disabledReason={
             !canSend
               ? "Restart Harbor to start chats from here."
-              : newFolder === null
-                ? "Pick a folder for the chat to run in."
-                : null
+              : combineFlow.combining
+                ? "Harbor is reading the chats to combine. Its first message goes in a moment."
+                : newFolder === null
+                  ? "Pick a folder for the chat to run in."
+                  : null
           }
           send={sendNew}
           stop={stop}
@@ -2250,7 +2393,7 @@ export default function ThreadsPage(): React.ReactElement {
           }
           beside={beside}
           waiting={
-            fork || waitingHere.length === 0
+            fork || combineFlow.combining || waitingHere.length === 0
               ? null
               : { rows: waitingHere, onPickUp: handoff.pickUp }
           }
@@ -2411,7 +2554,7 @@ export default function ThreadsPage(): React.ReactElement {
                   runStarts={runStarts}
                   names={marks.names}
                   pinned={pinnedIds}
-                  actions={markActions}
+                  actions={listActions}
                   needsYou={inbox.reasons}
                   done={inbox.done}
                   doneOpen={doneOpen}

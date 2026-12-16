@@ -27,6 +27,7 @@ import {
   CircleCheck,
   CircleDot,
   Clock,
+  Combine as CombineIcon,
   FolderMinus,
   GitBranch,
   MoreHorizontal,
@@ -60,12 +61,14 @@ import { cn } from "@/lib/utils";
 
 import { useWaitingThreads } from "./approvals-store";
 import { HOVER_INTENT_MS } from "./chat-prefetch";
+import { combineProblem, newestFirst } from "./combine";
 import { listMove } from "./list-keys";
 import {
   logoIdOf,
   agentName,
   agoLabel,
   type AgentThread,
+  isWritableAgent,
   type ThreadFilter,
   threadTitle,
 } from "./model";
@@ -415,6 +418,14 @@ export interface ThreadRowActions {
   removeWorktree?: (id: string) => void;
   /** Done until then, then back, unread; absent, no Snooze item. */
   snooze?: (id: string, until: Date) => void;
+  /**
+   * The picked chats into one new chat on one of `agents` (installed, ones
+   * Harbor runs), `combine.ts`; absent, no Combine under the list.
+   */
+  combine?: {
+    readonly agents: readonly string[];
+    readonly start: (chats: readonly AgentThread[], vendor: string) => void;
+  };
 }
 
 export function ThreadList({
@@ -864,6 +875,14 @@ function SelectionBar({
           <X />
         </Button>
       </div>
+      {actions.combine && count >= 2 && (
+        <CombineButton
+          chats={[...threads, ...done].filter((thread) =>
+            picked.has(thread.id),
+          )}
+          combine={actions.combine}
+        />
+      )}
       <div className="flex flex-wrap gap-1">
         <Button
           variant="ghost"
@@ -901,6 +920,102 @@ function SelectionBar({
           </Button>
         )}
       </div>
+    </div>
+  );
+}
+
+/**
+ * "Combine into Claude Code": one click starts it on the newest picked chat's
+ * agent; the arrow picks another. When the picked chats cannot be combined,
+ * the button rests and says why under it.
+ */
+function CombineButton({
+  chats,
+  combine,
+}: {
+  /** The picked chats, any section; one row each. */
+  chats: readonly AgentThread[];
+  combine: NonNullable<ThreadRowActions["combine"]>;
+}): React.ReactElement {
+  const picked = [...new Map(chats.map((chat) => [chat.id, chat])).values()];
+  const problem = combineProblem(picked);
+  const newest = newestFirst(picked)[0]?.vendor ?? null;
+  const agents =
+    combine.agents.length > 0
+      ? combine.agents
+      : newest && isWritableAgent(newest)
+        ? [newest]
+        : [];
+  const vendor =
+    newest && agents.includes(newest) ? newest : (agents[0] ?? null);
+  const blocked =
+    problem ??
+    (vendor === null ? "No agent Harbor runs is installed here." : null);
+  const start = (to: string): void => {
+    combine.start(picked, to);
+    clearSelection();
+  };
+  const logo = vendor ? logoIdOf(vendor) : null;
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="flex items-stretch gap-px">
+        <button
+          type="button"
+          disabled={blocked !== null}
+          onClick={() => vendor && start(vendor)}
+          title={
+            blocked ??
+            `One new chat on ${agentName(vendor ?? "")} that knows what happened in these ${picked.length} chats`
+          }
+          className={cn(
+            "inline-flex h-7 min-w-0 flex-1 select-none items-center justify-center gap-1.5 rounded-s-lg bg-text-primary px-2.5 text-xs font-medium text-background outline-none transition-[background-color,transform] duration-press hover:bg-text-primary/90 motion-safe:active:scale-[0.98] disabled:pointer-events-none disabled:opacity-40",
+            agents.length <= 1 && "rounded-e-lg",
+            KM_FOCUS,
+          )}
+        >
+          <CombineIcon aria-hidden className="size-3.5 flex-none" />
+          <span className="truncate">
+            Combine into {vendor ? agentName(vendor) : "one chat"}
+          </span>
+          {logo && <AgentLogo id={logo} size={14} className="size-3.5" />}
+        </button>
+        {agents.length > 1 && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                disabled={problem !== null}
+                aria-label="Combine into another agent"
+                title="Combine into another agent"
+                className={cn(
+                  "inline-flex h-7 w-7 flex-none select-none items-center justify-center rounded-e-lg bg-text-primary text-background outline-none transition-colors duration-press hover:bg-text-primary/90 disabled:pointer-events-none disabled:opacity-40",
+                  KM_FOCUS,
+                )}
+              >
+                <ChevronDown aria-hidden className="size-3.5" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="min-w-[200px]">
+              {agents.map((agent) => {
+                const id = logoIdOf(agent);
+                return (
+                  <DropdownMenuItem
+                    key={agent}
+                    onSelect={() => start(agent)}
+                    className="gap-2"
+                  >
+                    {id && <AgentLogo id={id} size={14} />}
+                    Combine into {agentName(agent)}
+                  </DropdownMenuItem>
+                );
+              })}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+      </div>
+      {blocked && (
+        <p className="px-1 text-xs leading-4 text-text-tertiary">{blocked}</p>
+      )}
     </div>
   );
 }

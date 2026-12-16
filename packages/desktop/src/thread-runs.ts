@@ -191,6 +191,17 @@ export function leftOffEnv(env: NodeJS.ProcessEnv, checked: CheckedSend): NodeJS
   return env;
 }
 
+/** The switch Harbor's prompt hook reads (`ONE_TURN_ENV` in the CLI's `hooks/session-context.mjs`). */
+export const ONE_TURN_ENV = 'HARBOR_ONE_TURN';
+
+/**
+ * The agent's environment, with `ONE_TURN_ENV` set for an agent whose commands end with
+ * its answer, so the prompt hook tells it to start a server that must stay up detached.
+ */
+export function oneTurnEnv(env: NodeJS.ProcessEnv, endsCommandsWithTurn: boolean): NodeJS.ProcessEnv {
+  return endsCommandsWithTurn ? { ...env, [ONE_TURN_ENV]: '1' } : env;
+}
+
 /**
  * The tools a look-only Claude Code run is denied (`--disallowedTools`), so a rule in
  * the person's own settings that allows one cannot let a second opinion change a file.
@@ -887,6 +898,8 @@ interface AgentRun {
   liveInput?: boolean;
   /** The agent takes image files itself; else their paths go in the message. */
   seesImages?: boolean;
+  /** Its process ends the commands it started when the answer ends (`Runner.endsCommandsWithTurn`). */
+  endsCommandsWithTurn?: boolean;
   /** The agent keeps no copy of an image: it is handed the copy Harbor keeps (`KeptImages`). */
   keepsNoImages?: boolean;
   /** The agent can ask the person in the chat (`--permission-prompt-tool`), in every mode but `full` and `plan`. */
@@ -1392,7 +1405,7 @@ export class ThreadRuns {
       cwd,
       // PWD too: a child keeps the app's PWD otherwise, and an agent that reads
       // its folder from it (OpenCode) would work in the wrong place.
-      env: { ...leftOffEnv(accountEnv.env, checked), PWD: cwd },
+      env: oneTurnEnv({ ...leftOffEnv(accountEnv.env, checked), PWD: cwd }, agent.endsCommandsWithTurn === true),
       stdio: [input === null ? 'ignore' : 'pipe', 'pipe', 'pipe'],
       windowsHide: true,
     });

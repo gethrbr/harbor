@@ -56,6 +56,8 @@ import {
   ChatTyping,
 } from "./chat-parts";
 import { ChatReadError, ChatSkeleton } from "./chat-skeleton";
+import { splitCombined } from "./combine";
+import { CombineCard } from "./combine-card";
 import { CompactionKeptCard } from "./compaction-kept-card";
 import { ReplyBox } from "./composer";
 import type { ToolbarItem } from "./composer-toolbar";
@@ -371,6 +373,11 @@ function ChatRowView({
     line.kind === "message" && line.message.role === "user"
       ? splitSwitched(line.message.text)
       : null;
+  // A combine's first message: the chats it took in, as a card (combine.ts).
+  const combined =
+    line.kind === "message" && line.message.role === "user"
+      ? splitCombined(line.message.text)
+      : null;
   // A move to the agent's other account: one quiet line, not your words (limit-relay.ts).
   const accountMove =
     line.kind === "message" && line.message.role === "user" && !switched
@@ -432,6 +439,12 @@ function ChatRowView({
             at={line.message.at}
           />
         )}
+        {combined && (
+          <CombineCard
+            text={line.message.text}
+            agent={agentName(line.message.vendor ?? chatVendor)}
+          />
+        )}
         {accountMove && (
           <AccountMoveEvent move={accountMove} at={line.message.at} />
         )}
@@ -445,9 +458,11 @@ function ChatRowView({
                   ? switched.rest
                   : forked
                     ? forked.rest
-                    : (steeredWords(line.message.text) ??
-                      shownPickWords(line.message.text) ??
-                      line.message.text)
+                    : combined
+                      ? combined.rest
+                      : (steeredWords(line.message.text) ??
+                        shownPickWords(line.message.text) ??
+                        line.message.text)
               }
               at={line.message.at}
               joinsAbove={joinsAbove}
@@ -1458,6 +1473,10 @@ export function LiveAnswer({
                 vendor={agentId ?? null}
                 at={run.sentAt}
               />
+            )}
+            {/* A combine's first message: the chats it took in, as the chat will keep it. */}
+            {run.sentText !== undefined && (
+              <CombineCard text={run.sentText} agent={agent} />
             )}
             <SentImages urls={run.images ?? []} />
             {/* A relay's own words show as its card, not as a message of yours. */}

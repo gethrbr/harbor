@@ -259,6 +259,9 @@ export const ANTIGRAVITY_RUNNER: Runner = {
   takesPageId: false,
   // Its chat keeps the path, not the image: Harbor keeps a copy the chat can show later.
   keepsNoImages: true,
+  // `agy -p` ends the commands its run_command tool started when it exits (a
+  // `sleep` it started was gone with it, a `nohup … &` one was not).
+  endsCommandsWithTurn: true,
   refusal: antigravityRefusal,
   reader: () => {
     const state = newAntigravityLineState();
