@@ -184,6 +184,7 @@ import {
 } from "@/components/km/threads/model";
 import {
   AgentModelPicker,
+  ranOnModel,
   useAgentCatalog,
 } from "@/components/km/threads/model-picker";
 import { FADE, PANEL_SPRING } from "@/components/km/threads/motion";
@@ -1517,9 +1518,19 @@ export default function ThreadsPage(): React.ReactElement {
   // Plan mode falls back to Look only on an agent that cannot plan; effort
   // goes only to an agent whose CLI takes a level.
   const runVendor = target?.vendor ?? null;
+  // With none picked, the model the box names: the one the chat last ran on. Sent
+  // as nothing, Antigravity ran on its own setting (Medium) while the box said High.
+  const shownModel =
+    openModel ??
+    (open
+      ? ranOnModel(
+          catalog.find((entry) => entry.vendor === open.vendor),
+          detail?.usage,
+        )
+      : null);
   const runModel = modelFor(
     runVendor,
-    startingNew ? newChoice.model : (agentSwitch.pending?.model ?? openModel),
+    startingNew ? newChoice.model : (agentSwitch.pending?.model ?? shownModel),
   );
   const { run, send, steer, stop, clear, queue } = useThreadRun(
     target,

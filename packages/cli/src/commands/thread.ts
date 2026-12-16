@@ -1494,6 +1494,38 @@ async function findCodexTranscript(sessions: string, id: string, kept: string | 
   return archived !== null && (await isFile(archived)) ? archived : null;
 }
 
+/** A prompt's words for matching: its first line, spaces folded, at most 40 characters. */
+function promptKey(text: string): string {
+  const first = text.trim().split('\n')[0] ?? '';
+  return first.replace(/\s+/g, ' ').trim().slice(0, 40);
+}
+
+/**
+ * A chat whose own record has no times (Antigravity's replay carries none), with the
+ * person's messages stamped by the times Harbor's hooks kept for the same words, newest
+ * first. Unstamped, Harbor's lines in the chat (the rules it sent, what it learned) had no
+ * message to follow and all fell to the foot, under every new answer.
+ */
+export function stampedFromSnapshot(messages: readonly ThreadMessage[], snapshot: ThreadSnapshot | null): ThreadMessage[] {
+  if (snapshot === null || snapshot.prompts.length === 0) return [...messages];
+  const kept = [...snapshot.prompts];
+  const out = [...messages];
+  for (let index = out.length - 1; index >= 0 && kept.length > 0; index -= 1) {
+    const message = out[index];
+    if (message === undefined || message.role !== 'user' || message.at !== null) continue;
+    const key = promptKey(message.text);
+    let found = -1;
+    for (let at = kept.length - 1; at >= 0 && found === -1 && key !== ''; at -= 1) {
+      if (promptKey(kept[at]?.text ?? '') === key) found = at;
+    }
+    if (found === -1) continue;
+    out[index] = { ...message, at: isoOrNull(kept[found]?.at) };
+    // Older prompts only from here: the words of one message never stamp an earlier one.
+    kept.splice(found);
+  }
+  return out;
+}
+
 /** The snapshot's prompts and last reply as a chat. The reply's time is the snapshot's when it came after the last prompt. */
 export function chatFromSnapshot(snapshot: ThreadSnapshot): ThreadMessage[] {
   const messages: ThreadMessage[] = snapshot.prompts.map((p) => ({ role: 'user', text: p.text, at: isoOrNull(p.at) }));
@@ -1795,7 +1827,7 @@ export async function runThread(id: string, options: ThreadOptions = {}): Promis
     try {
       const read = await agentRecordThread(record, id, options);
       if (read !== null) {
-        chat = { source: 'transcript', messages: read.messages, truncated: read.truncated };
+        chat = { source: 'transcript', messages: stampedFromSnapshot(read.messages, snapshot), truncated: read.truncated };
         usage = read.usage;
       }
       // Gemini CLI's and Copilot's records are lines too; OpenCode's and Antigravity's databases are not read for it.

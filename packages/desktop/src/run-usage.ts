@@ -126,7 +126,12 @@ export class RunUsage {
  * keeps it as the CLI read it.
  */
 export function withRunUsage(thread: ThreadDetail, kept: RunUsage): ThreadDetail {
-  if (thread.usage !== null && thread.usage !== undefined) return thread;
+  const own = thread.usage ?? null;
+  // A record that says only how full the context is (Antigravity's replay counts no
+  // tokens) takes the kept turns too, keeping its context reading and how it is paid.
+  if (own !== null && own.turns.length > 0) return thread;
   const usage = kept.usage(thread.vendor, thread.id);
-  return usage === null ? thread : { ...thread, usage };
+  if (usage === null) return thread;
+  if (own === null) return { ...thread, usage };
+  return { ...thread, usage: { ...usage, context: own.context ?? usage.context, billing: own.billing ?? usage.billing, limits: own.limits ?? usage.limits } };
 }
