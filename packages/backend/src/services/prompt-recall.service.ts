@@ -107,6 +107,8 @@ export interface PromptRecallAsk {
   /** The tool pull's lean block. */
   pull: boolean;
   fileOnlyReads: boolean;
+  /** The tool pull asked for only what is tied to the file, on any tool. */
+  fileOnly?: boolean;
 }
 
 /** The picks, and the two sets they were made without. */
@@ -179,6 +181,7 @@ export async function pickPromptRecall(
     anchorPath: ask.anchorPath,
     pull: ask.pull,
     fileOnlyReads: ask.fileOnlyReads,
+    fileOnly: ask.fileOnly,
     assignOrdinals: ask.assignOrdinals,
     citationPrompt: ask.citationPrompt,
   });
@@ -271,6 +274,7 @@ export async function previewPromptRecall(
       assignOrdinals: unnumbered,
       pull: false,
       fileOnlyReads: false,
+      fileOnly: false,
     })
   );
   const atoms = (result.atoms ?? []).slice(0, RECALL_PREVIEW_MAX_RULES);

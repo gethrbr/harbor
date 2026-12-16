@@ -119,15 +119,32 @@ function keep(models: Array<AgentModel | null>): AgentModel[] {
 }
 
 /**
- * Claude Code's model aliases. Its `--help` names `fable`, `opus` and `sonnet` ("Use an
- * alias for the latest model"); `haiku` is in the alias list its binary carries. No
- * command lists them, and each alias follows the latest model, so no full id is given.
+ * Claude Code's models: first its aliases, then each model by its full name. Its `--help`
+ * names `fable`, `opus` and `sonnet` ("Use an alias for the latest model"); `haiku` is in
+ * the alias list its binary carries, and each alias follows the latest model of its line.
+ * No command lists the full names, and `--model` takes any of them, so they are written
+ * here: the models Anthropic serves as of 2026-12, newest first in each line. Retired and
+ * deprecated ones (Opus 4.5 retires 2027-01-22) are left out, and so are the Mythos
+ * models, open to verified organizations only.
  */
 export const CLAUDE_MODELS: readonly AgentModel[] = [
   { id: 'fable', label: 'Fable', note: 'The latest Fable model' },
   { id: 'opus', label: 'Opus', note: 'The latest Opus model' },
   { id: 'sonnet', label: 'Sonnet', note: 'The latest Sonnet model' },
   { id: 'haiku', label: 'Haiku', note: 'The latest Haiku model' },
+  { id: 'claude-fable-5-2', label: 'Fable 5.2' },
+  { id: 'claude-fable-5-1', label: 'Fable 5.1' },
+  { id: 'claude-fable-5', label: 'Fable 5' },
+  { id: 'claude-opus-5-5', label: 'Opus 5.5' },
+  { id: 'claude-opus-5', label: 'Opus 5' },
+  { id: 'claude-opus-4-8', label: 'Opus 4.8' },
+  { id: 'claude-opus-4-7', label: 'Opus 4.7' },
+  { id: 'claude-opus-4-6', label: 'Opus 4.6' },
+  { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5' },
+  { id: 'claude-sonnet-5', label: 'Sonnet 5' },
+  { id: 'claude-sonnet-4-6', label: 'Sonnet 4.6' },
+  { id: 'claude-haiku-5-5', label: 'Haiku 5.5' },
+  { id: 'claude-haiku-4-5', label: 'Haiku 4.5' },
 ];
 
 /** The models one `codex debug models` output lists, or none when it is not that JSON. */

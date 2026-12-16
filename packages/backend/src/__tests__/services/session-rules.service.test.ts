@@ -378,6 +378,15 @@ describe('why a rule was sent and where it was learned', () => {
       ])
     ).toEqual(['migration', 'prisma']);
     expect(matchedWords('Use pnpm', ['buttons'])).toEqual([]);
+    // A number or a two-letter scrap the rule happens to carry is no reason.
+    expect(
+      matchedWords('Since 2026-12-14, see docs/SWAY.md for Sway', [
+        '2026',
+        '12',
+        'md',
+        'sway',
+      ])
+    ).toEqual(['sway']);
   });
 
   it('says which sessions got each rule and the words its first serve matched', async () => {

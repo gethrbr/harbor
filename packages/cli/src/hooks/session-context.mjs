@@ -50,6 +50,7 @@ import {
   markerPathFor,
   mergeToolServedKeys,
   noteCheckout,
+  newTextPullTurn,
   placeOf,
   lastRequestFailureReason,
   clearRecallStall,
@@ -1090,6 +1091,8 @@ async function main() {
   // Harbor Handoffs: `handoff` asks the agent to write the note this turn,
   // `handoff pick` loads one, and a session's first prompt hears of one waiting. Beside the
   // read, so it costs the prompt no extra wait; `null` on a prompt that is none of these.
+  // A new turn: its edits may be answered from their text again (`session-toolcontext.mjs`).
+  newTextPullTurn(sessionId);
   const [, knowledge, { others, replaced, newRules, learned }, , handoff, reviewWaiting] = await Promise.all([
     drainOtherSessions(apiBase, authHeader, sessionId),
     recallForTurn(apiBase, authHeader, ctx),

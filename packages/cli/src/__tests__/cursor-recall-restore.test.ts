@@ -214,7 +214,7 @@ describe('recall survives a compaction under Cursor', () => {
     expect(calls[1]).not.toHaveProperty('charBudget');
     expect(calls[1]!.includeAlwaysInject).not.toBe(false);
     expect(calls[1]!.toolContext).not.toBe(true);
-    expect(String(calls[1]!.taskContext)).toContain('machine-delivery.service.ts');
+    expect(String(calls[1]!.taskContext)).toContain('machine delivery service');
   });
 
   it('does not re-serve on the edits that follow', () => {

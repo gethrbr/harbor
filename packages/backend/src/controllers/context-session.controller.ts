@@ -548,6 +548,7 @@ export const postSessionBundle = async (
     toolPath,
     lookupTerms,
     fileOnlyReads,
+    fileOnly,
     restore,
     conversation,
     thinPrompt,
@@ -569,6 +570,10 @@ export const postSessionBundle = async (
     // The hook answers a file Read with only the rules tied to the file, and reads `X-Harbor-Nearby` on the empty answer. An
     // older CLI sends none and keeps the text pull on a Read.
     fileOnlyReads?: unknown;
+    // The hook already handed over its share of rules matched on edit text this
+    // turn, so this edit is answered only with the rules tied to its file, as a
+    // Read is. An older CLI sends none and keeps the text pull on every edit.
+    fileOnly?: unknown;
     // The hook found the prompt too thin to search by
     // itself ("continue") and sent the turn before it to search with. See
     // `searchTextForThinPrompt`. An older CLI sends none.
@@ -830,6 +835,7 @@ export const postSessionBundle = async (
         pull: retrievalSource === 'TOOL_CONTEXT',
         fileOnlyReads:
           retrievalSource === 'TOOL_CONTEXT' && fileOnlyReads === true,
+        fileOnly: retrievalSource === 'TOOL_CONTEXT' && fileOnly === true,
         // Number the served atoms `[#n]` so the agent can name back which ones it
         // applied. Continues this session's numbering, so an atom re-served on a
         // later prompt keeps its number. The row written below carries the same

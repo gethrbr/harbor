@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { CHANNELS, mainCapabilities } from '../bridge.js';
+import { isModelName } from '../thread-runs.js';
 import {
   AgentCatalogReader,
   CLAUDE_MODELS,
@@ -415,5 +416,16 @@ describe('an agent effort setting', () => {
     expect(readCodexEffort('model = "gpt"\nmodel_reasoning_effort = "medium"\n')).toEqual({ level: 'medium', byModel: {} });
     expect(readCodexEffort('[profiles.x]\nmodel_reasoning_effort = "high"\n').level).toBeNull();
     expect(readCodexEffort('model_reasoning_effort = "minimal"\n').level).toBeNull();
+  });
+});
+
+describe("Claude Code's models", () => {
+  it('lists the aliases first, then every model Anthropic serves by its full name, each once', () => {
+    const ids = CLAUDE_MODELS.map((each) => each.id);
+    expect(ids.slice(0, 4)).toEqual(['fable', 'opus', 'sonnet', 'haiku']);
+    expect(ids).toContain('claude-opus-4-8');
+    expect(ids).toContain('claude-fable-5-2');
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids.every((id) => isModelName(id))).toBe(true);
   });
 });

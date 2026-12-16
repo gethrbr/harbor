@@ -224,4 +224,8 @@ export {
   TOOL_MISS_PAUSE,
   noteToolLookup,
   toolLookupPaused,
+  TEXT_PULLS_PER_TURN,
+  textPullsLeft,
+  noteTextPull,
+  newTextPullTurn,
 } from './_repo-state.mjs';

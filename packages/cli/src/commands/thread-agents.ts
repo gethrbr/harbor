@@ -648,7 +648,15 @@ export async function readAgentRecord(record: AgentRecord, id: string): Promise<
     // Listed but not replayed (agy gone, signed out, too slow): said, never an empty chat.
     const read = await readAntigravityChat(id, record.cwd);
     if (read === null) throw new Error(recordPlace(record));
-    return read;
+    // Harbor hands Antigravity its images as lines (`withImagePaths`): shown as the images.
+    return {
+      ...read,
+      entries: read.entries.map((entry) => {
+        if (entry.role !== 'user') return entry;
+        const split = splitAttachedImages(entry.text);
+        return { ...entry, text: split.text, images: pathImages(split.paths, new Map()) };
+      }),
+    };
   }
   return record.vendor === 'copilot' ? copilotThread(lines(record.path)) : readGeminiThread(record.path, id);
 }
