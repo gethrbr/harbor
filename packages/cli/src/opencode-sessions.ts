@@ -19,6 +19,8 @@ import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { posix, win32 } from 'node:path';
 
+import { readOnlySqlite, type ReadOnlyDb as Database } from './read-only-sqlite.js';
+
 /** One tool call OpenCode recorded, in the shapes a guardrail family matches. */
 export type OpenCodeCall =
   | { readonly kind: 'command'; readonly command: string; readonly cwd: string | null; readonly session: string; readonly at?: number; readonly id: string | null }
@@ -56,24 +58,6 @@ const EMPTY: Omit<OpenCodeHistory, 'unavailable'> = { calls: [], skillUses: [], 
 const FILE_TOOLS: Readonly<Record<string, string>> = { edit: 'Edit', write: 'Write', read: 'Read' };
 
 const PATCH_TARGET = /^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$/gm;
-
-interface Statement {
-  all(...params: unknown[]): unknown[];
-}
-interface Database {
-  prepare(sql: string): Statement;
-  close(): void;
-}
-type DatabaseCtor = new (path: string, options: { readOnly: boolean }) => Database;
-
-async function sqlite(): Promise<DatabaseCtor | null> {
-  try {
-    const mod = (await import('node:sqlite')) as unknown as { DatabaseSync?: DatabaseCtor };
-    return mod.DatabaseSync ?? null;
-  } catch {
-    return null;
-  }
-}
 
 function record(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
@@ -346,15 +330,15 @@ export async function readOpenCodeHistory(
   options: OpenCodeReadOptions = {}
 ): Promise<OpenCodeHistory> {
   if (dbFile === ':memory:' || !existsSync(dbFile)) return { ...EMPTY, unavailable: 'no-db' };
-  const Ctor = options.sqlite === false ? null : await sqlite();
-  if (Ctor === null) {
+  const open = options.sqlite === false ? null : await readOnlySqlite();
+  if (open === null) {
     const folders = options.folders ?? [];
     const viaCli = folders.length === 0 ? null : await readThroughCli(folders, since, servers, options.run ?? runOpenCode);
     return viaCli ?? { ...EMPTY, unavailable: 'no-sqlite' };
   }
   let db: Database;
   try {
-    db = new Ctor(dbFile, { readOnly: true });
+    db = open(dbFile);
   } catch {
     return { ...EMPTY, unavailable: 'unreadable' };
   }
