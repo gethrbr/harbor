@@ -18,7 +18,8 @@ jobs:
     timeout-minutes: 45
     services:
       postgres:
-        image: postgres:17-alpine
+        # The official image from AWS's public mirror: Docker Hub rate-limits shared CI addresses.
+        image: public.ecr.aws/docker/library/postgres:17-alpine
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: harbor
