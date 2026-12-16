@@ -373,6 +373,52 @@ describe("useThreadRun", () => {
     expect(named.result.current.size).toBe(0);
   });
 
+  it("starts a new chat again when its first answer never started it, not resume an id the agent never had", async () => {
+    const draft: RunTarget = {
+      id: "draft",
+      vendor: "antigravity",
+      cwd: "/w",
+      newChat: true,
+    };
+    const first = renderHook(() =>
+      useThreadRun(draft, "ask", null, () => undefined),
+    );
+    await act(() => first.result.current.send("audit the site"));
+    // Antigravity never started it: no id of its own, and the answer failed.
+    emit({
+      runId: "r1",
+      threadId: "draft",
+      kind: "done",
+      ok: false,
+      error: "Antigravity stopped: the run failed.",
+    });
+    // The list shows the chat under its draft id; a send from there is to a chat.
+    const row = renderHook(() =>
+      useThreadRun({ ...draft, newChat: false }, "ask", null, () => undefined),
+    );
+    await act(() => row.result.current.send("try again"));
+    // Before, this went as `--conversation draft`: "trajectory not found".
+    expect(bridge.sent[1]).toMatchObject({ id: "draft", newChat: true });
+    emit({
+      runId: "r2",
+      threadId: "draft",
+      kind: "session",
+      sessionId: "agy-1",
+    });
+    emit({ runId: "r2", threadId: "draft", kind: "done", ok: true });
+    // Started now: the chat the agent named is resumed, as any chat.
+    const named = renderHook(() =>
+      useThreadRun(
+        { ...draft, id: "agy-1", newChat: false },
+        "ask",
+        null,
+        () => undefined,
+      ),
+    );
+    await act(() => named.result.current.send("and the next"));
+    expect(bridge.sent[2]).toMatchObject({ id: "agy-1", newChat: false });
+  });
+
   it("names nothing for a chat that takes the page's id as its own", async () => {
     const draft: RunTarget = {
       id: "same",

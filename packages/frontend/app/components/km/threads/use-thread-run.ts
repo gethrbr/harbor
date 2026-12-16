@@ -317,6 +317,14 @@ export const HANDOVER_MS = 2500;
 const slots = new Map<string, Slot>();
 const queues = new Map<string, Queue>();
 /**
+ * New chats sent under a draft id whose agent has not started them yet: no
+ * `session` line and no answer so far. A send to one from its row in the list
+ * (`targetOf` makes it an existing chat) went as "resume <draft id>", and an
+ * agent that names its own chats said it had none ("trajectory not found" from
+ * Antigravity); it goes as a new chat again instead (`startRun`).
+ */
+const unstarted = new Set<string>();
+/**
  * What a chat's view hears when an answer ends: the chat it lives on (a new
  * chat's own id once the agent said it), and the id the answer was sent to (a
  * New chat page's draft id, or the chat's). Flows waiting on one answer (a
@@ -480,7 +488,7 @@ function chatOf(target: RunTarget): RunTarget {
  * could start at all (no bridge, no folder, or a run already going).
  */
 async function startRun(
-  target: RunTarget,
+  asked: RunTarget,
   text: string,
   images: readonly DraftImage[],
   mode: RunMode,
@@ -501,6 +509,10 @@ async function startRun(
     forkOf?: string;
   } = {},
 ): Promise<boolean> {
+  const target: RunTarget =
+    !asked.newChat && unstarted.has(asked.id)
+      ? { ...asked, newChat: true }
+      : asked;
   const bridge = threadsBridge();
   const cwd = extra.cwd ?? target.cwd;
   if (!cwd || !bridge?.sendToThread) return false;
@@ -559,6 +571,7 @@ async function startRun(
     images: [...images],
   };
   slots.set(target.id, slot);
+  if (target.newChat) unstarted.add(target.id);
   changed();
   const fail = (error: string): true => {
     slot.run = failedRun(slot.run, error);
@@ -926,6 +939,8 @@ function onEvent(event: ThreadRunEvent): void {
   // Anything else read from it: the summary is written.
   if (slot.run.compacting) slot.run = { ...slot.run, compacting: false };
   if (event.kind === "session") {
+    // The agent started the chat: from now on it is resumed under its id.
+    unstarted.delete(slot.target.id);
     slot.sessionId = event.sessionId;
     // The list may show a new chat under the agent's id now (`useRunningThreads`).
     if (slot.newChat) changed();
@@ -951,6 +966,8 @@ function onEvent(event: ThreadRunEvent): void {
     else changed();
     return;
   }
+  // An answer that ended well means the agent has the chat.
+  if (event.ok) unstarted.delete(slot.target.id);
   slot.run = event.ok
     ? { ...slot.run, running: false, error: null }
     : {
@@ -1199,6 +1216,7 @@ export function resetRuns(): void {
   for (const queue of queues.values()) if (queue.next) clearTimeout(queue.next);
   slots.clear();
   queues.clear();
+  unstarted.clear();
   doneFor.clear();
   endedRuns.clear();
   rejoining.clear();
