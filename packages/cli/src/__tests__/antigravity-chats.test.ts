@@ -149,7 +149,7 @@ describe('a temp folder', () => {
 });
 
 describe('a replayed chat', () => {
-  it("joins the person's chunks, and the agent's by messageId, and drops the rest", () => {
+  it("joins the agent's chunks by messageId, and drops the rest", () => {
     expect(chatFromUpdates(REPLAY)).toEqual({
       entries: [
         { role: 'user', text: 'היי', at: null, images: [] },
@@ -157,6 +157,15 @@ describe('a replayed chat', () => {
       ],
       usage: null,
     });
+  });
+
+  it('keeps two messages the person sent in a row apart', () => {
+    // A message sent before the agent answered the one before it replays right after it.
+    const read = chatFromUpdates([
+      { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'look\n\nImage attached at /i/a.png' } },
+      { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'and add it to paddle' } },
+    ]);
+    expect(read.entries.map((entry) => entry.text)).toEqual(['look\n\nImage attached at /i/a.png', 'and add it to paddle']);
   });
 
   it('keeps two replies apart, and leaves out an empty one', () => {

@@ -260,7 +260,10 @@ export function chatFromUpdates(updates: readonly unknown[]): AgentThread {
     if (!isRecord(content) || content['type'] !== 'text' || typeof content['text'] !== 'string') continue;
     const key = role === 'agent' && typeof each['messageId'] === 'string' ? each['messageId'] : null;
     const last = entries[entries.length - 1];
-    if (last !== undefined && last.role === role && last.key === key) last.text += content['text'];
+    // A reply streams in chunks under one `messageId`. A person's message replays as one
+    // chunk, and two of them in a row are two messages (one sent before the agent
+    // answered the other): joined, they read as one with no break between them.
+    if (role === 'agent' && last !== undefined && last.role === role && last.key === key) last.text += content['text'];
     else entries.push({ role, text: content['text'], key });
   }
   const chat: AgentChatEntry[] = entries
