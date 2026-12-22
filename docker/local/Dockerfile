@@ -22,7 +22,7 @@
 # ---------- cli ----------
 # Node's official image, from AWS's public mirror of Docker Hub's library (same
 # digest): Docker Hub rate-limits the shared addresses CI builds from.
-FROM public.ecr.aws/docker/library/node:22-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS cli-build
+FROM public.ecr.aws/docker/library/node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS cli-build
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY packages/cli/package.json ./packages/cli/
@@ -36,7 +36,7 @@ FROM scratch AS cli
 COPY --from=cli-build /out/ /
 
 # ---------- builder ----------
-FROM public.ecr.aws/docker/library/node:22-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS builder
+FROM public.ecr.aws/docker/library/node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS builder
 WORKDIR /app
 
 # Prisma picks its engine from the libssl it finds at `generate`; slim has none.
@@ -105,7 +105,7 @@ FROM scratch AS server
 COPY --from=server-build /out/ /
 
 # ---------- runner ----------
-FROM public.ecr.aws/docker/library/node:22-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS runner
+FROM public.ecr.aws/docker/library/node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS runner
 WORKDIR /app
 
 RUN apt-get update \
