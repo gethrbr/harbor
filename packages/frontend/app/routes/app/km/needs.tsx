@@ -64,12 +64,7 @@ import {
   overviewVerdict,
   shortActionLabel,
 } from "@/components/km/overview-lines";
-import {
-  LIST_ROW_OPEN,
-  PAGE_GUTTER,
-  PageNote,
-  PageScroll,
-} from "@/components/km/page-frame";
+import { LIST_ROW_OPEN, PageScroll } from "@/components/km/page-frame";
 import {
   PANE_ACTION,
   PANE_GUTTER,
@@ -560,98 +555,103 @@ export function NeedsYou({
         aria-label={KM_NAMES.toFix}
         className="flex min-h-0 min-w-0 flex-col"
       >
-        {/* The answer first, in one line: how much there is to do. */}
-        <PageNote className="flex items-center gap-2">
-          {open.length === 0 && missingAgents === 0 && (
-            <Check
-              aria-hidden
-              className="size-4 flex-none text-status-success"
-            />
-          )}
-          {noteLine(open, cards.length, missingAgents, agents.length)}
-        </PageNote>
         <PageScroll>
-          {top}
-          {(shownCards.length > 0 || learned > 0 || fixedHere.length > 0) && (
-            <div className={SECTION_HEAD}>
-              <h2 className="text-xs font-medium text-text-tertiary">
-                Fix first
-              </h2>
-              <span className="text-2xs text-text-tertiary">
-                Worst at the top. Open one to see why.
-              </span>
-            </div>
-          )}
-          {(shownCards.length > 0 || learned > 0 || fixedHere.length > 0) && (
-            <div>
-              <ul aria-label="Things to fix">
-                {fixedHere.map((fixed) => (
-                  <FixedRow key={fixed.findingId} fixed={fixed} />
-                ))}
-                {shownCards.map((card, at) => (
-                  <ProblemRow
-                    key={card.group}
-                    card={card}
-                    // The first row's button is the page's one recommended step.
-                    primary={at === 0}
-                    // The row is the group: it stays marked while J and K
-                    // walk the group's other findings in the pane.
-                    selected={
-                      paneShown &&
-                      current !== undefined &&
-                      current !== null &&
-                      kindLabel(current) === card.group
-                    }
-                    // With the pane open the pane holds the buttons; the list
-                    // keeps its words whole.
-                    compact={paneShown}
-                    busy={apply.isPending}
-                    onOpen={() => openCard(card.finding)}
-                    onFix={() =>
-                      card.direct
-                        ? applyChoice(
-                            card.finding,
-                            suggestedIndex(card.finding),
-                          )
-                        : openCard(card.finding)
-                    }
-                    skipping={skipFinding.isPending}
-                    onSkip={() => skipCard(card.finding)}
+          <div className="mx-auto w-full max-w-3xl px-6 py-6">
+            {/* Calm header: one clear count and zero noise. */}
+            <header className="mb-5">
+              <div className="flex items-center gap-2 text-base font-semibold tracking-tight text-text-primary">
+                {open.length === 0 && missingAgents === 0 && (
+                  <Check
+                    aria-hidden
+                    className="size-4 flex-none text-status-success"
                   />
-                ))}
-                {learned > 0 && (
-                  <li className={cn(FIX_ROW, "h-11")}>
-                    <span className="min-w-0 flex-1 truncate text-xs leading-5 text-text-primary">
-                      Harbor learned{" "}
-                      {learned === 1 ? "1 thing" : `${learned} things`} from
-                      your sessions. Keep what is right.
-                    </span>
-                    <Button
-                      asChild
-                      size="sm"
-                      variant={shownCards.length === 0 ? "default" : "outline"}
-                      className="h-7 flex-none px-2.5 text-xs font-medium"
-                    >
-                      <Link to={CONTEXT_REVIEW_PATH}>Review them</Link>
-                    </Button>
-                  </li>
                 )}
-              </ul>
-              {hidden > 0 && (
-                <div className={cn(FIX_ROW, "h-11")}>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="-ml-2 h-7 px-2 text-xs text-text-secondary"
-                    onClick={() => setAllShown(true)}
-                  >
-                    Show {hidden} more {hidden === 1 ? "group" : "groups"}
-                  </Button>
-                </div>
+                <span>
+                  {noteLine(open, cards.length, missingAgents, agents.length)}
+                </span>
+              </div>
+              {open.length > 0 && (
+                <p className="mt-1 text-xs text-text-tertiary">
+                  Most urgent first. Click any item to inspect, or fix in one
+                  click.
+                </p>
               )}
-            </div>
-          )}
-          {below}
+            </header>
+            {top}
+            {(shownCards.length > 0 || learned > 0 || fixedHere.length > 0) && (
+              <div>
+                <h2 className="sr-only">Fix first</h2>
+                <ul aria-label="Things to fix" className="space-y-2">
+                  {fixedHere.map((fixed) => (
+                    <FixedRow key={fixed.findingId} fixed={fixed} />
+                  ))}
+                  {shownCards.map((card, at) => (
+                    <ProblemRow
+                      key={card.group}
+                      card={card}
+                      // The first row's button is the page's one recommended step.
+                      primary={at === 0}
+                      // The row is the group: it stays marked while J and K
+                      // walk the group's other findings in the pane.
+                      selected={
+                        paneShown &&
+                        current !== undefined &&
+                        current !== null &&
+                        kindLabel(current) === card.group
+                      }
+                      // With the pane open the pane holds the buttons; the list
+                      // keeps its words whole.
+                      compact={paneShown}
+                      busy={apply.isPending}
+                      onOpen={() => openCard(card.finding)}
+                      onFix={() =>
+                        card.direct
+                          ? applyChoice(
+                              card.finding,
+                              suggestedIndex(card.finding),
+                            )
+                          : openCard(card.finding)
+                      }
+                      skipping={skipFinding.isPending}
+                      onSkip={() => skipCard(card.finding)}
+                    />
+                  ))}
+                  {learned > 0 && (
+                    <li className={cn(FIX_ROW, "py-3")}>
+                      <span className="min-w-0 flex-1 text-[13px] leading-snug text-text-primary">
+                        Harbor learned{" "}
+                        {learned === 1 ? "1 thing" : `${learned} things`} from
+                        your sessions. Keep what is right.
+                      </span>
+                      <Button
+                        asChild
+                        size="sm"
+                        variant={
+                          shownCards.length === 0 ? "default" : "outline"
+                        }
+                        className="h-7 flex-none px-2.5 text-xs font-medium"
+                      >
+                        <Link to={CONTEXT_REVIEW_PATH}>Review them</Link>
+                      </Button>
+                    </li>
+                  )}
+                </ul>
+                {hidden > 0 && (
+                  <div className="mt-2">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 px-2 text-xs text-text-secondary"
+                      onClick={() => setAllShown(true)}
+                    >
+                      Show {hidden} more {hidden === 1 ? "group" : "groups"}
+                    </Button>
+                  </div>
+                )}
+              </div>
+            )}
+            {below}
+          </div>
         </PageScroll>
       </section>
       {paneShown && (
@@ -747,15 +747,9 @@ export function NeedsYou({
   );
 }
 
-/** A row of the To fix list: 16px gutters, a hairline between rows, a hover. */
-/** A row of the list: the Threads row's corners, hover and press, no hairline. */
-const FIX_ROW = cn(
-  "relative flex items-center gap-3 rounded-lg transition-colors duration-fast hover:bg-accent/60",
-  PAGE_GUTTER,
-);
-
-/** A section's label over its rows: Threads' day heading, on the rows' edge. */
-const SECTION_HEAD = cn("flex h-11 items-end gap-2 pb-2", PAGE_GUTTER);
+/** A clean, airy card row for the To fix inbox. */
+const FIX_ROW =
+  "relative flex items-center gap-3.5 rounded-xl border border-border/60 bg-card/40 px-4 py-3 transition-colors duration-fast hover:border-border hover:bg-card/80";
 
 /** The page's one line of numbers: how much there is to fix, worst first. */
 function noteLine(
@@ -845,9 +839,8 @@ function ProblemRow({
     <li
       className={cn(
         FIX_ROW,
-        // Two 16px lines in 44px, the Threads row.
-        "group h-11",
-        // The keyboard ring goes round the whole row, not the words alone.
+        "group",
+        // The keyboard ring goes round the whole card, not the words alone.
         "has-[>button:focus-visible]:outline has-[>button:focus-visible]:outline-1 has-[>button:focus-visible]:-outline-offset-1 has-[>button:focus-visible]:outline-foreground/30",
         selected && LIST_ROW_OPEN,
       )}
@@ -858,25 +851,28 @@ function ProblemRow({
         aria-current={selected ? "true" : undefined}
         // The group first, as a screen reader hears a list of problems.
         aria-label={`${card.group} · ${card.sentence}`}
-        className="flex h-full min-w-0 flex-1 items-center gap-3 text-left outline-none"
+        className="flex min-w-0 flex-1 items-start gap-3 text-left outline-none"
       >
         <span
           aria-hidden
-          className="grid size-6 flex-none place-items-center rounded-md bg-muted/70"
+          className="mt-0.5 grid size-7 flex-none place-items-center rounded-lg bg-muted/70"
         >
           <KindTile kind={card.kind} />
         </span>
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate text-xs font-medium leading-4 text-text-primary">
+        <span className="flex min-w-0 flex-1 flex-col gap-1">
+          <span className="line-clamp-2 text-[14px] font-medium leading-snug text-text-primary">
             {card.sentence}
           </span>
           {/* The group in plain words, and how many are in it. */}
-          <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-2xs leading-4 text-text-tertiary">
+          <span className="flex min-w-0 items-center gap-1.5 text-xs text-text-tertiary">
             <span className="truncate">{card.group}</span>
             {card.more > 0 && (
               <>
                 <span aria-hidden>·</span>
-                <span data-num className="flex-none tabular-nums">
+                <span
+                  data-num
+                  className="flex-none rounded bg-muted/80 px-1.5 py-0.5 text-[11px] tabular-nums text-text-secondary"
+                >
                   {card.more + 1}
                 </span>
               </>
@@ -885,7 +881,7 @@ function ProblemRow({
         </span>
       </button>
       {!compact && (
-        <>
+        <div className="flex shrink-0 items-center gap-1.5">
           <Button
             size="sm"
             variant={primary ? "default" : "outline"}
@@ -893,7 +889,7 @@ function ProblemRow({
             onClick={onFix}
             aria-label={card.option.label}
             title={hover}
-            className="h-7 max-w-[220px] flex-none px-2.5 text-xs font-medium"
+            className="h-8 max-w-[200px] flex-none px-3 text-xs font-medium"
           >
             <span className="truncate">{short}</span>
           </Button>
@@ -906,11 +902,11 @@ function ProblemRow({
             onClick={onSkip}
             aria-label={`Skip: ${card.sentence}`}
             title={`Hide this until the rules it is about change. Undo brings it back. From the terminal: ${needsSkipCommand(card.finding.id)}`}
-            className="h-7 flex-none px-2 text-xs text-text-tertiary hover:text-text-primary"
+            className="h-8 flex-none px-2 text-xs text-text-tertiary hover:text-text-primary"
           >
             Skip
           </Button>
-        </>
+        </div>
       )}
     </li>
   );

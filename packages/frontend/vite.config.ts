@@ -100,6 +100,7 @@ export default async ({ mode }: { mode: string }) => {
         "react",
         "react-dom",
         "react-dom/client",
+        "react-router",
         // State / data / realtime
         "zustand",
         "zustand/react/shallow",
@@ -107,6 +108,7 @@ export default async ({ mode }: { mode: string }) => {
         "@tanstack/react-query",
         "@tanstack/react-query-persist-client",
         "@tanstack/query-async-storage-persister",
+        "@tanstack/react-virtual",
         "axios",
         "idb-keyval",
         // UI primitives
@@ -117,6 +119,7 @@ export default async ({ mode }: { mode: string }) => {
         "@radix-ui/react-context-menu",
         "@radix-ui/react-dialog",
         "@radix-ui/react-dropdown-menu",
+        "@radix-ui/react-icons",
         "@radix-ui/react-label",
         "@radix-ui/react-popover",
         "@radix-ui/react-progress",
@@ -129,10 +132,15 @@ export default async ({ mode }: { mode: string }) => {
         "@radix-ui/react-toast",
         "@radix-ui/react-tooltip",
         "cmdk",
+        "frimousse",
+        "react-day-picker",
         "sonner",
         "lucide-react",
         "framer-motion",
         "react-dropzone",
+        // Terminal
+        "@xterm/xterm",
+        "@xterm/addon-fit",
         // Forms / validation
         "react-hook-form",
         "@hookform/resolvers",
@@ -141,10 +149,13 @@ export default async ({ mode }: { mode: string }) => {
         "i18next",
         "i18next-browser-languagedetector",
         "react-i18next",
-        // Calendar / graph / layout
+        // Calendar / graph / charts / layout
         "d3-force",
+        "recharts",
         // Markdown / rich text
         "react-markdown",
+        "remark-breaks",
+        "remark-gfm",
         // Utils
         "class-variance-authority",
         "clsx",

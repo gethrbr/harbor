@@ -22,6 +22,8 @@ export default async ({ mode }: { mode: string }): Promise<UserConfig> => {
     server: {
       ...base.server,
       port: undefined,
+      // Allow symlinked node_modules / font packages in git worktrees.
+      fs: { strict: false },
       proxy: {
         "/v1": {
           target,

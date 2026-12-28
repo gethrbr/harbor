@@ -217,7 +217,7 @@ export function MemoryVault({
         <EmptyState
           icon={Sparkles}
           title="Your memory vault is empty"
-          description="Add a rule or run a session in any project — Harbor collects every learning, rules file, note, and skill here."
+          description="Add a rule or run a session in any project. Harbor collects every learning, rules file, note, and skill here."
           action={
             <Button
               size="sm"

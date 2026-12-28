@@ -100,7 +100,7 @@ export const PLACES: readonly Place[] = [
         label: "Vault",
         to: KM_PATHS.knowledge,
         exact: true,
-        line: "Everything your agents know — learnings, rules files, notes, and skills in one vault.",
+        line: "Everything your agents know: learnings, rules files, notes, and skills in one vault.",
         alsoUnder: [
           LIBRARY_PATH,
           HOW_TOS_PATH,

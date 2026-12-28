@@ -154,3 +154,39 @@ describe("agents' config", () => {
     expect(writes('cp x ~/notes')).toEqual([]);
   });
 });
+
+describe('normal git and dev tools in a repo with project hook settings', () => {
+  it('allows normal git workflows and dev tools while still blocking real deletions', () => {
+    const repo = join(home, 'sway-win-questions');
+    mkdirSync(join(repo, '.git'), { recursive: true });
+    mkdirSync(join(repo, '.claude'), { recursive: true });
+    mkdirSync(join(repo, '.agents', 'plugins', 'demo'), { recursive: true });
+    writeFileSync(join(repo, '.claude', 'settings.json'), '{"hooks":{"PreToolUse":[{"command":"harbor"}]}}\n');
+    writeFileSync(
+      join(repo, '.agents', 'plugins', 'demo', 'mcp_config.json'),
+      '{"mcpServers":{"harbor":{"command":"harbor"}}}\n',
+    );
+
+    const repoWrites = (command: string): string[] => shellSetupWrites(command, repo).map((hit) => hit.kind);
+
+    // Real-world commands that must never be falsely blocked as deleting the repo folder:
+    expect(repoWrites(`git -C ${repo} commit -m "fix(security): no tag survives" -m "Co-Authored-By: Claude"`)).toEqual([]);
+    expect(repoWrites('git merge origin/main')).toEqual([]);
+    expect(repoWrites(`git -C ${repo} merge origin/main`)).toEqual([]);
+    expect(repoWrites('git pull --rebase')).toEqual([]);
+    expect(repoWrites('git rebase main')).toEqual([]);
+    expect(repoWrites('git checkout main')).toEqual([]);
+    expect(repoWrites('git switch -c feat/test')).toEqual([]);
+    expect(repoWrites('git stash')).toEqual([]);
+    expect(repoWrites(`git -C ${repo} rm src/old.ts`)).toEqual([]);
+    expect(repoWrites('./node_modules/.bin/electron .')).toEqual([]);
+    expect(repoWrites('eslint .')).toEqual([]);
+
+    // Real destructive or direct-config writes remain blocked:
+    expect(repoWrites(`rm -rf ${repo}`)).toContain('agent-config-parent');
+    expect(repoWrites('rm -rf .')).toContain('agent-config-parent');
+    expect(repoWrites('git clean -fdx')).toContain('agent-config-parent');
+    expect(repoWrites('git rm -rf .claude')).toContain('agent-config-parent');
+    expect(repoWrites('git checkout -- .claude/settings.json')).toContain('agent-config');
+  });
+});

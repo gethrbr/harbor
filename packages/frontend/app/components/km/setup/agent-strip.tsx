@@ -13,7 +13,6 @@ import { cn } from "@/lib/utils";
 
 import { AgentLogo } from "../agent-logo";
 import { AGENTS } from "../model";
-import { PAGE_GUTTER } from "../page-frame";
 import { KM_FOCUS } from "../parts";
 import { KM_PATHS } from "../paths";
 import { agentPath } from "../where";
@@ -77,8 +76,8 @@ export function AgentStrip({
   // rules" says it misses some; no dot beside it), and its hover says more.
   return (
     <section className="mb-1">
-      <div className={cn("flex h-11 items-end gap-2 pb-2", PAGE_GUTTER)}>
-        <h2 className="text-xs font-medium text-text-tertiary">Your agents</h2>
+      <div className="flex items-center gap-2 pb-2">
+        <h2 className="text-xs font-medium text-text-secondary">Your agents</h2>
         <span className="text-2xs text-text-tertiary">
           {missing === 0
             ? "Every agent reads every rule."
@@ -97,7 +96,7 @@ export function AgentStrip({
       </div>
       <ul
         aria-label="Your agents"
-        className="flex flex-wrap items-center gap-1 px-2"
+        className="flex flex-wrap items-center gap-1.5"
       >
         {list.map((tile) => (
           <li key={tile.agent}>
@@ -106,7 +105,7 @@ export function AgentStrip({
               aria-label={tile.label}
               title={tile.title}
               className={cn(
-                "inline-flex h-7 items-center gap-1.5 rounded-lg px-2 text-xs text-text-secondary transition-colors duration-fast hover:bg-accent hover:text-text-primary",
+                "inline-flex h-7 items-center gap-1.5 rounded-lg border border-border/50 bg-card/40 px-2.5 text-xs text-text-secondary transition-colors duration-fast hover:border-border hover:bg-accent hover:text-text-primary",
                 KM_FOCUS,
               )}
             >
@@ -116,7 +115,7 @@ export function AgentStrip({
                 data-num
                 className="text-2xs tabular-nums text-text-tertiary"
               >
-                {tile.reads} of {total} rules
+                {tile.reads}/{total}
               </span>
             </Link>
           </li>

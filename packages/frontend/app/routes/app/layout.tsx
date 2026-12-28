@@ -1,6 +1,5 @@
 import { lazy, Suspense, useEffect, useRef } from "react";
 
-import { Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Outlet } from "react-router";
 
@@ -60,6 +59,12 @@ interface RouteTypes {
       activeWorkspace: Workspace;
     };
   };
+}
+
+// Shell user/workspaces live in TanStack Query (staleTime 5-10 min); don't
+// re-run the root layout loader on every child route navigation.
+export function shouldRevalidate(): boolean {
+  return false;
 }
 
 export async function clientLoader() {
@@ -205,13 +210,7 @@ export default function AppLayout({
                   className="flex flex-1 flex-col min-h-0 overflow-auto scroll-pt-[calc(var(--app-header-h)+0.5rem)] has-[[data-bulk-bar]]:scroll-pb-36"
                 >
                   <AppHeaderBar />
-                  <Suspense
-                    fallback={
-                      <div className="flex flex-1 items-center justify-center">
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                      </div>
-                    }
-                  >
+                  <Suspense fallback={null}>
                     <Outlet
                       context={{
                         user,

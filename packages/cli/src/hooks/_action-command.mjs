@@ -2968,7 +2968,12 @@ function unnamedHereWrite(program, argv) {
     // `git worktree` is left out: what it adds, moves or removes is a folder it is given.
     const action = words.slice(words.indexOf(sub) + 1).find((a) => !a.startsWith('-'));
     if (['stash', 'submodule', 'sparse-checkout'].includes(sub) && GIT_TREE_PRINTS.has(action ?? '')) return null;
-    return words.some((a) => a === '-n' || a === '--dry-run') && sub === 'clean' ? null : 'replaces';
+    if (sub === 'clean') return words.some((a) => a === '-n' || a === '--dry-run') ? null : 'replaces';
+    // Only `git clean` wipes untracked files/directories; normal git tree operations (`merge`,
+    // `pull`, `rebase`, `checkout`, `switch`, `stash`, `reset`, `revert`) must not treat a repo
+    // that happens to hold `.claude/settings.json` as deleting/moving that repo folder.
+    // Returning `'creates'` still blocks running them inside `~/.harbor` or `~/.claude` itself.
+    return 'creates';
   }
   if (program === 'curl') {
     return words.some((a) => /^--remote-(?:name|name-all|header-name)$/.test(a) || /^-[A-Za-z]*[OJ]/.test(a)) ? 'creates' : null;
@@ -3537,15 +3542,57 @@ function setupWritesIn(command, cwd) {
     };
     const hookCode = (word) => unknownName(word) || spelledAs(word, (one) => GIT_HOOK_FILE.test(one));
     const lintCode = (word) => unknownName(word) || spelledAs(word, (one) => /(?:^|\/)(?:\.?eslint|\.?prettier|package\.json$|node_modules(?:\/|$))/i.test(one));
+    /** Programs that can delete, move, or recursively overwrite a parent directory (or run arbitrary code on one). */
+    const PARENT_DESTRUCTIVE = new Set([
+      'rm', 'rmdir', 'unlink', 'mv', 'rsync', 'ditto', 'tar', 'unzip',
+      'chmod', 'chown', 'chflags', 'setfacl', 'shred', 'srm', 'trash',
+      'find', 'dd', 'truncate', 'patch', 'ln', 'gio',
+      'sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'node', 'deno', 'bun', 'tsx',
+      'python', 'python3', 'ruby', 'perl', 'php', 'awk', 'gawk', 'mawk', 'nawk',
+      'osascript', 'powershell', 'pwsh', 'cmd', 'eval', 'exec', 'xargs', 'env',
+      'sudo', 'su', 'doas',
+    ]);
+    const isGitDirDestructive = (argv) => {
+      const sub = gitSubcommand(argv);
+      if (sub === 'rm' || sub === 'mv') return true;
+      if (sub === 'clean') return !argv.some((a) => a === '-n' || a === '--dry-run');
+      if (sub === 'worktree') {
+        const subIdx = argv.indexOf(sub);
+        const action = argv.slice(subIdx + 1).find((a) => !a.startsWith('-'));
+        return action === 'remove' || action === 'move' || action === 'prune';
+      }
+      return false;
+    };
+    /** Collect the `-C <dir>` argument(s) of a git call so `-C /repo` is never mistaken for a `git rm` target. */
+    const gitDashCDirs = (argv) => {
+      const dirs = new Set();
+      for (let i = 0; i < argv.length; i += 1) {
+        if (argv[i] === '-C' && argv[i + 1] !== undefined) {
+          dirs.add(argv[i + 1]);
+          i += 1;
+        } else if (argv[i].startsWith('-C') && argv[i].length > 2) {
+          dirs.add(argv[i].slice(2));
+        }
+      }
+      return dirs;
+    };
     for (const { program, argv } of calls) {
       const p = basename(program).toLowerCase();
-      // The folder holding the home counts for anything but a plain copy of a file into it
-      // (`cp notes.txt ~/`): a delete, a move, a recursive copy, rsync, `tar -C ~`, `unzip -d ~`.
-      const parentCounts = !DESTINATION_WRITERS.has(p) || p === 'rsync' || p === 'ditto' || argv.some((a) => RECURSIVE_COPY.test(a));
+      // Only a program that can actually delete, move, recursively overwrite, or execute code
+      // against a folder counts a parent directory (`harbor-parent` / `agent-config-parent`).
+      // Normal tools taking a project path (`git -C /repo commit`, `electron .`, `eslint .`)
+      // still fail if they directly name `~/.harbor` or an agent settings file.
+      const baseParentCounts =
+        PARENT_DESTRUCTIVE.has(p) ||
+        /^python\d*(?:\.\d+)?$/.test(p) ||
+        (DESTINATION_WRITERS.has(p) && argv.some((a) => RECURSIVE_COPY.test(a))) ||
+        (p === 'git' && isGitDirDestructive(argv));
+      const dashCDirs = p === 'git' ? gitDashCDirs(argv) : null;
       const runsCode = !runsNoShellString(p, argv);
       running = /^(?:sh|bash|zsh|dash|ksh|fish|node|deno|bun|tsx|python\d*(?:\.\d+)?|ruby|perl)$/.test(p);
       for (const word of writtenWords(p, argv, here, scene)) {
         if (word === '' || word.startsWith('-')) continue;
+        const parentCounts = dashCDirs?.has(word) ? false : baseParentCounts;
         written.push(word);
         // Their own operands are what they lint (`eslint .`), written only after the config loads.
         const linter = p === 'eslint' || p === 'prettier';
