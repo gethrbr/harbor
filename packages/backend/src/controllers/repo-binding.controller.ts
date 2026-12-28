@@ -158,15 +158,14 @@ export const createRepoBinding = asyncHandler(
     const { workspaceId } = req.params;
     const userId = req.user!.id;
     try {
-      const binding = await createOneRepoBinding(
-        workspaceId,
-        userId,
-        req.body
-      );
+      const binding = await createOneRepoBinding(workspaceId, userId, req.body);
       res.status(201).json({ success: true, data: binding });
     } catch (err: unknown) {
       if ((err as { code?: string })?.code === 'P2002') {
-        throw new AppError('Repository is already bound in this workspace', 409);
+        throw new AppError(
+          'Repository is already bound in this workspace',
+          409
+        );
       }
       throw err;
     }

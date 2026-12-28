@@ -185,10 +185,7 @@ router.get(
     const reqOrigin = `${req.protocol}://${req.get('host') ?? ''}`;
     const targetOrigin = origins.includes(reqOrigin) ? reqOrigin : origins[0];
     // The fragment stays in the browser: no server, this one included, sees it.
-    res.redirect(
-      303,
-      `${targetOrigin}/#${LOCAL_SESSION_KEY_FRAGMENT}=${key}`
-    );
+    res.redirect(303, `${targetOrigin}/#${LOCAL_SESSION_KEY_FRAGMENT}=${key}`);
   }
 );
 
