@@ -1,5 +1,5 @@
 import type { Request, Response } from 'express';
-import rateLimit from 'express-rate-limit';
+import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 
 import { prisma } from '@/lib/utils/db';
 import { logSecurityEvent } from '@/services/security-logger.service';
@@ -21,7 +21,7 @@ const MAX_WRITES_PER_WINDOW = 20;
 
 const keyByUser = (req: Request): string => {
   const authReq = req as Request & { user?: { id?: string } };
-  return authReq.user?.id || req.ip || 'anonymous';
+  return authReq.user?.id || (req.ip ? ipKeyGenerator(req.ip) : 'anonymous');
 };
 
 export const knowledgeSourceWriteLimiter = rateLimit({

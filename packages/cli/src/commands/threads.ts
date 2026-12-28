@@ -4,6 +4,7 @@
 // recall log). Reads two local files, and the transcripts of the few chats whose
 // Claude Code process runs now, for work they left running; writes nothing, sends nothing.
 
+import { existsSync } from 'node:fs';
 import { readFile, readdir } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 
@@ -24,6 +25,7 @@ import { ownWords as untypedOwnWords } from '../../hooks/_carried.mjs';
 import * as untypedTitle from '../../hooks/_title.mjs';
 
 import { antigravityChats, type AntigravityChat } from '../antigravity-chats.js';
+import { claudeChats, type ClaudeChat } from '../claude-chats.js';
 import { age, oneLine, plural } from '../console-format.js';
 import { OUTSIDE_REPOS_ORIGIN, effectiveOrigin, isLocalRepoKey, normalizeOriginUrl } from '../origin.js';
 import { handoffDir, harborDir, recallOutcomesFile } from '../paths.js';
@@ -327,7 +329,20 @@ export async function followedOrigins(): Promise<string[]> {
  */
 export function followedOriginOf(cwd: string | null, followed: readonly string[], cache: Map<string, string>): string | null {
   if (cwd === null) return null;
-  if (!cache.has(cwd)) cache.set(cwd, effectiveOrigin(cwd, followed));
+  if (!cache.has(cwd)) {
+    let probe = cwd;
+    // A deleted worktree (e.g. `.claude/worktrees/feat-x`) has no directory for git to inspect;
+    // walk up to the nearest existing ancestor so its parent repo's origin still matches.
+    if (!existsSync(probe)) {
+      let parent = dirname(probe);
+      while (parent !== probe && !existsSync(parent)) {
+        probe = parent;
+        parent = dirname(probe);
+      }
+      if (existsSync(parent)) probe = parent;
+    }
+    cache.set(cwd, effectiveOrigin(probe, followed));
+  }
   const origin = cache.get(cwd) ?? '';
   return origin !== '' && followed.includes(origin) ? origin : null;
 }
@@ -337,8 +352,16 @@ export function followedOriginOf(cwd: string | null, followed: readonly string[]
  * repo is named from `originUrl`, the origin its folder is followed under
  * ({@link followedOriginOf}), as a Claude Code chat's snapshot names it.
  */
-export function threadFromAntigravity(chat: AntigravityChat, originUrl: string | null): AgentThread {
+export function threadFromAntigravity(
+  chat: AntigravityChat,
+  originUrl: string | null,
+  logs?: ReadonlyMap<string, SessionLog>
+): AgentThread {
   const repo = repoName(originUrl, chat.cwd);
+  const log = logs?.get(chat.id);
+  const delivery = log?.delivery ?? { start: 0, updates: 0, afterCompact: 0, nothingNew: 0 };
+  const times = [Date.parse(chat.at), log?.last ?? Number.NaN].filter((t) => Number.isFinite(t));
+  const at = times.length > 0 ? new Date(Math.max(...times)).toISOString() : chat.at;
   // Titled by a Claude Code chat's own rule: its first substantive ask cleaned ("hi" and a
   // slash command are skipped), else "<agent> chat in <repo>". Its first message as it was,
   // up to 80 characters, was a second rule: the row read "fix the login page pls and also
@@ -352,22 +375,55 @@ export function threadFromAntigravity(chat: AntigravityChat, originUrl: string |
     repo,
     branch: null,
     cwd: chat.cwd,
-    at: chat.at,
+    at,
     prompts: chat.preview === '' ? [] : [{ at: chat.at, text: chat.preview }],
     reply: chat.reply ?? null,
-    delivery: { start: 0, updates: 0, afterCompact: 0, nothingNew: 0 },
+    delivery: { ...delivery },
     title: titles.titleOfSessions([session], { agent: vendorName('antigravity'), repo: repo ?? '' }),
     asks: titleAsks([session]),
   };
 }
 
+/** One Claude Code chat read directly from its transcript as a thread. */
+export function threadFromClaudeChat(chat: ClaudeChat, logs: ReadonlyMap<string, SessionLog>): AgentThread {
+  const repo = repoName(chat.originUrl, chat.cwd);
+  const log = logs.get(chat.id);
+  const delivery = log?.delivery ?? { start: 0, updates: 0, afterCompact: 0, nothingNew: 0 };
+  const times = [Date.parse(chat.at), log?.last ?? Number.NaN].filter((t) => Number.isFinite(t));
+  const at = times.length > 0 ? new Date(Math.max(...times)).toISOString() : chat.at;
+  const session: TitledSession = {
+    id: chat.id,
+    at: Date.parse(chat.prompts[0]?.at ?? at),
+    asks: chat.prompts.map((prompt) => prompt.text),
+  };
+  return {
+    id: chat.id,
+    vendor: 'claude',
+    originUrl: chat.originUrl,
+    repo,
+    branch: chat.branch,
+    cwd: chat.cwd,
+    at,
+    prompts: chat.prompts,
+    reply: chat.reply,
+    delivery: { ...delivery },
+    title: titles.titleOfSessions([session], { agent: vendorName('claude'), repo: repo ?? '' }),
+    asks: titleAsks([session]),
+  };
+}
+
 /** Antigravity's chats in `home` as threads, those in a folder `followed` covers only. Never throws. */
-async function antigravityThreads(home: string, followed: readonly string[], scratch?: readonly string[]): Promise<AgentThread[]> {
+async function antigravityThreads(
+  home: string,
+  followed: readonly string[],
+  logs: ReadonlyMap<string, SessionLog>,
+  scratch?: readonly string[]
+): Promise<AgentThread[]> {
   const cache = new Map<string, string>();
   const chats = await antigravityChats(home, undefined, scratch).catch(() => []);
   return chats.flatMap((chat) => {
     const originUrl = followedOriginOf(chat.cwd, followed, cache);
-    return originUrl === null ? [] : [threadFromAntigravity(chat, originUrl)];
+    return originUrl === null ? [] : [threadFromAntigravity(chat, originUrl, logs)];
   });
 }
 
@@ -417,10 +473,24 @@ export async function runThreads(options: ThreadsOptions = {}): Promise<ThreadsR
     if (seen === undefined || Date.parse(thread.at) > Date.parse(seen.at)) byId.set(thread.id, thread);
   }
 
-  // Antigravity's chats, from its own list: no hook snapshots them yet.
-  if (options.antigravityHome !== undefined) {
-    const followed = options.origins ?? (await followedOrigins());
-    for (const thread of await antigravityThreads(options.antigravityHome, followed, options.tempRoots)) {
+  // Antigravity's and Claude Code's own chats for followed repos, filling in sessions
+  // without a hook snapshot (Antigravity before hooks, or Claude Code sessions older than
+  // the 7-day snapshot window / run while Harbor was off).
+  const projects = options.claudeProjects ?? transcriptRoots().claude;
+  const followed = options.origins ?? (await followedOrigins());
+  const originCache = new Map<string, string>();
+  if (followed.length > 0) {
+    const claudeList = await claudeChats(
+      projects,
+      (cwd) => followedOriginOf(cwd, followed, originCache),
+      { skipIds: new Set(byId.keys()), scratch: options.tempRoots }
+    ).catch(() => []);
+    for (const chat of claudeList) {
+      if (!byId.has(chat.id)) byId.set(chat.id, threadFromClaudeChat(chat, log));
+    }
+  }
+  if (options.antigravityHome !== undefined && followed.length > 0) {
+    for (const thread of await antigravityThreads(options.antigravityHome, followed, log, options.tempRoots)) {
       if (!byId.has(thread.id)) byId.set(thread.id, thread);
     }
   }
@@ -434,7 +504,7 @@ export async function runThreads(options: ThreadsOptions = {}): Promise<ThreadsR
     .slice(0, THREADS_MAX)
     .map((thread) => {
       const members = byChat.get(chatOf(thread.id)) ?? [];
-      // A chat no hook kept (Antigravity's) brought its own title.
+      // A chat no hook kept (Antigravity's or a transcript-only Claude Code chat) brought its own title.
       if (members.length === 0 && thread.title !== '') return thread;
       return {
         ...thread,
@@ -443,7 +513,6 @@ export async function runThreads(options: ThreadsOptions = {}): Promise<ThreadsR
       };
     });
   // The work left running, read only for the Claude Code chats whose process is alive.
-  const projects = options.claudeProjects ?? transcriptRoots().claude;
   const kept = new Map<string, string>();
   for (const snapshot of snapshots) {
     if (isRecord(snapshot) && typeof snapshot['sessionId'] === 'string' && typeof snapshot['transcriptPath'] === 'string') {

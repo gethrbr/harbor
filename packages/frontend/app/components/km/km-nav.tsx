@@ -44,7 +44,7 @@ import { useFindings, useKnowledgeItems } from "./api";
 import { AddProjectIconButton } from "./connect-project";
 import { useFirstLookSeen } from "./first-look-seen";
 import { reposOf } from "./model";
-import { ALL_PROJECTS, KM_NAMES, KM_PATHS, knowledgePath } from "./paths";
+import { ALL_PROJECTS, KM_NAMES, KM_PATHS } from "./paths";
 import {
   PROJECT_PARAM,
   projectIn,
@@ -192,16 +192,15 @@ export function KnowledgeManagerNav(): React.ReactElement {
         // it was solid red from 2026-12-09).
         <NavCountBadge count={open} tone="quiet" label="need you" />,
       )}
-      {/* What agents know and may not do, and what Harbor did with it: its
-          pages are the tabs in the bar (`places.ts`). Opens on Learnings. */}
+      {/* Obsidian-style Memory vault, Graph, and Blocked commands (`places.ts`). */}
       {row(
         "memory",
-        knowledgePath("learnings"),
+        KM_PATHS.knowledge,
         "Memory",
         Brain,
         place?.place.id === "memory",
         undefined,
-        "What your agents know and may not do: learnings, rules files, agent memory, skills, tools and blocked commands.",
+        "Your agents' memory vault: learnings, rules files, notes, skills, graph and blocked commands.",
       )}
       {row(
         "projects",

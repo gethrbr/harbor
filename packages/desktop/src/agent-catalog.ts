@@ -16,8 +16,8 @@ import { binaryOnPath, isModelName } from './thread-runs.js';
 
 /** How long `<bin> --version` may take. */
 export const VERSION_TIMEOUT_MS = 3_000;
-/** How long a command that lists models may take. */
-export const LIST_TIMEOUT_MS = 5_000;
+/** How long a command that lists models may take (network-backed CLIs like `agy models` can take >5 s on cold start). */
+export const LIST_TIMEOUT_MS = 15_000;
 /** How long a version and model list are kept before they are asked for again. */
 export const CATALOG_CACHE_MS = 10 * 60_000;
 /** The longest version line the page shows. */
@@ -504,6 +504,12 @@ export class AgentCatalogReader {
     if (kept !== undefined && kept.binary === binary && this.now() - kept.at < this.cacheMs) return kept.answer;
     const answer = this.ask(spec, binary);
     this.cache.set(spec.vendor, { at: this.now(), binary, answer });
+    // No models means the listing failed or timed out (a just-updated or cold-starting agent
+    // can take seconds on its first run): forget it so the next read asks again, rather than
+    // 10 minutes of none.
+    void answer.then(({ models }) => {
+      if (models.length === 0 && this.cache.get(spec.vendor)?.answer === answer) this.cache.delete(spec.vendor);
+    });
     return answer;
   }
 

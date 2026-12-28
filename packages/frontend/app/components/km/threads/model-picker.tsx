@@ -13,7 +13,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import * as PopoverPrimitive from "@radix-ui/react-popover";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
 import { ArrowLeft, ArrowRight, CornerDownLeft } from "lucide-react";
 
@@ -81,9 +81,32 @@ export function modelLabel(
 }
 
 /**
- * The model a chat last ran on, as its agent named it ("claude-fable-5-2"), as
- * one of the agent's models in the list ("fable"), else as named; null when
- * the chat does not say.
+ * The agents that run one maker's models only, and how those models are named.
+ * Cursor, OpenCode, Copilot and Antigravity run several makers', so any name may be theirs.
+ */
+const OWN_MODELS: Record<string, RegExp> = {
+  claude: /claude|opus|sonnet|haiku|fable/i,
+  codex: /gpt|codex|^o\d/i,
+  gemini: /gemini/i,
+};
+
+/** True when `model` is plainly another single-maker agent's ("claude-sonnet-5-5" for Codex). */
+function anotherAgentsModel(
+  vendor: string | undefined,
+  model: string,
+): boolean {
+  if (vendor === undefined || !(vendor in OWN_MODELS)) return false;
+  return Object.entries(OWN_MODELS).some(
+    ([other, named]) => other !== vendor && named.test(model),
+  );
+}
+
+/**
+ * The model a chat last ran on with this agent, as its agent named it
+ * ("claude-fable-5-2"), as one of the agent's models in the list ("fable"),
+ * else as named; null when the chat does not say. A chat switched from another
+ * agent skips that agent's turns: sending Codex the Claude model the chat ran
+ * on before the switch fails the run.
  */
 export function ranOnModel(
   entry: AgentCatalogEntry | undefined,
@@ -93,7 +116,8 @@ export function ranOnModel(
   let named: string | null = null;
   for (let index = turns.length - 1; index >= 0 && !named; index -= 1) {
     const model = turns[index]?.model ?? null;
-    if (model && !model.startsWith("<")) named = model;
+    if (!model || model.startsWith("<")) continue;
+    if (!anotherAgentsModel(entry?.vendor, model)) named = model;
   }
   if (!named) return null;
   const models = entry?.models ?? [];
@@ -231,6 +255,7 @@ export function AgentModelPicker({
   trigger?: { className: string; children: React.ReactNode };
 }): React.ReactElement {
   const catalog = useAgentCatalog();
+  const queryClient = useQueryClient();
   const calm = useCalm();
   const [open, setOpen] = useState(false);
   const [shown, setShown] = useState(vendor);
@@ -239,10 +264,28 @@ export function AgentModelPicker({
   const [recents, setRecents] = useState<RecentModel[]>([]);
   const search = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  const retriedOpen = useRef(false);
   const current = catalog.find((entry) => entry.vendor === vendor);
   const running = model ?? ranOnModel(current, usage);
   const showing = catalog.find((entry) => entry.vendor === shown) ?? current;
   const blocked = showing ? whyNot(showing, lockedTo) : null;
+
+  // If the picker is open and an installed agent has no models yet (e.g. cold-start
+  // timeout), ask main once per open (main evicted its empty cache entry) rather than
+  // staying stuck on "Default" for the 10-minute staleTime.
+  useEffect(() => {
+    if (!open) {
+      retriedOpen.current = false;
+      return;
+    }
+    if (
+      !retriedOpen.current &&
+      catalog.some((entry) => entry.installed && entry.models.length === 0)
+    ) {
+      retriedOpen.current = true;
+      void queryClient.invalidateQueries({ queryKey: CATALOG_KEY });
+    }
+  }, [open, catalog, queryClient]);
 
   const groups = useMemo(
     () =>

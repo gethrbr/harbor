@@ -179,10 +179,15 @@ router.get(
       // Plain http on loopback. `secure` would make the browser drop it.
       secure: false,
     });
+    // Redirect back to the same loopback origin that set the host-bound cookie
+    // (127.0.0.1 vs localhost) when it is one of the allowed local web origins.
+    const origins = localWebOrigins();
+    const reqOrigin = `${req.protocol}://${req.get('host') ?? ''}`;
+    const targetOrigin = origins.includes(reqOrigin) ? reqOrigin : origins[0];
     // The fragment stays in the browser: no server, this one included, sees it.
     res.redirect(
       303,
-      `${localWebOrigins()[0]}/#${LOCAL_SESSION_KEY_FRAGMENT}=${key}`
+      `${targetOrigin}/#${LOCAL_SESSION_KEY_FRAGMENT}=${key}`
     );
   }
 );

@@ -217,6 +217,8 @@ import {
 import { undoHistory } from "@/components/km/session-store";
 import { SidePaneLayout, SidePaneSlot } from "@/components/km/side-pane";
 import { useFoundAgents } from "@/components/km/summary";
+import { MemoryVault } from "@/components/km/vault/memory-vault";
+import type { VaultDocKind } from "@/components/km/vault/vault-model";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -518,6 +520,11 @@ function KnowledgeScreen({
   const [anchor, setAnchor] = useState<string | null>(null);
   const [editRequest, setEditRequest] = useState(0);
   const [adding, setAdding] = useState(false);
+  const [addSeed, setAddSeed] = useState<{
+    repoId: string | null;
+    where: "harbor" | "file";
+    initialText: string;
+  } | null>(null);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   // Rules waiting for the red confirm before they are removed.
   const [removing, setRemoving] = useState<readonly KnowledgeItemView[]>([]);
@@ -561,6 +568,18 @@ function KnowledgeScreen({
     !writeNeedsApp({ type: "remove", items: list.flatMap(placesOf) });
   const noun: "note" | "rule" = type === "notes" ? "note" : "rule";
   const graphView = graph;
+  const atKnowledge = pathname.replace(/\/+$/, "") === KM_PATHS.knowledge;
+  const vaultView =
+    !frame && !graphView && atKnowledge && searchParams.get("view") !== "table";
+  const urlType = typeFrom(searchParams);
+  const vaultPreferredKind: VaultDocKind | null =
+    urlType === "learnings"
+      ? "learnings"
+      : urlType === "notes"
+        ? "notes"
+        : urlType === "instructions"
+          ? "rules"
+          : null;
   const setView = (next: View): void => {
     const params = withView(searchParams, next);
     params.delete("item");
@@ -990,7 +1009,9 @@ function KnowledgeScreen({
       { texts: [text], open: text },
       () => {
         setAdding(false);
+        setAddSeed(null);
         setQuery("");
+        if (vaultView) return;
         // It opens on its own tab: kept in Harbor on Learnings, written in a
         // file on Rules files, whichever tab New rule was opened from.
         const home: KnowledgeType =
@@ -1071,6 +1092,8 @@ function KnowledgeScreen({
       if (!isPlainKeyContext(event) || isOverlayOpen()) return;
       const at = selected ? order.indexOf(selected.id) : -1;
       const key = event.key.toLowerCase();
+      // The Vault owns `/` and `N` (with the active doc's context); keep `E` for editing the open rule.
+      if (vaultView && key !== "e") return;
       // The graph has no rows to move through or pick; N still adds a rule.
       if (graphView && key !== "n") return;
       if (key === "j" || key === "arrowdown") {
@@ -1193,17 +1216,24 @@ function KnowledgeScreen({
   // Picked rules keep their column beside the list, so more can be picked;
   // one rule opens in the detail pane beside the list, from the list or the graph.
   // New rule opens in the same column, in place of whichever pane was open.
-  const panelOpen = !adding && !graphView && pickedRules.length > 0;
+  const panelOpen =
+    !adding && !graphView && !vaultView && pickedRules.length > 0;
   const ruleOpen = !adding && pickedRules.length === 0 && selected !== null;
-  const closeAdding = useCallback((): void => setAdding(false), []);
+  const closeAdding = useCallback((): void => {
+    setAdding(false);
+    setAddSeed(null);
+  }, []);
   const clearPicked = useCallback((): void => setPicked(new Set()), []);
 
   // Rules files opens on which agents get the rules in files
   // (KNOWLEDGE_UX_REDESIGN_PLAN, R3): the files in this project, or all.
   // Learnings are not counted here: every agent gets them, on their own tab.
-  const atKnowledge = pathname.replace(/\/+$/, "") === KM_PATHS.knowledge;
   const showReach =
-    !frame && !graphView && atKnowledge && type === "instructions";
+    !frame &&
+    !graphView &&
+    !vaultView &&
+    atKnowledge &&
+    type === "instructions";
   const reachView: View = project ? { by: "repo", id: project } : { by: "all" };
   const reachRules = showReach
     ? rules.filter(
@@ -1230,485 +1260,528 @@ function KnowledgeScreen({
           tab row's line. The page's own keys close it, so the slots leave Esc
           alone. */}
       <SidePaneLayout>
-        {/* The list's segments, as tabs: every rule or what one agent gets;
+        {vaultView ? (
+          <MemoryVault
+            items={rules}
+            findings={findings}
+            repoNames={repoNames}
+            solo={solo}
+            pickedRepo={project}
+            preferredKind={vaultPreferredKind}
+            selectedId={selected?.id ?? null}
+            busy={busy}
+            canDelete={(item) =>
+              item.source.kind !== "skill" && canWrite([item])
+            }
+            onSelectItem={(item) => select(item.id)}
+            onEditItem={(item) => editRule(item.id)}
+            onAddRule={(seed) => {
+              setAddSeed(seed);
+              setAdding(true);
+            }}
+            onDeleteItem={(item) => actions.remove([item])}
+            onOpenGraph={(repoId) => {
+              const next = new URLSearchParams(searchParams);
+              next.set("view", "graph");
+              next.delete("item");
+              if (repoId) next.set("project", repoId);
+              else next.delete("project");
+              setSearchParams(next);
+            }}
+          />
+        ) : (
+          <>
+            {/* The list's segments, as tabs: every rule or what one agent gets;
           on Notes, the kinds of note. The view switch sits on their right. */}
-        {atKnowledge &&
-          !frame &&
-          (showReach || (type === "notes" && !noRules && !graphView)) && (
-            <PageTabRow
-              label={type === "notes" ? "Kinds of note" : "Rules by agent"}
-            >
-              {showReach && (
-                <>
-                  <button
-                    type="button"
-                    aria-pressed={view.by !== "agent"}
-                    onClick={() =>
-                      setParams(withView(searchParams, { by: "all" }))
-                    }
-                    className={pageTabClass(view.by !== "agent")}
-                  >
-                    All{" "}
-                    <span className={PAGE_TAB_COUNT}>
-                      {reachRules.length.toLocaleString("en-US")}
-                    </span>
-                  </button>
-                  {reach.map((r) => {
-                    const on = view.by === "agent" && view.id === r.agent;
-                    return (
+            {atKnowledge &&
+              !frame &&
+              (showReach || (type === "notes" && !noRules && !graphView)) && (
+                <PageTabRow
+                  label={type === "notes" ? "Kinds of note" : "Rules by agent"}
+                >
+                  {showReach && (
+                    <>
                       <button
-                        key={r.agent}
                         type="button"
-                        aria-pressed={on}
-                        title={`The rules ${AGENTS[r.agent].name} gets`}
+                        aria-pressed={view.by !== "agent"}
                         onClick={() =>
-                          setParams(
-                            withView(searchParams, {
-                              by: "agent",
-                              id: r.agent,
-                            }),
-                          )
+                          setParams(withView(searchParams, { by: "all" }))
                         }
-                        className={pageTabClass(on)}
+                        className={pageTabClass(view.by !== "agent")}
                       >
-                        <AgentLogo id={r.agent} size={14} />
-                        {AGENTS[r.agent].name}{" "}
+                        All{" "}
                         <span className={PAGE_TAB_COUNT}>
-                          {r.gets.toLocaleString("en-US")}
+                          {reachRules.length.toLocaleString("en-US")}
                         </span>
                       </button>
-                    );
-                  })}
-                </>
-              )}
-              {type === "notes" && !noRules && !graphView && (
-                <MemoryKindTabs
-                  // The same rows the list counts, before the kind is picked.
-                  items={ofType.filter(
-                    (i) =>
-                      inView(i, view, facts) && (!staleOnly || isStale(i, now)),
+                      {reach.map((r) => {
+                        const on = view.by === "agent" && view.id === r.agent;
+                        return (
+                          <button
+                            key={r.agent}
+                            type="button"
+                            aria-pressed={on}
+                            title={`The rules ${AGENTS[r.agent].name} gets`}
+                            onClick={() =>
+                              setParams(
+                                withView(searchParams, {
+                                  by: "agent",
+                                  id: r.agent,
+                                }),
+                              )
+                            }
+                            className={pageTabClass(on)}
+                          >
+                            <AgentLogo id={r.agent} size={14} />
+                            {AGENTS[r.agent].name}{" "}
+                            <span className={PAGE_TAB_COUNT}>
+                              {r.gets.toLocaleString("en-US")}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </>
                   )}
-                  value={memoryKind}
-                  onChange={(kind) =>
-                    setParams(withMemoryKind(searchParams, kind))
-                  }
-                />
-              )}
-            </PageTabRow>
-          )}
-        <div className="relative flex min-h-0 flex-col [container-name:km-list] [container-type:inline-size]">
-          {/* The bar above names the page; this one quiet line says what
-              is in it, as the mock's rows do, without a second title. */}
-          {frame?.head}
-          {/* One quiet row: the search, the filters in use, one Filter menu
-              and New rule. The pick-all box has its own narrow column, the
-              rows' left gutter, always shown (F5). */}
-          {/* With a pane open the list column can be 400px: the search gives
-              way first, the count and the library link's words step aside,
-              and a row still too long wraps rather than run under the pane. */}
-          <div className="group/bar relative flex min-w-0 flex-none flex-wrap items-center gap-x-2 gap-y-2 px-6 pt-4">
-            <label className={cn(SEARCH_FIELD, "min-w-[140px] flex-initial")}>
-              <Search
-                aria-hidden
-                className="pointer-events-none size-3.5 flex-none text-text-tertiary"
-              />
-              <input
-                ref={searchBox}
-                type="search"
-                aria-label={searchWords(
-                  type,
-                  solo ? AGENTS[agents[0] ?? "claude"].name : null,
-                  graphView,
-                )}
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Escape") {
-                    event.stopPropagation();
-                    if (query) setQuery("");
-                    else event.currentTarget.blur();
-                  }
-                  if (event.key === "Enter") {
-                    const [first] = order;
-                    if (first) select(first);
-                    event.currentTarget.blur();
-                  }
-                }}
-                placeholder={searchWords(
-                  type,
-                  solo ? AGENTS[agents[0] ?? "claude"].name : null,
-                  graphView,
-                )}
-                className="h-full min-w-0 flex-1 bg-transparent text-xs text-text-primary outline-none placeholder:text-text-tertiary [&::-webkit-search-cancel-button]:hidden"
-              />
-              {query ? (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Clear the search"
-                  onClick={() => {
-                    setQuery("");
-                    searchBox.current?.focus();
-                  }}
-                  className="size-5 flex-none rounded text-text-tertiary hover:text-text-primary [&_svg]:size-3"
-                >
-                  <X />
-                </Button>
-              ) : null}
-            </label>
-            {!noRules && (
-              <Filters
-                rules={onType}
-                view={view}
-                facts={facts}
-                agents={agents}
-                solo={solo}
-                repoIds={repoIds}
-                repoNames={repoNames}
-                onView={setView}
-                lenses={!frame}
-                unread={type === "notes" && !graphView}
-                notes={
-                  // All lists notes among the rest: a menu. Memory has tabs.
-                  // The Graph leaves notes out, so it has no notes menu.
-                  type === null &&
-                  !graphView && (
-                    <MemoryKindFilter
-                      items={rules}
+                  {type === "notes" && !noRules && !graphView && (
+                    <MemoryKindTabs
+                      // The same rows the list counts, before the kind is picked.
+                      items={ofType.filter(
+                        (i) =>
+                          inView(i, view, facts) &&
+                          (!staleOnly || isStale(i, now)),
+                      )}
                       value={memoryKind}
                       onChange={(kind) =>
-                        setSearchParams(withMemoryKind(searchParams, kind), {
-                          replace: true,
-                        })
+                        setParams(withMemoryKind(searchParams, kind))
                       }
                     />
-                  )
-                }
-                cleanup={[
-                  ...(staleCount > 0 || staleOnly
-                    ? [
-                        {
-                          label: `Not changed in ${STALE_DAYS} days`,
-                          count: staleCount,
-                          on: staleOnly,
-                          toggle: () =>
-                            setParams(withStale(searchParams, !staleOnly)),
-                        },
-                      ]
-                    : []),
-                  ...(same && (same.groups.length > 0 || sameOnly)
-                    ? [
-                        {
-                          label: "Same as another",
-                          count: same.byRow.size,
-                          on: sameOnly,
-                          toggle: () => {
-                            const next = new URLSearchParams(searchParams);
-                            if (sameOnly) next.delete("same");
-                            else next.set("same", "1");
-                            setParams(next);
-                          },
-                        },
-                      ]
-                    : []),
-                ]}
-                sort={graphView ? null : sort}
-                onSort={(next) => setParams(withSort(searchParams, next))}
-              />
-            )}
-            <span className="flex-1" />
-            {/* The Graph says what it shows in its own count line, for the
-                project in view; a count of every row here would contradict it. */}
-            {graphView ? null : (
-              <>
-                <span className="flex-none text-xs tabular-nums text-text-tertiary group-data-[pane]/pane:hidden">
-                  {query
-                    ? `${visible.length.toLocaleString()} of ${inThisView.length.toLocaleString()}`
-                    : countWord(inThisView.length, type)}
-                </span>
-                {/* What every row shares, said once instead of a column. */}
-                {sharedWords.length > 0 && (
-                  <span className="min-w-0 truncate text-xs text-text-tertiary group-data-[pane]/pane:hidden">
-                    {sharedWords.map((words) => `· ${words}`).join(" ")}
-                  </span>
-                )}
-              </>
-            )}
-            {/* The gap's own fix where the gap is seen (fresh-eyes F5):
-                in "Missing for Cursor", give Cursor every rule listed. */}
-            {view.by === "missing" && !graphView && inThisView.length > 0 && (
-              <LockedHint locked={!canWrite(inThisView)}>
-                <Button
-                  size="sm"
-                  className="h-7 flex-none px-2.5 text-xs"
-                  disabled={busy || !canWrite(inThisView)}
-                  onClick={() => giveMany(inThisView, view.id)}
+                  )}
+                </PageTabRow>
+              )}
+            <div className="relative flex min-h-0 flex-col [container-name:km-list] [container-type:inline-size]">
+              {/* The bar above names the page; this one quiet line says what
+              is in it, as the mock's rows do, without a second title. */}
+              {frame?.head}
+              {/* One quiet row: the search, the filters in use, one Filter menu
+              and New rule. The pick-all box has its own narrow column, the
+              rows' left gutter, always shown (F5). */}
+              {/* With a pane open the list column can be 400px: the search gives
+              way first, the count and the library link's words step aside,
+              and a row still too long wraps rather than run under the pane. */}
+              <div className="group/bar relative flex min-w-0 flex-none flex-wrap items-center gap-x-2 gap-y-2 px-6 pt-4">
+                <label
+                  className={cn(SEARCH_FIELD, "min-w-[140px] flex-initial")}
                 >
-                  Give {AGENTS[view.id].name} all {inThisView.length}
-                </Button>
-              </LockedHint>
-            )}
-            {/* Harbor's own page keeps facts, how-tos and file uploads,
+                  <Search
+                    aria-hidden
+                    className="pointer-events-none size-3.5 flex-none text-text-tertiary"
+                  />
+                  <input
+                    ref={searchBox}
+                    type="search"
+                    aria-label={searchWords(
+                      type,
+                      solo ? AGENTS[agents[0] ?? "claude"].name : null,
+                      graphView,
+                    )}
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Escape") {
+                        event.stopPropagation();
+                        if (query) setQuery("");
+                        else event.currentTarget.blur();
+                      }
+                      if (event.key === "Enter") {
+                        const [first] = order;
+                        if (first) select(first);
+                        event.currentTarget.blur();
+                      }
+                    }}
+                    placeholder={searchWords(
+                      type,
+                      solo ? AGENTS[agents[0] ?? "claude"].name : null,
+                      graphView,
+                    )}
+                    className="h-full min-w-0 flex-1 bg-transparent text-xs text-text-primary outline-none placeholder:text-text-tertiary [&::-webkit-search-cancel-button]:hidden"
+                  />
+                  {query ? (
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label="Clear the search"
+                      onClick={() => {
+                        setQuery("");
+                        searchBox.current?.focus();
+                      }}
+                      className="size-5 flex-none rounded text-text-tertiary hover:text-text-primary [&_svg]:size-3"
+                    >
+                      <X />
+                    </Button>
+                  ) : null}
+                </label>
+                {!noRules && (
+                  <Filters
+                    rules={onType}
+                    view={view}
+                    facts={facts}
+                    agents={agents}
+                    solo={solo}
+                    repoIds={repoIds}
+                    repoNames={repoNames}
+                    onView={setView}
+                    lenses={!frame}
+                    unread={type === "notes" && !graphView}
+                    notes={
+                      // All lists notes among the rest: a menu. Memory has tabs.
+                      // The Graph leaves notes out, so it has no notes menu.
+                      type === null &&
+                      !graphView && (
+                        <MemoryKindFilter
+                          items={rules}
+                          value={memoryKind}
+                          onChange={(kind) =>
+                            setSearchParams(
+                              withMemoryKind(searchParams, kind),
+                              {
+                                replace: true,
+                              },
+                            )
+                          }
+                        />
+                      )
+                    }
+                    cleanup={[
+                      ...(staleCount > 0 || staleOnly
+                        ? [
+                            {
+                              label: `Not changed in ${STALE_DAYS} days`,
+                              count: staleCount,
+                              on: staleOnly,
+                              toggle: () =>
+                                setParams(withStale(searchParams, !staleOnly)),
+                            },
+                          ]
+                        : []),
+                      ...(same && (same.groups.length > 0 || sameOnly)
+                        ? [
+                            {
+                              label: "Same as another",
+                              count: same.byRow.size,
+                              on: sameOnly,
+                              toggle: () => {
+                                const next = new URLSearchParams(searchParams);
+                                if (sameOnly) next.delete("same");
+                                else next.set("same", "1");
+                                setParams(next);
+                              },
+                            },
+                          ]
+                        : []),
+                    ]}
+                    sort={graphView ? null : sort}
+                    onSort={(next) => setParams(withSort(searchParams, next))}
+                  />
+                )}
+                <span className="flex-1" />
+                {/* The Graph says what it shows in its own count line, for the
+                project in view; a count of every row here would contradict it. */}
+                {graphView ? null : (
+                  <>
+                    <span className="flex-none text-xs tabular-nums text-text-tertiary group-data-[pane]/pane:hidden">
+                      {query
+                        ? `${visible.length.toLocaleString()} of ${inThisView.length.toLocaleString()}`
+                        : countWord(inThisView.length, type)}
+                    </span>
+                    {/* What every row shares, said once instead of a column. */}
+                    {sharedWords.length > 0 && (
+                      <span className="min-w-0 truncate text-xs text-text-tertiary group-data-[pane]/pane:hidden">
+                        {sharedWords.map((words) => `· ${words}`).join(" ")}
+                      </span>
+                    )}
+                  </>
+                )}
+                {/* The gap's own fix where the gap is seen (fresh-eyes F5):
+                in "Missing for Cursor", give Cursor every rule listed. */}
+                {view.by === "missing" &&
+                  !graphView &&
+                  inThisView.length > 0 && (
+                    <LockedHint locked={!canWrite(inThisView)}>
+                      <Button
+                        size="sm"
+                        className="h-7 flex-none px-2.5 text-xs"
+                        disabled={busy || !canWrite(inThisView)}
+                        onClick={() => giveMany(inThisView, view.id)}
+                      >
+                        Give {AGENTS[view.id].name} all {inThisView.length}
+                      </Button>
+                    </LockedHint>
+                  )}
+                {/* Harbor's own page keeps facts, how-tos and file uploads,
                 which this list does not show: never cut a Harbor feature. */}
-            {type === "learnings" && (
-              <Button
-                asChild
-                variant="ghost"
-                size="sm"
-                className="h-7 flex-none px-2.5 text-xs text-text-secondary"
-              >
-                {/* It leaves this list for Harbor's library page, which
+                {type === "learnings" && (
+                  <Button
+                    asChild
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 flex-none px-2.5 text-xs text-text-secondary"
+                  >
+                    {/* It leaves this list for Harbor's library page, which
                     takes a moment to open: the arrow and the hover line say
                     so, so the click does not read as dead (F10). */}
-                <Link
-                  to={LIBRARY_PATH}
-                  title="Open Harbor's facts, how-tos and files on their own page"
-                >
-                  <span className="group-data-[pane]/pane:sr-only">
-                    Facts, how-tos and files
-                  </span>
-                  <ArrowUpRight />
-                </Link>
-              </Button>
-            )}
-            {/* A framed table (a project's or an agent's page) has no bar
+                    <Link
+                      to={LIBRARY_PATH}
+                      title="Open Harbor's facts, how-tos and files on their own page"
+                    >
+                      <span className="group-data-[pane]/pane:sr-only">
+                        Facts, how-tos and files
+                      </span>
+                      <ArrowUpRight />
+                    </Link>
+                  </Button>
+                )}
+                {/* A framed table (a project's or an agent's page) has no bar
                 action of its own, so its New rule stays in this row. */}
-            {/* The page's one primary action, at the right end of the
+                {/* The page's one primary action, at the right end of the
                 search row. Notes have none: agents write those themselves. */}
-            {canAdd && (
-              <Button
-                size="sm"
-                className="h-7 flex-none px-2.5 text-xs"
-                onClick={() => setAdding(true)}
-              >
-                New {KM_ONE.instructions}
-              </Button>
-            )}
-          </div>
-          {/* Learnings says what memory saved you as one quiet line of
+                {canAdd && (
+                  <Button
+                    size="sm"
+                    className="h-7 flex-none px-2.5 text-xs"
+                    onClick={() => setAdding(true)}
+                  >
+                    New {KM_ONE.instructions}
+                  </Button>
+                )}
+              </div>
+              {/* Learnings says what memory saved you as one quiet line of
               numbers under its toolbar; a framed list does not. */}
-          {!frame && type === "learnings" && !graphView && (
-            <MemoryMeterLine place="learnings" className="px-6 pt-3" />
-          )}
-
-          {graphView ? (
-            <section
-              aria-label="Graph"
-              className="relative mt-3 flex min-h-0 flex-1 flex-col overflow-hidden border-t border-border"
-            >
-              {noRules ? (
-                <NothingRead onAdd={() => setAdding(true)} />
-              ) : graphRows.length === 0 ? (
-                <EmptyState
-                  icon={FileText}
-                  title="Nothing to show"
-                  description={emptyLine(view, type, repoNames)}
-                  action={
-                    view.by !== "all" ? (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setView({ by: "all" })}
-                      >
-                        Show all {kmMany("instructions")}
-                      </Button>
-                    ) : undefined
-                  }
-                />
-              ) : copiesMap && drawn ? (
-                <RuleGraphView
-                  graph={drawn}
-                  scene={copiesMap}
-                  items={items}
-                  settings={graphSettings}
-                  onSettings={setGraphSettings}
-                  linkStrength={linkStrength}
-                  onLinkStrength={setLinkStrength}
-                  query={query}
-                  selected={selected?.id ?? null}
-                  isolated={graphPick.isolated}
-                  onIsolate={(id) => setGraphParam("project", id)}
-                  band={graphPick.band}
-                  onBand={(id) => setGraphParam("pair", id)}
-                  onOpenRule={select}
-                  onWrite={(request, done) => run(request, done, {})}
-                  busy={busy}
-                  canWrite={(request) => desktop || !writeNeedsApp(request)}
-                  ruleOpen={ruleOpen}
-                />
-              ) : null}
-            </section>
-          ) : (
-            <section
-              aria-label={type ? typeLabel(type) : KM_NAMES.knowledge}
-              data-knowledge-list=""
-              data-one-where={oneWhere ? "" : undefined}
-              data-one-who={oneWho ? "" : undefined}
-              style={
-                {
-                  ...(oneWhere ? { "--km-where": "0px" } : {}),
-                  ...(oneWho ? { "--km-who": "0px" } : {}),
-                } as React.CSSProperties
-              }
-              className="mx-2 mt-2 flex min-h-0 flex-1 flex-col overflow-hidden [&[data-one-where]_.km-col-where]:invisible [&[data-one-who]_.km-col-who]:invisible"
-            >
-              {!noRules && visible.length > 0 && (
-                <ColumnHead
-                  sort={sort}
-                  onSort={(next) => setParams(withSort(searchParams, next))}
-                  columnSort={columnSort}
-                  onColumnSort={(col, first) =>
-                    setParams(
-                      withListSort(
-                        searchParams,
-                        nextListSort(columnSort, col, first ?? "asc"),
-                      ),
-                    )
-                  }
-                  pick={
-                    <Checkbox
-                      checked={pickAllState(visible, picked)}
-                      aria-label={`Pick all ${visible.length} shown`}
-                      title={
-                        pickAllState(visible, picked) === true
-                          ? "Clear the picks"
-                          : `Pick all ${visible.length} shown`
-                      }
-                      onCheckedChange={() => pickAll(visible)}
-                      className={cn(PICK_BOX)}
-                    />
-                  }
-                  notes={type === "notes"}
-                  compact={ruleOpen || panelOpen}
-                  kind={type === "notes" && memoryKind === null}
-                />
+              {!frame && type === "learnings" && !graphView && (
+                <MemoryMeterLine place="learnings" className="px-6 pt-3" />
               )}
-              <ScrollArea className="min-h-0 flex-1 [&_[data-radix-scroll-area-viewport]>div]:!block">
-                {noRules ? (
-                  <NothingRead onAdd={() => setAdding(true)} />
-                ) : visible.length === 0 ? (
-                  query ? (
+
+              {graphView ? (
+                <section
+                  aria-label="Graph"
+                  className="relative mt-3 flex min-h-0 flex-1 flex-col overflow-hidden border-t border-border"
+                >
+                  {noRules ? (
+                    <NothingRead onAdd={() => setAdding(true)} />
+                  ) : graphRows.length === 0 ? (
                     <EmptyState
-                      icon={SearchX}
-                      title={`No rule mentions \u201c${query}\u201d${view.by !== "all" ? ` in ${viewName(view, repoNames)}` : ""}.`}
-                      description="Try other words, or add it as a rule."
+                      icon={FileText}
+                      title="Nothing to show"
+                      description={emptyLine(view, type, repoNames)}
                       action={
-                        <div className="flex gap-2">
-                          {canAdd && (
-                            <Button
-                              variant="default"
-                              size="sm"
-                              onClick={() => setAdding(true)}
-                            >
-                              Add it as a {KM_ONE.instructions}
-                            </Button>
-                          )}
+                        view.by !== "all" ? (
                           <Button
                             variant="ghost"
                             size="sm"
-                            onClick={() => setQuery("")}
+                            onClick={() => setView({ by: "all" })}
                           >
-                            Clear the search
+                            Show all {kmMany("instructions")}
                           </Button>
-                        </div>
+                        ) : undefined
                       }
                     />
-                  ) : (
-                    <EmptyState
-                      icon={FileText}
-                      title={emptyTitle(view, type)}
-                      description={emptyLine(view, type, repoNames)}
-                      action={
-                        <div className="flex gap-2">
-                          {canAdd && (
-                            <Button
-                              variant="default"
-                              size="sm"
-                              onClick={() => setAdding(true)}
-                            >
-                              New {KM_ONE.instructions}
-                            </Button>
-                          )}
-                          {view.by !== "all" && (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => setView({ by: "all" })}
-                            >
-                              Show all {kmMany("instructions")}
-                            </Button>
-                          )}
-                        </div>
-                      }
+                  ) : copiesMap && drawn ? (
+                    <RuleGraphView
+                      graph={drawn}
+                      scene={copiesMap}
+                      items={items}
+                      settings={graphSettings}
+                      onSettings={setGraphSettings}
+                      linkStrength={linkStrength}
+                      onLinkStrength={setLinkStrength}
+                      query={query}
+                      selected={selected?.id ?? null}
+                      isolated={graphPick.isolated}
+                      onIsolate={(id) => setGraphParam("project", id)}
+                      band={graphPick.band}
+                      onBand={(id) => setGraphParam("pair", id)}
+                      onOpenRule={select}
+                      onWrite={(request, done) => run(request, done, {})}
+                      busy={busy}
+                      canWrite={(request) => desktop || !writeNeedsApp(request)}
+                      ruleOpen={ruleOpen}
                     />
-                  )
-                ) : (
-                  <TooltipProvider delayDuration={300}>
-                    <VirtualRules
-                      groups={groups}
-                      selectedId={selected?.id ?? null}
-                      picked={picked}
-                      onPickGroup={(group) => pickAll(group.items)}
-                      renderRule={(item, top, scope) => (
-                        <RuleRow
-                          key={item.id}
-                          item={item}
-                          places={placesOf(item).length}
-                          flag={flags.get(item.id) ?? null}
-                          problem={problems.get(item.id) ?? null}
-                          selected={selected?.id === item.id}
-                          picked={picked.has(item.id)}
-                          // Every row shows every agent's logo: who reads it
-                          // full, who does not faded.
-                          readers={readersById.get(item.id) ?? null}
-                          everyone={allKnow(item)}
-                          // On a type tab the tab says what it is; Memory
-                          // says a note's kind in its own column on All.
-                          badge={type === null}
-                          kindColumn={type === "notes" && memoryKind === null}
-                          notes={type === "notes"}
-                          compact={ruleOpen || panelOpen}
-                          agents={agents}
-                          flash={flashing.has(item.id)}
-                          now={now}
-                          on={rowHandlers}
-                          top={top}
-                          scope={scope}
+                  ) : null}
+                </section>
+              ) : (
+                <section
+                  aria-label={type ? typeLabel(type) : KM_NAMES.knowledge}
+                  data-knowledge-list=""
+                  data-one-where={oneWhere ? "" : undefined}
+                  data-one-who={oneWho ? "" : undefined}
+                  style={
+                    {
+                      ...(oneWhere ? { "--km-where": "0px" } : {}),
+                      ...(oneWho ? { "--km-who": "0px" } : {}),
+                    } as React.CSSProperties
+                  }
+                  className="mx-2 mt-2 flex min-h-0 flex-1 flex-col overflow-hidden [&[data-one-where]_.km-col-where]:invisible [&[data-one-who]_.km-col-who]:invisible"
+                >
+                  {!noRules && visible.length > 0 && (
+                    <ColumnHead
+                      sort={sort}
+                      onSort={(next) => setParams(withSort(searchParams, next))}
+                      columnSort={columnSort}
+                      onColumnSort={(col, first) =>
+                        setParams(
+                          withListSort(
+                            searchParams,
+                            nextListSort(columnSort, col, first ?? "asc"),
+                          ),
+                        )
+                      }
+                      pick={
+                        <Checkbox
+                          checked={pickAllState(visible, picked)}
+                          aria-label={`Pick all ${visible.length} shown`}
+                          title={
+                            pickAllState(visible, picked) === true
+                              ? "Clear the picks"
+                              : `Pick all ${visible.length} shown`
+                          }
+                          onCheckedChange={() => pickAll(visible)}
+                          className={cn(PICK_BOX)}
                         />
-                      )}
+                      }
+                      notes={type === "notes"}
+                      compact={ruleOpen || panelOpen}
+                      kind={type === "notes" && memoryKind === null}
                     />
-                  </TooltipProvider>
-                )}
-              </ScrollArea>
-            </section>
-          )}
+                  )}
+                  <ScrollArea className="min-h-0 flex-1 [&_[data-radix-scroll-area-viewport]>div]:!block">
+                    {noRules ? (
+                      <NothingRead onAdd={() => setAdding(true)} />
+                    ) : visible.length === 0 ? (
+                      query ? (
+                        <EmptyState
+                          icon={SearchX}
+                          title={`No rule mentions \u201c${query}\u201d${view.by !== "all" ? ` in ${viewName(view, repoNames)}` : ""}.`}
+                          description="Try other words, or add it as a rule."
+                          action={
+                            <div className="flex gap-2">
+                              {canAdd && (
+                                <Button
+                                  variant="default"
+                                  size="sm"
+                                  onClick={() => setAdding(true)}
+                                >
+                                  Add it as a {KM_ONE.instructions}
+                                </Button>
+                              )}
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => setQuery("")}
+                              >
+                                Clear the search
+                              </Button>
+                            </div>
+                          }
+                        />
+                      ) : (
+                        <EmptyState
+                          icon={FileText}
+                          title={emptyTitle(view, type)}
+                          description={emptyLine(view, type, repoNames)}
+                          action={
+                            <div className="flex gap-2">
+                              {canAdd && (
+                                <Button
+                                  variant="default"
+                                  size="sm"
+                                  onClick={() => setAdding(true)}
+                                >
+                                  New {KM_ONE.instructions}
+                                </Button>
+                              )}
+                              {view.by !== "all" && (
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => setView({ by: "all" })}
+                                >
+                                  Show all {kmMany("instructions")}
+                                </Button>
+                              )}
+                            </div>
+                          }
+                        />
+                      )
+                    ) : (
+                      <TooltipProvider delayDuration={300}>
+                        <VirtualRules
+                          groups={groups}
+                          selectedId={selected?.id ?? null}
+                          picked={picked}
+                          onPickGroup={(group) => pickAll(group.items)}
+                          renderRule={(item, top, scope) => (
+                            <RuleRow
+                              key={item.id}
+                              item={item}
+                              places={placesOf(item).length}
+                              flag={flags.get(item.id) ?? null}
+                              problem={problems.get(item.id) ?? null}
+                              selected={selected?.id === item.id}
+                              picked={picked.has(item.id)}
+                              // Every row shows every agent's logo: who reads it
+                              // full, who does not faded.
+                              readers={readersById.get(item.id) ?? null}
+                              everyone={allKnow(item)}
+                              // On a type tab the tab says what it is; Memory
+                              // says a note's kind in its own column on All.
+                              badge={type === null}
+                              kindColumn={
+                                type === "notes" && memoryKind === null
+                              }
+                              notes={type === "notes"}
+                              compact={ruleOpen || panelOpen}
+                              agents={agents}
+                              flash={flashing.has(item.id)}
+                              now={now}
+                              on={rowHandlers}
+                              top={top}
+                              scope={scope}
+                            />
+                          )}
+                        />
+                      </TooltipProvider>
+                    )}
+                  </ScrollArea>
+                </section>
+              )}
 
-          <PickBar
-            picked={pickedRules}
-            agents={agents}
-            solo={solo}
-            busy={busy}
-            locked={!canWrite(pickedRules)}
-            moveFiles={
-              pickedRepos.size === 1
-                ? files.filter((f) => f.repoId === (pickedRepo ?? null))
-                : []
-            }
-            onShare={() =>
-              actions.share(
-                pickedRules.filter((r) => givable(r) && !allKnow(r)),
-              )
-            }
-            onGive={(agent) => giveMany(pickedRules, agent)}
-            onMove={(to) => moveMany(pickedRules, to)}
-            onRemove={() =>
-              actions.remove(
-                pickedRules.filter((r) => r.source.kind !== "skill"),
-              )
-            }
-            onClear={() => setPicked(new Set())}
-          />
-        </div>
+              <PickBar
+                picked={pickedRules}
+                agents={agents}
+                solo={solo}
+                busy={busy}
+                locked={!canWrite(pickedRules)}
+                moveFiles={
+                  pickedRepos.size === 1
+                    ? files.filter((f) => f.repoId === (pickedRepo ?? null))
+                    : []
+                }
+                onShare={() =>
+                  actions.share(
+                    pickedRules.filter((r) => givable(r) && !allKnow(r)),
+                  )
+                }
+                onGive={(agent) => giveMany(pickedRules, agent)}
+                onMove={(to) => moveMany(pickedRules, to)}
+                onRemove={() =>
+                  actions.remove(
+                    pickedRules.filter((r) => r.source.kind !== "skill"),
+                  )
+                }
+                onClear={() => setPicked(new Set())}
+              />
+            </div>
+          </>
+        )}
 
         {/* The landing mock's third pane (AppShot `as__detail`): the open
             rule beside the list, never over it, so another row, a filter or
@@ -1778,9 +1851,17 @@ function KnowledgeScreen({
             <PaneShell label={`New ${KM_ONE.instructions}`}>
               <NewRulePane
                 onClose={closeAdding}
-                initialText={visible.length === 0 ? query : ""}
-                initialRepo={project}
-                initialWhere={type === "instructions" ? "file" : "harbor"}
+                initialText={
+                  addSeed?.initialText ?? (visible.length === 0 ? query : "")
+                }
+                initialRepo={addSeed ? addSeed.repoId : project}
+                initialWhere={
+                  addSeed
+                    ? addSeed.where
+                    : type === "instructions"
+                      ? "file"
+                      : "harbor"
+                }
                 repos={
                   summary.data?.repos ?? repoIds.map((id) => ({ id, name: id }))
                 }

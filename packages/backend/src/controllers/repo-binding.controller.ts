@@ -74,14 +74,14 @@ async function resolveSpaceTie(
   if (spaceId === undefined) return undefined;
   if (spaceId === null || spaceId === '') return { spaceId: null };
   if (typeof spaceId !== 'string') {
-    throw new Error('spaceId must be a string, null, or omitted');
+    throw new AppError('spaceId must be a string, null, or omitted', 400);
   }
   const space = await prisma.space.findFirst({
     where: { id: spaceId, workspaceId },
     select: { id: true },
   });
   if (!space) {
-    throw new Error('Space not found in this workspace');
+    throw new AppError('Space not found in this workspace', 404);
   }
   return { spaceId: space.id };
 }
@@ -157,8 +157,19 @@ export const createRepoBinding = asyncHandler(
   async (req: AuthRequest, res: Response) => {
     const { workspaceId } = req.params;
     const userId = req.user!.id;
-    const binding = await createOneRepoBinding(workspaceId, userId, req.body);
-    res.status(201).json({ success: true, data: binding });
+    try {
+      const binding = await createOneRepoBinding(
+        workspaceId,
+        userId,
+        req.body
+      );
+      res.status(201).json({ success: true, data: binding });
+    } catch (err: unknown) {
+      if ((err as { code?: string })?.code === 'P2002') {
+        throw new AppError('Repository is already bound in this workspace', 409);
+      }
+      throw err;
+    }
   }
 );
 

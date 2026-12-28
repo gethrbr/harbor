@@ -100,7 +100,16 @@ vi.mock("@/components/ui/sidebar", () => {
 
 /** The sidebar and the header bar, whose tabs are Memory's pages, beside the page. */
 function open(path = "/knowledge"): void {
-  const at = path.split("?")[0];
+  const [at, rawQuery = ""] = path.split("?");
+  const params = new URLSearchParams(rawQuery);
+  if (
+    at === "/knowledge" &&
+    !params.has("view") &&
+    params.get("type") !== "skills"
+  ) {
+    params.set("view", "table");
+  }
+  const full = params.toString() ? `${at}?${params.toString()}` : at;
   const screen = (page: React.ReactElement): React.ReactElement => (
     <>
       <AppHeaderBar />
@@ -110,7 +119,7 @@ function open(path = "/knowledge"): void {
       {page}
     </>
   );
-  renderAt(path, [{ path: at, element: screen(<KnowledgeRoute />) }]);
+  renderAt(full, [{ path: at, element: screen(<KnowledgeRoute />) }]);
 }
 
 function fakeBridge(over: Partial<HarborBridge> = {}): HarborBridge {
@@ -426,18 +435,39 @@ describe("What your agents know: the list", () => {
     expect(inList(SNAPSHOT)).toBe(false);
   });
 
-  it("the sidebar lights Memory and the bar lights Rules files; the page title says what it is", async () => {
+  it("the sidebar lights Memory and the bar lights Vault; the page title says what it is", async () => {
     open();
     const sidebar = await screen.findByRole("navigation", { name: "Sidebar" });
     expect(
       await within(sidebar).findByRole("link", { name: /^Memory/ }),
     ).toHaveAttribute("aria-current", "page");
     const tabs = screen.getByRole("navigation", { name: "Memory pages" });
-    expect(
-      within(tabs).getByRole("link", { name: "Rules files" }),
-    ).toHaveAttribute("aria-current", "page");
+    expect(within(tabs).getByRole("link", { name: "Vault" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
     await ready();
     expect(meta()).toEqual([{ title: "What your agents know | Harbor" }]);
+  });
+
+  it("opens the Obsidian-style Memory Vault by default on /knowledge", async () => {
+    renderAt("/knowledge", [
+      {
+        path: "/knowledge",
+        element: (
+          <>
+            <AppHeaderBar />
+            <KnowledgeRoute />
+          </>
+        ),
+      },
+    ]);
+    await waitFor(() =>
+      expect(document.querySelector("[data-memory-vault]")).not.toBeNull(),
+    );
+    expect(
+      screen.getByRole("complementary", { name: "Vault explorer" }),
+    ).toBeInTheDocument();
   });
 
   it("the browser tab names the page: Knowledge", () => {
@@ -1946,7 +1976,7 @@ describe("What your agents know: New rule", () => {
         expect(
           within(
             screen.getByRole("navigation", { name: "Memory pages" }),
-          ).getByRole("link", { name: "Learnings" }),
+          ).getByRole("link", { name: "Vault" }),
         ).toHaveAttribute("aria-current", "page"),
       { timeout: 5000 },
     );

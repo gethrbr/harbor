@@ -119,6 +119,7 @@ function openWithNav(path: string, page: React.ReactElement): void {
   );
   renderAt(path, [
     { path: "/knowledge", element: screenOf },
+    { path: "/blocked", element: screenOf },
     { path: "/tools", element: screenOf },
     { path: "/fix", element: screenOf },
   ]);
@@ -172,14 +173,14 @@ describe("the project picker", () => {
   it("stays picked when you switch tabs", async () => {
     openWithNav("/knowledge?project=shop-api", <div />);
     await loaded();
-    fireEvent.click(
-      within(memoryTabs()).getByRole("link", { name: "Agent memory" }),
-    );
-    await waitFor(() => expect(address()).toMatch(/type=notes/));
+    fireEvent.click(within(memoryTabs()).getByRole("link", { name: "Graph" }));
+    await waitFor(() => expect(address()).toMatch(/view=graph/));
     expect(address()).toMatch(/project=shop-api/);
     expect(address()).toMatch(/^\/knowledge\?/);
-    fireEvent.click(within(memoryTabs()).getByRole("link", { name: "Tools" }));
-    await waitFor(() => expect(address()).toBe("/tools?project=shop-api"));
+    fireEvent.click(
+      within(memoryTabs()).getByRole("link", { name: "Blocked commands" }),
+    );
+    await waitFor(() => expect(address()).toBe("/blocked?project=shop-api"));
     expect(
       within(sidebar()).getByRole("button", {
         name: "Showing shop-api. Pick a project",
@@ -198,19 +199,21 @@ describe("the project picker", () => {
       await screen.findByRole("menuitem", { name: "All projects" }),
     );
     await waitFor(() => expect(address()).toBe("/knowledge"));
-    fireEvent.click(within(memoryTabs()).getByRole("link", { name: "Tools" }));
-    await waitFor(() => expect(address()).toBe("/tools"));
+    fireEvent.click(
+      within(memoryTabs()).getByRole("link", { name: "Blocked commands" }),
+    );
+    await waitFor(() => expect(address()).toBe("/blocked"));
   });
 
   it("clicking the tab you are on keeps the pick", async () => {
     openWithNav("/knowledge?project=shop-api", <div />);
     await loaded();
-    const rules = within(memoryTabs()).getByRole("link", {
-      name: "Rules files",
+    const vault = within(memoryTabs()).getByRole("link", {
+      name: "Vault",
     });
-    expect(rules).toHaveAttribute("aria-current", "page");
-    expect(rules).toHaveAttribute("href", "/knowledge?project=shop-api");
-    fireEvent.click(rules);
+    expect(vault).toHaveAttribute("aria-current", "page");
+    expect(vault).toHaveAttribute("href", "/knowledge?project=shop-api");
+    fireEvent.click(vault);
     await waitFor(() => expect(address()).toBe("/knowledge?project=shop-api"));
   });
 
@@ -220,14 +223,16 @@ describe("the project picker", () => {
     fireEvent.click(screen.getByRole("button", { name: "Show every project" }));
     await waitFor(() => expect(address()).toBe("/knowledge"));
     expect(usePickedProject.getState().project).toBeNull();
-    fireEvent.click(within(memoryTabs()).getByRole("link", { name: "Tools" }));
-    await waitFor(() => expect(address()).toBe("/tools"));
+    fireEvent.click(
+      within(memoryTabs()).getByRole("link", { name: "Blocked commands" }),
+    );
+    await waitFor(() => expect(address()).toBe("/blocked"));
   });
 
   it("Rules files counts its rules in the picked project", async () => {
-    openWithNav("/knowledge", <KnowledgeRoute />);
+    openWithNav("/knowledge?view=table", <KnowledgeRoute />);
     await waitFor(() => expect(pageRulesCount()).toBe(rulesIn(null)));
-    cleanupAndOpen("/knowledge?project=shop-api");
+    cleanupAndOpen("/knowledge?view=table&project=shop-api");
     const picked = rulesIn("shop-api");
     expect(picked).toBeLessThan(rulesIn(null));
     await waitFor(() => expect(pageRulesCount()).toBe(picked));
@@ -254,7 +259,7 @@ describe("the project picker", () => {
 
   it("New rule on Learnings starts For on the picked project", async () => {
     openWithNav(
-      "/knowledge?type=learnings&project=shop-api",
+      "/knowledge?view=table&type=learnings&project=shop-api",
       <KnowledgeRoute />,
     );
     const sheet = await openNewRule();
@@ -264,7 +269,7 @@ describe("the project picker", () => {
   });
 
   it("New rule starts For on Every project with All projects picked", async () => {
-    openWithNav("/knowledge?type=learnings", <KnowledgeRoute />);
+    openWithNav("/knowledge?view=table&type=learnings", <KnowledgeRoute />);
     const sheet = await openNewRule();
     expect(
       within(sheet).getByRole("combobox", { name: "For" }),

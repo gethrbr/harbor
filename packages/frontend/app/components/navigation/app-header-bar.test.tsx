@@ -23,35 +23,29 @@ function renderAt(pathname: string): void {
 
 describe("AppHeaderBar", () => {
   it.each([
-    ["/knowledge", "Rules files"],
-    ["/knowledge?type=learnings", "Learnings"],
-    ["/knowledge?type=harbor", "Learnings"],
-    ["/knowledge?type=notes", "Agent memory"],
-    ["/knowledge?type=skills", "Skills"],
-    ["/skills", "Skills"],
-    ["/tools", "Tools"],
+    ["/knowledge", "Vault"],
+    ["/knowledge?type=learnings", "Vault"],
+    ["/knowledge?type=harbor", "Vault"],
+    ["/knowledge?type=notes", "Vault"],
+    ["/knowledge?type=skills", "Vault"],
+    ["/skills", "Vault"],
+    ["/tools", "Vault"],
     ["/blocked", "Blocked commands"],
-    ["/changes", "Changes"],
-    ["/handoffs", "Handoffs"],
-    // What Harbor learned, waiting for you, and its library are Learnings.
-    ["/review", "Learnings"],
-    ["/library", "Learnings"],
-    ["/knowledge/how-tos/how-1", "Learnings"],
-    ["/library/graph", "Learnings"],
+    ["/changes", "Vault"],
+    ["/handoffs", "Vault"],
+    ["/review", "Vault"],
+    ["/library", "Vault"],
+    ["/knowledge/how-tos/how-1", "Vault"],
+    ["/library/graph", "Vault"],
+    ["/knowledge?view=graph", "Graph"],
   ])("at %s names Memory and lights its %s tab", (pathname, page) => {
     renderAt(pathname);
     expect(screen.getByText("Memory")).toBeTruthy();
     const tabs = screen.getByRole("navigation", { name: "Memory pages" });
     expect([...tabs.querySelectorAll("a")].map((a) => a.textContent)).toEqual([
-      "Learnings",
-      "Rules files",
-      "Agent memory",
-      "Skills",
-      "Tools",
-      "Blocked commands",
-      "Handoffs",
-      "Changes",
+      "Vault",
       "Graph",
+      "Blocked commands",
     ]);
     expect(
       [...tabs.querySelectorAll("[aria-current=page]")].map(
@@ -109,9 +103,9 @@ describe("AppHeaderBar", () => {
 
   it.each([
     ["/blocked", "Blocked commands"],
-    ["/changes", "Changes"],
-    ["/handoffs", "Handoffs"],
-  ])("at %s names the page with no tabs", (pathname, name) => {
+    ["/changes", "Vault"],
+    ["/handoffs", "Vault"],
+  ])("at %s lights its Memory tab", (pathname, name) => {
     renderAt(pathname);
     expect(screen.getByText(name)).toBeTruthy();
     expect(screen.queryByRole("navigation", { name })).toBeNull();

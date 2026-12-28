@@ -507,6 +507,7 @@ export function afterWrite(
     if (change.type !== 'file-edit') continue;
     const file = files.get(change.path);
     if (file) file.text = change.after;
+    else files.set(change.path, { path: change.path, text: change.after });
   }
   snapshot.files = [...files.values()];
   const edited = new Map(

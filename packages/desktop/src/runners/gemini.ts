@@ -156,6 +156,7 @@ export const GEMINI_RUNNER: Runner = {
   binary: 'gemini',
   args: geminiArgs,
   takesPageId: true,
+  keepsNoImages: true,
   refusal: geminiRefusal,
   reader: () => {
     const state = newGeminiLineState();

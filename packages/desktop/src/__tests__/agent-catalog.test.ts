@@ -323,6 +323,25 @@ describe('the agent catalog', () => {
     expect(byVendor['copilot']).toMatchObject({ installed: true, version: null, models: [] });
   });
 
+  it('does not cache an empty model list, so a cold-start timeout recovers on the next read', async () => {
+    let agyRuns = 0;
+    const reader = new AgentCatalogReader({
+      env: env(),
+      run: async (file, args) => {
+        if (args[0] === '--version') return '1.6.4';
+        if (file.endsWith('agy')) {
+          agyRuns += 1;
+          return agyRuns === 1 ? null : 'gemini-4-neon-high\tGemini Neon (High)\n';
+        }
+        return null;
+      },
+    });
+    const first = (await reader.read()).agents.find((a) => a.vendor === 'antigravity');
+    expect(first?.models).toEqual([]);
+    const second = (await reader.read()).agents.find((a) => a.vendor === 'antigravity');
+    expect(second?.models.map((m) => m.id)).toEqual(['gemini-4-neon-high']);
+  });
+
   it('is answered on its own channel, which main lists', () => {
     expect(CHANNELS.agentCatalog).toBe('harbor:agent-catalog');
     expect(mainCapabilities()).toContain('agentCatalog');

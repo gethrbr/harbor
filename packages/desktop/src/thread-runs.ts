@@ -1226,7 +1226,9 @@ export class ThreadRuns {
    */
   async waitForExit(threadId: unknown): Promise<void> {
     if (typeof threadId !== 'string') return;
-    const run = this.runOf(threadId);
+    const run =
+      this.runs.get(threadId) ??
+      [...this.runs.values()].find((each) => each.sessionId === threadId);
     if (run === undefined || !run.finished) return;
     // A stopped agent was sent SIGTERM and goes within the kill grace. One whose answer
     // ended on its own is still running its exit hooks: killed at the kill grace, it lost
@@ -1300,12 +1302,27 @@ export class ThreadRuns {
   /** One event of a run to its page, kept for a page that rejoins it later (`rejoin`). */
   private say(run: Run, event: ThreadRunEvent): void {
     if (REJOIN_KINDS.has(event.kind)) {
-      // Finished words stand for the growing words they replace: those deltas go.
-      const replaced = event.kind === 'text' ? (event.replaces ?? []) : [];
-      if (replaced.length > 0) {
-        run.events = run.events.filter((kept) => kept.kind !== 'text-delta' || !replaced.includes(kept.key));
+      if (event.kind === 'text-delta') {
+        // Coalesce streaming deltas by key so long replies never evict earlier
+        // session/tool/text/approval events out of the rejoin buffer.
+        const existing = run.events.find(
+          (kept): kept is Extract<ThreadRunEvent, { kind: 'text-delta' }> =>
+            kept.kind === 'text-delta' && kept.key === event.key
+        );
+        if (existing !== undefined) {
+          const idx = run.events.indexOf(existing);
+          run.events[idx] = { ...existing, text: existing.text + event.text };
+        } else {
+          run.events.push(event);
+        }
+      } else {
+        // Finished words stand for the growing words they replace: those deltas go.
+        const replaced = event.kind === 'text' ? (event.replaces ?? []) : [];
+        if (replaced.length > 0) {
+          run.events = run.events.filter((kept) => kept.kind !== 'text-delta' || !replaced.includes(kept.key));
+        }
+        run.events.push(event);
       }
-      run.events.push(event);
       if (run.events.length > MAX_REJOIN_EVENTS) run.events.splice(0, run.events.length - MAX_REJOIN_EVENTS);
     }
     this.emitTo(run, event);
@@ -1499,6 +1516,9 @@ export class ThreadRuns {
           clearTimeout(run.settle);
           run.settle = null;
         }
+        if (run.held && event.kind !== 'done' && event.kind !== 'session') {
+          run.held = false;
+        }
         // Compacting is the next turn's start: the run now ends at that turn's end. The page
         // says so, and does not call the quiet while the summary is written stuck.
         if (event.kind === 'compacting') {
@@ -1507,7 +1527,8 @@ export class ThreadRuns {
         }
         if (event.kind === 'done') {
           // Words sent while it worked and not yet taken in: their turn follows, so the run goes on.
-          if (this.moreToCome(run, event)) continue;
+          // Only on a successful turn: a failed turn must surface its error immediately.
+          if (event.ok && this.moreToCome(run, event)) continue;
           // An agent of its own still works: Claude Code takes another turn when it is done.
           if (event.ok && run.agents.size > 0 && run.live?.open === true) {
             run.held = true;

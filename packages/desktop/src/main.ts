@@ -432,7 +432,8 @@ function main(): void {
   /** Record where the scan stands and tell the page. */
   const setScanState = (next: ScanStep): void => {
     state.scanState = { ...next, seq: state.scanState.seq + 1 };
-    state.window?.webContents.send(CHANNELS.scanState, state.scanState);
+    const page = state.window && !state.window.isDestroyed() ? state.window.webContents : null;
+    if (page && !page.isDestroyed()) page.send(CHANNELS.scanState, state.scanState);
   };
 
   /** One scan at a time; a second ask while one runs waits for it. */
@@ -466,15 +467,20 @@ function main(): void {
   const connect = async (): Promise<void> => {
     const win = state.window;
     if (win === null) return;
+    const gone = (): boolean => win.isDestroyed() || state.window !== win;
     try {
       const { origin, apiUrl } = await appOrigin();
+      if (gone()) return;
       state.origin = origin;
       state.apiUrl = apiUrl;
       if (!(await localAppAnswers(origin))) {
+        if (gone()) return;
         await win.loadURL(statusPage('Starting Harbor', 'Harbor is starting on this computer. The first start can take a minute.'));
         await startLocalApp(state.run, origin);
       }
+      if (gone()) return;
       const link = await signInLink(state.run);
+      if (gone()) return;
       if (new URL(link).origin !== origin) throw new CliError(`The sign-in link points away from ${origin}, so the app did not open it.`);
       const devOrigin = devFrontendOrigin();
       if (devOrigin === null) {
@@ -487,9 +493,12 @@ function main(): void {
         await win.loadURL(devOrigin + link.slice(origin.length));
       }
     } catch (err) {
+      if (gone()) return;
       fail('Harbor did not open', err);
       return;
     }
+    // Kick off the scan right away so listedProjects populates ASAP.
+    scan().catch(() => undefined);
     // A write the last run made but never reported goes into History now.
     const apiUrl = state.apiUrl;
     if (apiUrl !== null) {
@@ -507,7 +516,6 @@ function main(): void {
       });
     }
     await refreshCount();
-    scan().catch(() => undefined);
     askUsage();
   };
 
@@ -1187,9 +1195,9 @@ pre{margin:0;padding:16px;font:12px/1.5 ui-monospace,Menlo,monospace;white-space
     if (running === null) return null;
     const before = runPages.get(running.runId);
     if (before !== undefined) {
-      // The turn goes with the run to its new page, and is kept there once.
+      // Share the idempotent TurnRecorder so both an original draft sink and an
+      // aliased session-id sink await the after-checkpoint before emitting `done`.
       page.turn = before.turn;
-      before.turn = null;
     }
     runPages.set(running.runId, page);
     return running;
@@ -1232,22 +1240,28 @@ pre{margin:0;padding:16px;font:12px/1.5 ui-monospace,Menlo,monospace;white-space
   ipcMain.handle(CHANNELS.threadRevert, async (event, request: unknown): Promise<TurnRevertReply> => {
     if (!trusted(event)) return { ok: false, error: 'Only the Harbor page can revert a turn.' };
     const id = chatIdOf(request);
-    if (typeof id === 'string' && threadRuns.isRunning(id)) {
-      return {
-        ok: false,
-        error: 'The agent is still answering in this chat. Stop it first, then revert.',
-      };
+    if (typeof id === 'string') {
+      await threadRuns.waitForExit(id);
+      if (threadRuns.isRunning(id)) {
+        return {
+          ok: false,
+          error: 'The agent is still answering in this chat. Stop it first, then revert.',
+        };
+      }
     }
     return threadCheckpoints.revert(request);
   });
   ipcMain.handle(CHANNELS.threadUndoRevert, async (event, request: unknown): Promise<RevertUndoReply> => {
     if (!trusted(event)) return { ok: false, error: 'Only the Harbor page can undo a revert.' };
     const id = chatIdOf(request);
-    if (typeof id === 'string' && threadRuns.isRunning(id)) {
-      return {
-        ok: false,
-        error: 'The agent is still answering in this chat. Stop it first, then undo.',
-      };
+    if (typeof id === 'string') {
+      await threadRuns.waitForExit(id);
+      if (threadRuns.isRunning(id)) {
+        return {
+          ok: false,
+          error: 'The agent is still answering in this chat. Stop it first, then undo.',
+        };
+      }
     }
     return threadCheckpoints.undoRevert(request);
   });
@@ -1358,22 +1372,28 @@ pre{margin:0;padding:16px;font:12px/1.5 ui-monospace,Menlo,monospace;white-space
   ipcMain.handle(CHANNELS.gitCommit, async (event, request: unknown): Promise<GitCommitReply> => {
     if (!trusted(event)) return { ok: false, error: 'Only the Harbor page can commit.' };
     const id = chatIdOf(request);
-    if (typeof id === 'string' && threadRuns.isRunning(id)) {
-      return {
-        ok: false,
-        error: 'The agent is still answering in this chat. Stop it or let it finish, then commit.',
-      };
+    if (typeof id === 'string') {
+      await threadRuns.waitForExit(id);
+      if (threadRuns.isRunning(id)) {
+        return {
+          ok: false,
+          error: 'The agent is still answering in this chat. Stop it or let it finish, then commit.',
+        };
+      }
     }
     return commitFiles(request, invocation.env);
   });
   ipcMain.handle(CHANNELS.gitUndoCommit, async (event, request: unknown): Promise<GitUndoReply> => {
     if (!trusted(event)) return { ok: false, error: 'Only the Harbor page can undo a commit.' };
     const id = chatIdOf(request);
-    if (typeof id === 'string' && threadRuns.isRunning(id)) {
-      return {
-        ok: false,
-        error: 'The agent is still answering in this chat. Stop it or let it finish, then undo.',
-      };
+    if (typeof id === 'string') {
+      await threadRuns.waitForExit(id);
+      if (threadRuns.isRunning(id)) {
+        return {
+          ok: false,
+          error: 'The agent is still answering in this chat. Stop it or let it finish, then undo.',
+        };
+      }
     }
     return undoCommit(request, invocation.env);
   });

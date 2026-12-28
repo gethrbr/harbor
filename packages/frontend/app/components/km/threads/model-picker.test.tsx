@@ -295,6 +295,43 @@ describe("a model the account cannot use, in the picker", () => {
     const options = screen.getAllByRole("option");
     expect(options[options.length - 1]).toBe(off);
   });
+  it("refetches the catalog on open when an installed agent returned no models yet", async () => {
+    const before = catalog.agents;
+    try {
+      catalog.agents = [
+        ...before,
+        {
+          vendor: "antigravity",
+          name: "Antigravity",
+          installed: true,
+          version: "1.6.4",
+          defaultModel: null,
+          models: [],
+        },
+      ];
+      renderPicker({ vendor: "antigravity", lockedTo: "antigravity" });
+      const trigger = await screen.findByRole("button", {
+        name: /Antigravity, Default model/,
+      });
+      // Next catalog read succeeds with real models.
+      catalog.agents = catalog.agents.map((entry) =>
+        entry.vendor === "antigravity"
+          ? {
+              ...entry,
+              models: [
+                { id: "gemini-4-neon-high", label: "Gemini Neon (High)" },
+              ],
+            }
+          : entry,
+      );
+      fireEvent.click(trigger);
+      expect(
+        await screen.findByRole("option", { name: /Gemini Neon \(High\)/ }),
+      ).toBeTruthy();
+    } finally {
+      catalog.agents = before;
+    }
+  });
 });
 
 describe("versionNumber", () => {

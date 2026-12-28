@@ -38,34 +38,46 @@ function subfolders(dir: string): string[] {
   }
 }
 
-/** The rollouts in one day folder, newest written first. */
-function rolloutsIn(dir: string): string[] {
+/** The rollouts in one day folder, with their mtimes; skips files that vanish mid-read. */
+function rolloutsIn(dir: string): Array<{ path: string; at: number }> {
+  let names: string[];
   try {
-    return readdirSync(dir)
-      .filter((name) => name.startsWith('rollout-') && name.endsWith('.jsonl'))
-      .map((name) => join(dir, name))
-      .map((path) => ({ path, at: statSync(path).mtimeMs }))
-      .sort((a, b) => b.at - a.at)
-      .map((each) => each.path);
+    names = readdirSync(dir).filter((name) => name.startsWith('rollout-') && name.endsWith('.jsonl'));
   } catch {
     return [];
   }
+  const out: Array<{ path: string; at: number }> = [];
+  for (const name of names) {
+    const path = join(dir, name);
+    try {
+      out.push({ path, at: statSync(path).mtimeMs });
+    } catch {
+      // Transient/deleted file: skip without dropping the rest of the day.
+    }
+  }
+  return out;
 }
 
-/** Up to `limit` rollouts under `sessions`, newest first, walking year, month and day folders from the end. */
+/** Up to `limit` rollouts under `sessions`, sorted globally newest-modified first (so resumed earlier-day chats win). */
 export function newestRollouts(sessions: string, limit: number = MAX_FILES): string[] {
-  const found: string[] = [];
+  const found: Array<{ path: string; at: number }> = [];
+  // Scan up to 14 recent day folders so a resumed chat created earlier still surfaces.
+  let daysScanned = 0;
   for (const year of subfolders(sessions)) {
     for (const month of subfolders(join(sessions, year))) {
       for (const day of subfolders(join(sessions, year, month))) {
-        for (const file of rolloutsIn(join(sessions, year, month, day))) {
-          found.push(file);
-          if (found.length >= limit) return found;
-        }
+        found.push(...rolloutsIn(join(sessions, year, month, day)));
+        daysScanned += 1;
+        if (daysScanned >= 14 && found.length >= limit) break;
       }
+      if (daysScanned >= 14 && found.length >= limit) break;
     }
+    if (daysScanned >= 14 && found.length >= limit) break;
   }
-  return found;
+  return found
+    .sort((a, b) => b.at - a.at)
+    .slice(0, limit)
+    .map((each) => each.path);
 }
 
 /** The last `bytes` of a file as text; empty when it cannot be read. */

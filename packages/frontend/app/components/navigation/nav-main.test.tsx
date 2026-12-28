@@ -134,13 +134,7 @@ describe("NavMain", () => {
     expect(rows()).toEqual(["Home", "Threads", "To fix", "Memory", "Projects"]);
     expect(
       screen.getAllByRole("link").map((a) => a.getAttribute("href")),
-    ).toEqual([
-      "/home",
-      "/threads",
-      "/fix",
-      "/knowledge?type=learnings",
-      "/projects",
-    ]);
+    ).toEqual(["/home", "/threads", "/fix", "/knowledge", "/projects"]);
     // No old page names as rows: they are tabs of Memory and Projects now.
     for (const gone of [
       "Knowledge",

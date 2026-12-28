@@ -64,6 +64,13 @@ const HEALTHY: FolderCheck[] = [
   line("Recording", "ok"),
 ];
 
+const UNBOUND: FolderCheck[] = [
+  line("Repo", "fail", { fix: "harbor bind" }),
+  line("Hooks", "ok"),
+  line("Cursor", "ok"),
+  line("Recording", "ok"),
+];
+
 interface Fake {
   folderSetup: ReturnType<typeof vi.fn>;
   setHarborHere: ReturnType<typeof vi.fn>;
@@ -175,7 +182,7 @@ describe("the Thread section's rows", () => {
 
   it("offers Turn Harbor on in a listed project where it is off", async () => {
     data.repos = [{ id: "shop", name: "shop", connected: false }];
-    const fake = install([{ ok: true, checks: HEALTHY, guardOn: true }]);
+    const fake = install([{ ok: true, checks: UNBOUND, guardOn: true }]);
     draw(<HarborHereRows folder={FOLDER} repo="shop" vendor="cursor" />);
     fireEvent.click(
       await screen.findByRole("button", { name: "Turn Harbor on" }),
@@ -186,12 +193,22 @@ describe("the Thread section's rows", () => {
   });
 
   it("offers Add to Harbor for a folder no project holds", async () => {
-    const fake = install([{ ok: true, checks: HEALTHY, guardOn: true }], []);
+    const fake = install([{ ok: true, checks: UNBOUND, guardOn: true }], []);
     draw(<HarborHereRows folder="/tmp/loose" repo={null} vendor="claude" />);
     fireEvent.click(
       await screen.findByRole("button", { name: "Add to Harbor" }),
     );
     await waitFor(() => expect(fake.addProject).toHaveBeenCalled());
+  });
+
+  it("trusts live harbor status Repo=ok even before the scan lists the project", async () => {
+    data.repos = [{ id: "shop", name: "shop", connected: false }];
+    const fake = install([{ ok: true, checks: HEALTHY, guardOn: true }], []);
+    draw(<HarborHereHint folder={FOLDER} vendor="cursor" />);
+    await waitFor(() => expect(fake.folderSetup).toHaveBeenCalled());
+    expect(screen.queryByText(/Harbor isn't on in this project/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add to Harbor" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Turn Harbor on" })).toBeNull();
   });
 
   it("says the guard is off", async () => {
@@ -261,7 +278,7 @@ describe("the line under the box", () => {
 
 describe("a new chat's folder", () => {
   it("offers to add a folder that isn't a Harbor project", async () => {
-    install([{ ok: true, checks: HEALTHY, guardOn: true }], []);
+    install([{ ok: true, checks: UNBOUND, guardOn: true }], []);
     draw(<NewChatFolderOffer folder="/tmp/loose" vendor="claude" />);
     expect(await screen.findByText(/isn't a Harbor project yet/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Add to Harbor" })).toBeTruthy();

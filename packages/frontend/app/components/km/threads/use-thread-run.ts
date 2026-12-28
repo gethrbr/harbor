@@ -46,6 +46,7 @@ import {
 import { clearPlan, planOf, setPlan } from "./plans";
 import { noticeRunEnd } from "./run-notice";
 import { RETIRE_ANYWAY_MS } from "./run-retire";
+import { resetSentChats } from "./sent-chats";
 
 /** A save the agent asked Harbor for in this answer, and Harbor's answer once it came. */
 export interface LiveSave extends HarborSave {
@@ -669,14 +670,32 @@ async function startRun(
 }
 
 /**
+ * The live slot for `threadId`: directly under `threadId`, or the running new-chat
+ * draft slot whose agent already named it `threadId` (Codex, Cursor, OpenCode,
+ * Antigravity). Opening that chat from the list under its real id while its first
+ * answer still streams reuses this single slot rather than spawning a duplicate via
+ * `rejoinRun`.
+ */
+function slotFor(threadId: string): { key: string; slot: Slot } | null {
+  const direct = slots.get(threadId);
+  if (direct) return { key: threadId, slot: direct };
+  for (const [key, slot] of slots) {
+    if (slot.sessionId === threadId) return { key, slot };
+  }
+  return null;
+}
+
+/**
  * Stop the answer running in a chat. Before the app has the run (it answers a
  * send only after keeping the folder's state) a stop finds nothing there, so
  * it is asked again the moment the run's id comes back (`startRun`).
  */
 function stopThreadRun(threadId: string): void {
-  const slot = slots.get(threadId);
-  if (slot?.run.running && slot.runId === null) slot.stopAsked = true;
-  void threadsBridge()?.stopThread?.(threadId);
+  const found = slotFor(threadId);
+  if (found?.slot.run.running && found.slot.runId === null) {
+    found.slot.stopAsked = true;
+  }
+  void threadsBridge()?.stopThread?.(found?.key ?? threadId);
 }
 
 /** The app turned a send away because the agent still answers in that chat (thread-runs.ts `stillAnswering`). */
@@ -705,7 +724,8 @@ export function rejoinRun(
   const asking = rejoining.get(target.id);
   if (asking) return asking;
   const ask = threadsBridge()?.threadRunning;
-  if (!ask || slots.get(target.id)?.run.running) return Promise.resolve(false);
+  if (!ask || slotFor(target.id)?.slot.run.running)
+    return Promise.resolve(false);
   const rejoined: Promise<boolean> = showRunning(target, onDone, ask).finally(
     () => {
       if (rejoining.get(target.id) === rejoined) rejoining.delete(target.id);
@@ -731,7 +751,7 @@ export async function rejoinAllRuns(): Promise<void> {
   }
   await Promise.all(
     running
-      .filter((each) => !slots.get(each.threadId)?.run.running)
+      .filter((each) => !slotFor(each.threadId)?.slot.run.running)
       .map((each) =>
         rejoinRun(
           {
@@ -760,7 +780,7 @@ async function showRunning(
     found = null;
   }
   // Nothing runs, or the page started an answer itself meanwhile.
-  if (!found || slots.get(threadId)?.run.running) return false;
+  if (!found || slotFor(threadId)?.slot.run.running) return false;
   dropSlot(threadId);
   const quiet = quietCommand(found.vendor, found.text);
   const slot: Slot = {
@@ -916,7 +936,17 @@ function onEvent(event: ThreadRunEvent): void {
   }
   if (endedRuns.has(endedKey(event))) return;
   const slot = slots.get(event.threadId);
-  if (!slot) return;
+  if (!slot) {
+    // An autonomous turn the agent took on its own (e.g. a background command
+    // finished after `clear()` retired the finished slot): rejoin it so it streams live.
+    if (event.kind !== "done") {
+      void rejoinRun(
+        { id: event.threadId, vendor: "", cwd: null, newChat: false },
+        (sid, from) => doneFor.get(event.threadId)?.(sid, from),
+      );
+    }
+    return;
+  }
   // A run the page did not start, in a chat whose answer ended: the agent took a
   // turn by itself (a background command it started finished). Taken as the ended
   // answer's, it was lost; the page asks for it and shows it as it runs.
@@ -1220,6 +1250,7 @@ export function resetRuns(): void {
   doneFor.clear();
   endedRuns.clear();
   rejoining.clear();
+  resetSentChats();
   unlisten?.();
   unlisten = null;
   // `changed` also lets go of a redraw that waits for a frame.
@@ -1271,11 +1302,11 @@ export function sendQueuedNow(threadId: string, id: string): void {
   const queue = queues.get(threadId);
   if (!queue?.items.some((each) => each.id === id)) return;
   queue.paused = null;
-  const slot = slots.get(threadId);
-  if (slot?.run.running) {
-    slot.sendNow = id;
+  const found = slotFor(threadId);
+  if (found?.slot.run.running) {
+    found.slot.sendNow = id;
     changed();
-    stopThreadRun(threadId);
+    stopThreadRun(found.key);
     return;
   }
   sendQueued(threadId, id);
@@ -1298,11 +1329,12 @@ function againImages(images: readonly DraftImage[]): DraftImage[] {
  * ahead of anything waiting. False when nothing runs.
  */
 export function stopAndRetry(threadId: string): boolean {
-  const slot = slots.get(threadId);
-  if (!slot?.run.running) return false;
+  const found = slotFor(threadId);
+  if (!found?.slot.run.running) return false;
+  const { key, slot } = found;
   nextQueued += 1;
   const id = `queued-${nextQueued}`;
-  const queue: Queue = queues.get(threadId) ?? {
+  const queue: Queue = queues.get(key) ?? {
     items: [],
     paused: null,
     target: slot.target,
@@ -1322,8 +1354,8 @@ export function stopAndRetry(threadId: string): boolean {
     },
     ...queue.items,
   ];
-  queues.set(threadId, queue);
-  sendQueuedNow(threadId, id);
+  queues.set(key, queue);
+  sendQueuedNow(key, id);
   return true;
 }
 
@@ -1342,11 +1374,12 @@ export function steerNow(
   effort: RunEffort | null = null,
 ): boolean {
   if (!target.cwd) return false;
-  const slot = slots.get(target.id);
-  if (!slot?.run.running) return false;
+  const found = slotFor(target.id);
+  if (!found?.slot.run.running) return false;
+  const { key, slot } = found;
   nextQueued += 1;
   const id = `queued-${nextQueued}`;
-  const queue: Queue = queues.get(target.id) ?? {
+  const queue: Queue = queues.get(key) ?? {
     items: [],
     paused: null,
     target: slot.target,
@@ -1356,8 +1389,8 @@ export function steerNow(
     { id, text, images: [...images], mode, model, effort, steer: true },
     ...queue.items,
   ];
-  queues.set(target.id, queue);
-  sendQueuedNow(target.id, id);
+  queues.set(key, queue);
+  sendQueuedNow(key, id);
   return true;
 }
 
@@ -1384,19 +1417,22 @@ export async function steerLive(
   text: string,
   images: readonly DraftImage[] = [],
 ): Promise<boolean> {
-  const slot = slots.get(threadId);
-  if (!slot?.run.running || images.length > 0 || !steersLive(slot.vendor)) {
+  const found = slotFor(threadId);
+  if (!found) return false;
+  const { key, slot } = found;
+  if (!slot.run.running || images.length > 0 || !steersLive(slot.vendor)) {
     return false;
   }
   let reply: ThreadSteerReply | null;
   try {
-    reply = (await threadsBridge()?.steerThread?.({ threadId, text })) ?? null;
+    reply =
+      (await threadsBridge()?.steerThread?.({ threadId: key, text })) ?? null;
   } catch {
     return false;
   }
   if (!reply?.ok) return false;
   // The answer was read into the chat already: the chat shows the words from there.
-  if (slots.get(threadId) !== slot) return true;
+  if (slots.get(key) !== slot) return true;
   // The run may have ended while the words went; they still went to it.
   slot.run = {
     ...slot.run,
@@ -1565,7 +1601,9 @@ export function useThreadRun(
     () => version,
     () => 0,
   );
-  const run = threadId ? (slots.get(threadId)?.run ?? null) : null;
+  const found = threadId ? slotFor(threadId) : null;
+  const run = found?.slot.run ?? null;
+  const queueKey = found?.key ?? threadId;
 
   useEffect(() => {
     if (threadId) doneFor.set(threadId, onDone);
@@ -1613,9 +1651,11 @@ export function useThreadRun(
       const runModel = options.to ? options.to.model : model;
       const runEffort = options.to ? options.to.effort : effort;
       const runMode = options.mode ?? mode;
-      const waiting = queues.get(target.id);
+      const runningSlot = slotFor(target.id);
+      const qKey = runningSlot?.key ?? target.id;
+      const waiting = queues.get(qKey);
       const busy =
-        slots.get(target.id)?.run.running === true ||
+        runningSlot?.slot.run.running === true ||
         (waiting?.next ?? null) !== null;
       if (!busy) {
         return startRun(
@@ -1643,7 +1683,7 @@ export function useThreadRun(
         items: [],
         paused: null,
         // The folder the run went to (a new worktree), not only the box's.
-        target: slots.get(target.id)?.target ?? target,
+        target: runningSlot?.slot.target ?? target,
         next: null,
       };
       queue.items = [
@@ -1657,7 +1697,7 @@ export function useThreadRun(
           effort: runEffort,
         },
       ];
-      queues.set(target.id, queue);
+      queues.set(qKey, queue);
       changed();
       return true;
     },
@@ -1687,28 +1727,28 @@ export function useThreadRun(
 
   const clear = useCallback(() => {
     if (!threadId || !slots.has(threadId)) return;
-    if (slots.get(threadId)?.run.running) return;
+    if (slotFor(threadId)?.slot.run.running) return;
     dropSlot(threadId);
     changed();
     // The answer is part of the chat now: the next one in line may go.
     if (queues.get(threadId)?.next) flush(threadId);
   }, [threadId]);
 
-  const items = threadId ? queues.get(threadId)?.items : undefined;
-  const paused = threadId ? (queues.get(threadId)?.paused ?? null) : null;
+  const items = queueKey ? queues.get(queueKey)?.items : undefined;
+  const paused = queueKey ? (queues.get(queueKey)?.paused ?? null) : null;
   const queue = useMemo((): QueueView | null => {
-    if (!threadId || !items || items.length === 0) return null;
+    if (!queueKey || !items || items.length === 0) return null;
     return {
       items,
       paused,
-      remove: (id) => removeQueued(threadId, id),
-      move: (id, index) => moveQueued(threadId, id, index),
-      edit: (id, text) => editQueued(threadId, id, text),
-      hold: (id) => holdQueued(threadId, id),
-      sendNow: (id) => sendQueuedNow(threadId, id),
-      resume: () => resumeQueue(threadId),
+      remove: (id) => removeQueued(queueKey, id),
+      move: (id, index) => moveQueued(queueKey, id, index),
+      edit: (id, text) => editQueued(queueKey, id, text),
+      hold: (id) => holdQueued(queueKey, id),
+      sendNow: (id) => sendQueuedNow(queueKey, id),
+      resume: () => resumeQueue(queueKey),
     };
-  }, [threadId, items, paused]);
+  }, [queueKey, items, paused]);
 
   return { run, send, steer, stop, retry, clear, queue };
 }

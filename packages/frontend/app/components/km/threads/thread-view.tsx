@@ -606,16 +606,21 @@ export function liveTurnStart(
   live: Pick<LiveRun, "prompt" | "sentText" | "sentAt">,
 ): number {
   const words = (live.sentText ?? live.prompt).trim();
+  const promptWords = live.prompt.trim();
   const sent = Date.parse(live.sentAt);
   for (let index = lines.length - 1; index >= 0; index -= 1) {
     const line = lines[index];
     if (line.kind !== "message" || line.message.role !== "user") continue;
     if (line.message.steered) continue;
-    if (line.message.text.trim() !== words) return -1;
     const at =
       line.message.at === null ? Number.NaN : Date.parse(line.message.at);
     if (Number.isFinite(sent) && at < sent - SENT_SLACK_MS) return -1;
-    return index;
+    const text = line.message.text.trim();
+    if (text === words || (promptWords !== "" && text === promptWords)) {
+      return index;
+    }
+    // Keep scanning backward when a newer queued turn sits after `live.previous`.
+    if (!Number.isFinite(at)) return -1;
   }
   return -1;
 }
@@ -1163,6 +1168,7 @@ export function ThreadView({
                       );
                     })}
                     {!showLive &&
+                      reading?.state !== "failed" &&
                       !lines.some(
                         (line) =>
                           line.kind === "message" &&

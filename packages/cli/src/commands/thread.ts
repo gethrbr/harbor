@@ -395,10 +395,12 @@ function safeName(value: string): string {
  */
 function typedText(text: string, peers?: PeerNote[]): string | null {
   const trimmed = text.trim();
-  if (trimmed === '' || INJECTED.test(trimmed) || INTERRUPTED.test(trimmed)) return null;
+  if (trimmed === '') return null;
   const split = splitInjected(trimmed);
   peers?.push(...split.peers);
-  return split.typed === '' ? null : split.typed;
+  const clean = split.typed.trim();
+  if (clean === '' || INJECTED.test(clean) || INTERRUPTED.test(clean)) return null;
+  return clean;
 }
 
 /**
@@ -513,7 +515,7 @@ export async function chatFromLines(
   const chat = chatBuilder();
   const peers: ThreadPeerMessage[] = [];
   /** The person's last message and whether it was sent while the agent worked. */
-  let lastSaid: { text: string; steered: boolean } | null = null;
+  let lastSaid: { text: string; images: string; steered: boolean } | null = null;
   for await (const line of source) {
     // Cheap first: most lines are tool traffic and progress rows.
     if (!line.includes('"user"') && !line.includes('"assistant"') && !line.includes('"queued_command"')) continue;
@@ -548,9 +550,15 @@ export async function chatFromLines(
     // A message of images alone is still the person's.
     if (text === null && images.length === 0) continue;
     if (role === 'user') {
+      const imageKey = images.map(imageRef).join(',');
       // One message written both ways (folded in, then a line of its own) is shown once.
-      const repeat = lastSaid !== null && lastSaid.text === (text ?? '') && (lastSaid.steered || steered !== null) && chat.lastAgentText() === null;
-      lastSaid = { text: text ?? '', steered: steered !== null };
+      const repeat =
+        lastSaid !== null &&
+        lastSaid.text === (text ?? '') &&
+        lastSaid.images === imageKey &&
+        (lastSaid.steered || steered !== null) &&
+        chat.lastAgentText() === null;
+      lastSaid = { text: text ?? '', images: imageKey, steered: steered !== null };
       if (repeat) continue;
     }
     chat.add(role, text ?? '', isoOrNull(row['timestamp']), await describeImages(images), steered !== null);
@@ -1818,7 +1826,7 @@ export async function runThread(id: string, options: ThreadOptions = {}): Promis
     } catch {
       // Unreadable now (moved, or no permission): the snapshot still says something.
       if (snapshot === null) {
-        await learning;
+        stopAsking.abort();
         throw new ConsoleUsageError(`Thread ${id}'s transcript could not be read: ${transcript}`);
       }
     }
@@ -1841,7 +1849,7 @@ export async function runThread(id: string, options: ThreadOptions = {}): Promis
     } catch {
       // Unreadable now (moved, or no permission): the snapshot still says something.
       if (snapshot === null) {
-        await learning;
+        stopAsking.abort();
         throw new ConsoleUsageError(`Thread ${id}'s chat could not be read: ${recordPlace(record)}`);
       }
     }

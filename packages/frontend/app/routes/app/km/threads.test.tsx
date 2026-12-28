@@ -25,6 +25,7 @@ import type {
   ThreadDetail,
   ThreadsBridge,
 } from "@/components/km/threads/model";
+import { resetSentChats } from "@/components/km/threads/sent-chats";
 import {
   MARKS_KEY,
   pinThread,
@@ -388,6 +389,7 @@ beforeEach(() => {
   hoisted.doneFor.clear();
   hoisted.listeners.clear();
   hoisted.forgotten = [];
+  resetSentChats();
   hoisted.drawn = [];
   hoisted.emptyReads = 0;
   hoisted.efforts.clear();

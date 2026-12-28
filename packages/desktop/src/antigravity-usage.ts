@@ -144,6 +144,10 @@ export class AntigravityUsage {
       return kept.answer;
     const answer = this.ask();
     this.kept = { at: this.now(), answer };
+    // A failed ask is not kept: forget only this promise, never a newer ask.
+    void answer.then((result) => {
+      if (result === null && this.kept?.answer === answer) this.kept = null;
+    });
     return answer;
   }
 
@@ -157,11 +161,7 @@ export class AntigravityUsage {
       timeoutMs: USAGE_TIMEOUT_MS,
     }).catch(() => null);
     const limits = output === null ? null : antigravityLimitsOf(output);
-    if (limits === null || limits.length === 0) {
-      // A failed ask is not kept: the next one tries again.
-      this.kept = null;
-      return null;
-    }
+    if (limits === null || limits.length === 0) return null;
     return {
       vendor: "antigravity",
       billing: "subscription",

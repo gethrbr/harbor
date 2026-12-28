@@ -4,6 +4,8 @@
  * seconds later and the chat seemed lost meanwhile (founder, 12-14). The page
  * draws this stand-in until the list has the real chat.
  */
+import { useSyncExternalStore } from "react";
+
 import { type AgentThread, promptTitle } from "./model";
 
 /** A new chat drawn in the list before the list has read it. */
@@ -89,4 +91,70 @@ export function chatOfDraft(
   const found = sent.find((each) => each.thread.id === id);
   const own = found ? sentChatId(found, named) : named.get(id);
   return own && own !== id && listed(own) ? own : id;
+}
+
+// Module-level store for in-flight new chats so navigating away from /threads
+// (to Home, Memory, Projects, Settings) and back never wipes a running draft's row.
+let sentStore: readonly SentChat[] = [];
+const sentListeners = new Set<() => void>();
+
+function notifySent(): void {
+  for (const listener of sentListeners) listener();
+}
+
+function subscribeSent(listener: () => void): () => void {
+  sentListeners.add(listener);
+  return () => sentListeners.delete(listener);
+}
+
+/** The sent new chats still waiting to appear in the real list; survives route unmounts. */
+export function useSentChats(): readonly SentChat[] {
+  return useSyncExternalStore(
+    subscribeSent,
+    () => sentStore,
+    () => sentStore,
+  );
+}
+
+export function addSentChat(chat: SentChat): void {
+  sentStore = [
+    chat,
+    ...sentStore.filter((each) => each.thread.id !== chat.thread.id),
+  ];
+  notifySent();
+}
+
+export function dropSentChat(id: string): void {
+  const next = sentStore.filter((each) => each.thread.id !== id);
+  if (next.length === sentStore.length) return;
+  sentStore = next;
+  notifySent();
+}
+
+export function listSentChatAs(id: string, listedAs: string): void {
+  let changed = false;
+  sentStore = sentStore.map((each) => {
+    if (each.thread.id !== id || each.listedAs === listedAs) return each;
+    changed = true;
+    return { ...each, listedAs };
+  });
+  if (changed) notifySent();
+}
+
+export function filterSentChats(keep: (sent: SentChat) => boolean): void {
+  const next = sentStore.filter(keep);
+  if (next.length === sentStore.length) return;
+  sentStore = next;
+  notifySent();
+}
+
+export function hasSentChat(id: string): boolean {
+  return sentStore.some((each) => each.thread.id === id);
+}
+
+/** Forget every sent stand-in chat: for tests. */
+export function resetSentChats(): void {
+  if (sentStore.length === 0) return;
+  sentStore = [];
+  notifySent();
 }

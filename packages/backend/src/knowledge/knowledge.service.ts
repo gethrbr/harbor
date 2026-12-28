@@ -1235,8 +1235,18 @@ export class KnowledgeService {
     });
     finding.status = 'done';
     delete state.pending[finding.id];
-    await writeState(workspaceId, state);
+    const hasFileChanges = changes.some(isFileChange);
+    let snapshotDirty = false;
+    if (snapshot && hasFileChanges) {
+      const moves = afterWrite(snapshot, changes, []);
+      moveItemIds(state, moves);
+      snapshotDirty = true;
+    }
     if (snapshot && setSkillOverrides(snapshot, changes)) {
+      snapshotDirty = true;
+    }
+    await writeState(workspaceId, state);
+    if (snapshot && snapshotDirty) {
       await writeSnapshot(workspaceId, snapshot);
     }
     return entryId;
