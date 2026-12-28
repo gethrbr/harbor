@@ -141,35 +141,45 @@ export class SpaceService extends BaseService {
       where: { id: spaceId },
       select: { workspaceId: true },
     });
+    if (!space) {
+      throw new AppError('Space not found', 404);
+    }
 
     // A workspace always keeps one Space: it is where the first repo binds and
     // where knowledge with nowhere narrower to go is filed.
-    if (space?.workspaceId) {
-      const spaces = await this.prisma.space.count({
-        where: { workspaceId: space.workspaceId },
+    const spaces = await this.prisma.space.count({
+      where: { workspaceId: space.workspaceId },
+    });
+    if (spaces <= 1) {
+      throw new AppError(
+        "This is the workspace's only Space, so it can't be deleted. Create another Space first, or rename this one.",
+        409
+      );
+    }
+
+    // Preserve multi-Space conventions that also belong to other Spaces so
+    // Postgres ON DELETE CASCADE on `spaceId` does not wipe them out.
+    await this.prisma.$transaction(async (tx) => {
+      const multiSpace = await tx.convention.findMany({
+        where: { workspaceId: space.workspaceId, spaceIds: { has: spaceId } },
+        select: { id: true, spaceIds: true },
       });
-      if (spaces <= 1) {
-        throw new AppError(
-          "This is the workspace's only Space, so it can't be deleted. Create another Space first, or rename this one.",
-          409
-        );
+      for (const conv of multiSpace) {
+        const remaining = conv.spaceIds.filter((id) => id !== spaceId);
+        if (remaining.length > 0) {
+          await tx.convention.update({
+            where: { id: conv.id },
+            data: { spaceIds: remaining, spaceId: remaining[0] },
+          });
+        }
       }
-    }
-
-    // Off is "no row", so the reserved "work outside a
-    // repo" row goes with its Space rather than being left Space-less by the
-    // FK's SET NULL. Both in one transaction: a failed delete keeps the setting.
-    // Everything else scoped to the space cascades from the space row.
-    await this.prisma.$transaction([
-      this.prisma.repoBinding.deleteMany({
+      await tx.repoBinding.deleteMany({
         where: { spaceId, originUrl: OUTSIDE_REPOS_ORIGIN },
-      }),
-      this.prisma.space.delete({ where: { id: spaceId } }),
-    ]);
+      });
+      await tx.space.delete({ where: { id: spaceId } });
+    });
 
-    if (space?.workspaceId) {
-      this.fireKnowledgeGraphDeleteHook(space.workspaceId, spaceId);
-    }
+    this.fireKnowledgeGraphDeleteHook(space.workspaceId, spaceId);
   }
 
   /**

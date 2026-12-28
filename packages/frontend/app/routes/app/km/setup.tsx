@@ -23,7 +23,6 @@ import {
 } from "@/components/km/api";
 import { connectedById } from "@/components/km/connect-project";
 import { ListError } from "@/components/km/list-error";
-import { PAGE_GUTTER } from "@/components/km/page-frame";
 import { Loading, PageBar } from "@/components/km/parts";
 import { KM_NAMES } from "@/components/km/paths";
 import { statusOf, useDecisions } from "@/components/km/session-store";
@@ -167,7 +166,7 @@ export default function SetupRoute(): React.ReactElement {
       </>
     );
   }
-  if (!items.data || !findings.data || !ready || skills.isPending) {
+  if (!items.data || !findings.data || !ready) {
     return (
       <>
         <PageBar title={KM_NAMES.toFix} />
@@ -180,53 +179,56 @@ export default function SetupRoute(): React.ReactElement {
     (n, row) => n + row.cells.filter((c) => c.state === "gap").length,
     0,
   );
-  // What each agent reads where, under the things to fix: folded, since the
-  // strip above says it at a glance and Who gets what says it in full.
+  // Agent coverage and place-by-place details sit quietly below the items so
+  // the actual things to fix stay front and center.
   const setup = (
-    <div className="mt-4">
-      <Collapsible open={placesShown} onOpenChange={setPlacesShown}>
-        <FoldRow
-          open={placesShown}
-          hint={gaps > 0 ? `${gaps} gaps` : "No gaps"}
-        >
-          Place by place
-        </FoldRow>
-        <CollapsibleContent>
-          <p
-            className={cn(
-              "py-2 text-2xs leading-4 text-text-tertiary",
-              PAGE_GUTTER,
-            )}
+    <div className="mt-8 border-t border-border/60 pt-5">
+      <AgentStrip
+        statuses={statuses}
+        reads={reach.byAgent}
+        total={reach.total}
+        fixes={fixes}
+      />
+      <div className="mt-3 space-y-0.5">
+        <Collapsible open={placesShown} onOpenChange={setPlacesShown}>
+          <FoldRow
+            open={placesShown}
+            hint={gaps > 0 ? `${gaps} gaps` : "No gaps"}
           >
-            {gaps > 0
-              ? "Your rules for all projects first, then each project. An amber mark is a place where that agent misses rules. Click any cell to see its files and how to fix it."
-              : "Your rules for all projects first, then each project. Every agent gets every rule. Click any cell to see its files."}
-          </p>
-          <SetupMatrix
-            rows={rows}
-            agents={agents}
-            onOpen={open}
-            connected={connected}
-          />
-        </CollapsibleContent>
-      </Collapsible>
-      <Collapsible open={skillsShown} onOpenChange={setSkillsShown}>
-        <FoldRow open={skillsShown}>Where your skills are installed</FoldRow>
-        <CollapsibleContent>
-          {skills.isError ? (
-            <div className="py-1">
-              <ListError
-                className="px-4"
-                what="your agents' skills"
-                onRetry={() => void skills.refetch()}
-                retrying={skills.isFetching}
-              />
-            </div>
-          ) : (
-            <SkillsTable places={skillPlaces} agents={agents} />
-          )}
-        </CollapsibleContent>
-      </Collapsible>
+            Place by place
+          </FoldRow>
+          <CollapsibleContent>
+            <p className="py-2 text-2xs leading-4 text-text-tertiary">
+              {gaps > 0
+                ? "Your rules for all projects first, then each project. An amber mark is a place where that agent misses rules. Click any cell to see its files and how to fix it."
+                : "Your rules for all projects first, then each project. Every agent gets every rule. Click any cell to see its files."}
+            </p>
+            <SetupMatrix
+              rows={rows}
+              agents={agents}
+              onOpen={open}
+              connected={connected}
+            />
+          </CollapsibleContent>
+        </Collapsible>
+        <Collapsible open={skillsShown} onOpenChange={setSkillsShown}>
+          <FoldRow open={skillsShown}>Where your skills are installed</FoldRow>
+          <CollapsibleContent>
+            {skills.isError ? (
+              <div className="py-1">
+                <ListError
+                  className="px-4"
+                  what="your agents' skills"
+                  onRetry={() => void skills.refetch()}
+                  retrying={skills.isFetching}
+                />
+              </div>
+            ) : (
+              <SkillsTable places={skillPlaces} agents={agents} />
+            )}
+          </CollapsibleContent>
+        </Collapsible>
+      </div>
     </div>
   );
   return (
@@ -242,14 +244,6 @@ export default function SetupRoute(): React.ReactElement {
           agents={agents}
           learned={learned}
           missingAgents={statuses.filter((s) => !s.allClear).length}
-          top={
-            <AgentStrip
-              statuses={statuses}
-              reads={reach.byAgent}
-              total={reach.total}
-              fixes={fixes}
-            />
-          }
           below={setup}
         />
         {openCell && openRow ? (
@@ -282,10 +276,7 @@ function FoldRow({
     <CollapsibleTrigger asChild>
       <Button
         variant="ghost"
-        className={cn(
-          "h-11 w-full justify-start gap-2 rounded-lg text-xs font-normal text-text-secondary hover:bg-accent/60 hover:text-text-primary active:scale-100",
-          PAGE_GUTTER,
-        )}
+        className="h-10 w-full justify-start gap-2 rounded-lg px-2 text-xs font-normal text-text-secondary hover:bg-accent/60 hover:text-text-primary active:scale-100"
       >
         <ChevronRight
           aria-hidden

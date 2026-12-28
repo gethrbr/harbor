@@ -493,8 +493,23 @@ export class ProjectScripts {
   /** Stop every run (the app is quitting) and wait until each has exited, SIGKILL included. */
   async stopAll(): Promise<void> {
     const running = [...this.runs.values()].filter((run) => run.info.state === 'running');
+    if (running.length === 0) return;
     for (const run of running) this.kill(run);
-    await Promise.all(running.map((run) => run.exited));
+    // Bound shutdown so a detached grandchild holding stdout/stderr open can never hang app quit.
+    let deadline: ReturnType<typeof setTimeout> | null = null;
+    const capped = new Promise<void>((resolve) => {
+      deadline = setTimeout(resolve, this.killGraceMs + 1_500);
+      deadline.unref();
+    });
+    await Promise.race([Promise.all(running.map((run) => run.exited)).then(() => undefined), capped]);
+    if (deadline !== null) clearTimeout(deadline);
+    for (const run of running) {
+      if (run.info.state !== 'running') continue;
+      this.signal(run, 'SIGKILL');
+      run.child?.stdout?.destroy();
+      run.child?.stderr?.destroy();
+      this.close(run, 'stopped', null, 'SIGKILL');
+    }
   }
 
   private kill(run: Run): void {

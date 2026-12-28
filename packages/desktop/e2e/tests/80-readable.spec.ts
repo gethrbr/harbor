@@ -24,7 +24,7 @@ async function whole(box: Locator): Promise<boolean> {
 
 test("Rules files names OpenCode's global AGENTS.md by its own folder, not Codex's", async () => {
   const { page, env } = running;
-  await page.goto(`${env.webOrigin}/knowledge`);
+  await page.goto(`${env.webOrigin}/knowledge?view=table`);
   const row = page.getByRole('listitem').filter({ hasText: 'Ask before deleting any file.' }).first();
   await expect(row).toContainText('.config/opencode/AGENTS.md');
   await expect(row).not.toContainText('.codex/AGENTS.md');

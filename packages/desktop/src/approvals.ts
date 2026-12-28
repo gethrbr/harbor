@@ -520,9 +520,18 @@ export class ApprovalServer {
       // now and then so the line never looks dead.
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
       res.write(': waiting\n\n');
-      const keepAlive = setInterval(() => res.write(': waiting\n\n'), KEEP_ALIVE_MS);
+      const keepAlive = setInterval(() => {
+        if (res.writableEnded || res.destroyed) {
+          clearInterval(keepAlive);
+          return;
+        }
+        res.write(': waiting\n\n');
+      }, KEEP_ALIVE_MS);
+      keepAlive.unref();
+      res.once('close', () => clearInterval(keepAlive));
       const done = (await Promise.all(replies)).filter((reply): reply is RpcReply => reply !== null);
       clearInterval(keepAlive);
+      if (res.writableEnded || res.destroyed) return;
       for (const reply of done) res.write(`event: message\ndata: ${JSON.stringify(reply)}\n\n`);
       res.end();
       return;

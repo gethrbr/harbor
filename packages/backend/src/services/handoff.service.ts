@@ -437,10 +437,22 @@ export async function cancelHandoff(
     );
   }
   if (found.cancelledAt === null) {
-    await prisma.handoff.updateMany({
+    const { count } = await prisma.handoff.updateMany({
       where: { id: found.id, pickedAt: null, cancelledAt: null },
       data: { cancelledAt: now },
     });
+    if (count === 0) {
+      const latest = await prisma.handoff.findUnique({
+        where: { id: found.id },
+        select: { pickedAt: true },
+      });
+      if (latest?.pickedAt !== null && latest?.pickedAt !== undefined) {
+        throw new HandoffError(
+          'It was already picked up, so it can no longer be withdrawn.',
+          409
+        );
+      }
+    }
   }
   return prisma.handoff.findUniqueOrThrow({
     where: { id: found.id },

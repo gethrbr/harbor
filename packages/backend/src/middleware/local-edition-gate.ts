@@ -51,7 +51,8 @@ const isPublic = (req: Request): boolean => {
 
 /** Routers that authenticate every request themselves (see the credential rule above). */
 const SELF_AUTHENTICATING_PREFIXES = [
-  '/v1/runner',
+  '/v1/auth/runner-token/refresh',
+  '/v1/auth/runner-token/revoke',
   '/v1/context',
   '/v1/mcp-proxy',
   // The local MCP server, behind `local-mcp-pipe.ts`: it verifies every bearer

@@ -214,11 +214,17 @@ import {
   withoutOpinions,
 } from "@/components/km/threads/second-opinion-model";
 import {
+  addSentChat,
   chatOfDraft,
   draftsByChat,
+  dropSentChat,
+  filterSentChats,
+  hasSentChat,
+  listSentChatAs,
   type SentChat,
   sentChatId,
   sentChatRow,
+  useSentChats,
 } from "@/components/km/threads/sent-chats";
 import {
   FLOATING_WIDTH,
@@ -539,6 +545,10 @@ const LIST_LIMITS = { min: 240, max: 480 };
 /** How far the right panel can be dragged, on any tab. */
 const SIDE_LIMITS = { min: 260, max: 760 };
 
+// New-chat send metadata kept across route unmounts so leaving /threads while
+// a newly started chat is still answering never drops its model/effort/fork/combine.
+const pendingNewSends = new Map<string, NewSend>();
+
 export default function ThreadsPage(): React.ReactElement {
   const blocked = cannotRead();
   const { data, error, isPending, refetch, isRefetching } = useQuery({
@@ -613,9 +623,9 @@ export default function ThreadsPage(): React.ReactElement {
   const [titleAsks, setTitleAsks] = useState<TitleCandidate[]>([]);
   const aiTitles = useAiTitles(titleAsks, useChatPrefs().prefs.aiTitles);
   // New chats whose first message went out and that the list has not read
-  // yet (their agent writes the chat's file only once it starts): drawn at
-  // once from what you sent, and gone when the list has the real one.
-  const [sentChats, setSentChats] = useState<readonly SentChat[]>([]);
+  // yet (their agent writes the chat's file only once it starts): kept in a
+  // module store so leaving /threads and coming back never drops them.
+  const sentChats = useSentChats();
   // The id each new chat's agent named it while it still answers: its
   // stand-in goes as soon as the list reads the chat under that id.
   const newChatIds = useNewChatIds();
@@ -633,14 +643,10 @@ export default function ThreadsPage(): React.ReactElement {
     [data, waitingToList, aiTitles],
   );
   const dropSent = useCallback((id: string): void => {
-    setSentChats((before) => before.filter((sent) => sent.thread.id !== id));
+    dropSentChat(id);
   }, []);
   const listSentAs = useCallback((id: string, listedAs: string): void => {
-    setSentChats((before) =>
-      before.map((sent) =>
-        sent.thread.id === id ? { ...sent, listedAs } : sent,
-      ),
-    );
+    listSentChatAs(id, listedAs);
   }, []);
   // Once the list has a sent chat, its stand-in goes for good. A chat its
   // agent named keeps the name and pin you gave its stand-in, as a Claude Code
@@ -653,7 +659,7 @@ export default function ThreadsPage(): React.ReactElement {
       for (const sent of sentChats.filter(listed)) {
         carryMarks(sent.thread.id, sentChatId(sent, newChatIds));
       }
-      setSentChats((before) => before.filter((sent) => !listed(sent)));
+      filterSentChats((sent) => !listed(sent));
     }
   }, [data, sentChats, newChatIds]);
   // The draft id each named new chat went out under, kept while the page
@@ -1423,9 +1429,16 @@ export default function ThreadsPage(): React.ReactElement {
   const newFolder = newChoice.folder ?? focusFolder ?? folders[0] ?? null;
   // A new chat gets its id before it is sent; a fresh one after each start.
   const [newId, setNewId] = useState(() => crypto.randomUUID());
-  // The draft the New chat page shows now, or null on a chat.
+  // The draft the New chat page shows now, or null on a chat (and cleared on unmount
+  // so leaving /threads never lets a finished draft yank navigation on another page).
   const shownDraft = useRef<string | null>(null);
   shownDraft.current = startingNew ? newId : null;
+  useEffect(
+    () => () => {
+      shownDraft.current = null;
+    },
+    [],
+  );
   const target: RunTarget | null = startingNew
     ? { id: newId, vendor: newChoice.vendor, cwd: newFolder, newChat: true }
     : agentSwitch.target;
@@ -1457,16 +1470,18 @@ export default function ThreadsPage(): React.ReactElement {
       if (!sessionId) dropSent(sentFrom);
       handoffDone.current(sessionId, sentFrom);
       if (switchDone.current(sessionId, sentFrom)) return;
-      if (!startingNew) {
+      const isNewDraft = pendingNewSends.has(sentFrom) || hasSentChat(sentFrom);
+      if (!startingNew && !isNewDraft) {
         refreshChat();
         return;
       }
+      if (!startingNew) refreshChat();
       // What this New chat's first message went with, by its draft id: a later
       // New chat sent meanwhile has its own, and the one shown now is not touched.
       const draftId = sentFrom;
-      const sentWith = newSends.current.get(draftId);
-      newSends.current.delete(draftId);
       if (!sessionId) return;
+      const sentWith = pendingNewSends.get(draftId);
+      pendingNewSends.delete(draftId);
       // The agent named the chat its own id (Codex does): its stand-in waits for that one.
       if (sessionId !== draftId) listSentAs(draftId, sessionId);
       // The account the first message ran on stays the chat's.
@@ -1511,10 +1526,6 @@ export default function ThreadsPage(): React.ReactElement {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- see above
     [startingNew, refreshChat, client, params],
   );
-  // What each new chat's first message went with, by its draft id, for the
-  // chat it becomes: the level, and the fork it carried for its link back.
-  // Kept after you leave New chat, as the first answer may end in another chat.
-  const newSends = useRef(new Map<string, NewSend>());
   // Plan mode falls back to Look only on an agent that cannot plan; effort
   // goes only to an agent whose CLI takes a level.
   const runVendor = target?.vendor ?? null;
@@ -1530,7 +1541,11 @@ export default function ThreadsPage(): React.ReactElement {
       : null);
   const runModel = modelFor(
     runVendor,
-    startingNew ? newChoice.model : (agentSwitch.pending?.model ?? shownModel),
+    startingNew
+      ? newChoice.model
+      : agentSwitch.pending
+        ? agentSwitch.pending.model
+        : shownModel,
   );
   const { run, send, steer, stop, clear, queue } = useThreadRun(
     target,
@@ -1857,7 +1872,7 @@ export default function ThreadsPage(): React.ReactElement {
                 effort={effortOf(
                   open ? (chatEfforts[open.id] ?? null) : null,
                   boxVendor,
-                  agentSwitch.pending?.model ?? openModel,
+                  runModel,
                 )}
                 onEffort={(effort) => {
                   if (open) setChatEffort(open.id, effort);
@@ -1911,7 +1926,7 @@ export default function ThreadsPage(): React.ReactElement {
     const copyId = crypto.randomUUID();
     const firstText = run.prompt;
     if (!continueInCopy(target.id, copyId)) return;
-    newSends.current.set(copyId, {
+    pendingNewSends.set(copyId, {
       effort: effortOf(
         efforts[target.vendor] ?? null,
         target.vendor,
@@ -2003,7 +2018,13 @@ export default function ThreadsPage(): React.ReactElement {
       combine?: readonly CombineSource[];
     } = {},
   ): Promise<boolean> => {
-    if (run?.running || queue) return send(text, images);
+    if (
+      (run !== null && !run.error) ||
+      queue ||
+      sentNewIds.current.has(newId)
+    ) {
+      return send(text, images);
+    }
     let cwd: string | undefined;
     if (newChoice.worktree && newFolder) {
       const make = threadsBridge()?.createWorktree;
@@ -2037,7 +2058,7 @@ export default function ThreadsPage(): React.ReactElement {
       }
     }
     const draftId = newId;
-    newSends.current.set(draftId, {
+    pendingNewSends.set(draftId, {
       effort: effortOf(
         efforts[newChoice.vendor] ?? null,
         newChoice.vendor,
@@ -2068,23 +2089,26 @@ export default function ThreadsPage(): React.ReactElement {
         ? { leftOffExclude: options.leftOffExclude }
         : {}),
     });
-    if (!taken) newSends.current.delete(draftId);
+    if (!taken) pendingNewSends.delete(draftId);
     else {
       sentNewIds.current.add(draftId);
       const folder = cwd ?? newFolder;
-      setSentChats((before) => [
-        {
-          thread: sentChatRow({
-            id: draftId,
-            vendor: newChoice.vendor,
-            cwd: folder,
-            repo: threads.find((thread) => thread.cwd === folder)?.repo ?? null,
-            text,
-          }),
-          listedAs: null,
-        },
-        ...before,
-      ]);
+      const baseFolder = newFolder ?? folder;
+      addSentChat({
+        thread: sentChatRow({
+          id: draftId,
+          vendor: newChoice.vendor,
+          cwd: folder,
+          repo:
+            threads.find((thread) => thread.cwd === baseFolder)?.repo ??
+            threads.find((thread) => thread.cwd === folder)?.repo ??
+            (baseFolder
+              ? (baseFolder.split(/[/\\]/).filter(Boolean).pop() ?? null)
+              : null),
+          text,
+        }),
+        listedAs: null,
+      });
     }
     // Nothing started: the worktree made for it goes again (its branch stays).
     const made = harborWorktreeOf(cwd ?? null);

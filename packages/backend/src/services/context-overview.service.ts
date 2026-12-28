@@ -11,6 +11,7 @@ import {
   clampContextCharBudget,
 } from '@/lib/constants/context-budget';
 import { AppError } from '@/middleware/error-handler';
+import { REAL_REPO_BINDINGS } from '@/utils/origin-url';
 
 import { BaseService } from './base.service';
 import { serviceRegistry } from './service-registry';
@@ -170,7 +171,7 @@ export class ContextOverviewService extends BaseService {
         // A repo binds to a PROJECT, which is why the sixth kind is a
         // one-line query.
         this.prisma.repoBinding.findMany({
-          where: { workspaceId, spaceId },
+          where: { workspaceId, spaceId, ...REAL_REPO_BINDINGS },
           select: {
             id: true,
             originUrl: true,

@@ -46,7 +46,7 @@ function memoryDir(): string {
 }
 
 async function openNotes(): Promise<void> {
-  await running.page.goto(`${running.env.webOrigin}/knowledge?type=notes`);
+  await running.page.goto(`${running.env.webOrigin}/knowledge?view=table&type=notes`);
   await expect(running.page.getByRole('region', { name: 'Agent memory' })).toBeVisible();
 }
 

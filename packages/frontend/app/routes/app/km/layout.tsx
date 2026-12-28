@@ -16,7 +16,7 @@ import { Outlet } from "react-router";
 
 import { useLaunchScan } from "@/components/km/launch-scan";
 import { undoLastDecision } from "@/components/km/session-store";
-import { isTypingTarget } from "@/lib/keyboard";
+import { isOverlayOpen, isTypingTarget } from "@/lib/keyboard";
 
 export default function KnowledgeManagerLayout(): React.ReactElement {
   // Every finished scan fetches the knowledge reads again (`launch-scan.ts`).
@@ -25,8 +25,12 @@ export default function KnowledgeManagerLayout(): React.ReactElement {
     const down = (event: KeyboardEvent): void => {
       const command = event.metaKey || event.ctrlKey;
       if (!command || event.altKey || event.shiftKey) return;
-      // ⌘Z in a text field is the field's own undo.
-      if (event.key.toLowerCase() === "z" && !isTypingTarget(event)) {
+      // ⌘Z in a text field or behind a dialog/command palette is theirs.
+      if (
+        event.key.toLowerCase() === "z" &&
+        !isTypingTarget(event) &&
+        !isOverlayOpen()
+      ) {
         event.preventDefault();
         void undoLastDecision();
       }

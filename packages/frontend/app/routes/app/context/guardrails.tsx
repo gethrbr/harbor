@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useId, useMemo, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { formatDistanceStrict, formatDistanceToNow } from "date-fns";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
@@ -2278,6 +2285,12 @@ export function GuardrailsTable({
     status: (row) => modeRank(row.mode),
   });
   const [openId, setOpenId] = useState<string | null>(openFirst);
+  const prevOpenFirstRef = useRef<string | null>(openFirst);
+  useEffect(() => {
+    if (openFirst === prevOpenFirstRef.current) return;
+    prevOpenFirstRef.current = openFirst;
+    if (openFirst) setOpenId(openFirst);
+  }, [openFirst]);
   const closePane = useCallback(() => setOpenId(null), []);
   // One deleted while open closes its pane with it.
   const opened = rows.find((row) => row.id === openId) ?? null;

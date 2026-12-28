@@ -358,15 +358,18 @@ export const replayWithAcp: AcpReplay = (id, cwd) =>
     const updates: unknown[] = [];
     let loaded = false;
     let settled = false;
+    let usageTimer: ReturnType<typeof setTimeout> | null = null;
     const done = (value: unknown[] | null): void => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      if (usageTimer !== null) clearTimeout(usageTimer);
       child.stdin?.end();
+      child.stdout?.destroy();
       child.kill('SIGTERM');
       resolve(value);
     };
-    const timer = setTimeout(() => done(null), REPLAY_TIMEOUT_MS);
+    const timer = setTimeout(() => done(loaded ? updates : null), REPLAY_TIMEOUT_MS);
     const send = (message: Record<string, unknown>): void => {
       child.stdin?.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
     };
@@ -397,7 +400,7 @@ export const replayWithAcp: AcpReplay = (id, cwd) =>
         // The chat is all here. Its usage follows the answer, so wait a moment for it;
         // without it the chat is read all the same.
         loaded = true;
-        setTimeout(() => done(updates), USAGE_WAIT_MS);
+        usageTimer = setTimeout(() => done(updates), USAGE_WAIT_MS);
       }
     };
     let pending = '';
@@ -416,8 +419,8 @@ export const replayWithAcp: AcpReplay = (id, cwd) =>
         if (isRecord(message)) onMessage(message);
       }
     });
-    child.on('error', () => done(null));
-    child.on('close', () => done(null));
+    child.on('error', () => done(loaded ? updates : null));
+    child.on('close', () => done(loaded ? updates : null));
     send({ id: 1, method: 'initialize', params: { protocolVersion: 1, clientCapabilities: {} } });
   });
 

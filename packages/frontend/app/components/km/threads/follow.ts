@@ -113,6 +113,13 @@ export function useFollowFoot(reduced: boolean): {
     const el = scrollerRef.current;
     if (el && state.current.pinned && glide.current === null) {
       el.scrollTop = el.scrollHeight;
+      // Record the programmatic scroll position so a small upward gesture right
+      // after streaming grows the pane still reads as `spot.top < state.top`.
+      state.current = {
+        ...state.current,
+        top: el.scrollTop,
+        height: el.scrollHeight,
+      };
     }
   }, []);
 

@@ -64,6 +64,7 @@ export function useGlobalShortcuts() {
         if (prefixTimerRef.current) clearTimeout(prefixTimerRef.current);
         prefixTimerRef.current = null;
         e.preventDefault();
+        e.stopPropagation();
         const to = GO_TO[e.key.toLowerCase()];
         if (to) void navigate(to);
         return;
@@ -83,6 +84,7 @@ export function useGlobalShortcuts() {
       // ── Single-letter shortcuts ─────────────────────────────────────────
       switch (e.key) {
         case "?":
+          if (isOverlayOpen()) break;
           e.preventDefault();
           openShortcuts();
           break;

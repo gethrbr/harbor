@@ -420,19 +420,47 @@ function main(): void {
     );
   };
 
-  const watcher = rulesWatcher(() => {
+  let inFlightWrites = 0;
+  let deferredScan = false;
+  const scheduleWatchedScan = (): void => {
+    if (inFlightWrites > 0) {
+      deferredScan = true;
+      return;
+    }
     scan().catch(() => undefined);
+  };
+  const withWriteLock = async <T>(work: () => Promise<T>): Promise<T> => {
+    inFlightWrites += 1;
+    try {
+      // Let any in-flight background scan finish before modifying files on disk,
+      // so it cannot post a stale pre-write or pre-undo snapshot after this write lands.
+      while (state.scanning !== null) {
+        await state.scanning.catch(() => undefined);
+      }
+      return await work();
+    } finally {
+      inFlightWrites -= 1;
+      if (inFlightWrites === 0 && deferredScan) {
+        deferredScan = false;
+        scan().catch(() => undefined);
+      }
+    }
+  };
+
+  const watcher = rulesWatcher(() => {
+    scheduleWatchedScan();
   });
   // A project first used today (a new Claude Code project folder, a Codex session in a
   // repo the scan does not list) is scanned today.
   const sessions = sessionsWatcher(transcriptRoots(process.env, homedir()), () => {
-    scan().catch(() => undefined);
+    scheduleWatchedScan();
   });
 
   /** Record where the scan stands and tell the page. */
   const setScanState = (next: ScanStep): void => {
     state.scanState = { ...next, seq: state.scanState.seq + 1 };
-    state.window?.webContents.send(CHANNELS.scanState, state.scanState);
+    const page = state.window && !state.window.isDestroyed() ? state.window.webContents : null;
+    if (page && !page.isDestroyed()) page.send(CHANNELS.scanState, state.scanState);
   };
 
   /** One scan at a time; a second ask while one runs waits for it. */
@@ -466,15 +494,20 @@ function main(): void {
   const connect = async (): Promise<void> => {
     const win = state.window;
     if (win === null) return;
+    const gone = (): boolean => win.isDestroyed() || state.window !== win;
     try {
       const { origin, apiUrl } = await appOrigin();
+      if (gone()) return;
       state.origin = origin;
       state.apiUrl = apiUrl;
       if (!(await localAppAnswers(origin))) {
+        if (gone()) return;
         await win.loadURL(statusPage('Starting Harbor', 'Harbor is starting on this computer. The first start can take a minute.'));
         await startLocalApp(state.run, origin);
       }
+      if (gone()) return;
       const link = await signInLink(state.run);
+      if (gone()) return;
       if (new URL(link).origin !== origin) throw new CliError(`The sign-in link points away from ${origin}, so the app did not open it.`);
       const devOrigin = devFrontendOrigin();
       if (devOrigin === null) {
@@ -487,9 +520,12 @@ function main(): void {
         await win.loadURL(devOrigin + link.slice(origin.length));
       }
     } catch (err) {
+      if (gone()) return;
       fail('Harbor did not open', err);
       return;
     }
+    // Kick off the scan right away so listedProjects populates ASAP.
+    scan().catch(() => undefined);
     // A write the last run made but never reported goes into History now.
     const apiUrl = state.apiUrl;
     if (apiUrl !== null) {
@@ -507,7 +543,6 @@ function main(): void {
       });
     }
     await refreshCount();
-    scan().catch(() => undefined);
     askUsage();
   };
 
@@ -664,13 +699,15 @@ pre{margin:0;padding:16px;font:12px/1.5 ui-monospace,Menlo,monospace;white-space
 
   /** Show the diff and write the page's changes, after the same checks every write gets. */
   const writeFromPage = async (changes: Change[]): Promise<ApplyResult> => {
-    // Harbor may have planned this from a newer scan than the app's own (a terminal
-    // `harbor knowledge --send`, an undo that moved a skill back): read this Mac again
-    // before calling a path unscanned, so the refusal is never only the app lagging.
-    if (outsideScan(changes, state.scanned, state.makeable) !== null) await scan().catch(() => undefined);
-    const { stale, ...result } = await writeChanges(changes, confirm, {
-      files: state.scanned,
-      makeable: state.makeable,
+    const { stale, ...result } = await withWriteLock(async () => {
+      // Harbor may have planned this from a newer scan than the app's own (a terminal
+      // `harbor knowledge --send`, an undo that moved a skill back): read this Mac again
+      // before calling a path unscanned, so the refusal is never only the app lagging.
+      if (outsideScan(changes, state.scanned, state.makeable) !== null) await scan().catch(() => undefined);
+      return writeChanges(changes, confirm, {
+        files: state.scanned,
+        makeable: state.makeable,
+      });
     });
     // A Cancel is the person's choice, not a failure to report.
     if (!result.ok && !result.cancelled && result.error) state.lastFailure = result.error;
@@ -727,12 +764,18 @@ pre{margin:0;padding:16px;font:12px/1.5 ui-monospace,Menlo,monospace;white-space
       await showError('Harbor could not find that change in History. Reload the page and try again.');
       return { ok: false };
     }
-    // Files first, the same steps `harbor history undo` takes.
-    const result = await putFilesBack(row, confirm, async () => ({
-      files: state.scanned,
-      makeable: state.makeable,
-    }));
-    if (!result.ok) await showError(result.error ?? 'Nothing was changed.');
+    // Files first, the same steps `harbor history undo` takes. Refresh the scan
+    // first if state is empty or any undo path falls outside the cached scan.
+    const result = await withWriteLock(() =>
+      putFilesBack(row, confirm, async () => {
+        if (state.scanned.size === 0 || outsideScan(row.undo, state.scanned, state.makeable) !== null) {
+          await scan().catch(() => undefined);
+        }
+        return { files: state.scanned, makeable: state.makeable };
+      })
+    );
+    if (!result.ok && !result.cancelled) await showError(result.error ?? 'Nothing was changed.');
+    if (result.ok) setTimeout(() => void refreshCount(), 3000);
     return { ok: result.ok };
   });
 
@@ -1156,6 +1199,7 @@ pre{margin:0;padding:16px;font:12px/1.5 ui-monospace,Menlo,monospace;white-space
         void turn.finish().finally(deliver);
       } else deliver();
     };
+  const startingThreads = new Set<string>();
   // The box under a thread: send the words to the thread's agent, carrying on that chat,
   // and stream its reply to the page that asked, and to no other.
   ipcMain.handle(CHANNELS.threadSend, async (event, request: unknown): Promise<ThreadSendReply> => {
@@ -1164,19 +1208,27 @@ pre{margin:0;padding:16px;font:12px/1.5 ui-monospace,Menlo,monospace;white-space
         ok: false,
         error: 'Only the Harbor page can write to a thread.',
       };
-    // "Send now" stops the run and sends at once: wait for the stopped agent to exit.
-    await threadRuns.waitForExit(typeof request === 'object' && request !== null ? (request as { id?: unknown }).id : undefined);
-    // The tree before the turn, unless a run is going in this chat (that send is turned away).
     const sendId = typeof request === 'object' && request !== null ? (request as { id?: unknown }).id : undefined;
-    const turn = typeof sendId === 'string' && threadRuns.isRunning(sendId) ? null : await threadCheckpoints.begin(request);
-    const page: RunPage = { sender: event.sender, turn };
-    const reply = threadRuns.send(request, sinkTo(page));
-    if (reply.ok) {
-      runPages.set(reply.runId, page);
-    } else {
-      void turn?.discard();
+    if (typeof sendId === 'string' && startingThreads.has(sendId)) {
+      return { ok: false, error: 'A message is already starting in this chat.' };
     }
-    return reply;
+    if (typeof sendId === 'string') startingThreads.add(sendId);
+    try {
+      // "Send now" stops the run and sends at once: wait for the stopped agent to exit.
+      await threadRuns.waitForExit(sendId);
+      // The tree before the turn, unless a run is going in this chat (that send is turned away).
+      const turn = typeof sendId === 'string' && threadRuns.isRunning(sendId) ? null : await threadCheckpoints.begin(request);
+      const page: RunPage = { sender: event.sender, turn };
+      const reply = threadRuns.send(request, sinkTo(page));
+      if (reply.ok) {
+        runPages.set(reply.runId, page);
+      } else {
+        void turn?.discard();
+      }
+      return reply;
+    } finally {
+      if (typeof sendId === 'string') startingThreads.delete(sendId);
+    }
   });
   // A page that lost its run (a reload, a renderer that crashed) asks for it again: it
   // gets the run so far, and the run's further events go to it from now on.
@@ -1187,9 +1239,9 @@ pre{margin:0;padding:16px;font:12px/1.5 ui-monospace,Menlo,monospace;white-space
     if (running === null) return null;
     const before = runPages.get(running.runId);
     if (before !== undefined) {
-      // The turn goes with the run to its new page, and is kept there once.
+      // Share the idempotent TurnRecorder so both an original draft sink and an
+      // aliased session-id sink await the after-checkpoint before emitting `done`.
       page.turn = before.turn;
-      before.turn = null;
     }
     runPages.set(running.runId, page);
     return running;
@@ -1232,22 +1284,28 @@ pre{margin:0;padding:16px;font:12px/1.5 ui-monospace,Menlo,monospace;white-space
   ipcMain.handle(CHANNELS.threadRevert, async (event, request: unknown): Promise<TurnRevertReply> => {
     if (!trusted(event)) return { ok: false, error: 'Only the Harbor page can revert a turn.' };
     const id = chatIdOf(request);
-    if (typeof id === 'string' && threadRuns.isRunning(id)) {
-      return {
-        ok: false,
-        error: 'The agent is still answering in this chat. Stop it first, then revert.',
-      };
+    if (typeof id === 'string') {
+      await threadRuns.waitForExit(id);
+      if (threadRuns.isRunning(id)) {
+        return {
+          ok: false,
+          error: 'The agent is still answering in this chat. Stop it first, then revert.',
+        };
+      }
     }
     return threadCheckpoints.revert(request);
   });
   ipcMain.handle(CHANNELS.threadUndoRevert, async (event, request: unknown): Promise<RevertUndoReply> => {
     if (!trusted(event)) return { ok: false, error: 'Only the Harbor page can undo a revert.' };
     const id = chatIdOf(request);
-    if (typeof id === 'string' && threadRuns.isRunning(id)) {
-      return {
-        ok: false,
-        error: 'The agent is still answering in this chat. Stop it first, then undo.',
-      };
+    if (typeof id === 'string') {
+      await threadRuns.waitForExit(id);
+      if (threadRuns.isRunning(id)) {
+        return {
+          ok: false,
+          error: 'The agent is still answering in this chat. Stop it first, then undo.',
+        };
+      }
     }
     return threadCheckpoints.undoRevert(request);
   });
@@ -1358,22 +1416,28 @@ pre{margin:0;padding:16px;font:12px/1.5 ui-monospace,Menlo,monospace;white-space
   ipcMain.handle(CHANNELS.gitCommit, async (event, request: unknown): Promise<GitCommitReply> => {
     if (!trusted(event)) return { ok: false, error: 'Only the Harbor page can commit.' };
     const id = chatIdOf(request);
-    if (typeof id === 'string' && threadRuns.isRunning(id)) {
-      return {
-        ok: false,
-        error: 'The agent is still answering in this chat. Stop it or let it finish, then commit.',
-      };
+    if (typeof id === 'string') {
+      await threadRuns.waitForExit(id);
+      if (threadRuns.isRunning(id)) {
+        return {
+          ok: false,
+          error: 'The agent is still answering in this chat. Stop it or let it finish, then commit.',
+        };
+      }
     }
     return commitFiles(request, invocation.env);
   });
   ipcMain.handle(CHANNELS.gitUndoCommit, async (event, request: unknown): Promise<GitUndoReply> => {
     if (!trusted(event)) return { ok: false, error: 'Only the Harbor page can undo a commit.' };
     const id = chatIdOf(request);
-    if (typeof id === 'string' && threadRuns.isRunning(id)) {
-      return {
-        ok: false,
-        error: 'The agent is still answering in this chat. Stop it or let it finish, then undo.',
-      };
+    if (typeof id === 'string') {
+      await threadRuns.waitForExit(id);
+      if (threadRuns.isRunning(id)) {
+        return {
+          ok: false,
+          error: 'The agent is still answering in this chat. Stop it or let it finish, then undo.',
+        };
+      }
     }
     return undoCommit(request, invocation.env);
   });
@@ -1559,8 +1623,12 @@ pre{margin:0;padding:16px;font:12px/1.5 ui-monospace,Menlo,monospace;white-space
   // A dev server's address: local addresses only, in the person's browser.
   ipcMain.handle(CHANNELS.openScriptUrl, async (event, url: unknown): Promise<{ ok: boolean }> => {
     if (!trusted(event) || !isLocalUrl(url)) return { ok: false };
-    await shell.openExternal(url);
-    return { ok: true };
+    try {
+      await shell.openExternal(url);
+      return { ok: true };
+    } catch {
+      return { ok: false };
+    }
   });
   // The terminal drawer. Keys and sizes come by `send`, so typing never waits on a reply.
   ipcMain.handle(
@@ -1787,11 +1855,18 @@ pre{margin:0;padding:16px;font:12px/1.5 ui-monospace,Menlo,monospace;white-space
     // On macOS the menu bar count stays until Quit; elsewhere closing the window quits.
     if (process.platform !== 'darwin') app.quit();
   });
+  let stoppingScripts = false;
   app.on('before-quit', (event) => {
     // Scripts still running get SIGTERM, and SIGKILL after 3 seconds; then the quit goes on.
     if (projectScripts.hasRunning()) {
       event.preventDefault();
-      void projectScripts.stopAll().finally(() => app.quit());
+      if (!stoppingScripts) {
+        stoppingScripts = true;
+        void projectScripts.stopAll().finally(() => {
+          stoppingScripts = false;
+          app.quit();
+        });
+      }
       return;
     }
     watcher.close();

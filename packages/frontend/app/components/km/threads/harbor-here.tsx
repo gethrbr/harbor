@@ -151,6 +151,17 @@ export function agentLink(
   return { state: "connected" };
 }
 
+/** Harbor is bound to this folder's repo, by `harbor status`'s Repo line; null when unknown. */
+export function repoBound(
+  checks: readonly FolderCheck[] | null,
+): boolean | null {
+  const line = checks?.find((check) => check.label === "Repo");
+  if (!line) return null;
+  if (line.state === "ok") return true;
+  if (line.state === "fail" || line.state === "warn") return false;
+  return null;
+}
+
 /** Harbor on (true) or paused (false) in the folder's project, by the Recording line; null when unknown. */
 export function recordingOn(
   checks: readonly FolderCheck[] | null,
@@ -215,8 +226,22 @@ export function useHarborHere(
   const agent = agentName(vendor);
 
   const recheck = async (): Promise<FolderSetupReply | undefined> => {
-    await client.invalidateQueries({ queryKey: FOLDER_SETUP_KEY });
-    return client.getQueryData<FolderSetupReply>([...FOLDER_SETUP_KEY, folder]);
+    const key = [...FOLDER_SETUP_KEY, folder];
+    const read = hereBridge()?.folderSetup;
+    await client.invalidateQueries({
+      queryKey: FOLDER_SETUP_KEY,
+      refetchType: "none",
+    });
+    if (read && folder) {
+      // Fetch once even if this folder's query became inactive while the user switched chats.
+      return client.fetchQuery({
+        queryKey: key,
+        queryFn: () => read(folder),
+        staleTime: 0,
+      });
+    }
+    await client.refetchQueries({ queryKey: FOLDER_SETUP_KEY });
+    return client.getQueryData<FolderSetupReply>(key);
   };
 
   const addProject = async (): Promise<void> => {
@@ -236,7 +261,10 @@ export function useHarborHere(
     try {
       const reply = await connect();
       if (reply.ok) {
-        await client.invalidateQueries({ queryKey: kmKeys.all });
+        await Promise.all([
+          client.invalidateQueries({ queryKey: kmKeys.all }),
+          client.invalidateQueries({ queryKey: ["repo-bindings"] }),
+        ]);
         toast.success(`Harbor is on in ${reply.project.name}`, {
           description:
             "Its chats now get your rules and Harbor learns from them.",
@@ -316,10 +344,12 @@ export function useHarborHere(
     }
   };
 
+  const bound = repoBound(checks);
+
   return {
     supported,
     project,
-    connected: repo?.connected,
+    connected: bound ?? repo?.connected,
     checks,
     guardOn: setup.data?.ok ? setup.data.guardOn : null,
     link,
@@ -394,6 +424,8 @@ function SpaceRow({
     (origin ? rows.find((row) => row.originUrl === origin) : undefined) ??
     bindingFor(rows, folder, repo);
   if (!binding) return null;
+  // Don't flash "No Space" while the Spaces list is still loading.
+  if (binding.spaceId !== null && tree.data === undefined) return null;
   const spaces = tree.data?.spaces ?? [];
   const current = spaces.find((space) => space.id === binding.spaceId);
   const others = spaces.filter((space) => space.id !== binding.spaceId);
@@ -470,7 +502,8 @@ export function HarborHereRows({
     <>
       <Property label="Project">
         {name && <span className="min-w-0 truncate">{name}</span>}
-        {on ? null : here.connected === false || !here.project ? (
+        {on ? null : here.connected === false ||
+          (here.checks !== null && !here.project && here.connected !== true) ? (
           <>
             {!name && (
               <span className="min-w-0 truncate font-normal text-text-tertiary">
@@ -563,7 +596,7 @@ export function HarborHereHint({
       </span>
     );
   }
-  if (here.supported && here.connected !== true && here.checks !== null) {
+  if (here.supported && here.connected === false && here.checks !== null) {
     return (
       <span className="inline-flex items-center gap-2">
         <span>Runs in {where}. Harbor isn&apos;t on in this project.</span>
@@ -594,7 +627,7 @@ export function NewChatFolderOffer({
       </p>
     );
   }
-  if (!folder || !here.supported || here.connected === true) return null;
+  if (!folder || !here.supported || here.connected !== false) return null;
   // Wait for the list: a folder is "not added" only once the app has said so.
   if (here.checks === null) return null;
   return (

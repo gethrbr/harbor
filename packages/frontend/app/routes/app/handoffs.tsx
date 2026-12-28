@@ -587,7 +587,8 @@ function HandoffsBody({
 function HandoffsPage(): React.ReactElement {
   const [params, setParams] = useSearchParams();
   const openId = params.get("id");
-  const { data, isLoading, isError, refetch, isFetching } = useHandoffs("mine");
+  const { data, isLoading, isPending, isError, refetch, isFetching } =
+    useHandoffs("mine");
   const open = openId ? (data?.find((row) => row.id === openId) ?? null) : null;
 
   const setOpenId = useCallback(
@@ -616,7 +617,7 @@ function HandoffsPage(): React.ReactElement {
       <h1 className="sr-only">{TITLE}</h1>
       <SidePaneLayout>
         <PageScroll>
-          {isLoading ? (
+          {isLoading || (isPending && !isError) ? (
             <HandoffsSkeleton />
           ) : isError || !data ? (
             <div className="pt-4">

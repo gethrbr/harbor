@@ -804,6 +804,9 @@ function antigravityCommand(rawName, args, unclear) {
   const all = agreedText(args, ANTIGRAVITY_COMMAND_KEYS);
   if (all.clash) unclear.push('it carries two different commands');
   const command = own === undefined ? all.value : stringField(args[own]);
+  // Pressing Enter (`"\n"` / `"\r\n"`) or terminating a background command via `send_command_input`
+  // has no shell text to inspect; treat it as empty rather than an unreadable command.
+  if (rawName === 'send_command_input' && (args.Terminate === true || /^[\r\n]+$/.test(command))) return '';
   if (command.trim() === '') unclear.push('it carries no command Harbor can read');
   return command;
 }
@@ -975,8 +978,11 @@ export function adoptAntigravityInput(input) {
     const runsIn = tool === 'Bash' && isRecord(toolInput) ? stringField(antigravityArg(toolInput.Cwd)).trim() : '';
     if (runsIn !== '') {
       const workspace = stringField(input.cwd);
+      const workspaces = Array.isArray(input.workspacePaths)
+        ? input.workspacePaths.filter((p) => typeof p === 'string' && p.trim() !== '')
+        : [workspace].filter((p) => p !== '');
       const target = againstCwd(runsIn, workspace);
-      if (sameWorkspaceRepo(workspace, target)) input.cwd = target;
+      if (workspaces.some((ws) => sameWorkspaceRepo(ws, target))) input.cwd = target;
       else if (antigravityUnclear === '') antigravityUnclear = "it runs in a folder outside this workspace's repo, whose rules may differ";
     }
   }

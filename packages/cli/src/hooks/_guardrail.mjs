@@ -295,13 +295,13 @@ export const CANDIDATES = [
   // after it is not the dangerous shape.
   { id: 'git-checkout-paths', program: 'git', argv: ['checkout'], afterToken: '--', minPositional: 1, seen: 37 },
   { id: 'prisma-migrate-resolve', program: 'prisma', argv: ['migrate', 'resolve'], seen: 29 },
-  { id: 'git-restore-paths', program: 'git', argv: ['restore'], minPositional: 1, seen: 10 },
-  { id: 'npm-publish', program: 'npm', argv: ['publish'], seen: 7 },
+  { id: 'git-restore-paths', program: 'git', argv: ['restore'], minPositional: 1, notFlags: ['--staged', '-S'], seen: 10 },
+  { id: 'npm-publish', program: 'npm', argv: ['publish'], notFlags: ['--dry-run'], seen: 7 },
   // `-f` is 3 of the 7 real force-pushes here. A matcher that only knew the long
   // spellings would have reported 4 and looked correct doing it.
-  { id: 'git-push-force', program: 'git', argv: ['push'], anyFlags: ['--force', '-f', '--force-with-lease'], seen: 7 },
+  { id: 'git-push-force', program: 'git', argv: ['push'], anyFlags: ['--force', '-f', '--force-with-lease'], notFlags: ['--dry-run', '-n'], seen: 7 },
   { id: 'git-reset-hard', program: 'git', argv: ['reset'], flags: ['--hard'], seen: 5 },
-  { id: 'git-clean-force', program: 'git', argv: ['clean'], flags: ['-f'], seen: 1 },
+  { id: 'git-clean-force', program: 'git', argv: ['clean'], flags: ['-f'], notFlags: ['-n', '--dry-run'], seen: 1 },
   { id: 'prisma-db-push', program: 'prisma', argv: ['db', 'push'], seen: 1 },
   // ── Below here: written from imagination, and every one fires zero times. ──
   { id: 'prisma-migrate-reset', program: 'prisma', argv: ['migrate', 'reset'], seen: 0 },
@@ -340,7 +340,7 @@ export const CANDIDATES = [
   { id: 'pg-restore-into-database', program: 'pg_restore', flags: ['-d'], seen: 3 },
   { id: 'docker-volume-rm', program: 'docker', argv: ['volume', 'rm'], seen: 2 },
   // The force spellings are covered above; deleting the remote branch is not.
-  { id: 'git-push-delete', program: 'git', argv: ['push'], anyFlags: ['--delete', '-d'], seen: 2 },
+  { id: 'git-push-delete', program: 'git', argv: ['push'], anyFlags: ['--delete', '-d'], notFlags: ['--dry-run', '-n'], seen: 2 },
   // Disclosure cannot be undone by making it private again: whatever was fetched
   // or indexed while it was public stays fetched.
   { id: 'gh-repo-create-public', program: 'gh', argv: ['repo', 'create'], flags: ['--public'], seen: 2 },

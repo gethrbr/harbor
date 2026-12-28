@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { isLocalRepoKey, normalizeOriginUrl } from '../origin.js';
 import { vscodeUserDirs } from '../providers/copilot.js';
 import { readRepoRegistry } from '../repos.js';
+import { readSyncedConfig } from '../state.js';
 import type { TranscriptRoots } from '../transcripts.js';
 import type { AgentId, KnowledgeRepo, KnowledgeSessions } from './contract.js';
 import { isHidden, type HiddenProject } from './hidden-projects.js';
@@ -176,7 +177,8 @@ export function claudeProjectSlug(path: string): string {
 function withIds(
   paths: readonly string[],
   localKeys: ReadonlyMap<string, string> = new Map(),
-  connected: ReadonlySet<string> = new Set()
+  connected: ReadonlySet<string> = new Set(),
+  syncedOrigins: ReadonlySet<string> | null = null
 ): KnowledgeRepo[] {
   const taken = new Set<string>();
   return [...paths].sort().map((path) => {
@@ -184,7 +186,14 @@ function withIds(
     let id = name;
     for (let n = 2; taken.has(id); n += 1) id = `${name}-${n}`;
     taken.add(id);
-    return { id, name, path, origin: originOf(path, localKeys), connected: connected.has(path) };
+    const origin = originOf(path, localKeys);
+    return {
+      id,
+      name,
+      path,
+      origin,
+      connected: syncedOrigins !== null && origin !== null ? syncedOrigins.has(origin) : connected.has(path),
+    };
   });
 }
 
@@ -251,8 +260,12 @@ export async function discover(options: DiscoverOptions): Promise<Discovery> {
   for (const project of projectDirs) {
     const files = await jsonlUnder(join(options.roots.claude, project), 0);
     count('claude', files);
-    const newest = [...files].sort((a, b) => b.mtimeMs - a.mtimeMs)[0];
-    const cwd = newest === undefined ? null : await cwdIn(newest.path);
+    const ordered = [...files].sort((a, b) => b.mtimeMs - a.mtimeMs);
+    let cwd: string | null = null;
+    for (const file of ordered) {
+      cwd = await cwdIn(file.path);
+      if (cwd !== null) break;
+    }
     const root = cwd === null ? null : cachedRepoOf(cwd);
     keep(root);
     if (root !== null && hiddenRoots.has(root)) hiddenClaudeProjects.add(project);
@@ -308,7 +321,10 @@ export async function discover(options: DiscoverOptions): Promise<Discovery> {
     }
   }
 
-  const repos = withIds([...found], localKeys, connected);
+  const synced = await readSyncedConfig();
+  const syncedOrigins =
+    synced === null ? null : new Set(synced.origins.map(normalizeOriginUrl).filter(Boolean));
+  const repos = withIds([...found], localKeys, connected, syncedOrigins);
   // A project folder named after a repo's own path belongs to it even with no transcript left.
   for (const repo of repos) {
     const slug = claudeProjectSlug(repo.path);

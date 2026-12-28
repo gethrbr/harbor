@@ -446,11 +446,11 @@ describe("Needs you", () => {
       await screen.findByRole("list", { name: "Things to fix" }),
     ).getAllByRole("listitem");
     expect(verdict()).toBe("8 things to fix.");
-    // The bar names the page and explains it: the body repeats neither. The
-    // only other headings name the agents strip and the list.
+    // The bar names the page and explains it: the body repeats neither. Fix
+    // first leads, and Your agents sits quietly below.
     expect(
       screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent),
-    ).toEqual(["Your agents", "Fix first"]);
+    ).toEqual(["Fix first", "Your agents"]);
     expect(screen.getAllByRole("heading")).toHaveLength(3);
     expect(screen.getByRole("heading", { level: 1 })).toHaveClass("sr-only");
     expect(screen.queryByText(/Harbor checks what/)).toBeNull();
@@ -459,12 +459,11 @@ describe("Needs you", () => {
     // Every group shows: a short list folds nothing away.
     expect(cards).toHaveLength(8);
     expect(screen.queryByRole("button", { name: /^Show \d+ more/ })).toBeNull();
-    // A dense list on the panel, no card around it: each group is one
-    // Threads row, 44px with 8px corners and no hairline (2026-12-12).
+    // Clean, scannable cards with breathing room (no cramped 44px hairline rows).
     const list = screen.getByRole("list", { name: "Things to fix" });
     expect(list.parentElement).not.toHaveClass("border");
     for (const card of cards) {
-      expect(card).toHaveClass("rounded-lg", "h-11");
+      expect(card).toHaveClass("rounded-xl");
       expect(card).not.toHaveClass("border-b");
     }
     // No hash ids and no group names on the surface; no pane until asked.

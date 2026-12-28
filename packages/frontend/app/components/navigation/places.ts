@@ -6,12 +6,7 @@
  *
  * A pure table over pathnames: no React, no router.
  */
-import {
-  KM_NAMES,
-  KM_PATHS,
-  knowledgePath,
-  knowledgeTypeOf,
-} from "@/components/km/paths";
+import { KM_NAMES, KM_PATHS, knowledgeTypeOf } from "@/components/km/paths";
 import {
   CONTEXT_REVIEW_PATH,
   HOW_TOS_PATH,
@@ -27,17 +22,11 @@ export type PlaceId = "overview" | "memory" | "projects";
 
 export type PlaceTabId =
   | "overview"
-  | "learnings"
-  | "rules"
-  | "notes"
-  | "skills"
-  | "tools"
+  | "vault"
   | "graph"
   | "blocked"
   | "spaces"
   | "coverage"
-  | "changes"
-  | "handoffs"
   | "projects";
 
 export interface PlaceTab {
@@ -100,76 +89,42 @@ export const PLACES: readonly Place[] = [
     ],
   },
   {
-    // Everything agents know and may not do, and what Harbor did with it:
-    // one sidebar row, a tab per page. The tabs are drawn in this order.
+    // Obsidian-simple Memory: Vault (all learnings, rules files, notes & skills
+    // in one folder tree), Graph, and Blocked commands. Secondary routes stay
+    // reachable from the Vault footer and by direct URL.
     id: "memory",
     label: "Memory",
     tabs: [
       {
-        // Harbor's rules page, a how-to's page and Review (what Harbor
-        // learned, waiting for you) belong with what Harbor learned.
-        id: "learnings",
-        label: KM_NAMES.learnings,
-        to: knowledgePath("learnings"),
-        exact: true,
-        line: KNOWLEDGE_HINTS.learnings,
-        alsoUnder: [LIBRARY_PATH, HOW_TOS_PATH, CONTEXT_REVIEW_PATH],
-      },
-      {
-        id: "rules",
-        label: KM_NAMES.instructions,
+        id: "vault",
+        label: "Vault",
         to: KM_PATHS.knowledge,
         exact: true,
-        line: KNOWLEDGE_HINTS.rules,
+        line: "Everything your agents know: learnings, rules files, notes, and skills in one vault.",
+        alsoUnder: [
+          LIBRARY_PATH,
+          HOW_TOS_PATH,
+          CONTEXT_REVIEW_PATH,
+          KM_PATHS.skills,
+          KM_PATHS.tools,
+          KM_PATHS.handoffs,
+          KM_PATHS.history,
+        ],
       },
       {
-        id: "notes",
-        label: KM_NAMES.memory,
-        to: knowledgePath("notes"),
+        // Everything drawn. `/knowledge?view=graph&type=notes` is the Graph
+        // and not Vault: a `view` wins a tie (`bySpecificity`).
+        id: "graph",
+        label: "Graph",
+        to: `${KM_PATHS.knowledge}?view=graph`,
         exact: true,
-        line: KNOWLEDGE_HINTS.notes,
-      },
-      {
-        id: "skills",
-        label: "Skills",
-        to: knowledgePath("skills"),
-        exact: true,
-        line: "Extra abilities an agent can load, like a how-to it reads when needed.",
-        alsoUnder: [KM_PATHS.skills],
-      },
-      {
-        id: "tools",
-        label: "Tools",
-        to: KM_PATHS.tools,
-        exact: true,
-        line: "What each agent loads before every message.",
+        line: "Everything your agents know, drawn: what is shared, read twice, or disagrees.",
       },
       {
         id: "blocked",
         label: "Blocked commands",
         to: KM_PATHS.blocked,
         line: "Commands your agents are stopped from running, or must ask you about first.",
-      },
-      {
-        id: "handoffs",
-        label: "Handoffs",
-        to: KM_PATHS.handoffs,
-        line: "Where you left off, saved by your agent, so you can pick it up in any agent.",
-      },
-      {
-        id: "changes",
-        label: "Changes",
-        to: KM_PATHS.history,
-        line: "Every change Harbor made to your rules, memories and skills, newest first. Undo puts any of them back.",
-      },
-      {
-        // Everything drawn. `/knowledge?view=graph&type=notes` is the Graph
-        // and not Notes: a `view` wins a tie (`bySpecificity`).
-        id: "graph",
-        label: "Graph",
-        to: `${KM_PATHS.knowledge}?view=graph`,
-        exact: true,
-        line: "Everything your agents know, drawn: what is shared, read twice, or disagrees.",
       },
     ],
   },

@@ -190,17 +190,25 @@ export class Terminals {
   private readonly byId = new Map<string, Live>();
   private module: Promise<PtyModule> | null = null;
   private seq = 0;
+  private closed = false;
 
   constructor(private readonly options: TerminalsOptions) {}
 
   /** The chat's shell in that pane: the running one, or a new one. */
   async open(request: unknown): Promise<TerminalOpenReply> {
+    if (this.closed) return { ok: false, error: 'Harbor is closing.' };
     const asked = parseOpen(request);
     if (typeof asked === 'string') return { ok: false, error: asked };
     const key = keyOf(asked.threadId, asked.pane);
     const kept = this.byKey.get(key);
     if (kept && (kept.pty !== null || !asked.fresh) && kept.session.cwd === asked.cwd) {
-      if (kept.pty) kept.pty.resize(asked.cols, asked.rows);
+      if (kept.pty) {
+        try {
+          kept.pty.resize(asked.cols, asked.rows);
+        } catch {
+          // Shell exited before resize; its exit event follows.
+        }
+      }
       // Output still waiting to be sent goes out now, before the reply: the
       // replay holds it, so the page drops every event that came before it.
       this.flush(kept);
@@ -220,6 +228,24 @@ export class Terminals {
     } catch (err) {
       this.module = null;
       return { ok: false, error: `The terminal could not start on this computer: ${err instanceof Error ? err.message : String(err)}` };
+    }
+    // Re-check state after async module load to prevent orphan shells on overlap or quit.
+    if (this.closed) return { ok: false, error: 'Harbor is closing.' };
+    const raced = this.byKey.get(key);
+    if (raced && (raced.pty !== null || !asked.fresh) && raced.session.cwd === asked.cwd) {
+      if (raced.pty) {
+        try {
+          raced.pty.resize(asked.cols, asked.rows);
+        } catch {
+          // Shell exited before resize.
+        }
+      }
+      this.flush(raced);
+      return { ok: true, session: { ...raced.session } };
+    }
+    if (raced) this.drop(raced);
+    if (this.byKey.size >= MAX_SESSIONS) {
+      return { ok: false, error: `${MAX_SESSIONS} terminals are open. Close one in another chat first.` };
     }
     const shell = this.options.shell ?? loginShell(this.options.env, this.options.platform);
     let proc: PtyProcess;
@@ -266,7 +292,11 @@ export class Terminals {
   /** Keys typed in the pane. */
   write(id: unknown, data: unknown): void {
     if (typeof id !== 'string' || typeof data !== 'string' || data.length > 1_000_000) return;
-    this.byId.get(id)?.pty?.write(data);
+    try {
+      this.byId.get(id)?.pty?.write(data);
+    } catch {
+      // Shell exited between keystroke IPC and write.
+    }
   }
 
   /** The pane's new size, in characters. */
@@ -299,7 +329,10 @@ export class Terminals {
 
   /** End every shell: the app is quitting. */
   closeAll(): void {
-    for (const live of [...this.byKey.values()]) this.drop(live);
+    this.closed = true;
+    for (const live of new Set([...this.byKey.values(), ...this.byId.values()])) {
+      this.drop(live);
+    }
   }
 
   private drop(live: Live): void {

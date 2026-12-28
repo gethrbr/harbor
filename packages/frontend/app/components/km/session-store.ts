@@ -17,7 +17,9 @@ import type {
 } from "@/lib/api/knowledge-contract";
 import { KM_NAMES } from "@/lib/constants/km-names";
 import { shortcut } from "@/lib/platform-words";
+import { queryClient } from "@/lib/utils";
 
+import { kmKeys } from "./api";
 import { harborBridge } from "./bridge";
 import { asSentence } from "./model";
 
@@ -129,6 +131,7 @@ async function undoInOrder(
       `/knowledge/history/${encodeURIComponent(historyId)}/undo`,
     );
     filesBack.delete(historyId);
+    void queryClient.invalidateQueries({ queryKey: kmKeys.all });
     return true;
   } catch (error) {
     const why = asSentence(extractErrorMessage(error, "Harbor did not answer"));

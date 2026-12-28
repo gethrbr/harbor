@@ -487,6 +487,7 @@ function dirForPackageName(name, cwd) {
     if (root) {
       const globs = Array.isArray(root.workspaces) ? root.workspaces : root.workspaces?.packages || [];
       for (const g of globs) {
+        if (typeof g !== 'string' || g.trim() === '' || g.startsWith('!')) continue;
         // a workspaces entry is either a concrete package dir or a glob over one
         const direct = join(d, g);
         if (!g.includes('*') && existsSync(join(direct, 'package.json'))) {
@@ -496,7 +497,13 @@ function dirForPackageName(name, cwd) {
         }
         const base = join(d, g.replace(/\/?\*+$/, ''));
         if (!existsSync(base)) continue;
-        for (const entry of readdirSync(base, { withFileTypes: true })) {
+        let entries;
+        try {
+          entries = readdirSync(base, { withFileTypes: true });
+        } catch {
+          continue;
+        }
+        for (const entry of entries) {
           if (!entry.isDirectory()) continue;
           const cand = join(base, entry.name);
           const j = readPkg(join(cand, 'package.json'));
@@ -902,7 +909,14 @@ function resolveOrThrow(cmd, cwd, depth = 0, seen = new Set(), budget = newBudge
            * `publish` would disarm `npm-publish`. An explicit `npm exec` / `npm x` does get
            * the binary reading.
            */
-          const asBinary = verb !== null ? BIN_VERBS.has(verb) : program !== 'npm';
+          const LAUNCHER_BUILTINS = new Set([
+            'install', 'i', 'add', 'remove', 'rm', 'uninstall', 'un', 'update', 'up', 'upgrade',
+            'publish', 'unpublish', 'pack', 'link', 'unlink', 'patch', 'patch-commit', 'env',
+            'store', 'config', 'cache', 'audit', 'outdated', 'list', 'ls', 'why', 'info', 'view',
+            'login', 'logout', 'whoami', 'init', 'create', 'prune', 'dedupe', 'rebuild', 'doctor',
+            'help', 'version', 'workspaces',
+          ]);
+          const asBinary = verb !== null ? BIN_VERBS.has(verb) : program !== 'npm' && !LAUNCHER_BUILTINS.has(name);
           if (asBinary && nameAt >= 0) {
             results.push(resolved(stripVersionSpec(name), rest.slice(nameAt + 1), `${program} ${verb ?? 'bin'}`, windows));
           }

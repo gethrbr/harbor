@@ -502,9 +502,11 @@ function gitActions(argv, found) {
     return;
   }
   if (sub === 'reset' && flags.includes('--hard')) return add(found, 'delete-data', 'git reset --hard');
-  if (sub === 'clean' && flags.some((f) => /^-[a-z]*f/.test(f) || f === '--force')) return add(found, 'delete-data', 'git clean -f');
+  if (sub === 'clean' && flags.some((f) => /^-[a-z]*f/.test(f) || f === '--force') && !flags.some((f) => f === '--dry-run' || /^-[A-Za-z]*n/.test(f))) {
+    return add(found, 'delete-data', 'git clean -f');
+  }
   if (sub === 'checkout' && (argv.includes('--') && v.length > 1 || v[1] === '.')) return add(found, 'delete-data', 'git checkout -- <paths>');
-  if (sub === 'restore' && !flags.includes('--staged') && v.length > 1) return add(found, 'delete-data', 'git restore <paths>');
+  if (sub === 'restore' && !flags.includes('--staged') && !flags.includes('-S') && v.length > 1) return add(found, 'delete-data', 'git restore <paths>');
   if (sub === 'stash' && (v.length === 1 || ['push', 'save', 'drop', 'clear'].includes(v[1]))) return add(found, 'delete-data', `git stash${v[1] ? ` ${v[1]}` : ''}`);
   if (sub === 'branch' && flags.some((f) => f === '-D' || f === '-d' || f === '--delete')) return add(found, 'delete-data', 'git branch -D');
   if (sub === 'worktree' && v[1] === 'remove') return add(found, 'delete-data', 'git worktree remove');
@@ -797,7 +799,8 @@ function callActions({ program, argv, via = 'direct' }, command, found, base = n
   }
   if (p === 'pkill' || p === 'killall') return add(found, 'delete-data', p);
   if (p === 'kill') {
-    if (argv.some((a) => /^-?\d+$/.test(a) || a.startsWith('$') || a.startsWith('%'))) add(found, 'delete-data', 'kill');
+    const nonDestructive = argv.some((a, i) => a === '-0' || a === '-l' || a === '--list' || a === '--signal=0' || ((a === '-s' || a === '--signal') && argv[i + 1] === '0'));
+    if (!nonDestructive && argv.some((a) => /^-?\d+$/.test(a) || a.startsWith('$') || a.startsWith('%'))) add(found, 'delete-data', 'kill');
     return;
   }
   if (p === 'curl' || p === 'wget' || p === 'http' || p === 'https' || p === 'xh') {
@@ -2010,12 +2013,30 @@ const QUOTED_TEXT_ONLY = new Set([
  * holds a command the list of calls may not show. `bash -c 'printf x > f'`, `sqlite3 <<EOF` with
  * `.shell ... > f`, `echo "$(sh -c '... > f')"` and `tee >(sh)` all keep every `>` (security review).
  */
+/** Blanks `"$(cat <<'EOF'\n...\nEOF\n)"` spans while keeping positions intact so `->` prose is never parsed as a redirect. */
+function blankCatHeredocSpans(text) {
+  let out = '';
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] === '$' && text[i + 1] === '(') {
+      const span = catHeredocText(text, i);
+      if (span > 0) {
+        out += text.slice(i, i + span).replace(/[^\n]/g, ' ');
+        i += span - 1;
+        continue;
+      }
+    }
+    out += text[i];
+  }
+  return out;
+}
+
 function quotedRedirectsAreText(command, calls) {
-  if (calls.length === 0 || /\$\(|`|[<>]\(/.test(command)) return false;
+  const withoutCatHeredocs = blankCatHeredocSpans(String(command));
+  if (calls.length === 0 || /\$\(|`|[<>]\(/.test(withoutCatHeredocs)) return false;
   // The list of calls unwraps `bash -c '...'`, `sudo`, `env` and the like into the commands they
   // run, so it cannot show a shell is absent. The command's own words are read too: each word
   // that starts a command, outside quotes and bodies, must be one of these programs or `cd`.
-  const running = withoutDoubleQuotedText(withoutLiteralText(command, { everyBody: true }));
+  const running = withoutDoubleQuotedText(withoutLiteralText(withoutCatHeredocs, { everyBody: true }));
   if (running === null) return false;
   const heads = running
     .replace(/\d*>&\d*-?|&>/g, ' ')
@@ -2043,10 +2064,11 @@ function redirectedOutputs(command, quotedIsText = false) {
   // When `quotedIsText` (`quotedRedirectsAreText`), only an operator the shell runs: a `>` in
   // quoted text or a heredoc body is a character (`gh pr create --body "a -> b"`, JSX in a body
   // fed to `cat`). Otherwise, and in text the reader cannot follow, every `>` counts, as before.
-  const literal = withoutLiteralText(String(command), { everyBody: true });
+  const withoutCat = blankCatHeredocSpans(String(command));
+  const literal = withoutLiteralText(withoutCat, { everyBody: true });
   const unquoted = withoutDoubleQuotedText(literal);
   const read = quotedIsText && unquoted;
-  const running = read ? joinLines(read) : raw;
+  const running = read ? joinLines(read) : joinLines(withoutCat);
   // A `>` counted inside a quoted string (a shell run from it: `bash -c "echo x > f"`) writes
   // a word that ends where the string does. Read on past it, the word would take in the rest
   // of the command: `sed "s#<A />#B#" x && echo "{..}"` is no write of `#" x && echo {..}`.
@@ -2880,7 +2902,7 @@ function gitOnlyReads(argv, command) {
   let at = 0;
   while (at < argv.length && argv[at].startsWith('-')) {
     if (argv[at] === '-C') at += 2;
-    else if (argv[at] === '--no-pager' || argv[at] === '-P') at += 1;
+    else if (argv[at] === '--no-pager' || argv[at] === '-P' || argv[at] === '--no-optional-locks') at += 1;
     else return false;
   }
   if (!GIT_READERS.has(argv[at] ?? '')) return false;
@@ -2896,8 +2918,12 @@ function gitOnlyReads(argv, command) {
 }
 /** Long options of {@link GIT_READERS} that only change what is printed. */
 const GIT_READ_OPTIONS = new Set([
-  '--abbrev-commit', '--abbrev-ref', '--all', '--always', '--author', '--branch', '--cached', '--count',
+  '--abbrev-commit', '--abbrev-ref', '--after', '--all', '--always', '--author', '--before', '--branch', '--cached', '--check',
+  '--cherry-pick', '--color', '--committer', '--compact-summary', '--count',
   '--date', '--decorate', '--deleted', '--diff-filter', '--error-unmatch', '--exclude-standard', '--exit-code',
+  '--fixed-strings', '--histogram', '--ignore-all-space', '--ignore-blank-lines', '--ignore-space-change',
+  '--left-right', '--minimal', '--no-ext-diff', '--no-index', '--patience', '--raw', '--regexp-ignore-case',
+  '--skip', '--unified',
   '--files-with-matches', '--first-parent', '--follow', '--format', '--full-name', '--graph', '--grep', '--heads',
   '--ignore-case', '--ignored', '--is-inside-work-tree', '--line-number', '--long', '--max-count', '--merges',
   '--modified', '--name-only', '--name-status', '--no-color', '--no-merges', '--no-patch', '--no-renames',
@@ -2968,7 +2994,12 @@ function unnamedHereWrite(program, argv) {
     // `git worktree` is left out: what it adds, moves or removes is a folder it is given.
     const action = words.slice(words.indexOf(sub) + 1).find((a) => !a.startsWith('-'));
     if (['stash', 'submodule', 'sparse-checkout'].includes(sub) && GIT_TREE_PRINTS.has(action ?? '')) return null;
-    return words.some((a) => a === '-n' || a === '--dry-run') && sub === 'clean' ? null : 'replaces';
+    if (sub === 'clean') return words.some((a) => a === '--dry-run' || /^-[A-Za-z]*n/.test(a)) ? null : 'replaces';
+    // Only `git clean` wipes untracked files/directories; normal git tree operations (`merge`,
+    // `pull`, `rebase`, `checkout`, `switch`, `stash`, `reset`, `revert`) must not treat a repo
+    // that happens to hold `.claude/settings.json` as deleting/moving that repo folder.
+    // Returning `'creates'` still blocks running them inside `~/.harbor` or `~/.claude` itself.
+    return 'creates';
   }
   if (program === 'curl') {
     return words.some((a) => /^--remote-(?:name|name-all|header-name)$/.test(a) || /^-[A-Za-z]*[OJ]/.test(a)) ? 'creates' : null;
@@ -2986,7 +3017,7 @@ function unnamedHereWrite(program, argv) {
     const extracts = words.some((a) => a === '--extract' || a === '--get' || /^-[A-Za-z]*x/.test(a)) || (/^[A-Za-z]+$/.test(first) && first.includes('x'));
     return extracts ? 'replaces' : null;
   }
-  if (program === 'unzip') return words.some((a) => /^-(?:d|[A-Za-z]*l)/.test(a)) ? null : 'replaces';
+  if (program === 'unzip') return words.some((a) => /^-(?:d|[A-Za-z]*[ltpvZ])/.test(a)) ? null : 'replaces';
   return null;
 }
 
@@ -3474,7 +3505,7 @@ function setupWritesIn(command, cwd) {
       // Each path once: a word's forms and guesses repeat the same places many times over.
       const paths = [...new Set([...at.flatMap((place) => forms.flatMap((form) => place(form))), ...guessed])].filter(keep);
       for (const path of paths) {
-        const kind = setupPathKind(path);
+        const kind = setupPathKind(path, { includeParents: parentCounts });
         if (kind === null || ((kind === 'harbor-parent' || kind === 'agent-config-parent') && !parentCounts)) continue;
         // Harbor's plugin runs its own script (`sh <plugin>/scripts/harbor.sh doctor`): a word a
         // program runs is no write of it.
@@ -3537,15 +3568,81 @@ function setupWritesIn(command, cwd) {
     };
     const hookCode = (word) => unknownName(word) || spelledAs(word, (one) => GIT_HOOK_FILE.test(one));
     const lintCode = (word) => unknownName(word) || spelledAs(word, (one) => /(?:^|\/)(?:\.?eslint|\.?prettier|package\.json$|node_modules(?:\/|$))/i.test(one));
+    /** True if `dir` is a secondary git worktree (its `.git` is a regular file, not the main repo or home). */
+    const isLinkedGitWorktree = (dir) => {
+      try {
+        return statSync(`${dir.replace(/[\\/]+$/, '')}/.git`).isFile();
+      } catch {
+        return false;
+      }
+    };
+    /** Programs that can directly delete, move, or overwrite a parent directory. */
+    const PARENT_DESTRUCTIVE = new Set([
+      'rm', 'rmdir', 'unlink', 'mv', 'rsync', 'ditto',
+      'chmod', 'chown', 'chflags', 'setfacl', 'shred', 'srm', 'trash',
+      'dd', 'truncate', 'gio',
+    ]);
+    const isTarExtract = (argv) => {
+      const words = argv.filter((a) => a !== '--');
+      const first = words[0] ?? '';
+      return !tarOnlyLists(argv) && (words.some((a) => a === '--extract' || a === '--get' || /^-[A-Za-z]*x/.test(a)) || (/^[A-Za-z]+$/.test(first) && first.includes('x')));
+    };
+    const isGitDirDestructive = (argv) => {
+      const sub = gitSubcommand(argv);
+      if (sub === 'rm' || sub === 'mv') return true;
+      if (sub === 'clean') return !argv.some((a) => a === '--dry-run' || /^-[A-Za-z]*n/.test(a));
+      if (sub === 'worktree') {
+        const subIdx = argv.indexOf(sub);
+        const action = argv.slice(subIdx + 1).find((a) => !a.startsWith('-'));
+        return action === 'remove' || action === 'move' || action === 'prune';
+      }
+      return false;
+    };
+    /** Pre-subcommand git repo-selector values (`-C <dir>`, `--work-tree <dir>`, `--git-dir <dir>`). */
+    const gitPreSubcommandDirs = (argv) => {
+      const dirs = new Set();
+      for (let i = 0; i < argv.length; i += 1) {
+        const a = argv[i];
+        if (a === '-C' || a === '--work-tree' || a === '--git-dir') {
+          if (argv[i + 1] !== undefined) dirs.add(argv[i + 1]);
+          i += 1;
+        } else if (a.startsWith('-C') && a.length > 2) {
+          dirs.add(a.slice(2));
+        } else if (a.startsWith('--work-tree=')) {
+          dirs.add(a.slice('--work-tree='.length));
+        } else if (a.startsWith('--git-dir=')) {
+          dirs.add(a.slice('--git-dir='.length));
+        } else if (a === '-c') {
+          i += 1;
+        } else if (!a.startsWith('-')) {
+          break;
+        }
+      }
+      return dirs;
+    };
     for (const { program, argv } of calls) {
       const p = basename(program).toLowerCase();
-      // The folder holding the home counts for anything but a plain copy of a file into it
-      // (`cp notes.txt ~/`): a delete, a move, a recursive copy, rsync, `tar -C ~`, `unzip -d ~`.
-      const parentCounts = !DESTINATION_WRITERS.has(p) || p === 'rsync' || p === 'ditto' || argv.some((a) => RECURSIVE_COPY.test(a));
+      // Only a program that can actually delete, move, or recursively overwrite a folder counts
+      // a parent directory (`harbor-parent` / `agent-config-parent`). Normal dev tools (`git -C /repo commit`,
+      // `electron .`, `eslint .`, `node build.mjs .`, `python3 helper.py .`, `tar -czf ... .`) still
+      // fail if they directly name `~/.harbor` or an agent settings file.
+      const baseParentCounts =
+        PARENT_DESTRUCTIVE.has(p) ||
+        (p === 'find' && argv.some((a) => a === '-delete')) ||
+        (p === 'tar' && isTarExtract(argv)) ||
+        (p === 'unzip' && !argv.some((a) => /^-[A-Za-z]*[ltpvZ]/.test(a))) ||
+        (DESTINATION_WRITERS.has(p) && argv.some((a) => RECURSIVE_COPY.test(a))) ||
+        (p === 'git' && isGitDirDestructive(argv));
+      const preSubDirs = p === 'git' ? gitPreSubcommandDirs(argv) : null;
+      const isWorktreeRemove = p === 'git' && gitSubcommand(argv) === 'worktree';
       const runsCode = !runsNoShellString(p, argv);
       running = /^(?:sh|bash|zsh|dash|ksh|fish|node|deno|bun|tsx|python\d*(?:\.\d+)?|ruby|perl)$/.test(p);
       for (const word of writtenWords(p, argv, here, scene)) {
         if (word === '' || word.startsWith('-')) continue;
+        // Removing a secondary git worktree (`git worktree remove <dir>`) cleans up a temporary
+        // git checkout, not the user's home or main repo's Harbor hooks.
+        const worktreeTarget = isWorktreeRemove && placed.some((place) => place(word).some(isLinkedGitWorktree));
+        const parentCounts = preSubDirs?.has(word) || worktreeTarget ? false : baseParentCounts;
         written.push(word);
         // Their own operands are what they lint (`eslint .`), written only after the config loads.
         const linter = p === 'eslint' || p === 'prettier';
@@ -3557,7 +3654,7 @@ function setupWritesIn(command, cwd) {
         // git's own words are what it commits or reads (`git commit -- src/hooks/x.mjs`), except
         // where it sets up hooks: `git config core.hooksPath`, `init --template`, `clone -c`.
         const setsHooks = () => ['config', 'init', 'clone'].includes(gitSubcommand(argv)) && (argv.some((a) => /^(?:--template|-c$|--config)/.test(a)) || named(hookCode));
-        if (p === 'git' ? setsHooks() : named(hookCode) || intoFolder) writesHookCode = true;
+        if (p === 'git' ? setsHooks() : named(hookCode)) writesHookCode = true;
         if (!linter && (named(lintCode) || intoFolder)) writesLintCode = true;
         // A move or copy into a folder that is there writes the names it lands as, which
         // `copiedIntoFolder` checks, not the folder: `mv notes.md ~/.claude/` (security review).
@@ -3611,8 +3708,9 @@ function setupWritesIn(command, cwd) {
     // be judged where the command starts. It is code the same way, unless all it runs only
     // looks, in place (`bash -lc 'ls ~/.claude/projects | head'`).
     const fromString = calls.filter(({ via }) => typeof via === 'string' && via.split(' <- ').some((hop) => / -c$/.test(hop) || hop === 'eval'));
-    const runsShellString = fromString.length > 0 && (command.includes('>') || fromString.some(({ program }) => {
+    const runsShellString = fromString.length > 0 && (redirectedOutputs(command, quotedIsText).length > 0 || fromString.some(({ program, argv }) => {
       const p = basename(program).toLowerCase();
+      if (p === 'git' && gitOnlyReads(argv, command)) return false;
       return p === 'cd' || !looksOnly(p);
     }));
     const codeCalls = found.size > 0 ? [] : calls.filter(({ program, argv }) => interpretsCode(basename(program).toLowerCase(), argv, here, alone, command, writesLintCode, writesHookCode));
@@ -3667,7 +3765,7 @@ function unplacedSetupWrite(command, written, placed, guesses) {
     const guessed = /^\.\/*$/.test(token) ? [] : guesses.flatMap((place) => place(token)).filter((path) => guessCounts(path));
     const paths = [...placed.flatMap((place) => place(token)), ...guessed];
     for (const path of paths) {
-      const kind = setupPathKind(path);
+      const kind = setupPathKind(path, { includeParents: false });
       if (kind === 'harbor' || kind === 'agent-config') hits.set(path, kind);
     }
   }

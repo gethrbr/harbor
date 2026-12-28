@@ -780,7 +780,11 @@ export default function SpacesPage(): React.ReactElement {
     [repos, spaces],
   );
   const openSpace = spaces.find((space) => space.id === open) ?? null;
-  const loading = tree.isLoading || bindings.isLoading;
+  const loading =
+    tree.isLoading ||
+    bindings.isLoading ||
+    (tree.isPending && !tree.isError) ||
+    (bindings.isPending && !bindings.isError);
   const failed =
     (tree.isError && !tree.data) || (bindings.isError && !bindings.data);
   const outsideName =

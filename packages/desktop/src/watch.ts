@@ -139,7 +139,12 @@ export function sessionsWatcher(
     projectNews = false;
     for (const file of files) {
       if (news) break;
-      const root = await repoOf(file);
+      let root: string | null = null;
+      try {
+        root = await repoOf(file);
+      } catch {
+        continue;
+      }
       if (root !== null && !known.has(root)) news = true;
     }
     if (news && !closed) onNew();
@@ -148,7 +153,7 @@ export function sessionsWatcher(
     if (timer !== null) clearTimeout(timer);
     timer = setTimeout(() => {
       timer = null;
-      void settle();
+      void settle().catch(() => undefined);
     }, quietMs);
   };
 

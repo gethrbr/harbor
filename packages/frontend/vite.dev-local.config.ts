@@ -9,11 +9,35 @@
  * way the shipped app does. The sign-in redirect names the server's own port;
  * the proxy rewrites it to this one, so the session key lands in this origin.
  */
+import { realpathSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+
 import type { UserConfig } from "vite";
 
 import baseConfig from "./vite.config";
 
 const target = process.env.HARBOR_LOCAL_API ?? "http://localhost:4220";
+
+/** Allow Vite to serve symlinked workspace node_modules (e.g. font files in git worktrees). */
+function allowedFsRoots(): string[] {
+  const roots = new Set<string>([
+    process.cwd(),
+    resolve(process.cwd(), "../.."),
+  ]);
+  for (const candidate of [
+    resolve(process.cwd(), "node_modules"),
+    resolve(process.cwd(), "../../node_modules"),
+  ]) {
+    try {
+      const real = realpathSync(candidate);
+      roots.add(real);
+      roots.add(dirname(real));
+    } catch {
+      // ignore missing node_modules
+    }
+  }
+  return [...roots];
+}
 
 export default async ({ mode }: { mode: string }): Promise<UserConfig> => {
   const base = await baseConfig({ mode });
@@ -22,6 +46,7 @@ export default async ({ mode }: { mode: string }): Promise<UserConfig> => {
     server: {
       ...base.server,
       port: undefined,
+      fs: { allow: allowedFsRoots() },
       proxy: {
         "/v1": {
           target,

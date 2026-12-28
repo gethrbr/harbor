@@ -311,7 +311,7 @@ function ImpactOverview({
   pendingReview: number | null;
 }): React.ReactElement {
   const [windowDays, setWindow] = useImpactWindow();
-  const { data, isLoading, isError } = useImpact(windowDays);
+  const { data, isLoading, isPending, isError } = useImpact(windowDays);
 
   const picker = (
     <SegmentedGroup
@@ -322,7 +322,7 @@ function ImpactOverview({
   );
 
   let body: React.ReactNode;
-  if (isLoading) {
+  if (isLoading || (isPending && !isError)) {
     body = <ImpactSkeleton />;
   } else if (isError || !data) {
     // Calm, never an error box: Home is a summary, and what Harbor knows is

@@ -124,6 +124,15 @@ const corsOriginValidator = (
 // CRITICAL: __Host- prefix requires secure: true (HTTPS only)
 // In development (HTTP), we use a regular cookie name without __Host-
 const isProd = isProduction();
+// Local is the default edition whenever HARBOR_EDITION is unset or 'local'.
+const isLocal =
+  !process.env.HARBOR_EDITION || process.env.HARBOR_EDITION === 'local';
+// Plain HTTP on loopback in the local edition: `__Host-` and `secure: true` make
+// Safari/WebKit drop the CSRF cookie on http://localhost / http://127.0.0.1.
+const useSecureCsrfCookie = isProd && !isLocal;
+
+const isLoopbackIp = (ip: string | undefined): boolean =>
+  ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
 
 /**
  * The CSRF signing secret. Production refuses to start without `CSRF_SECRET`.
@@ -151,12 +160,12 @@ const {
   doubleCsrfProtection, // The middleware to protect routes
 } = doubleCsrf({
   getSecret: () => csrfSecret,
-  // __Host- prefix only in production (requires secure=true/HTTPS)
-  cookieName: isProd ? '__Host-psifi-csrf' : 'psifi-csrf',
+  // __Host- prefix only in production over HTTPS (requires secure=true)
+  cookieName: useSecureCsrfCookie ? '__Host-psifi-csrf' : 'psifi-csrf',
   cookieOptions: {
     sameSite: 'lax', // 'lax' is more compatible than 'strict'
     path: '/',
-    secure: isProd, // Only secure in production
+    secure: useSecureCsrfCookie,
     httpOnly: true,
   },
   size: 64, // Token size
@@ -165,7 +174,9 @@ const {
     // Key on `req.ip` only, for the reason given on `loginLimiter`. Reading
     // `x-forwarded-for[0]` instead would take the first, client-supplied
     // entry: spoofable, so an attacker could pick their own CSRF session
-    // identifier per request.
+    // identifier per request. In the local edition, normalize IPv4/IPv6
+    // loopback so `::1` and `127.0.0.1` share one session identifier.
+    if (isLocal && isLoopbackIp(req.ip)) return 'loopback';
     return req.ip || '127.0.0.1';
   },
 });
@@ -336,7 +347,7 @@ export const setupSecurity = (app: Express) => {
       logger.info('CSRF token generated successfully', {
         ip: req.ip,
         forwarded: req.headers['x-forwarded-for'],
-        cookieName: isProd ? '__Host-psifi-csrf' : 'psifi-csrf',
+        cookieName: useSecureCsrfCookie ? '__Host-psifi-csrf' : 'psifi-csrf',
       });
 
       res.json({ csrfToken });
