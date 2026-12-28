@@ -420,13 +420,40 @@ function main(): void {
     );
   };
 
-  const watcher = rulesWatcher(() => {
+  let inFlightWrites = 0;
+  let deferredScan = false;
+  const scheduleWatchedScan = (): void => {
+    if (inFlightWrites > 0) {
+      deferredScan = true;
+      return;
+    }
     scan().catch(() => undefined);
+  };
+  const withWriteLock = async <T>(work: () => Promise<T>): Promise<T> => {
+    inFlightWrites += 1;
+    try {
+      // Let any in-flight background scan finish before modifying files on disk,
+      // so it cannot post a stale pre-write or pre-undo snapshot after this write lands.
+      while (state.scanning !== null) {
+        await state.scanning.catch(() => undefined);
+      }
+      return await work();
+    } finally {
+      inFlightWrites -= 1;
+      if (inFlightWrites === 0 && deferredScan) {
+        deferredScan = false;
+        scan().catch(() => undefined);
+      }
+    }
+  };
+
+  const watcher = rulesWatcher(() => {
+    scheduleWatchedScan();
   });
   // A project first used today (a new Claude Code project folder, a Codex session in a
   // repo the scan does not list) is scanned today.
   const sessions = sessionsWatcher(transcriptRoots(process.env, homedir()), () => {
-    scan().catch(() => undefined);
+    scheduleWatchedScan();
   });
 
   /** Record where the scan stands and tell the page. */
@@ -672,13 +699,15 @@ pre{margin:0;padding:16px;font:12px/1.5 ui-monospace,Menlo,monospace;white-space
 
   /** Show the diff and write the page's changes, after the same checks every write gets. */
   const writeFromPage = async (changes: Change[]): Promise<ApplyResult> => {
-    // Harbor may have planned this from a newer scan than the app's own (a terminal
-    // `harbor knowledge --send`, an undo that moved a skill back): read this Mac again
-    // before calling a path unscanned, so the refusal is never only the app lagging.
-    if (outsideScan(changes, state.scanned, state.makeable) !== null) await scan().catch(() => undefined);
-    const { stale, ...result } = await writeChanges(changes, confirm, {
-      files: state.scanned,
-      makeable: state.makeable,
+    const { stale, ...result } = await withWriteLock(async () => {
+      // Harbor may have planned this from a newer scan than the app's own (a terminal
+      // `harbor knowledge --send`, an undo that moved a skill back): read this Mac again
+      // before calling a path unscanned, so the refusal is never only the app lagging.
+      if (outsideScan(changes, state.scanned, state.makeable) !== null) await scan().catch(() => undefined);
+      return writeChanges(changes, confirm, {
+        files: state.scanned,
+        makeable: state.makeable,
+      });
     });
     // A Cancel is the person's choice, not a failure to report.
     if (!result.ok && !result.cancelled && result.error) state.lastFailure = result.error;
@@ -737,12 +766,14 @@ pre{margin:0;padding:16px;font:12px/1.5 ui-monospace,Menlo,monospace;white-space
     }
     // Files first, the same steps `harbor history undo` takes. Refresh the scan
     // first if state is empty or any undo path falls outside the cached scan.
-    const result = await putFilesBack(row, confirm, async () => {
-      if (state.scanned.size === 0 || outsideScan(row.undo, state.scanned, state.makeable) !== null) {
-        await scan().catch(() => undefined);
-      }
-      return { files: state.scanned, makeable: state.makeable };
-    });
+    const result = await withWriteLock(() =>
+      putFilesBack(row, confirm, async () => {
+        if (state.scanned.size === 0 || outsideScan(row.undo, state.scanned, state.makeable) !== null) {
+          await scan().catch(() => undefined);
+        }
+        return { files: state.scanned, makeable: state.makeable };
+      })
+    );
     if (!result.ok && !result.cancelled) await showError(result.error ?? 'Nothing was changed.');
     if (result.ok) setTimeout(() => void refreshCount(), 3000);
     return { ok: result.ok };
