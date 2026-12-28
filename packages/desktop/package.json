@@ -20,7 +20,7 @@
     "dist:win": "npm run build && electron-builder --win --x64 && node scripts/checksums.mjs release"
   },
   "devDependencies": {
-    "@eslint/js": "^9.39.5",
+    "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.65.2",
     "@types/node": "^22.20.7",
     "@typescript-eslint/eslint-plugin": "^8.74.0",
