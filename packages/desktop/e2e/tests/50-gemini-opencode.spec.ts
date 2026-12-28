@@ -42,7 +42,7 @@ test.afterAll(async () => {
 });
 
 async function openRules(): Promise<void> {
-  await running.page.goto(`${running.env.webOrigin}/knowledge`);
+  await running.page.goto(`${running.env.webOrigin}/knowledge?view=table`);
   await expect(running.page.getByRole('region', { name: 'Rules files' })).toBeVisible();
 }
 

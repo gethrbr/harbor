@@ -47,12 +47,12 @@ test.afterAll(async () => {
 });
 
 async function openRules(): Promise<void> {
-  await running.page.goto(`${running.env.webOrigin}/knowledge`);
+  await running.page.goto(`${running.env.webOrigin}/knowledge?view=table`);
   await expect(running.page.getByRole('region', { name: 'Rules files' })).toBeVisible();
 }
 
 async function openLearnings(): Promise<void> {
-  await running.page.goto(`${running.env.webOrigin}/knowledge?type=learnings`);
+  await running.page.goto(`${running.env.webOrigin}/knowledge?view=table&type=learnings`);
   await expect(running.page.getByRole('region', { name: 'Learnings' })).toBeVisible();
 }
 
