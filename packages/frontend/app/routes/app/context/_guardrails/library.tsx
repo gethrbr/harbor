@@ -1281,7 +1281,6 @@ export function GuardrailLibrary({
                   <div
                     className={cn(
                       PAGE_GUTTER,
-                      SEARCH_FIELD,
                       "flex flex-col items-center gap-2 border-b border-border/70 py-10 text-center",
                     )}
                   >

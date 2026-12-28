@@ -33,12 +33,11 @@ export function useWhereData(): WhereData {
   const found = useFoundAgents();
   const done = useDecisions((s) => s.done);
 
-  const ready =
-    found.ready && Boolean(items.data && skills.data && findings.data);
-  const error = items.isError || skills.isError || findings.isError;
+  const ready = found.ready && Boolean(items.data && findings.data);
+  const error = items.isError || findings.isError;
 
   const { rows, open } = useMemo((): Pick<WhereData, "rows" | "open"> => {
-    if (!items.data || !skills.data || !findings.data) {
+    if (!items.data || !findings.data) {
       return { rows: [], open: [] };
     }
     const isOpen = (f: Finding): boolean => statusOf(f, done) === "open";
@@ -47,7 +46,7 @@ export function useWhereData(): WhereData {
       rows: setupRows({
         agents: found.agents,
         items: items.data,
-        skills: skills.data,
+        skills: skills.data ?? [],
         findings: findings.data,
         repos: summary.data?.repos ?? [],
         isOpen,

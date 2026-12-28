@@ -124,7 +124,8 @@ const corsOriginValidator = (
 // CRITICAL: __Host- prefix requires secure: true (HTTPS only)
 // In development (HTTP), we use a regular cookie name without __Host-
 const isProd = isProduction();
-const isLocal = process.env.HARBOR_EDITION === 'local';
+// Local is the default edition whenever HARBOR_EDITION is unset or 'local'.
+const isLocal = !process.env.HARBOR_EDITION || process.env.HARBOR_EDITION === 'local';
 // Plain HTTP on loopback in the local edition: `__Host-` and `secure: true` make
 // Safari/WebKit drop the CSRF cookie on http://localhost / http://127.0.0.1.
 const useSecureCsrfCookie = isProd && !isLocal;

@@ -28,6 +28,7 @@ vi.mock("@/components/km/api", () => ({
     ],
   }),
   useSkills: () => ({ data: [] }),
+  useSummary: () => ({ data: undefined }),
 }));
 // Two Spaces: the Spaces row counts them.
 vi.mock("@/lib/api/knowledge-tree", () => ({

@@ -226,31 +226,30 @@ export class ConventionService extends BaseService {
     workspaceId: string,
     filters?: ConventionFilters
   ): Prisma.ConventionWhereInput {
+    const and: Prisma.ConventionWhereInput[] = [];
+    if (filters?.spaceId) {
+      and.push({
+        OR: [
+          { spaceId: filters.spaceId },
+          { spaceIds: { has: filters.spaceId } },
+        ],
+      });
+    }
+    if (filters?.readableSpaceIds !== undefined) {
+      and.push({
+        OR: visibleScopeArms(filters.readableSpaceIds, {
+          multiTarget: true,
+        }),
+      });
+    }
     return {
       workspaceId,
       ...(filters?.status && { status: filters.status }),
       ...(filters?.category && { category: filters.category }),
       ...(filters?.source && { source: filters.source }),
-      ...(filters?.spaceId && { spaceId: filters.spaceId }),
       ...(filters?.scopeLevel && { scopeLevel: filters.scopeLevel }),
       ...(filters?.sourceId && { sourceId: filters.sourceId }),
-      // Space isolation on the Rules library: a person lists only the rules filed
-      // in Spaces they can read, body included.
-      //
-      // In `buildListWhere` rather than in `list`, so `count` is filtered by
-      // construction. A count and the rows it points at cannot drift, and an
-      // unfiltered count beside a filtered list would leak the shape of what it
-      // hid.
-      //
-      // If this `where` ever grows a second disjunction, both must move into an
-      // `AND`: two `OR` keys on one object literal silently overwrite each other
-      // and would drop the isolation arm. This object has no other `OR` today,
-      // which is the only reason the flat form is safe.
-      ...(filters?.readableSpaceIds !== undefined && {
-        OR: visibleScopeArms(filters.readableSpaceIds, {
-          multiTarget: true,
-        }),
-      }),
+      ...(and.length > 0 && { AND: and }),
     };
   }
 

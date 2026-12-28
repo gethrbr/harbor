@@ -91,6 +91,7 @@ import { MemoryKindDetail, memoryKindWord } from "./memory-kinds";
 import {
   AGENTS,
   dayLabel,
+  entryWroteFiles,
   type ItemFlag,
   ruleWords,
   SOURCE_LABELS,
@@ -1282,9 +1283,7 @@ function HistoryRow({ entry }: { entry: HistoryEntry }): React.ReactElement {
   const undo = async (): Promise<void> => {
     setPending(true);
     try {
-      const wroteFiles = entry.changes.some(
-        (c) => c.type === "file-edit" || c.type === "file-delete",
-      );
+      const wroteFiles = entryWroteFiles(entry);
       if (await undoHistory(entry.id, wroteFiles)) {
         toast.success("Undone", {
           ...MANAGER_TOAST,

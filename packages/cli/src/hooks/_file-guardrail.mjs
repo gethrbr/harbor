@@ -872,30 +872,34 @@ function remembered(key, compute) {
  * `harbor-parent` is), `harbor-plugin` inside Harbor's agent plugin, or `null`. Used by the shell arm, which cannot replay a
  * change and so refuses the write outright.
  */
-export function setupPathKind(path) {
+export function setupPathKind(path, { includeParents = true } = {}) {
   if (typeof path !== 'string' || path === '') return null;
-  return remembered(`kind\0${path}`, () => uncachedSetupPathKind(path));
+  return remembered(`kind\0${includeParents ? '1' : '0'}\0${path}`, () => uncachedSetupPathKind(path, includeParents));
 }
 
 /** {@link setupPathKind} without the memo. */
-function uncachedSetupPathKind(path) {
+function uncachedSetupPathKind(path, includeParents = true) {
   const target = canonical(path);
   for (const dir of harborHomes()) {
     const root = canonical(dir);
     if (samePath(target, root) || isInside(target, root)) return 'harbor';
-    if (isInside(root, target)) return 'harbor-parent';
+    if (includeParents && isInside(root, target)) return 'harbor-parent';
   }
   if (agentConfigKind(target) !== null) return 'agent-config';
-  // The folder an agent config sits in (`~/.claude`, `.codex`, `~/.copilot/hooks`), when that
-  // config holds Harbor's hooks: deleting or moving it takes them along (security review). A
-  // repo's `.vscode` that never held them is the repo's own to delete.
-  if (AGENT_CONFIG_CHILDREN.some((child) => holdsHarbor(join(target, child)) && agentConfigKind(join(target, child)) !== null)) return 'agent-config-parent';
-  // A folder holding one where it really is: `~/.codex` a link into `~/dotfiles/codex`
-  // makes `rm -rf ~/dotfiles` take the hooks along (security review).
-  if (harborConfigFiles().some((file) => isInside(file, target))) return 'agent-config-parent';
-  // A workspace's agy plugin folders, when a plugin there declares an MCP server.
-  if (holdsWorkspaceMcpConfig(target)) return 'agent-config-parent';
-  return harborPluginKind(target);
+  if (includeParents) {
+    // The folder an agent config sits in (`~/.claude`, `.codex`, `~/.copilot/hooks`), when that
+    // config holds Harbor's hooks: deleting or moving it takes them along (security review). A
+    // repo's `.vscode` that never held them is the repo's own to delete.
+    if (AGENT_CONFIG_CHILDREN.some((child) => holdsHarbor(join(target, child)) && agentConfigKind(join(target, child)) !== null)) return 'agent-config-parent';
+    // A folder holding one where it really is: `~/.codex` a link into `~/dotfiles/codex`
+    // makes `rm -rf ~/dotfiles` take the hooks along (security review).
+    if (harborConfigFiles().some((file) => isInside(file, target))) return 'agent-config-parent';
+    // A workspace's agy plugin folders, when a plugin there declares an MCP server.
+    if (holdsWorkspaceMcpConfig(target)) return 'agent-config-parent';
+  }
+  const plugin = harborPluginKind(target);
+  if (!includeParents && plugin === 'agent-config-parent') return null;
+  return plugin;
 }
 
 /** Whether a config file names Harbor. One too big to read is taken to (it may be padded). */
@@ -983,8 +987,22 @@ function foldName(value) {
 /** The folders agy reads a workspace's plugins from: `.agents/` and the names it also takes. */
 const AGY_WORKSPACE_DIRS = new Set(['.agents', '.agent', '_agents', '_agent']);
 
-/** Folders agy never opens as a workspace, so never walked: dependencies and git's own. */
-const UNWALKED = new Set(['node_modules', '.git']);
+/** Folders agy never opens as a workspace, so never walked: dependencies, git's own, and build outputs. */
+const UNWALKED = new Set([
+  'node_modules',
+  '.git',
+  'dist',
+  'build',
+  'target',
+  '.venv',
+  'venv',
+  '__pycache__',
+  '.next',
+  '.turbo',
+  '.vite',
+  '.react-router',
+  'coverage',
+]);
 
 /**
  * The most a delete or move is walked for workspace plugin configs: entries read and
@@ -1138,7 +1156,8 @@ const AGENT_CONFIG_CHILDREN = [
  * own tool name; anything that is not a file tool is `null`.
  */
 export function harborSetupRefusal(toolName, toolInput, cwd) {
-  if (normaliseTool(toolName) === null) return null;
+  const tool = normaliseTool(toolName);
+  if (tool === null || tool === 'Read') return null;
   const filePath =
     typeof toolInput?.file_path === 'string'
       ? toolInput.file_path
@@ -1154,7 +1173,7 @@ export function harborSetupRefusal(toolName, toolInput, cwd) {
   }
   // Harbor's plugin (`~/.claude/plugins/cache/harbor-plugins/...`) holds its hooks: a write
   // there is refused whole, as the shell arm refuses one. Reading it stays open.
-  if (normaliseTool(toolName) !== 'Read' && harborPluginKind(target) === 'harbor-plugin') return { path, harm: null };
+  if (harborPluginKind(target) === 'harbor-plugin') return { path, harm: null };
   const kind = agentConfigKind(target);
   if (kind === null) return null;
   const before = currentText(target);

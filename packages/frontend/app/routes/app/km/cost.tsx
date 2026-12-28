@@ -234,6 +234,7 @@ export default function CostRoute(): React.ReactElement {
       <PageBar title={KM_NAMES.cost} />
       {actions}
       <CostScreen
+        key={`${cost.data.agent}:${cost.data.repoId}`}
         cost={cost.data}
         findings={findings.data ?? []}
         repoIds={reposOf(items.data)}

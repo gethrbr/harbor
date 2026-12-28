@@ -40,7 +40,7 @@ import {
 import { SidebarMenu, SidebarMenuItem } from "@/components/ui/sidebar";
 import { thisComputer } from "@/lib/platform-words";
 
-import { useFindings, useKnowledgeItems } from "./api";
+import { useFindings, useKnowledgeItems, useSummary } from "./api";
 import { AddProjectIconButton } from "./connect-project";
 import { useFirstLookSeen } from "./first-look-seen";
 import { reposOf } from "./model";
@@ -126,6 +126,8 @@ export function KnowledgeManagerNav(): React.ReactElement {
   const location = useLocation();
   const items = useKnowledgeItems();
   const findings = useFindings();
+  // Warm summary cache alongside items & findings so /fix, /projects, and /agents render instantly.
+  useSummary();
   const done = useDecisions((s) => s.done);
   const list = useMemo(() => items.data ?? [], [items.data]);
   const firstLookSeen = useFirstLookSeen((s) => s.seen);

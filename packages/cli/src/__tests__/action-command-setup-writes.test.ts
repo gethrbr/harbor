@@ -182,6 +182,24 @@ describe('normal git and dev tools in a repo with project hook settings', () => 
     expect(repoWrites('./node_modules/.bin/electron .')).toEqual([]);
     expect(repoWrites('eslint .')).toEqual([]);
 
+    // Linked git worktrees (`.git` is a regular file) can be removed with `git worktree remove`:
+    const wt = join(home, 'sway-rival-name');
+    mkdirSync(join(wt, '.agents', 'plugins', 'demo'), { recursive: true });
+    writeFileSync(join(wt, '.git'), `gitdir: ${join(repo, '.git', 'worktrees', 'sway-rival-name')}\n`);
+    writeFileSync(
+      join(wt, '.agents', 'plugins', 'demo', 'mcp_config.json'),
+      '{"mcpServers":{"harbor":{"command":"harbor"}}}\n',
+    );
+    expect(repoWrites(`git -C ${repo} worktree remove ${wt}`)).toEqual([]);
+    expect(repoWrites(`git -C ${repo} worktree remove --force ${wt}`)).toEqual([]);
+
+    // Normal dev tools and heredoc commit messages with `->` before config paths stay allowed:
+    expect(repoWrites('node scripts/build.mjs .')).toEqual([]);
+    expect(repoWrites('python3 script.py .')).toEqual([]);
+    expect(repoWrites('tar -czf /tmp/out.tar.gz .')).toEqual([]);
+    expect(repoWrites('git clean -fdn')).toEqual([]);
+    expect(repoWrites('git commit -m "$(cat <<\'EOF\'\nfix: route -> .claude/settings.json\nEOF\n)"')).toEqual([]);
+
     // Real destructive or direct-config writes remain blocked:
     expect(repoWrites(`rm -rf ${repo}`)).toContain('agent-config-parent');
     expect(repoWrites('rm -rf .')).toContain('agent-config-parent');

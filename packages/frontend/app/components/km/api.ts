@@ -156,6 +156,7 @@ export function useCost(
       return data;
     },
     enabled,
+    placeholderData: (prev) => prev,
     // A 404 means "nothing measured", which a retry will not change.
     retry: false,
   });

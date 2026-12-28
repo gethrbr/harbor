@@ -520,6 +520,7 @@ function KnowledgeScreen({
   const [anchor, setAnchor] = useState<string | null>(null);
   const [editRequest, setEditRequest] = useState(0);
   const [adding, setAdding] = useState(false);
+  const [addOpenCount, setAddOpenCount] = useState(0);
   const [addSeed, setAddSeed] = useState<{
     repoId: string | null;
     where: "harbor" | "file";
@@ -569,8 +570,13 @@ function KnowledgeScreen({
   const noun: "note" | "rule" = type === "notes" ? "note" : "rule";
   const graphView = graph;
   const atKnowledge = pathname.replace(/\/+$/, "") === KM_PATHS.knowledge;
+  const hasTableFilter = addressView.by !== "all" || staleOnly || sameOnly;
   const vaultView =
-    !frame && !graphView && atKnowledge && searchParams.get("view") !== "table";
+    !frame &&
+    !graphView &&
+    atKnowledge &&
+    searchParams.get("view") !== "table" &&
+    !hasTableFilter;
   const urlType = typeFrom(searchParams);
   const vaultPreferredKind: VaultDocKind | null =
     urlType === "learnings"
@@ -878,8 +884,10 @@ function KnowledgeScreen({
       .flatMap(placesOf)
       .filter((p) => p.source.kind !== "skill");
     const [only] = list;
-    // The next rule takes the panel, so the list does not jump to the top.
-    const next = nextAfter(new Set(list.map((i) => i.id)));
+    const gone = new Set(list.map((i) => ruleOf.get(i.id) ?? i.id));
+    const deletingSelected = selected !== null && gone.has(selected.id);
+    // The next rule takes the panel when removing the open rule in table view.
+    const next = deletingSelected ? nextAfter(gone) : undefined;
     run(
       { type: "remove", items: places },
       {
@@ -899,7 +907,10 @@ function KnowledgeScreen({
       {},
       () => {
         setPicked(new Set());
-        if (next) select(next);
+        if (deletingSelected) {
+          if (!vaultView && next) select(next);
+          else closeRule();
+        }
       },
     );
   };
@@ -1077,7 +1088,7 @@ function KnowledgeScreen({
     const down = (event: KeyboardEvent): void => {
       if (event.key === "Escape" && !isOverlayOpen()) {
         if (adding && !isTypingTarget(event)) {
-          setAdding(false);
+          closeAdding();
           return;
         }
         if (picked.size > 0) {
@@ -1089,7 +1100,12 @@ function KnowledgeScreen({
           return;
         }
       }
-      if (!isPlainKeyContext(event) || isOverlayOpen()) return;
+      if (
+        event.defaultPrevented ||
+        !isPlainKeyContext(event) ||
+        isOverlayOpen()
+      )
+        return;
       const at = selected ? order.indexOf(selected.id) : -1;
       const key = event.key.toLowerCase();
       // The Vault owns `/` and `N` (with the active doc's context); keep `E` for editing the open rule.
@@ -1262,7 +1278,7 @@ function KnowledgeScreen({
       <SidePaneLayout>
         {vaultView ? (
           <MemoryVault
-            items={rules}
+            items={items}
             findings={findings}
             repoNames={repoNames}
             solo={solo}
@@ -1277,6 +1293,7 @@ function KnowledgeScreen({
             onEditItem={(item) => editRule(item.id)}
             onAddRule={(seed) => {
               setAddSeed(seed);
+              setAddOpenCount((n) => n + 1);
               setAdding(true);
             }}
             onDeleteItem={(item) => actions.remove([item])}
@@ -1850,6 +1867,7 @@ function KnowledgeScreen({
           <SidePaneSlot onClose={closeAdding} escape={false}>
             <PaneShell label={`New ${KM_ONE.instructions}`}>
               <NewRulePane
+                key={addOpenCount}
                 onClose={closeAdding}
                 initialText={
                   addSeed?.initialText ?? (visible.length === 0 ? query : "")

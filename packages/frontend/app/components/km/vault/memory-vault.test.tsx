@@ -264,6 +264,23 @@ describe("MemoryVault", () => {
     });
   });
 
+  it("allows switching documents while a rule is selected", () => {
+    renderVault({ selectedId: "global-learning" });
+    const explorer = screen.getByRole("complementary", {
+      name: "Vault explorer",
+    });
+    expect(
+      screen.getByText("Always prefer small focused PRs"),
+    ).toBeInTheDocument();
+
+    fireEvent.click(
+      within(explorer).getByRole("button", { name: /CLAUDE\.md/ }),
+    );
+    expect(
+      screen.getByText("Use pnpm instead of npm in sway"),
+    ).toBeInTheDocument();
+  });
+
   it("renders a clean empty state when no items exist", () => {
     const { props } = renderVault({ items: [], findings: [] });
     expect(screen.getByText("Your memory vault is empty")).toBeInTheDocument();

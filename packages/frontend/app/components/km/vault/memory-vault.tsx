@@ -160,16 +160,41 @@ export function MemoryVault({
       return fallback ? (docsById.get(fallback) ?? null) : null;
     })();
 
+  // Only snap activeDocId when `selectedId` changes to a new non-null item, so clicking
+  // another document in the Vault explorer works even while RulePanel is open.
+  const prevSelectedIdRef = useRef<string | null>(selectedId);
   useEffect(() => {
+    if (selectedId === prevSelectedIdRef.current) return;
+    prevSelectedIdRef.current = selectedId;
     if (!selectedId) return;
     const owner = defaultDocId(folders, null, selectedId);
-    if (owner && owner !== activeDocId) setActiveDocId(owner);
-  }, [selectedId, folders, activeDocId]);
+    if (owner) setActiveDocId(owner);
+  }, [selectedId, folders]);
+
+  // When the picked project or preferred kind changes (e.g. via sidebar picker or deep link),
+  // jump cleanly to that project's / kind's default doc.
+  const prevScopeRef = useRef<{
+    pickedRepo: string | null;
+    preferredKind: VaultDocKind | null;
+  }>({ pickedRepo, preferredKind });
+  useEffect(() => {
+    const prev = prevScopeRef.current;
+    if (prev.pickedRepo === pickedRepo && prev.preferredKind === preferredKind)
+      return;
+    prevScopeRef.current = { pickedRepo, preferredKind };
+    const nextDoc = defaultDocId(folders, preferredKind, null);
+    setActiveDocId(nextDoc);
+  }, [pickedRepo, preferredKind, folders]);
 
   // Keyboard shortcuts: `/` focuses vault search, `n` adds a new rule in the open doc.
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
-      if (isOverlayOpen() || !isPlainKeyContext(event)) return;
+      if (
+        event.defaultPrevented ||
+        isOverlayOpen() ||
+        !isPlainKeyContext(event)
+      )
+        return;
       if (event.key === "/") {
         event.preventDefault();
         searchRef.current?.focus();
@@ -415,7 +440,10 @@ export function MemoryVault({
       </aside>
 
       {/* Right pane: clean Obsidian note canvas */}
-      <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
+      <section
+        aria-label="Vault document"
+        className="flex min-w-0 flex-1 flex-col overflow-hidden"
+      >
         {activeDoc ? (
           <>
             <header className="flex flex-none items-center justify-between gap-4 border-b border-border px-8 py-4">
@@ -552,15 +580,17 @@ export function MemoryVault({
                         </div>
 
                         <div className="pointer-events-auto flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
-                          <button
-                            type="button"
-                            title="Edit"
-                            aria-label="Edit rule"
-                            onClick={() => onEditItem(item)}
-                            className="rounded p-1 text-text-tertiary hover:bg-muted hover:text-text-primary"
-                          >
-                            <Pencil className="size-3.5" />
-                          </button>
+                          {item.source.kind !== "skill" && (
+                            <button
+                              type="button"
+                              title="Edit"
+                              aria-label="Edit rule"
+                              onClick={() => onEditItem(item)}
+                              className="rounded p-1 text-text-tertiary hover:bg-muted hover:text-text-primary"
+                            >
+                              <Pencil className="size-3.5" />
+                            </button>
+                          )}
                           <button
                             type="button"
                             title="Copy"
@@ -595,7 +625,7 @@ export function MemoryVault({
             Select a note or file from your vault.
           </div>
         )}
-      </main>
+      </section>
     </div>
   );
 }

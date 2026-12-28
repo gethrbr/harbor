@@ -735,12 +735,16 @@ pre{margin:0;padding:16px;font:12px/1.5 ui-monospace,Menlo,monospace;white-space
       await showError('Harbor could not find that change in History. Reload the page and try again.');
       return { ok: false };
     }
-    // Files first, the same steps `harbor history undo` takes.
-    const result = await putFilesBack(row, confirm, async () => ({
-      files: state.scanned,
-      makeable: state.makeable,
-    }));
-    if (!result.ok) await showError(result.error ?? 'Nothing was changed.');
+    // Files first, the same steps `harbor history undo` takes. Refresh the scan
+    // first if state is empty or any undo path falls outside the cached scan.
+    const result = await putFilesBack(row, confirm, async () => {
+      if (state.scanned.size === 0 || outsideScan(row.undo, state.scanned, state.makeable) !== null) {
+        await scan().catch(() => undefined);
+      }
+      return { files: state.scanned, makeable: state.makeable };
+    });
+    if (!result.ok && !result.cancelled) await showError(result.error ?? 'Nothing was changed.');
+    if (result.ok) setTimeout(() => void refreshCount(), 3000);
     return { ok: result.ok };
   });
 
@@ -1164,6 +1168,7 @@ pre{margin:0;padding:16px;font:12px/1.5 ui-monospace,Menlo,monospace;white-space
         void turn.finish().finally(deliver);
       } else deliver();
     };
+  const startingThreads = new Set<string>();
   // The box under a thread: send the words to the thread's agent, carrying on that chat,
   // and stream its reply to the page that asked, and to no other.
   ipcMain.handle(CHANNELS.threadSend, async (event, request: unknown): Promise<ThreadSendReply> => {
@@ -1172,19 +1177,27 @@ pre{margin:0;padding:16px;font:12px/1.5 ui-monospace,Menlo,monospace;white-space
         ok: false,
         error: 'Only the Harbor page can write to a thread.',
       };
-    // "Send now" stops the run and sends at once: wait for the stopped agent to exit.
-    await threadRuns.waitForExit(typeof request === 'object' && request !== null ? (request as { id?: unknown }).id : undefined);
-    // The tree before the turn, unless a run is going in this chat (that send is turned away).
     const sendId = typeof request === 'object' && request !== null ? (request as { id?: unknown }).id : undefined;
-    const turn = typeof sendId === 'string' && threadRuns.isRunning(sendId) ? null : await threadCheckpoints.begin(request);
-    const page: RunPage = { sender: event.sender, turn };
-    const reply = threadRuns.send(request, sinkTo(page));
-    if (reply.ok) {
-      runPages.set(reply.runId, page);
-    } else {
-      void turn?.discard();
+    if (typeof sendId === 'string' && startingThreads.has(sendId)) {
+      return { ok: false, error: 'A message is already starting in this chat.' };
     }
-    return reply;
+    if (typeof sendId === 'string') startingThreads.add(sendId);
+    try {
+      // "Send now" stops the run and sends at once: wait for the stopped agent to exit.
+      await threadRuns.waitForExit(sendId);
+      // The tree before the turn, unless a run is going in this chat (that send is turned away).
+      const turn = typeof sendId === 'string' && threadRuns.isRunning(sendId) ? null : await threadCheckpoints.begin(request);
+      const page: RunPage = { sender: event.sender, turn };
+      const reply = threadRuns.send(request, sinkTo(page));
+      if (reply.ok) {
+        runPages.set(reply.runId, page);
+      } else {
+        void turn?.discard();
+      }
+      return reply;
+    } finally {
+      if (typeof sendId === 'string') startingThreads.delete(sendId);
+    }
   });
   // A page that lost its run (a reload, a renderer that crashed) asks for it again: it
   // gets the run so far, and the run's further events go to it from now on.
@@ -1579,8 +1592,12 @@ pre{margin:0;padding:16px;font:12px/1.5 ui-monospace,Menlo,monospace;white-space
   // A dev server's address: local addresses only, in the person's browser.
   ipcMain.handle(CHANNELS.openScriptUrl, async (event, url: unknown): Promise<{ ok: boolean }> => {
     if (!trusted(event) || !isLocalUrl(url)) return { ok: false };
-    await shell.openExternal(url);
-    return { ok: true };
+    try {
+      await shell.openExternal(url);
+      return { ok: true };
+    } catch {
+      return { ok: false };
+    }
   });
   // The terminal drawer. Keys and sizes come by `send`, so typing never waits on a reply.
   ipcMain.handle(
@@ -1807,11 +1824,18 @@ pre{margin:0;padding:16px;font:12px/1.5 ui-monospace,Menlo,monospace;white-space
     // On macOS the menu bar count stays until Quit; elsewhere closing the window quits.
     if (process.platform !== 'darwin') app.quit();
   });
+  let stoppingScripts = false;
   app.on('before-quit', (event) => {
     // Scripts still running get SIGTERM, and SIGKILL after 3 seconds; then the quit goes on.
     if (projectScripts.hasRunning()) {
       event.preventDefault();
-      void projectScripts.stopAll().finally(() => app.quit());
+      if (!stoppingScripts) {
+        stoppingScripts = true;
+        void projectScripts.stopAll().finally(() => {
+          stoppingScripts = false;
+          app.quit();
+        });
+      }
       return;
     }
     watcher.close();

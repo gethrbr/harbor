@@ -207,7 +207,12 @@ export async function createWorktree(
   if (typeof prompt !== 'string') return { ok: false, error: 'Harbor could not make a worktree: the message was not given.' };
   const top = await git(['-C', cwd, 'rev-parse', '--show-toplevel'], env);
   if (top.code !== 0) return { ok: false, error: 'This folder is not a git repo, so it cannot have a worktree.' };
-  const repo = await realpath(top.out.trim());
+  let repo: string;
+  try {
+    repo = await realpath(top.out.trim());
+  } catch (err) {
+    return { ok: false, error: `Harbor could not resolve this repo folder: ${err instanceof Error ? err.message : String(err)}` };
+  }
   const head = await git(['-C', repo, 'rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], env);
   if (head.code !== 0) return { ok: false, error: 'This repo has no commit yet, so a worktree has nothing to start from. Commit once, then try again.' };
   // The branch it starts from: the current commit, or one the person picked.
@@ -222,11 +227,21 @@ export async function createWorktree(
   if (branch === null) return { ok: false, error: 'Harbor could not find a free branch name for this chat.' };
   const place = worktreePlace(repo, short());
   if (await isDirectory(place)) return { ok: false, error: 'Harbor could not make a worktree: its folder is taken. Try again.' };
-  await mkdir(dirname(place), { recursive: true });
+  try {
+    await mkdir(dirname(place), { recursive: true });
+  } catch (err) {
+    return { ok: false, error: `Harbor could not create the worktree folder: ${err instanceof Error ? err.message : String(err)}` };
+  }
   const added = await git(['-C', repo, 'worktree', 'add', '-b', branch, place, from], env);
   if (added.code !== 0) return { ok: false, error: `Harbor could not make a worktree: ${gitReason(added)}.` };
   // The chat runs where the person pointed: a subfolder of the repo stays that subfolder.
-  const inside = relative(repo, await realpath(cwd));
+  let realCwd = cwd;
+  try {
+    realCwd = await realpath(cwd);
+  } catch {
+    // Fall back to the worktree root if cwd disappeared.
+  }
+  const inside = relative(repo, realCwd);
   const path = inside === '' || inside.startsWith('..') ? place : join(place, inside);
   return { ok: true, path: (await isDirectory(path)) ? path : place, branch, repo };
 }
@@ -239,7 +254,12 @@ async function harborWorktree(
   if (!isAbsolute(path) || !(await isDirectory(path))) return { error: 'That worktree is not on this computer any more.' };
   const top = await git(['-C', path, 'rev-parse', '--show-toplevel'], env);
   if (top.code !== 0) return { error: 'That folder is not a git worktree.' };
-  const root = await realpath(top.out.trim());
+  let root: string;
+  try {
+    root = await realpath(top.out.trim());
+  } catch (err) {
+    return { error: `Harbor could not resolve that worktree folder: ${err instanceof Error ? err.message : String(err)}` };
+  }
   if (basename(dirname(root)) !== WORKTREES_DIR) return { error: 'Harbor only removes the worktrees it made for a chat.' };
   const dirs = await git(['-C', root, 'rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir'], env);
   const [gitDir, commonDir] = dirs.out.trim().split('\n');
